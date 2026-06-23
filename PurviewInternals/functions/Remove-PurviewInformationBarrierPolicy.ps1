@@ -1,0 +1,40 @@
+function Remove-PurviewInformationBarrierPolicy {
+    [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
+    [OutputType([void])]
+    param(
+        [Parameter(Mandatory)]
+        [Alias('PolicyId', 'Guid', 'ExoPolicyId')]
+        [string]$Identity,
+
+        [string]$TenantId
+    )
+
+    $policy = Find-PurviewInformationBarrierRecord -Records @(Get-PurviewInformationBarrierPolicy -TenantId $TenantId) -Identity $Identity -IdentityProperties @('PolicyId', 'Guid', 'ExoPolicyId', 'Identity') -RecordType 'policy'
+    if ($policy.State -eq 'Active') {
+        throw "Information Barriers policy '$($policy.DisplayName)' is Active. Call Disable-PurviewInformationBarrierPolicy first."
+    }
+
+    $policyIdentity = if (-not [string]::IsNullOrWhiteSpace([string]$policy.Guid)) {
+        [string]$policy.Guid
+    }
+    elseif (-not [string]::IsNullOrWhiteSpace([string]$policy.ExoPolicyId)) {
+        [string]$policy.ExoPolicyId
+    }
+    else {
+        [string]$policy.PolicyId
+    }
+
+    if ($PSCmdlet.ShouldProcess($policy.DisplayName, 'Remove Purview Information Barriers policy')) {
+        $response = Invoke-PurviewAdminApiCommand -CmdletName 'Remove-InformationBarrierPolicy' -RefererPath '/informationbarrier/policies' -ClientPage 'informationbarrierpoliciespurview@mip' -TenantId $TenantId -Parameters @{
+            Identity = $policyIdentity
+        } -AdditionalHeaders @{
+            'x-clientpkgversion' = '1.1.722.14'
+            'x-servicetype'      = 'Ucc'
+        }
+
+        $errorMessage = Get-PurviewAdminApiErrorMessage -Response $response
+        if (-not [string]::IsNullOrWhiteSpace($errorMessage)) {
+            throw "Removing Information Barriers policy '$($policy.DisplayName)' failed. $errorMessage"
+        }
+    }
+}

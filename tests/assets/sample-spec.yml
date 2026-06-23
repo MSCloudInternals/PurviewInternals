@@ -1,0 +1,15 @@
+paths:
+  /api/Auth/getToken:
+    get:
+      operationId: PurviewPortal.Auth.GetToken
+      summary: Mint a downstream bearer token
+      x-nodoc-operation-context:
+        provenance:
+          - source: live-portal-capture
+            confidence: high
+  /di/find/DlpCompliancePolicy:
+    get:
+      operationId: getDlpCompliancePolicies
+      summary: List DLP compliance policies
+      provenance:
+        confidence: medium

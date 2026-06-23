@@ -1,0 +1,44 @@
+function Search-PurviewCatalog {
+    [CmdletBinding()]
+    [OutputType([object])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Keyword,
+
+        [ValidateRange(1, 1000)]
+        [int]$Limit = 25,
+
+        [ValidateRange(0, 100000)]
+        [int]$Offset = 0,
+
+        [string]$TenantId
+    )
+
+    $route = Get-PurviewRegisteredRoute -Name 'SearchPurviewCatalog'
+    $requestBody = @{
+        keywords              = $Keyword
+        filter                = $route.body.filter
+        limit                 = $Limit
+        offset                = $Offset
+        facets                = @($route.body.facets)
+        enableRankingFunction = [bool]$route.body.enableRankingFunction
+    }
+
+    $response = Invoke-PurviewServiceRequest -Method Post -Path ([string]$route.path) -TenantId $TenantId -Body $requestBody -ContentType ([string]$route.contentType) -Headers @{
+        Referer         = 'https://catalog.prod.ext.web.purview.azure.com/'
+        'x-ms-useragent' = 'Purview'
+    }
+
+    return [pscustomobject][ordered]@{
+        Keyword            = $Keyword
+        Limit              = $Limit
+        Offset             = $Offset
+        TotalCount         = [int]$response.'@search.count'
+        CountApproximate   = [bool]$response.'@search.count.approximate'
+        ReturnedCount      = @($response.value).Count
+        ContinuationToken  = $response.continuousToken
+        Facets             = $response.'@search.facets'
+        Results            = @($response.value)
+        Raw                = $response
+    }
+}

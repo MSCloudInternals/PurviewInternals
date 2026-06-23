@@ -1,0 +1,111 @@
+function Invoke-PurviewRegisteredRoute {
+    [CmdletBinding()]
+    [OutputType([object])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Name,
+
+        [string]$TenantId,
+
+        [hashtable]$Headers,
+
+        [Microsoft.PowerShell.Commands.WebRequestSession]$WebSession,
+
+        [object]$Body,
+
+        [hashtable]$PlaceholderValues,
+
+        [switch]$AllowUnstable,
+
+        [switch]$RawResponse
+    )
+
+    $route = Get-PurviewRegisteredRoute -Name $Name
+    if (-not $AllowUnstable -and -not $route.stable) {
+        throw "Purview route '$Name' is not marked stable in the surface registry."
+    }
+
+    $resolvedPath = [string]$route.path
+    $resolvedPlaceholders = @{}
+    $resolvedTenantId = $TenantId
+    if ([string]::IsNullOrWhiteSpace($resolvedTenantId)) {
+        $connection = Get-PurviewConnection
+        if ($connection -and $connection.PSObject.Properties['TenantId'] -and -not [string]::IsNullOrWhiteSpace([string]$connection.TenantId)) {
+            $resolvedTenantId = [string]$connection.TenantId
+        }
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($resolvedTenantId)) {
+        $encodedTenantId = [uri]::EscapeDataString($resolvedTenantId)
+        $resolvedPlaceholders['TenantId'] = $resolvedTenantId
+        $resolvedPlaceholders['tenantId'] = $resolvedTenantId
+        $resolvedPlaceholders['EncodedTenantId'] = $encodedTenantId
+        $resolvedPlaceholders['encodedTenantId'] = $encodedTenantId
+    }
+
+    if ($PlaceholderValues) {
+        foreach ($entry in @($PlaceholderValues.GetEnumerator())) {
+            $resolvedPlaceholders[[string]$entry.Key] = [string]$entry.Value
+        }
+    }
+
+    foreach ($placeholderName in @($resolvedPlaceholders.Keys)) {
+        $resolvedPath = $resolvedPath.Replace("{$placeholderName}", [string]$resolvedPlaceholders[$placeholderName])
+    }
+
+    $invokeParams = @{
+        Path        = $resolvedPath
+        Method      = [string]$route.method
+        Headers     = $Headers
+        RawResponse = $RawResponse
+    }
+
+    if ($PSBoundParameters.ContainsKey('WebSession')) {
+        $invokeParams.WebSession = $WebSession
+    }
+
+    if ([string]$route.surface -ne 'Portal' -and -not [string]::IsNullOrWhiteSpace($resolvedTenantId)) {
+        $invokeParams.TenantId = $resolvedTenantId
+    }
+
+    if ($PSBoundParameters.ContainsKey('Body')) {
+        $invokeParams.Body = $Body
+    }
+    elseif ($route.PSObject.Properties.Name -contains 'body') {
+        $invokeParams.Body = $route.body
+    }
+
+    if ($route.PSObject.Properties.Name -contains 'contentType') {
+        $invokeParams.ContentType = [string]$route.contentType
+    }
+
+    if ($route.PSObject.Properties.Name -contains 'resource') {
+       $invokeParams.Resource = [string]$route.resource
+    }
+
+    if ($route.PSObject.Properties.Name -contains 'serviceType') {
+       $invokeParams.ServiceType = [string]$route.serviceType
+    }
+
+    switch ([string]$route.surface) {
+       'Portal' {
+           return Invoke-PurviewPortalRequest @invokeParams
+       }
+       'Proxy' {
+           return Invoke-PurviewProxyRequest @invokeParams
+       }
+       'Service' {
+           $serviceInvokeParams = @{}
+           foreach ($key in @('Path', 'Method', 'Headers', 'TenantId', 'Body', 'ContentType', 'Resource', 'ServiceType', 'RawResponse')) {
+               if ($invokeParams.ContainsKey($key)) {
+                   $serviceInvokeParams[$key] = $invokeParams[$key]
+               }
+           }
+
+           return Invoke-PurviewServiceRequest @serviceInvokeParams
+       }
+       default {
+           throw "Purview route '$Name' uses unsupported surface '$($route.surface)'."
+       }
+    }
+}

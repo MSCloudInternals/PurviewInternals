@@ -1,0 +1,29 @@
+function Test-PurviewAdaptiveScopePermission {
+    [CmdletBinding()]
+    [OutputType([object])]
+    param(
+        [string]$TenantId
+    )
+
+    $headers = Get-PurviewAdaptiveScopePageHeader -TenantId $TenantId
+    $route = Get-PurviewRegisteredRoute -Name 'TestPurviewRoleGroupPermission'
+    $body = [ordered]@{
+        Version             = [string]$route.body.Version
+        ScopePermissionInfo = [ordered]@{
+            Permission           = 'microsoft.compliance/AdaptiveScope/Get'
+            PermissionParameters = @()
+            ScopeResourceType    = [string]$route.body.ScopePermissionInfo.ScopeResourceType
+        }
+    }
+    $response = Invoke-PurviewProxyRequest -Path $route.path -Method $route.method -Headers $headers -ContentType $route.contentType -TenantId $TenantId -Body $body
+
+    return [pscustomobject][ordered]@{
+        Permission        = [string]$response.Permission
+        ScopeResourceType = [string]$body.ScopePermissionInfo.ScopeResourceType
+        Allowed           = [bool]$response.Allowed
+        BlockReason       = [string]$response.BlockReason
+        ScopeInfos        = @($response.ScopeInfos)
+        RestrictionInfos  = @($response.RestrictionInfos)
+        Raw               = $response
+    }
+}

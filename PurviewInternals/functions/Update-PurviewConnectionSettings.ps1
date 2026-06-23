@@ -1,0 +1,147 @@
+function Update-PurviewConnectionSettings {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification = 'ConnectionSettings is singular by design')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Updates only the in-memory session state for the current PowerShell session')]
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param()
+
+    function Resolve-ClientVersionFromContent {
+        param(
+            [AllowEmptyString()]
+            [string]$Content
+        )
+
+        if ([string]::IsNullOrWhiteSpace($Content)) {
+            return $null
+        }
+
+        foreach ($pattern in @(
+            '"client-version"\s*:\s*"(?<value>[^"]+)"',
+            '"clientVersion"\s*:\s*"(?<value>[^"]+)"',
+            'client-version=(?<quote>["''])(?<value>[^"'']+)\k<quote>',
+            'clientVersion=(?<quote>["''])(?<value>[^"'']+)\k<quote>'
+        )) {
+            $match = [regex]::Match($Content, $pattern)
+            if ($match.Success) {
+                return $match.Groups['value'].Value
+            }
+        }
+
+        return $null
+    }
+
+    function Resolve-ClientPackageVersionFromContent {
+        param(
+            [AllowEmptyString()]
+            [string]$Content
+        )
+
+        if ([string]::IsNullOrWhiteSpace($Content)) {
+            return $null
+        }
+
+        foreach ($pattern in @(
+            'scc-runtime/(?<value>[0-9.]+)/runtime\.js',
+            'scc-runtime/(?<value>[0-9.]+)/unifiedShell\.js'
+        )) {
+            $match = [regex]::Match($Content, $pattern)
+            if ($match.Success) {
+                return $match.Groups['value'].Value
+            }
+        }
+
+        return $null
+    }
+
+    if (-not $script:purviewPortalSession) {
+        throw 'Not connected to the Purview portal. Run Connect-PurviewPortal first.'
+    }
+
+    $portalCookie = Find-PurviewSessionCookie -WebSession $script:purviewPortalSession -Name 'sccauth' -EnsurePurviewHost
+    if (-not $portalCookie -or [string]::IsNullOrWhiteSpace([string]$portalCookie.Value)) {
+        throw 'The Purview portal session no longer contains the sccauth cookie. Reconnect with Connect-PurviewPortal.'
+    }
+
+    try {
+        $homeResponse = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $script:purviewPortalSession -Headers @{ Referer = 'https://purview.microsoft.com/' } -ErrorAction Stop
+    }
+    catch {
+        throw "Refreshing the Purview portal session failed. $($_.Exception.Message)"
+    }
+
+    $resolvedClientVersion = Resolve-ClientVersionFromContent -Content $homeResponse.Content
+    if (-not $resolvedClientVersion -and $script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['ClientVersion']) {
+        $resolvedClientVersion = [string]$script:purviewPortalConnection.ClientVersion
+    }
+    if (-not $resolvedClientVersion) {
+        $resolvedClientVersion = '1.0.2774.1'
+    }
+
+    $resolvedClientPackageVersion = Resolve-ClientPackageVersionFromContent -Content $homeResponse.Content
+    if (-not $resolvedClientPackageVersion -and $script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['ClientPackageVersion']) {
+        $resolvedClientPackageVersion = [string]$script:purviewPortalConnection.ClientPackageVersion
+    }
+    if (-not $resolvedClientPackageVersion) {
+        $resolvedClientPackageVersion = '1.1.722.14'
+    }
+
+    $resolvedTenantId = if ($script:purviewPortalConnection) { [string]$script:purviewPortalConnection.TenantId } else { $null }
+    $resolvedUsername = if ($script:purviewPortalConnection) { [string]$script:purviewPortalConnection.Username } else { $null }
+
+    if (-not $resolvedTenantId -or -not $resolvedUsername) {
+        try {
+            $tokenResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F' -SkipConnectionRefresh
+            if ($tokenResponse -and $tokenResponse.Token) {
+                $tokenMetadata = Get-PurviewJwtTokenDetail -AccessToken $tokenResponse.Token
+                if (-not $resolvedTenantId) {
+                    $resolvedTenantId = $tokenMetadata.TenantId
+                }
+                if (-not $resolvedUsername) {
+                    $resolvedUsername = $tokenMetadata.Username
+                }
+            }
+        }
+        catch {
+            Write-Verbose "Tenant or username refresh via the Purview token broker failed: $($_.Exception.Message)"
+        }
+    }
+
+    $script:purviewPortalHeaders['client-version'] = $resolvedClientVersion
+    if ($resolvedTenantId) {
+        $script:purviewPortalHeaders['tenantid'] = $resolvedTenantId
+        $script:purviewPortalHeaders['x-tid'] = $resolvedTenantId
+    }
+
+    if (-not $script:purviewPortalConnection) {
+        $script:purviewPortalConnection = [pscustomobject]@{
+            PortalHost                    = 'purview.microsoft.com'
+            TenantId                      = $resolvedTenantId
+            Username                      = $resolvedUsername
+            ClientVersion                 = $resolvedClientVersion
+            ClientPackageVersion          = $resolvedClientPackageVersion
+            Source                        = 'Unknown'
+            AuthFlow                      = 'Unknown'
+            ConnectedAt                   = Get-Date
+            RefreshedAt                   = Get-Date
+            Validated                     = $false
+            SupportsProxyTenantInjection  = (-not [string]::IsNullOrWhiteSpace($resolvedTenantId))
+            Validation                    = @()
+        }
+        $script:purviewPortalConnection.PSObject.TypeNames.Insert(0, 'PurviewPortal.Connection')
+    }
+    else {
+        $script:purviewPortalConnection.ClientVersion = $resolvedClientVersion
+        if ($script:purviewPortalConnection.PSObject.Properties['ClientPackageVersion']) {
+            $script:purviewPortalConnection.ClientPackageVersion = $resolvedClientPackageVersion
+        }
+        else {
+            $script:purviewPortalConnection | Add-Member -NotePropertyName ClientPackageVersion -NotePropertyValue $resolvedClientPackageVersion
+        }
+        $script:purviewPortalConnection.TenantId = $resolvedTenantId
+        $script:purviewPortalConnection.Username = $resolvedUsername
+        $script:purviewPortalConnection.RefreshedAt = Get-Date
+        $script:purviewPortalConnection.SupportsProxyTenantInjection = (-not [string]::IsNullOrWhiteSpace($resolvedTenantId))
+    }
+
+    return $script:purviewPortalConnection
+}

@@ -1,0 +1,29 @@
+function Remove-PurviewRemovableMediaGroup {
+    [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Name,
+
+        [string]$TenantId
+    )
+
+    $headers = Get-PurviewEndpointDlpPageHeader -TenantId $TenantId
+    $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
+    $existingGroups = @($state.RemovableMediaGroups)
+    $matchingGroups = @($existingGroups | Where-Object { $_.groupName -eq $Name })
+
+    if ($matchingGroups.Count -eq 0) {
+        throw "Purview endpoint DLP removable media group '$Name' was not found."
+    }
+
+    if ($matchingGroups.Count -gt 1) {
+        throw "Multiple endpoint DLP removable media groups matched '$Name'. Use a unique group name."
+    }
+
+    $remainingGroups = @($existingGroups | Where-Object { $_.groupName -ne $Name })
+    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -RemovableMediaGroups @($remainingGroups)
+
+    if ($PSCmdlet.ShouldProcess($Name, 'Remove Purview endpoint DLP removable media group')) {
+        $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
+    }
+}

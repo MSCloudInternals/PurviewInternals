@@ -1,0 +1,43 @@
+function Get-PurviewPolicyConfigMutationParameter {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)]
+        [pscustomobject]$State,
+
+        [AllowNull()]
+        [object[]]$ApplicationGroups,
+
+        [AllowNull()]
+        [object[]]$PrinterGroups,
+
+        [AllowNull()]
+        [object[]]$RemovableMediaGroups,
+
+        [AllowNull()]
+        [object[]]$NetworkShareGroups,
+
+        [AllowNull()]
+        [object[]]$FileExtensionGroups,
+
+        [AllowNull()]
+        [object[]]$EndpointDlpSettings
+    )
+
+        $resolvedApplicationGroups = if ($PSBoundParameters.ContainsKey('ApplicationGroups')) { @($ApplicationGroups) } else { @($State.ApplicationGroups) }
+        $resolvedPrinterGroups = if ($PSBoundParameters.ContainsKey('PrinterGroups')) { @($PrinterGroups) } else { @($State.PrinterGroups) }
+        $resolvedRemovableMediaGroups = if ($PSBoundParameters.ContainsKey('RemovableMediaGroups')) { @($RemovableMediaGroups) } else { @($State.RemovableMediaGroups) }
+        $resolvedNetworkShareGroups = if ($PSBoundParameters.ContainsKey('NetworkShareGroups')) { @($NetworkShareGroups) } else { @($State.NetworkShareGroups) }
+        $resolvedFileExtensionGroups = if ($PSBoundParameters.ContainsKey('FileExtensionGroups')) { @($FileExtensionGroups) } else { @($State.FileExtensionGroups) }
+        $resolvedEndpointDlpSettings = if ($PSBoundParameters.ContainsKey('EndpointDlpSettings')) { @($EndpointDlpSettings) } else { @($State.Record.EndpointDlpGlobalSettingsPsws) }
+
+        return @{
+            DlpAppGroupsPsws            = @($resolvedApplicationGroups | ForEach-Object { ConvertTo-PurviewPolicyConfigApplicationGroupPswsString -InputObject $_ })
+            DlpPrinterGroups            = ConvertTo-PurviewEndpointDlpGroupJson -Groups $resolvedPrinterGroups
+            DlpRemovableMediaGroups     = ConvertTo-PurviewEndpointDlpGroupJson -Groups $resolvedRemovableMediaGroups
+            DlpNetworkShareGroups       = ConvertTo-PurviewEndpointDlpGroupJson -Groups $resolvedNetworkShareGroups
+            EndpointDlpGlobalSettingsPsws = @($resolvedEndpointDlpSettings | ForEach-Object { ConvertTo-PurviewPolicyConfigPswsString -InputObject $_ })
+            SiteGroupsPsws              = @($State.Record.SiteGroupsPsws)
+            DlpExtensionGroups          = ConvertTo-PurviewEndpointDlpGroupJson -Groups $resolvedFileExtensionGroups
+        }
+    }

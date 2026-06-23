@@ -1,0 +1,66 @@
+[
+  {
+    "source": "nodoc-purview-portal",
+    "path": "/api/Auth/getToken",
+    "surface": "Portal",
+    "family": "auth",
+    "operationId": "PurviewPortal.Auth.GetToken",
+    "confidence": "high"
+  },
+  {
+    "source": "nodoc-purview-portal",
+    "path": "/api/Auth/getSpaAuthCode",
+    "surface": "Portal",
+    "family": "auth",
+    "operationId": "PurviewPortal.Auth.GetSpaAuthCode",
+    "confidence": "high"
+  },
+  {
+    "source": "nodoc-purview-portal",
+    "path": "/api/v2/auth/GetCachedRoles",
+    "surface": "Portal",
+    "family": "auth",
+    "operationId": "PurviewPortal.Auth.GetCachedRoles",
+    "confidence": "high"
+  },
+  {
+    "source": "nodoc-purview-portal",
+    "path": "/api/adminauditlogconfig/",
+    "surface": "Portal",
+    "family": "audit",
+    "operationId": "PurviewPortal.Audit.GetAdminAuditLogConfig",
+    "confidence": "high"
+  },
+  {
+    "source": "nodoc-purview",
+    "path": "/adtsch/AuditEnabled",
+    "surface": "Proxy",
+    "family": "adtsch",
+    "operationId": "checkAuditEnabled",
+    "confidence": "medium"
+  },
+  {
+    "source": "nodoc-purview",
+    "path": "/di/find/DlpCompliancePolicy",
+    "surface": "Proxy",
+    "family": "di",
+    "operationId": "getDlpCompliancePolicies",
+    "confidence": "medium"
+  },
+  {
+    "source": "nodoc-purview",
+    "path": "/di/find/DlpSensitiveInformationType",
+    "surface": "Proxy",
+    "family": "di",
+    "operationId": "getDlpSensitiveInformationTypes",
+    "confidence": "medium"
+  },
+  {
+    "source": "nodoc-purview",
+    "path": "/di/find/PurviewForAISetting",
+    "surface": "Proxy",
+    "family": "di",
+    "operationId": "getPurviewForAISetting",
+    "confidence": "medium"
+  }
+]

@@ -1,0 +1,189 @@
+function Set-PurviewConnectionSettings {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification = 'ConnectionSettings is singular by design')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Updates only the in-memory session state for the current PowerShell session')]
+    [CmdletBinding(DefaultParameterSetName = 'Manual')]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory, ParameterSetName = 'Manual')]
+        $SccAuth,
+
+        [Parameter(Mandatory, ParameterSetName = 'WebSession')]
+        [Microsoft.PowerShell.Commands.WebRequestSession]$WebSession,
+
+        [string]$TenantId,
+
+        [string]$ClientVersion,
+
+        [string]$UserAgent,
+
+        [string]$AuthSource = 'PortalCookies',
+
+        [string]$AuthFlow,
+
+        [string]$BrowserPath,
+
+        [string]$BrowserProfilePath,
+
+        [switch]$SkipValidation
+    )
+
+    function ConvertTo-PlainTextValue {
+        param(
+            $Value
+        )
+
+        if ($Value -is [System.Security.SecureString]) {
+            $pointer = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($Value)
+            try {
+                return [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
+            }
+            finally {
+                [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer)
+            }
+        }
+
+        return [string]$Value
+    }
+
+    function Initialize-PurviewPortalCookieState {
+        param(
+            [Microsoft.PowerShell.Commands.WebRequestSession]$Session
+        )
+
+        if (-not $Session) {
+            return
+        }
+
+        $xsrfCookie = Find-PurviewSessionCookie -WebSession $Session -Name 'XSRF-TOKEN' -EnsurePurviewHost
+        if ($xsrfCookie -and -not [string]::IsNullOrWhiteSpace([string]$xsrfCookie.Value)) {
+            return
+        }
+
+        try {
+            $null = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $Session -Headers @{ Referer = 'https://purview.microsoft.com/' } -ErrorAction Stop
+        }
+        catch {
+            Write-Verbose "Priming the Purview portal session did not yield an XSRF token: $($_.Exception.Message)"
+        }
+    }
+
+    $resolvedUserAgent = if (-not [string]::IsNullOrWhiteSpace($UserAgent)) { $UserAgent } else { Get-PurviewDefaultUserAgent }
+    $resolvedClientVersion = if (-not [string]::IsNullOrWhiteSpace($ClientVersion)) { $ClientVersion } else { '1.0.2774.1' }
+    $resolvedClientPackageVersion = '1.1.722.14'
+    $resolvedSession = $null
+
+    if ($PSCmdlet.ParameterSetName -eq 'WebSession') {
+        $resolvedSession = $WebSession
+    }
+    else {
+        $resolvedSccAuth = ConvertTo-PlainTextValue -Value $SccAuth
+        if ([string]::IsNullOrWhiteSpace($resolvedSccAuth)) {
+            throw 'The supplied sccauth value is empty.'
+        }
+
+        $resolvedSession = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+        $resolvedSession.Cookies.Add((New-Object System.Net.Cookie('sccauth', $resolvedSccAuth, '/', 'purview.microsoft.com')))
+    }
+
+    $resolvedSession.UserAgent = $resolvedUserAgent
+    Initialize-PurviewPortalCookieState -Session $resolvedSession
+
+    $portalCookie = Find-PurviewSessionCookie -WebSession $resolvedSession -Name 'sccauth' -EnsurePurviewHost
+    if (-not $portalCookie -or [string]::IsNullOrWhiteSpace([string]$portalCookie.Value)) {
+        throw 'The web session is missing the required purview.microsoft.com sccauth cookie.'
+    }
+
+    $previousSession = $script:purviewPortalSession
+    $previousHeaders = $script:purviewPortalHeaders
+    $previousConnection = $script:purviewPortalConnection
+
+    try {
+        $script:purviewPortalSession = $resolvedSession
+        $script:purviewPortalHeaders = @{}
+        if ($TenantId) {
+            $script:purviewPortalHeaders['tenantid'] = $TenantId
+            $script:purviewPortalHeaders['x-tid'] = $TenantId
+        }
+        $script:purviewPortalHeaders['client-version'] = $resolvedClientVersion
+
+        $validationResults = [System.Collections.Generic.List[object]]::new()
+        $resolvedTenantId = $TenantId
+        $resolvedUsername = $null
+
+        if (-not $SkipValidation) {
+            $cachedRolesResponse = Invoke-PurviewPortalRequest -Path '/api/v2/auth/GetCachedRoles?refreshCache=false' -RawResponse -SkipConnectionRefresh
+            $validationResults.Add([pscustomobject]@{
+                    Name       = 'GetCachedRoles'
+                    Path       = '/api/v2/auth/GetCachedRoles?refreshCache=false'
+                    StatusCode = [int]$cachedRolesResponse.StatusCode
+                }) | Out-Null
+
+            $spaAuthCodeResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getSpaAuthCode' -RawResponse -SkipConnectionRefresh
+            $validationResults.Add([pscustomobject]@{
+                    Name       = 'GetSpaAuthCode'
+                    Path       = '/api/Auth/getSpaAuthCode'
+                    StatusCode = [int]$spaAuthCodeResponse.StatusCode
+                }) | Out-Null
+
+            try {
+                $tokenResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F' -SkipConnectionRefresh
+                if ($tokenResponse -and $tokenResponse.Token) {
+                    $tokenMetadata = Get-PurviewJwtTokenDetail -AccessToken $tokenResponse.Token
+                    if (-not $resolvedTenantId) {
+                        $resolvedTenantId = $tokenMetadata.TenantId
+                    }
+                    if (-not $resolvedUsername) {
+                        $resolvedUsername = $tokenMetadata.Username
+                    }
+                }
+
+                $validationResults.Add([pscustomobject]@{
+                        Name       = 'GetToken'
+                        Path       = '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F'
+                        StatusCode = 200
+                    }) | Out-Null
+            }
+            catch {
+                $validationResults.Add([pscustomobject]@{
+                        Name       = 'GetToken'
+                        Path       = '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F'
+                        StatusCode = $null
+                        Error      = $_.Exception.Message
+                    }) | Out-Null
+            }
+        }
+
+        $connection = [pscustomobject]@{
+            PortalHost                 = 'purview.microsoft.com'
+            TenantId                   = $resolvedTenantId
+            Username                   = $resolvedUsername
+            ClientVersion              = $resolvedClientVersion
+            ClientPackageVersion       = $resolvedClientPackageVersion
+            Source                     = $AuthSource
+            AuthFlow                   = if (-not [string]::IsNullOrWhiteSpace($AuthFlow)) { $AuthFlow } else { $AuthSource }
+            ConnectedAt                = Get-Date
+            RefreshedAt                = Get-Date
+            Validated                  = (-not $SkipValidation)
+            SupportsProxyTenantInjection = (-not [string]::IsNullOrWhiteSpace($resolvedTenantId))
+            BrowserPath                = $BrowserPath
+            BrowserProfilePath         = $BrowserProfilePath
+            Validation                 = [object[]]$validationResults.ToArray()
+        }
+        $connection.PSObject.TypeNames.Insert(0, 'PurviewPortal.Connection')
+
+        if ($resolvedTenantId) {
+            $script:purviewPortalHeaders['tenantid'] = $resolvedTenantId
+            $script:purviewPortalHeaders['x-tid'] = $resolvedTenantId
+        }
+        $script:purviewPortalHeaders['client-version'] = $resolvedClientVersion
+        $script:purviewPortalConnection = $connection
+        $script:purviewAccessTokenCache = @{}
+        return $connection
+    }
+    catch {
+        $script:purviewPortalSession = $previousSession
+        $script:purviewPortalHeaders = $previousHeaders
+        $script:purviewPortalConnection = $previousConnection
+        throw
+    }
+}
