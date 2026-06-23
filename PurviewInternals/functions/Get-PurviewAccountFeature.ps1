@@ -1,0 +1,46 @@
+function Get-PurviewAccountFeature {
+    [CmdletBinding()]
+    [OutputType([object[]])]
+    param(
+        [string[]]$Name,
+
+        [switch]$EnabledOnly,
+
+        [switch]$DisabledOnly,
+
+        [string]$TenantId
+    )
+
+    if ($EnabledOnly -and $DisabledOnly) {
+        throw 'Specify either -EnabledOnly or -DisabledOnly, not both.'
+    }
+
+    $route = Get-PurviewRegisteredRoute -Name 'GetPurviewAccountFeature'
+    $featureNames = if ($PSBoundParameters.ContainsKey('Name') -and $Name.Count -gt 0) {
+        @($Name)
+    }
+    else {
+        @($route.body.features)
+    }
+
+    $response = Invoke-PurviewServiceRequest -Method Post -Path ([string]$route.path) -TenantId $TenantId -Body @{
+        features = $featureNames
+    } -ContentType ([string]$route.contentType)
+
+    $features = foreach ($featureName in $featureNames) {
+        [pscustomobject]@{
+            Name    = $featureName
+            Enabled = [bool]$response.features.$featureName
+        }
+    }
+
+    if ($EnabledOnly) {
+        return @($features | Where-Object Enabled)
+    }
+
+    if ($DisabledOnly) {
+        return @($features | Where-Object { -not $_.Enabled })
+    }
+
+    return @($features)
+}

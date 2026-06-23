@@ -1,0 +1,30 @@
+function Remove-PurviewEndpointDlpApplicationGroup {
+    [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
+    [OutputType([object])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Name,
+
+        [string]$TenantId
+    )
+
+    $headers = Get-PurviewEndpointDlpPageHeader -TenantId $TenantId
+    $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
+    $existingGroups = @($state.ApplicationGroups)
+    $matchingGroups = @($existingGroups | Where-Object { $_.Name -like $Name })
+
+    if ($matchingGroups.Count -eq 0) {
+        throw "No endpoint DLP application groups matched '$Name'."
+    }
+
+    if ($matchingGroups.Count -gt 1) {
+        throw "Multiple endpoint DLP application groups matched '$Name'. Use a more specific name."
+    }
+
+    $updatedGroups = @($existingGroups | Where-Object { $_.Name -ne $matchingGroups[0].Name })
+    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -ApplicationGroups @($updatedGroups)
+
+    if ($PSCmdlet.ShouldProcess([string]$matchingGroups[0].Name, 'Remove Purview endpoint DLP application group')) {
+        $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
+    }
+}

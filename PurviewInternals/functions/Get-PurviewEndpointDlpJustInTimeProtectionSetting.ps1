@@ -1,0 +1,162 @@
+function Get-PurviewEndpointDlpJustInTimeProtectionSetting {
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [string]$TenantId
+    )
+
+    $headers = Get-PurviewJustInTimeProtectionPageHeader -TenantId $TenantId
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewEndpointDlpJustInTimeProtection' -Headers $headers -TenantId $TenantId
+
+    if ($response.ErrorData.ErrorMessage) {
+        throw "Just-in-time protection settings are unavailable. $($response.ErrorData.ErrorMessage)"
+    }
+
+    $record = @($response.ResultData)[0]
+    if ($null -eq $record) {
+        return [pscustomobject][ordered]@{
+            Name                      = $null
+            Identity                  = $null
+            Status                    = 'NotConfigured'
+            Mode                      = $null
+            Enabled                   = $false
+            FallbackAction            = $null
+            CustomNotificationEnabled = $null
+            EndpointScope             = @()
+            EndpointScopeDisplayName  = @()
+            Workload                  = $null
+            PolicyCategory            = $null
+            Description               = 'Endpoint DLP just-in-time protection is not configured.'
+            RawEndpointConfig         = $null
+            Raw                       = $null
+            RawResponse               = $response
+        }
+    }
+
+    $endpointConfig = ConvertFrom-PurviewJsonValue -Value $record.EndpointConfig
+    $endpointDeviceConfig = $null
+    if ($record.PSObject.Properties.Name -contains 'WorkloadJitConfigs' -and $null -ne $record.WorkloadJitConfigs) {
+        $workloadJitConfigs = $record.WorkloadJitConfigs
+        if ($workloadJitConfigs.PSObject.Properties.Name -contains 'JitWorkloadConfigs' -and $null -ne $workloadJitConfigs.JitWorkloadConfigs) {
+            $jitWorkloadConfigs = $workloadJitConfigs.JitWorkloadConfigs
+            if ($jitWorkloadConfigs.PSObject.Properties.Name -contains 'EndpointDevices') {
+                $endpointDeviceConfig = $jitWorkloadConfigs.EndpointDevices
+            }
+        }
+    }
+
+    if ($null -eq $endpointDeviceConfig) {
+        $endpointDeviceConfig = $endpointConfig
+    }
+
+    $scope = @()
+    $scopeDisplayName = @()
+    foreach ($location in @($record.EndpointDlpLocation)) {
+        if ($null -eq $location) {
+            continue
+        }
+
+        if ($location -is [string]) {
+            if (-not [string]::IsNullOrWhiteSpace($location)) {
+                $scope += [string]$location
+                $scopeDisplayName += [string]$location
+            }
+
+            continue
+        }
+
+        $locationName = if ($location.PSObject.Properties.Name -contains 'Name') {
+            [string]$location.Name
+        }
+        else {
+            $null
+        }
+
+        $locationDisplayName = if ($location.PSObject.Properties.Name -contains 'DisplayName' -and -not [string]::IsNullOrWhiteSpace([string]$location.DisplayName)) {
+            [string]$location.DisplayName
+        }
+        else {
+            $locationName
+        }
+
+        if (-not [string]::IsNullOrWhiteSpace($locationName)) {
+            $scope += $locationName
+        }
+
+        if (-not [string]::IsNullOrWhiteSpace($locationDisplayName)) {
+            $scopeDisplayName += $locationDisplayName
+        }
+    }
+
+    $identity = if ($record.PSObject.Properties.Name -contains 'Identity') {
+        [string]$record.Identity
+    }
+    else {
+        $null
+    }
+
+    $name = if ($record.PSObject.Properties.Name -contains 'Name') {
+        [string]$record.Name
+    }
+    else {
+        $null
+    }
+
+    $mode = if ($record.PSObject.Properties.Name -contains 'Mode') {
+        [string]$record.Mode
+    }
+    else {
+        $null
+    }
+
+    $hasIdentity = -not [string]::IsNullOrWhiteSpace($identity) -or -not [string]::IsNullOrWhiteSpace($name)
+    $status = if ($mode -eq 'PendingDeletion') {
+        'PendingDeletion'
+    }
+    elseif ([bool]$record.Enabled -and $hasIdentity -and $scope.Count -gt 0) {
+        'Enabled'
+    }
+    elseif ($hasIdentity) {
+        'Disabled'
+    }
+    else {
+        'NotConfigured'
+    }
+
+    $fallbackAction = if ($null -ne $endpointDeviceConfig -and $endpointDeviceConfig.PSObject.Properties.Name -contains 'JitFallbackAction') {
+        [string]$endpointDeviceConfig.JitFallbackAction
+    }
+    else {
+        $null
+    }
+
+    $customNotificationEnabled = if ($null -ne $endpointDeviceConfig -and $endpointDeviceConfig.PSObject.Properties.Name -contains 'IsJitCustomNotificationEnabled') {
+        [bool]$endpointDeviceConfig.IsJitCustomNotificationEnabled
+    }
+    else {
+        $null
+    }
+
+    return [pscustomobject][ordered]@{
+        Name                      = if (-not [string]::IsNullOrWhiteSpace($name)) { $name } elseif (-not [string]::IsNullOrWhiteSpace($identity)) { $identity } else { $null }
+        Identity                  = if (-not [string]::IsNullOrWhiteSpace($identity)) { $identity } else { $name }
+        Status                    = $status
+        Mode                      = $mode
+        Enabled                   = $status -eq 'Enabled'
+        FallbackAction            = $fallbackAction
+        CustomNotificationEnabled = $customNotificationEnabled
+        EndpointScope             = @($scope)
+        EndpointScopeDisplayName  = @($scopeDisplayName)
+        Workload                  = if ($record.PSObject.Properties.Name -contains 'Workload') { [string]$record.Workload } else { $null }
+        PolicyCategory            = if ($record.PSObject.Properties.Name -contains 'PolicyCategory') { [string]$record.PolicyCategory } else { $null }
+        Description               = switch ($status) {
+            'Enabled' { 'Endpoint DLP just-in-time protection is enabled.' }
+            'PendingDeletion' { 'Endpoint DLP just-in-time protection is disabled and pending backend deletion.' }
+            'Disabled' { 'Endpoint DLP just-in-time protection is disabled.' }
+            default { 'Endpoint DLP just-in-time protection is not configured.' }
+        }
+        RawEndpointConfig         = $endpointDeviceConfig
+        Raw                       = $record
+        RawResponse               = $response
+    }
+}

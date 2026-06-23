@@ -1,0 +1,33 @@
+function Get-PurviewOcrSetting {
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [string]$TenantId
+    )
+
+    $headers = Get-PurviewOcrPageHeader -TenantId $TenantId
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewOcrConfiguration' -Headers $headers -TenantId $TenantId
+
+    if ($response.ErrorData.ErrorMessage) {
+        throw "OCR settings are unavailable. $($response.ErrorData.ErrorMessage)"
+    }
+
+    $setting = @($response.ResultData)[0]
+    if ($null -eq $setting) {
+        return $null
+    }
+
+    return [pscustomobject][ordered]@{
+        Mode                   = [string]$setting.Mode
+        OcrMode                = [string]$setting.OcrMode
+        IsEnabled              = [bool]$setting.Enabled
+        IsUsageBlocked         = [bool]$setting.IsOcrUsageBlocked
+        UsageBlockageReason    = [string]$setting.OcrUsageBlockageReason
+        EstimationState        = [string]$setting.OcrEstimationState
+        DistributionStatus     = [string]$setting.DistributionStatus
+        DistributionSyncStatus = [string]$setting.DistributionSyncStatus
+        PolicyCategory         = [string]$setting.PolicyCategory
+        Workload               = [string]$setting.Workload
+        Raw                    = $setting
+    }
+}

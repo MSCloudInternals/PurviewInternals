@@ -1,0 +1,4484 @@
+{
+  "portalHost": "purview.microsoft.com",
+  "entraClientId": "80ccca67-54bd-44ab-8625-4b79c4dc7775",
+  "defaults": {
+    "clientType": "purview",
+    "clientPage": "/",
+    "clientVersion": "1.0.2774.1",
+    "tabVisibility": "visible"
+  },
+  "trackedPrefixes": [
+    "/api/",
+    "/apiproxy/",
+    "https://api.purview-service.microsoft.com/"
+  ],
+  "headerProfiles": [
+    {
+      "name": "portal-default",
+      "headers": {
+        "Accept": "application/json, text/plain, */*",
+        "Referer": "https://purview.microsoft.com/",
+        "x-clientpage": "{ClientPage}",
+        "client-version": "{ClientVersion}",
+        "x-tabvisible": "{TabVisibility}",
+        "client-request-id": "{ClientRequestId}"
+      }
+    },
+    {
+      "name": "proxy-default",
+      "headers": {
+        "Accept": "application/json, text/plain, */*",
+        "Referer": "https://purview.microsoft.com/",
+        "tenantid": "{TenantId}",
+        "x-tid": "{TenantId}",
+        "client-type": "purview",
+        "x-clientpage": "{ClientPage}",
+        "client-version": "{ClientVersion}",
+        "x-tabvisible": "{TabVisibility}",
+        "client-request-id": "{ClientRequestId}",
+        "x-clientpkgversion": ""
+      }
+    }
+  ],
+  "discoveryProfiles": [
+    {
+      "name": "PortalBootstrap",
+      "surface": "Portal",
+      "entryUri": "https://purview.microsoft.com/",
+      "evidence": "playwright-live",
+      "expectedCookies": [
+        "sccauth"
+      ],
+      "expectedRoutes": [
+        "/api/Auth/getToken",
+        "/api/Auth/getSpaAuthCode",
+        "/api/v2/auth/GetCachedRoles"
+      ]
+    },
+    {
+      "name": "AuditSearch",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/audit/auditsearch",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/api/adminauditlogconfig/",
+        "/apiproxy/adtsch/AuditEnabled",
+        "/apiproxy/adtsch/AuditLogSearch?pageSize=150"
+      ]
+    },
+    {
+      "name": "HomeInsights",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/home",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/apiproxy/purviewplatform/api/v1/insight/GetOverallProtectionStatus",
+        "/apiproxy/purviewplatform/api/v1/insight/GetTypeAggregates?type=ScanStatus",
+        "/apiproxy/purviewplatform/api/v1/insight/GetTypeAggregatesByWorkload?type=SensitiveInformationType",
+        "/apiproxy/di/find/DlpAlertAgentPolicyInsights"
+      ]
+    },
+    {
+      "name": "DsiOverview",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/dsi/overviewpage",
+      "evidence": "playwright-live-empty",
+      "expectedRoutes": [
+        "/apiproxy/dsi/api/v1/investigations"
+      ]
+    },
+    {
+      "name": "UsageCenterPremium",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/payAsYouGo/cbill/LicenseUsage",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/apiproxy/cbill/LicenseUsage/E5TenantUsage",
+        "/apiproxy/cbill/LicenseUsage/E5TenantSolutionBreakdown",
+        "/apiproxy/cbill/LicenseUsage/E5TenantLicenseBreakdown"
+      ]
+    },
+    {
+      "name": "ComplianceManagerSettings",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/compliancemanager",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/apiproxy/cpm/v1.0/ApplicationUserContext",
+        "/apiproxy/cpm/v1.0/Tenant/CompliancePostureSummary",
+        "/apiproxy/cpm/v1.0/Tenant/AutomationData"
+      ]
+    },
+    {
+      "name": "CommunicationComplianceSettings",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/cc",
+      "evidence": "portal-live-capture",
+      "expectedRoutes": [
+        "/apiproxy/gws/CommsComplianceService/api/v1/Supervision/ServiceSettings",
+        "/apiproxy/gws/CommsComplianceService/api/v1/Supervision/Policy?$top=25",
+        "/apiproxy/gws/CommsComplianceService/api/v1/Supervision/Setting('Privacy')",
+        "/apiproxy/gws/CommsComplianceService/api/v1/Supervision/Setting('CrossPolicyRemediation')",
+        "/apiproxy/gws/CommsComplianceService/api/v1/Supervision/Setting('PolicyMatchPreservation')",
+        "/apiproxy/gws/CommsComplianceService/api/v1/Supervision/CommunicationTemplate?$top=50",
+        "/apiproxy/gws/CommsComplianceService/api/v1/Supervision/CBAC/"
+      ]
+    },
+    {
+      "name": "ComplianceAlerts",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/compliancealerts/compliancealerts",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/apiproxy/di/find/ProtectionAlert?tenantid={TenantId}"
+      ]
+    },
+    {
+      "name": "DlpSettings",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/apiproxy/di/find/DlpCompliancePolicy",
+        "/apiproxy/di/find/DlpSensitiveInformationType",
+        "/apiproxy/di/find/DlpComplianceRule"
+      ]
+    },
+    {
+      "name": "EndpointDlpSettings",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings",
+      "evidence": "playwright-live-mutation",
+      "expectedRoutes": [
+        "/apiproxy/di/find/PolicyConfig",
+        "/apiproxy/admin/beta/{TenantId}/InvokeCommand/",
+        "/apiproxy/ocps/user/v1.0/web/policies"
+      ]
+    },
+    {
+      "name": "DeviceDiagnosticsSettings",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=DeviceDiagnosticsSettings",
+      "evidence": "playwright-live-mutation",
+      "expectedRoutes": [
+        "/apiproxy/edlp/dlpInternalApi/api/cloud/dlp/logCollectionsSetting",
+        "/apiproxy/admin/beta/{TenantId}/InvokeCommand/"
+      ]
+    },
+    {
+      "name": "UserbasedAggregation",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=UserbasedAggregation",
+      "evidence": "playwright-live-mutation",
+      "expectedRoutes": [
+        "/apiproxy/di/find/PolicyConfig",
+        "/apiproxy/admin/beta/{TenantId}/InvokeCommand/"
+      ]
+    },
+    {
+      "name": "FileQuarantine",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=FileQuarantine",
+      "evidence": "playwright-live-mutation",
+      "expectedRoutes": [
+        "/apiproxy/di/find/PolicyConfig",
+        "/apiproxy/msgraph/v1.0/sites?search=&$top=50",
+        "/apiproxy/admin/beta/{TenantId}/InvokeCommand/"
+      ]
+    },
+    {
+      "name": "PowerAutomate",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=PowerAutomate",
+      "evidence": "playwright-live-empty",
+      "expectedRoutes": [
+        "/apiproxy/msflow/environments/~default/flows?$filter=properties/definitionSummary/triggers/any(t: t/api/name eq 'shared_microsoft365compliance' and t/operationId eq 'OnDlpRuleMatch')&$top=50"
+      ]
+    },
+    {
+      "name": "EmailTemplates",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=EmailTemplates",
+      "evidence": "playwright-live-empty",
+      "expectedRoutes": [
+        "/apiproxy/di/find/CustomDlpEmailTemplate?tenantId={TenantId}"
+      ]
+    },
+    {
+      "name": "AnalyticsSettings",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=AnalyticsSettings",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/apiproxy/di/search/LabelAnalyticsActivityData?tenantid={TenantId}&startTime={ActivityExplorerStartTime}&endTime={ActivityExplorerEndTime}&StoreType=DataInsightsKusto"
+      ]
+    },
+    {
+      "name": "JustInTimeProtectionSettings",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=JustInTimeProtectionSettings",
+      "evidence": "playwright-live-mutation",
+      "expectedRoutes": [
+        "/apiproxy/di/find/JitConfiguration?tenantId={TenantId}",
+        "/apiproxy/admin/beta/{TenantId}/InvokeCommand/"
+      ]
+    },
+    {
+      "name": "InformationBarriersOverview",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/informationbarrier/overview",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/apiproxy/di/find/MipAnalyticsTenantSettings?tenantid={TenantId}"
+      ]
+    },
+    {
+      "name": "InformationBarriersSegments",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/informationbarrier/segments",
+      "evidence": "playwright-live-mutation",
+      "expectedRoutes": [
+        "/apiproxy/di/find/OrganizationSegment?tenantId={TenantId}",
+        "/apiproxy/admin/beta/{TenantId}/InvokeCommand/"
+      ]
+    },
+    {
+      "name": "InformationBarriersPolicies",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/informationbarrier/policies",
+      "evidence": "playwright-live-mutation",
+      "expectedRoutes": [
+        "/apiproxy/di/find/InformationBarrierPolicy?tenantId={TenantId}",
+        "/apiproxy/admin/beta/{TenantId}/InvokeCommand/"
+      ]
+    },
+    {
+      "name": "InformationBarriersPolicyApplications",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/informationbarrier/applications",
+      "evidence": "playwright-live-mutation",
+      "expectedRoutes": [
+        "/apiproxy/di/find/InformationBarrierPoliciesApplicationStatus?tenantId={TenantId}&filter=all+eq+true",
+        "/apiproxy/admin/beta/{TenantId}/InvokeCommand/"
+      ]
+    },
+    {
+      "name": "InsiderRiskSettings",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/insiderriskmgmt",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/apiproxy/di/find/InsiderRiskPolicy?tenantid={TenantId}",
+        "/apiproxy/WdatpPublicApi/irm/tenant/status",
+        "/apiproxy/insiderrisk/insiderrisk/api/v1.0/{TenantId}/IsMcasEnabled",
+        "/apiproxy/insiderrisk/insiderrisk/api/v1.0/{TenantId}/ExtensibleIndicators/limits",
+        "/apiproxy/insiderrisk/insiderrisk/api/v1.0/{TenantId}/ExtensibleIndicators?$filter=(inputConfig/Type eq ''UserDefinedDetection'')&$top=200&includeDeleted=false&pageSize=200&type=UserDefinedDetection"
+      ]
+    },
+    {
+      "name": "EDiscoverySettings",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/ediscovery",
+      "evidence": "playwright-authenticated-fetch",
+      "expectedRoutes": [
+        "/apiproxy/aedmcc/ediscovery/v1/getEDiscoveryRolesMapping",
+        "/apiproxy/aedmcc/ediscovery/v1/purviewcases"
+      ]
+    },
+    {
+      "name": "PurviewEntraRoles",
+      "surface": "Portal",
+      "entryUri": "https://purview.microsoft.com/settings/purviewaadpermissions",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/api/m365/platform/permissions/GetAll"
+      ]
+    },
+    {
+      "name": "AdaptiveScopes",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/adaptivescope",
+      "evidence": "playwright-live-empty",
+      "expectedRoutes": [
+        "/apiproxy/di/find/AdaptiveScope",
+        "/apiproxy/gws/ComplianceAuthServer/v1.0/IsAllowedPermissionWithScopes"
+      ]
+    },
+    {
+      "name": "DataConnectors",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/dataconnector_allconnectors",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/apiproxy/Ingestion/NativeConnectorSetup/NativeConnectorsInfo",
+        "/apiproxy/dgs/Item/GetTenantLicense"
+      ]
+    },
+    {
+      "name": "MyDataConnectors",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/dataconnector_myconnectors",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/apiproxy/Ingestion/ConnectorProvisioningInfo",
+        "/apiproxy/Ingestion/NativeConnectorJob/hasValidLicense",
+        "/apiproxy/Ingestion/NativeConnectorJob"
+      ]
+    },
+    {
+      "name": "Devices",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/devices",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/apiproxy/mtp/ndr/dlpmachines/filters",
+        "/apiproxy/mtp/ndr/dlpmachines"
+      ]
+    },
+    {
+      "name": "DeviceHealth",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/reportdeviceshealth",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/apiproxy/mtp/ndr/dlpmachines/count"
+      ]
+    },
+    {
+      "name": "DevicePackages",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/deviceonboarding",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/apiproxy/WdatpPublicApi/dlp/onboard/sasuri"
+      ]
+    },
+    {
+      "name": "OcrSettings",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/opticalcharacterrecognition",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/apiproxy/di/find/OcrConfiguration"
+      ]
+    },
+    {
+      "name": "PurviewPermissions",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/purviewpermissions",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/apiproxy/gws/ComplianceAuthServer/v1.0/GetRBACRoleGroupDefinitions",
+        "/apiproxy/gws/ComplianceAuthServer/v1.0/IsAllowedPermissionWithScopes",
+        "/apiproxy/gws/ComplianceAuthServer/v1.0/GetRBACRoleGroupDefinition",
+        "/apiproxy/gws/ComplianceAuthServer/v1.0/GetRBACRoleDefinitions",
+        "/apiproxy/gws/ComplianceAuthServer/v1.0/GetPermissionsByRoleIdentifier"
+      ]
+    },
+    {
+      "name": "AdministrativeUnits",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/administrativeUnit",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/apiproxy/msgraph/v1.0/directory/administrativeUnits",
+        "/apiproxy/gws/ComplianceAuthServer/v1.0/IsAllowedPermissionWithScopes"
+      ]
+    },
+    {
+      "name": "InformationProtectionSettings",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/informationprotection",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/apiproxy/di/find/Label",
+        "/apiproxy/di/find/LabelPolicy",
+        "/apiproxy/di/find/AutoSensitivityLabelPolicy",
+        "/apiproxy/di/find/PolicyConfig"
+      ]
+    },
+    {
+      "name": "RetentionLabels",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/datalifecyclemanagement/labels",
+      "evidence": "playwright-live-empty",
+      "expectedRoutes": [
+        "/apiproxy/di/find/ComplianceTag"
+      ]
+    },
+    {
+      "name": "RetentionPolicies",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/datalifecyclemanagement/retention",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/apiproxy/di/find/RetentionCompliancePolicy"
+      ]
+    },
+    {
+      "name": "RetentionLabelPolicies",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/datalifecyclemanagement/labelpolicies",
+      "evidence": "playwright-live-nocontent",
+      "expectedRoutes": [
+        "/apiproxy/di/find/AppRetentionCompliancePolicy"
+      ]
+    },
+    {
+      "name": "RecordsManagementSettings",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/recordsmanagement",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/apiproxy/spo/default/_api/SP.CompliancePolicy.SPPolicyStoreProxy.GetAdvancedRecordVersioningDisabled/",
+        "/apiproxy/spo/default/_api/SP.CompliancePolicy.SPPolicyStoreProxy.GetAllowFilesWithKeepLabelToBeDeletedSPO/",
+        "/apiproxy/spo/default/_api/SP.CompliancePolicy.SPPolicyStoreProxy.GetAllowFilesWithKeepLabelToBeDeletedODB/",
+        "/apiproxy/spo/default/_api/SP.CompliancePolicy.SPPolicyStoreProxy.GetMetadataEditBlockingEnabled/"
+      ]
+    },
+    {
+      "name": "TrainableClassifiers",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/datalifecyclemanagement/dataclassification/trainableclassifiers",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/apiproxy/gws/ipmlservice/CategoryTrainingModel/ModelMetadata",
+        "/apiproxy/gws/ipmlservice/CategoryTrainingModel/getAll"
+      ]
+    },
+    {
+      "name": "ExchangeLegacyAdmin",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/datalifecyclemanagement/exchange/retentionpolicies",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "/apiproxy/admin/beta/{TenantId}/InvokeCommand/"
+      ]
+    },
+    {
+      "name": "AccountSettings",
+      "surface": "Service",
+      "entryUri": "https://purview.microsoft.com/settings/account",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "https://api.purview-service.microsoft.com/account?api-version=2019-11-01-preview",
+        "https://api.purview-service.microsoft.com/account/features?api-version=2019-11-01-preview",
+        "https://api.purview-service.microsoft.com/provisioning/checkTenant?api-version=2022-06-01-preview",
+        "https://api.purview-service.microsoft.com/api/gateway/actions/collections/me"
+      ]
+    },
+    {
+      "name": "DataCatalog",
+      "surface": "Service",
+      "entryUri": "https://purview.microsoft.com/datacatalog/governance/main/catalog/home",
+      "evidence": "playwright-live",
+      "expectedRoutes": [
+        "https://api.purview-service.microsoft.com/catalog/api/atlas/v2/types/typedefs?includeTermTemplate=true&api-version=2022-11-03"
+      ]
+    },
+    {
+      "name": "DataShares",
+      "surface": "Service",
+      "entryUri": "https://purview.microsoft.com/datacatalog/governance/main/catalog/home",
+      "evidence": "playwright-live-empty",
+      "expectedRoutes": [
+        "https://api.purview-service.microsoft.com/share/receivedShares/detached?$orderBy=properties/createdAt%20desc&api-version=2023-02-15-preview"
+      ]
+    },
+    {
+      "name": "AISettings",
+      "surface": "Proxy",
+      "entryUri": "https://purview.microsoft.com/",
+      "evidence": "m365-reference",
+      "expectedRoutes": [
+        "/apiproxy/cpm/v1.0/Tenant/AIBaselineSummary",
+        "/apiproxy/di/find/PurviewForAISetting"
+      ]
+    }
+  ],
+  "playwrightPlans": [
+    {
+      "id": "portal-bootstrap",
+      "displayName": "Portal bootstrap capture",
+      "entryUri": "https://purview.microsoft.com/",
+      "groups": [
+        {
+          "name": "PortalAuth",
+          "requests": [
+            {
+              "name": "GetSpaAuthCode",
+              "pathTemplate": "/api/Auth/getSpaAuthCode",
+              "method": "GET",
+              "headerProfile": "portal-default",
+              "timeoutMs": 15000
+            },
+            {
+              "name": "GetCachedRoles",
+              "pathTemplate": "/api/v2/auth/GetCachedRoles?refreshCache=false",
+              "method": "GET",
+              "headerProfile": "portal-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetGraphToken",
+              "pathTemplate": "/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F",
+              "method": "GET",
+              "headerProfile": "portal-default",
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "audit-search",
+      "displayName": "Audit search capture",
+      "entryUri": "https://purview.microsoft.com/audit/auditsearch",
+      "groups": [
+        {
+          "name": "AuditSearch",
+          "requests": [
+            {
+              "name": "GetAdminAuditLogConfig",
+              "pathTemplate": "/api/adminauditlogconfig/",
+              "method": "GET",
+              "headers": {
+                "Accept": "application/json, text/plain, */*",
+                "Referer": "https://purview.microsoft.com/audit/auditsearch?tid={TenantId}",
+                "x-clientpage": "auditsearch@auditlogsearch",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-tabvisible": "visible",
+                "request-context": "appId=cid-v1:24b64180-172a-4f78-a057-708a336e0df1",
+                "x-tid": "{TenantId}"
+              },
+              "timeoutMs": 15000
+            },
+            {
+              "name": "GetAuditEnabled",
+              "pathTemplate": "/apiproxy/adtsch/AuditEnabled",
+              "method": "GET",
+              "headers": {
+                "Accept": "application/json, text/plain, */*",
+                "Referer": "https://purview.microsoft.com/audit/auditsearch?tid={TenantId}",
+                "x-clientpage": "auditsearch@auditlogsearch",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-tabvisible": "visible",
+                "request-context": "appId=cid-v1:24b64180-172a-4f78-a057-708a336e0df1",
+                "x-tid": "{TenantId}"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetAuditLogSearch",
+              "pathTemplate": "/apiproxy/adtsch/AuditLogSearch?pageSize=150",
+              "method": "GET",
+              "headers": {
+                "Accept": "application/json, text/plain, */*",
+                "Referer": "https://purview.microsoft.com/audit/auditsearch?tid={TenantId}",
+                "x-clientpage": "auditsearch@auditlogsearch",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-tabvisible": "visible",
+                "request-context": "appId=cid-v1:24b64180-172a-4f78-a057-708a336e0df1",
+                "x-tid": "{TenantId}",
+                "x-accepted-statuscode": "3..|4..|50.",
+                "x-ms-continuationtoken": ""
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "home-insights",
+      "displayName": "Home insights capture",
+      "entryUri": "https://purview.microsoft.com/home",
+      "groups": [
+        {
+          "name": "HomeInsights",
+          "requests": [
+            {
+              "name": "GetOverallProtectionStatus",
+              "pathTemplate": "/apiproxy/purviewplatform/api/v1/insight/GetOverallProtectionStatus",
+              "method": "GET",
+              "headers": {
+                "Accept": "application/json, text/plain, */*",
+                "Referer": "https://purview.microsoft.com/home?tid={TenantId}",
+                "x-clientpage": "home@purview-platformexperience",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-tabvisible": "visible",
+                "request-context": "appId=cid-v1:24b64180-172a-4f78-a057-708a336e0df1",
+                "x-tid": "{TenantId}",
+                "x-accepted-statuscode": "3..|4..|50."
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetHomeScanStatusAggregate",
+              "pathTemplate": "/apiproxy/purviewplatform/api/v1/insight/GetTypeAggregates?type=ScanStatus",
+              "method": "GET",
+              "headers": {
+                "Accept": "application/json;odata.metadata=none",
+                "Referer": "https://purview.microsoft.com/home?tid={TenantId}",
+                "x-clientpage": "home@purview-platformexperience",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-tabvisible": "visible",
+                "request-context": "appId=cid-v1:24b64180-172a-4f78-a057-708a336e0df1",
+                "x-tid": "{TenantId}"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetHomeSensitiveInformationTypeWorkloadAggregate",
+              "pathTemplate": "/apiproxy/purviewplatform/api/v1/insight/GetTypeAggregatesByWorkload?type=SensitiveInformationType",
+              "method": "GET",
+              "headers": {
+                "Accept": "application/json;odata.metadata=none",
+                "Referer": "https://purview.microsoft.com/home?tid={TenantId}",
+                "x-clientpage": "home@purview-platformexperience",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-tabvisible": "visible",
+                "request-context": "appId=cid-v1:24b64180-172a-4f78-a057-708a336e0df1",
+                "x-tid": "{TenantId}"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetDlpAlertAgentPolicyInsight",
+              "pathTemplate": "/apiproxy/di/find/DlpAlertAgentPolicyInsights?tenantId={TenantId}",
+              "method": "GET",
+              "headers": {
+                "Accept": "application/json, text/plain, */*",
+                "Referer": "https://purview.microsoft.com/home?tid={TenantId}",
+                "x-clientpage": "home@purview-platformexperience",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-tabvisible": "visible",
+                "request-context": "appId=cid-v1:24b64180-172a-4f78-a057-708a336e0df1",
+                "x-tid": "{TenantId}"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dsi-overview",
+      "displayName": "Data Security Investigations overview capture",
+      "entryUri": "https://purview.microsoft.com/dsi/overviewpage",
+      "groups": [
+        {
+          "name": "DsiOverview",
+          "requests": [
+            {
+              "name": "GetInvestigation",
+              "pathTemplate": "/apiproxy/dsi/api/v1/investigations",
+              "method": "GET",
+              "headers": {
+                "Accept": "application/json, text/plain, */*",
+                "Referer": "https://purview.microsoft.com/dsi/overviewpage?tid={TenantId}",
+                "x-clientpage": "dsiOverview@dsi",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-tabvisible": "visible",
+                "request-context": "appId=cid-v1:24b64180-172a-4f78-a057-708a336e0df1",
+                "x-tid": "{TenantId}"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usage-center-premium",
+      "displayName": "Usage center premium capture",
+      "entryUri": "https://purview.microsoft.com/payAsYouGo/cbill/LicenseUsage",
+      "groups": [
+        {
+          "name": "UsageCenterPremium",
+          "requests": [
+            {
+              "name": "GetPremiumUsageSummary",
+              "pathTemplate": "/apiproxy/cbill/LicenseUsage/E5TenantUsage?date={EncodedReportDate}",
+              "method": "GET",
+              "headers": {
+                "Accept": "application/json, text/plain, */*",
+                "Referer": "https://purview.microsoft.com/payAsYouGo/cbill/LicenseUsage?tid={TenantId}",
+                "x-clientpage": "licenseUsage@cbill",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-tabvisible": "visible",
+                "request-context": "appId=cid-v1:24b64180-172a-4f78-a057-708a336e0df1",
+                "x-tid": "{TenantId}"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPremiumUsageSolutionBreakdown",
+              "pathTemplate": "/apiproxy/cbill/LicenseUsage/E5TenantSolutionBreakdown?date={EncodedReportDate}",
+              "method": "GET",
+              "headers": {
+                "Accept": "application/json, text/plain, */*",
+                "Referer": "https://purview.microsoft.com/payAsYouGo/cbill/LicenseUsage?tid={TenantId}",
+                "x-clientpage": "licenseUsage@cbill",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-tabvisible": "visible",
+                "request-context": "appId=cid-v1:24b64180-172a-4f78-a057-708a336e0df1",
+                "x-tid": "{TenantId}"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPremiumUsageLicenseBreakdown",
+              "pathTemplate": "/apiproxy/cbill/LicenseUsage/E5TenantLicenseBreakdown?date={EncodedReportDate}",
+              "method": "GET",
+              "headers": {
+                "Accept": "application/json, text/plain, */*",
+                "Referer": "https://purview.microsoft.com/payAsYouGo/cbill/LicenseUsage?tid={TenantId}",
+                "x-clientpage": "licenseUsage@cbill",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-tabvisible": "visible",
+                "request-context": "appId=cid-v1:24b64180-172a-4f78-a057-708a336e0df1",
+                "x-tid": "{TenantId}"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "di-candidates",
+      "displayName": "Data infrastructure candidate capture",
+      "entryUri": "https://purview.microsoft.com/",
+      "groups": [
+        {
+          "name": "DataInfrastructure",
+          "requests": [
+            {
+              "name": "GetPurviewForAISetting",
+              "pathTemplate": "/apiproxy/di/find/PurviewForAISetting?tenantid={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewForAIOversharingRecommendation",
+              "pathTemplate": "/apiproxy/di/find/PurviewForAI?tenantid={EncodedTenantId}&filter={EncodedPurviewForAIOversharingFilter}&startTime={EncodedRecommendationStartTime}&endTime={EncodedRecommendationEndTime}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewForAIComplianceRecommendation",
+              "pathTemplate": "/apiproxy/di/find/PurviewForAI?tenantid={EncodedTenantId}&filter={EncodedPurviewForAIComplianceFilter}&startTime={EncodedRecommendationStartTime}&endTime={EncodedRecommendationEndTime}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewForAIDataLeakRecommendation",
+              "pathTemplate": "/apiproxy/di/find/PurviewForAI?tenantid={EncodedTenantId}&filter={EncodedPurviewForAIDataLeakFilter}&startTime={EncodedRecommendationStartTime}&endTime={EncodedRecommendationEndTime}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "compliance-manager-settings",
+      "displayName": "Compliance Manager settings capture",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/compliancemanager",
+      "groups": [
+        {
+          "name": "ComplianceManagerSettings",
+          "requests": [
+            {
+              "name": "GetComplianceManagerApplicationUserContext",
+              "pathTemplate": "/apiproxy/cpm/v1.0/ApplicationUserContext",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetComplianceManagerPostureSummary",
+              "pathTemplate": "/apiproxy/cpm/v1.0/Tenant/CompliancePostureSummary",
+              "method": "POST",
+              "headerProfile": "proxy-default",
+              "contentType": "application/json",
+              "body": {
+                "summaryType": "OverallScoreWithRegulationAndServiceBreakdown",
+                "topEntitiesCount": 5
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetComplianceManagerAutomationData",
+              "pathTemplate": "/apiproxy/cpm/v1.0/Tenant/AutomationData",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "communication-compliance-settings",
+      "displayName": "Communication Compliance settings capture",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/cc",
+      "groups": [
+        {
+          "name": "CommunicationComplianceSettings",
+          "requests": [
+            {
+              "name": "GetCommunicationComplianceServiceSetting",
+              "pathTemplate": "/apiproxy/gws/CommsComplianceService/api/v1/Supervision/ServiceSettings",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/communicationcompliance",
+                "x-clientpage": "/settings/application-settings/communicationcompliance"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetCommunicationCompliancePolicy",
+              "pathTemplate": "/apiproxy/gws/CommsComplianceService/api/v1/Supervision/Policy?$top=25",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/communicationcompliance",
+                "x-clientpage": "/settings/application-settings/communicationcompliance"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetCommunicationCompliancePrivacySetting",
+              "pathTemplate": "/apiproxy/gws/CommsComplianceService/api/v1/Supervision/Setting('Privacy')",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/cc",
+                "x-clientpage": "settings_appview@scc-runtime",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-anchormailbox": "APP:SupervisionPolicy@{TenantId}"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetCommunicationComplianceCrossPolicyRemediationSetting",
+              "pathTemplate": "/apiproxy/gws/CommsComplianceService/api/v1/Supervision/Setting('CrossPolicyRemediation')",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/cc",
+                "x-clientpage": "settings_appview@scc-runtime",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-anchormailbox": "APP:SupervisionPolicy@{TenantId}"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetCommunicationCompliancePolicyMatchPreservationSetting",
+              "pathTemplate": "/apiproxy/gws/CommsComplianceService/api/v1/Supervision/Setting('PolicyMatchPreservation')",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/cc",
+                "x-clientpage": "settings_appview@scc-runtime",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-anchormailbox": "APP:SupervisionPolicy@{TenantId}"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetCommunicationComplianceNoticeTemplate",
+              "pathTemplate": "/apiproxy/gws/CommsComplianceService/api/v1/Supervision/CommunicationTemplate?$top=50",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/cc",
+                "x-clientpage": "settings_appview@scc-runtime",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "TestCommunicationComplianceCapability",
+              "pathTemplate": "/apiproxy/gws/CommsComplianceService/api/v1/Supervision/CBAC/",
+              "method": "POST",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/cc",
+                "x-clientpage": "settings_appview@scc-runtime",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "body": {
+                "CBACAlias": "CommunicationCompliance"
+              },
+              "contentType": "application/json",
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "compliance-alerts",
+      "displayName": "Compliance alerts capture",
+      "entryUri": "https://purview.microsoft.com/compliancealerts/compliancealerts",
+      "groups": [
+        {
+          "name": "ComplianceAlerts",
+          "requests": [
+            {
+              "name": "GetProtectionAlert",
+              "pathTemplate": "/apiproxy/di/find/ProtectionAlert?tenantid={EncodedTenantId}",
+              "method": "GET",
+              "headers": {
+                "Accept": "application/json, text/plain, */*",
+                "Referer": "https://purview.microsoft.com/compliancealerts/compliancealerts?tid={TenantId}",
+                "x-clientpage": "compliancealerts@scc",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-tabvisible": "visible",
+                "request-context": "appId=cid-v1:24b64180-172a-4f78-a057-708a336e0df1",
+                "x-tid": "{TenantId}"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dlp-settings",
+      "displayName": "Data Loss Prevention settings capture",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention",
+      "groups": [
+        {
+          "name": "DlpSettings",
+          "requests": [
+            {
+              "name": "GetDlpCompliancePolicy",
+              "pathTemplate": "/apiproxy/di/find/DlpCompliancePolicy?tenantid={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetDlpCompliancePolicySummary",
+              "pathTemplate": "/apiproxy/di/find/DlpCompliancePolicy?filter=Summary%20eq%20true&tenantid={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetDlpSensitiveInformationType",
+              "pathTemplate": "/apiproxy/di/find/DlpSensitiveInformationType?tenantid={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetDlpComplianceRule",
+              "pathTemplate": "/apiproxy/di/find/DlpComplianceRule?filter=Lite%20eq%20true&tenantid={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "endpoint-dlp-settings",
+      "displayName": "Endpoint DLP settings capture",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings",
+      "mutationFlows": [
+        {
+          "name": "EndpointDlpFileExtensionGroupFlow",
+          "displayName": "Endpoint DLP file extension group create-edit-delete flow",
+          "flowType": "FileExtensionGroup",
+          "sectionLabel": "File extension groups",
+          "createMenuItem": "Create file extension group",
+          "createDialogLabel": "File extension group",
+          "editDialogLabel": "Edit file extension group",
+          "groupNamePrefix": "Copilot FileExt",
+          "itemValuePrefix": "copilotui",
+          "notes": "Creates a disposable file extension group, renames it, and then deletes it to capture the Set-PolicyConfig mutation path."
+        },
+        {
+          "name": "EndpointDlpPrinterGroupFlow",
+          "displayName": "Endpoint DLP printer group create-edit-delete flow",
+          "flowType": "PrinterGroup",
+          "sectionLabel": "Printer groups",
+          "createMenuItem": "Create printer group",
+          "createDialogLabel": "New printer group",
+          "editDialogLabel": "Edit printer group",
+          "addMenuItem": "Add printer",
+          "addDialogLabel": "Add printer to group",
+          "groupNamePrefix": "Copilot Printer",
+          "aliasPrefix": "CopilotPrinter",
+          "printerNamePrefix": "Copilot Friendly Printer",
+          "notes": "Creates a disposable printer group with a friendly printer name, renames it, and then deletes it to capture the Set-PolicyConfig mutation path."
+        },
+        {
+          "name": "EndpointDlpRemovableMediaGroupFlow",
+          "displayName": "Endpoint DLP removable media group create-edit-delete flow",
+          "flowType": "RemovableMediaGroup",
+          "sectionLabel": "Removable media groups",
+          "createMenuItem": "Create removable USB device group",
+          "createDialogLabel": "New removable USB device group",
+          "editDialogLabel": "Edit removable USB device group",
+          "addMenuItem": "Add removable USB device",
+          "addDialogLabel": "Add removable USB device to group",
+          "groupNamePrefix": "Copilot USB",
+          "aliasPrefix": "Copilot USB",
+          "serialNumberPrefix": "COPILOT-USB",
+          "deviceTypeOption": "Removable USB",
+          "notes": "Creates a disposable removable USB group, renames it, and then deletes it to capture the Set-PolicyConfig mutation path."
+        }
+      ],
+      "groups": [
+        {
+          "name": "EndpointDlpSettings",
+          "requests": [
+            {
+              "name": "GetDlpSetting",
+              "pathTemplate": "/apiproxy/di/find/PolicyConfig?tenantid={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings&tid={TenantId}",
+                "x-clientpage": "settings_appview@scc-runtime",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "device-diagnostics-settings",
+      "displayName": "Endpoint DLP device diagnostics capture",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=DeviceDiagnosticsSettings",
+      "groups": [
+        {
+          "name": "DeviceDiagnosticsSettings",
+          "requests": [
+            {
+              "name": "GetPurviewEndpointDlpOnDemandDiagnosticsSetting",
+              "pathTemplate": "/apiproxy/edlp/dlpInternalApi/api/cloud/dlp/logCollectionsSetting",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=DeviceDiagnosticsSettings&tid={TenantId}",
+                "x-clientpage": "settings_appview@scc-runtime",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "userbased-aggregation-settings",
+      "displayName": "DLP alert aggregation settings capture",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=UserbasedAggregation",
+      "groups": [
+        {
+          "name": "UserbasedAggregation",
+          "requests": [
+            {
+              "name": "GetDlpAlertAggregationPolicyConfig",
+              "pathTemplate": "/apiproxy/di/find/PolicyConfig?tenantid={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=UserbasedAggregation&tid={TenantId}",
+                "x-clientpage": "settings_appview@scc-runtime",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "file-quarantine-settings",
+      "displayName": "DLP file quarantine settings capture",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=FileQuarantine",
+      "groups": [
+        {
+          "name": "FileQuarantine",
+          "requests": [
+            {
+              "name": "GetDlpFileQuarantinePolicyConfig",
+              "pathTemplate": "/apiproxy/di/find/PolicyConfig?tenantid={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=FileQuarantine&tid={TenantId}",
+                "x-clientpage": "settings_appview@scc-runtime",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "SearchFileQuarantineSites",
+              "pathTemplate": "/apiproxy/msgraph/v1.0/sites?search=&$top=50",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=FileQuarantine&tid={TenantId}",
+                "x-clientpage": "settings_appview@scc-runtime",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "power-automate-settings",
+      "displayName": "DLP Power Automate workflow capture",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=PowerAutomate",
+      "groups": [
+        {
+          "name": "PowerAutomate",
+          "requests": [
+            {
+              "name": "GetPurviewDlpPowerAutomateWorkflow",
+              "pathTemplate": "/apiproxy/msflow/environments/~default/flows?$filter=properties/definitionSummary/triggers/any(t:%20t/api/name%20eq%20'shared_microsoft365compliance'%20and%20t/operationId%20eq%20'OnDlpRuleMatch')&$top=50",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=PowerAutomate&tid={TenantId}",
+                "x-clientpage": "settings_appview@scc-runtime",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "email-template-settings",
+      "displayName": "DLP email template capture",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=EmailTemplates",
+      "groups": [
+        {
+          "name": "EmailTemplates",
+          "requests": [
+            {
+              "name": "GetPurviewDlpEmailTemplate",
+              "pathTemplate": "/apiproxy/di/find/CustomDlpEmailTemplate?tenantId={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=EmailTemplates&tid={TenantId}",
+                "x-clientpage": "settings_appview@scc-runtime",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "analytics-settings",
+      "displayName": "DLP analytics settings capture",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=AnalyticsSettings",
+      "groups": [
+        {
+          "name": "AnalyticsSettings",
+          "requests": [
+            {
+              "name": "SearchPurviewActivityExplorer",
+              "pathTemplate": "/apiproxy/di/search/LabelAnalyticsActivityData?tenantid={EncodedTenantId}&startTime={EncodedActivityExplorerStartTime}&endTime={EncodedActivityExplorerEndTime}&StoreType=DataInsightsKusto",
+              "method": "POST",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=AnalyticsSettings&tid={TenantId}",
+                "x-clientpage": "settings_appview@scc-runtime",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "body": {
+                "QueryFilter": {
+                  "Filter": {
+                    "Name": "Activity",
+                    "Value": "Any",
+                    "ValueType": "string",
+                    "Op": "eq"
+                  }
+                },
+                "SortBy": [
+                  {
+                    "key": "CreationTime",
+                    "value": "Descending"
+                  }
+                ],
+                "PageSize": 100,
+                "WaterMark": ""
+              },
+              "timeoutMs": 30000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "jit-protection-settings",
+      "displayName": "Endpoint DLP just-in-time protection capture",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=JustInTimeProtectionSettings",
+      "groups": [
+        {
+          "name": "JustInTimeProtectionSettings",
+          "requests": [
+            {
+              "name": "GetPurviewEndpointDlpJustInTimeProtection",
+              "pathTemplate": "/apiproxy/di/find/JitConfiguration?tenantId={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=JustInTimeProtectionSettings&tid={TenantId}",
+                "x-clientpage": "settings_appview@scc-runtime",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "information-barriers-overview",
+      "displayName": "Information Barriers overview capture",
+      "entryUri": "https://purview.microsoft.com/informationbarrier/overview",
+      "groups": [
+        {
+          "name": "InformationBarriersOverview",
+          "requests": [
+            {
+              "name": "GetPurviewInformationBarrierAnalyticsSetting",
+              "pathTemplate": "/apiproxy/di/find/MipAnalyticsTenantSettings?tenantid={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/informationbarrier/overview?tid={TenantId}",
+                "x-clientpage": "informationbarrieroverviewpurview@mip",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "information-barriers-segments",
+      "displayName": "Information Barriers segments capture",
+      "entryUri": "https://purview.microsoft.com/informationbarrier/segments",
+      "groups": [
+        {
+          "name": "InformationBarriersSegments",
+          "requests": [
+            {
+              "name": "GetPurviewInformationBarrierSegment",
+              "pathTemplate": "/apiproxy/di/find/OrganizationSegment?tenantId={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/informationbarrier/segments?tid={TenantId}",
+                "x-clientpage": "informationbarriersegmentspurview@mip",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "information-barriers-policies",
+      "displayName": "Information Barriers policies capture",
+      "entryUri": "https://purview.microsoft.com/informationbarrier/policies",
+      "groups": [
+        {
+          "name": "InformationBarriersPolicies",
+          "requests": [
+            {
+              "name": "GetPurviewInformationBarrierPolicy",
+              "pathTemplate": "/apiproxy/di/find/InformationBarrierPolicy?tenantId={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/informationbarrier/policies?tid={TenantId}",
+                "x-clientpage": "informationbarrierpoliciespurview@mip",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "information-barriers-policy-applications",
+      "displayName": "Information Barriers policy applications capture",
+      "entryUri": "https://purview.microsoft.com/informationbarrier/applications",
+      "groups": [
+        {
+          "name": "InformationBarriersPolicyApplications",
+          "requests": [
+            {
+              "name": "GetPurviewInformationBarrierPolicyApplicationStatus",
+              "pathTemplate": "/apiproxy/di/find/InformationBarrierPoliciesApplicationStatus?tenantId={EncodedTenantId}&filter=all+eq+true",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/informationbarrier/applications?tid={TenantId}",
+                "x-clientpage": "informationbarrierapplicationspurview@mip",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "insider-risk-settings",
+      "displayName": "Insider Risk settings capture",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/insiderriskmgmt",
+      "groups": [
+        {
+          "name": "InsiderRiskSettings",
+          "requests": [
+            {
+              "name": "GetInsiderRiskPolicy",
+              "pathTemplate": "/apiproxy/di/find/InsiderRiskPolicy?PageSize=200&filter=SkipPolicyHealth%20eq%20true&tenantid={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/insiderriskmgmt",
+                "x-clientpage": "settings_appview@scc-runtime",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-aedservice-caller": "InsiderRisk",
+                "x-client-flights": "EnableAPDLPEnforceMode,EnableUseOfEntityForIrmCaseUpdate,EnableCWBSendEmailMigrationForIrm,EnableAdminUnitsForPolicy"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewInsiderRiskTenantStatus",
+              "pathTemplate": "/apiproxy/WdatpPublicApi/irm/tenant/status",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/insiderriskmgmt",
+                "x-clientpage": "settings_appview@scc-runtime",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-aedservice-caller": "InsiderRisk",
+                "x-client-flights": "EnableAPDLPEnforceMode,EnableUseOfEntityForIrmCaseUpdate,EnableCWBSendEmailMigrationForIrm,EnableAdminUnitsForPolicy"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewInsiderRiskMcasEnabled",
+              "pathTemplate": "/apiproxy/insiderrisk/insiderrisk/api/v1.0/{TenantId}/IsMcasEnabled",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/insiderriskmgmt",
+                "x-clientpage": "settings_appview@scc-runtime",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-aedservice-caller": "InsiderRisk",
+                "x-client-flights": "EnableAPDLPEnforceMode,EnableUseOfEntityForIrmCaseUpdate,EnableCWBSendEmailMigrationForIrm,EnableAdminUnitsForPolicy"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewInsiderRiskIndicatorLimit",
+              "pathTemplate": "/apiproxy/insiderrisk/insiderrisk/api/v1.0/{TenantId}/ExtensibleIndicators/limits",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/insiderriskmgmt",
+                "x-clientpage": "settings_appview@scc-runtime",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-aedservice-caller": "InsiderRisk",
+                "x-client-flights": "EnableAPDLPEnforceMode,EnableUseOfEntityForIrmCaseUpdate,EnableCWBSendEmailMigrationForIrm,EnableAdminUnitsForPolicy"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewInsiderRiskCustomIndicator",
+              "pathTemplate": "/apiproxy/insiderrisk/insiderrisk/api/v1.0/{TenantId}/ExtensibleIndicators?$filter=(inputConfig%2FType%20eq%20%27UserDefinedDetection%27)&$top=200&includeDeleted=false&pageSize=200&type=UserDefinedDetection",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/insiderriskmgmt",
+                "x-clientpage": "settings_appview@scc-runtime",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-aedservice-caller": "InsiderRisk",
+                "x-client-flights": "EnableAPDLPEnforceMode,EnableUseOfEntityForIrmCaseUpdate,EnableCWBSendEmailMigrationForIrm,EnableAdminUnitsForPolicy"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewInsiderRiskPolicyScoringDefault",
+              "pathTemplate": "/apiproxy/insiderrisk/insiderrisk/api/v1.0/{TenantId}/PolicyScoringDefaults",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/insiderriskmgmt",
+                "x-clientpage": "settings_appview@scc-runtime",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-aedservice-caller": "InsiderRisk",
+                "x-client-flights": "EnableAPDLPEnforceMode,EnableUseOfEntityForIrmCaseUpdate,EnableCWBSendEmailMigrationForIrm,EnableAdminUnitsForPolicy"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ediscovery-settings",
+      "displayName": "eDiscovery settings capture",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/ediscovery",
+      "groups": [
+        {
+          "name": "EDiscoverySettings",
+          "requests": [
+            {
+              "name": "GetEDiscoveryRoleMapping",
+              "pathTemplate": "/apiproxy/aedmcc/ediscovery/v1/getEDiscoveryRolesMapping",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/ediscovery",
+                "x-clientpage": "/settings/application-settings/ediscovery"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetEDiscoveryCase",
+              "pathTemplate": "/apiproxy/aedmcc/ediscovery/v1/purviewcases",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/application-settings/ediscovery",
+                "x-clientpage": "/settings/application-settings/ediscovery"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "purview-entra-roles",
+      "displayName": "Microsoft Entra ID capture",
+      "entryUri": "https://purview.microsoft.com/settings/purviewaadpermissions",
+      "groups": [
+        {
+          "name": "PurviewEntraRoles",
+          "requests": [
+            {
+              "name": "GetPurviewEntraRole",
+              "pathTemplate": "/api/m365/platform/permissions/GetAll",
+              "method": "POST",
+              "headerProfile": "portal-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/purviewaadpermissions?tid={TenantId}",
+                "x-clientpage": "purviewaadpermissions@scc",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-tid": "{TenantId}"
+              },
+              "contentType": "application/json",
+              "body": {
+                "filter": {}
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "adaptive-scopes",
+      "displayName": "Adaptive scopes capture",
+      "entryUri": "https://purview.microsoft.com/settings/adaptivescope",
+      "groups": [
+        {
+          "name": "AdaptiveScopes",
+          "requests": [
+            {
+              "name": "GetPurviewAdaptiveScope",
+              "pathTemplate": "/apiproxy/di/find/AdaptiveScope?tenantId={TenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/adaptivescope?tid={TenantId}",
+                "x-clientpage": "adaptivescope@permission",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "TestPurviewAdaptiveScopePermission",
+              "pathTemplate": "/apiproxy/gws/ComplianceAuthServer/v1.0/IsAllowedPermissionWithScopes",
+              "method": "POST",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/adaptivescope?tid={TenantId}",
+                "x-clientpage": "adaptivescope@permission",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "contentType": "application/json",
+              "body": {
+                "Version": "1",
+                "ScopePermissionInfo": {
+                  "Permission": "microsoft.compliance/AdaptiveScope/Get",
+                  "PermissionParameters": [],
+                  "ScopeResourceType": "Geo"
+                }
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "NewPurviewAdaptiveScope",
+              "pathTemplate": "/apiproxy/admin/beta/{TenantId}/InvokeCommand/",
+              "method": "POST",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/adaptivescope?tid={TenantId}",
+                "x-clientpage": "adaptivescope@permission",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-servicetype": "Ucc"
+              },
+              "contentType": "application/json",
+              "body": {
+                "CmdletInput": {
+                  "CmdletName": "New-AdaptiveScope",
+                  "Parameters": {
+                    "Name": "Copilot Temp Adaptive Scope",
+                    "Comment": "Disposable adaptive scope created during PurviewInternals validation.",
+                    "LocationType": "User",
+                    "RawQuery": "Department -eq 'CopilotNoMatch'"
+                  }
+                }
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "RemovePurviewAdaptiveScope",
+              "pathTemplate": "/apiproxy/admin/beta/{TenantId}/InvokeCommand/",
+              "method": "POST",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/adaptivescope?tid={TenantId}",
+                "x-clientpage": "adaptivescope@permission",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-servicetype": "Ucc"
+              },
+              "contentType": "application/json",
+              "body": {
+                "CmdletInput": {
+                  "CmdletName": "Remove-AdaptiveScope",
+                  "Parameters": {
+                    "Identity": "Copilot Temp Adaptive Scope"
+                  }
+                }
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "data-connectors",
+      "displayName": "Data connectors capture",
+      "entryUri": "https://purview.microsoft.com/settings/dataconnector_allconnectors",
+      "groups": [
+        {
+          "name": "DataConnectors",
+          "requests": [
+            {
+              "name": "GetPurviewDataConnectorCatalog",
+              "pathTemplate": "/apiproxy/Ingestion/NativeConnectorSetup/NativeConnectorsInfo?correlationId=00000000-0000-0000-0000-000000000000&locale=en-us",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/dataconnector_allconnectors",
+                "x-clientpage": "dataconnector_allconnectors@datagovernance",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-servicetype": "Ingestion"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewDataConnectorTenantLicense",
+              "pathTemplate": "/apiproxy/dgs/Item/GetTenantLicense",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/dataconnector_allconnectors",
+                "x-clientpage": "dataconnector_allconnectors@datagovernance",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "my-data-connectors",
+      "displayName": "My connectors capture",
+      "entryUri": "https://purview.microsoft.com/settings/dataconnector_myconnectors",
+      "groups": [
+        {
+          "name": "MyDataConnectors",
+          "requests": [
+            {
+              "name": "GetPurviewDataConnectorProvisioningInfo",
+              "pathTemplate": "/apiproxy/Ingestion/ConnectorProvisioningInfo?correlationId=00000000-0000-0000-0000-000000000000&locale=en-us",
+              "method": "POST",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/dataconnector_myconnectors",
+                "x-clientpage": "dataconnector_myconnectors@datagovernance",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-servicetype": "Ingestion"
+              },
+              "contentType": "application/json",
+              "body": {
+                "TenantName": "Contoso"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewDataConnectorLicenseStatus",
+              "pathTemplate": "/apiproxy/Ingestion/NativeConnectorJob/hasValidLicense?correlationId=00000000-0000-0000-0000-000000000000&locale=en-us",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/dataconnector_myconnectors",
+                "x-clientpage": "dataconnector_myconnectors@datagovernance",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-servicetype": "Ingestion"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewDataConnectorJob",
+              "pathTemplate": "/apiproxy/Ingestion/NativeConnectorJob?correlationId=00000000-0000-0000-0000-000000000000&locale=en-us",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/dataconnector_myconnectors",
+                "x-clientpage": "dataconnector_myconnectors@datagovernance",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-servicetype": "Ingestion"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "devices",
+      "displayName": "Devices capture",
+      "entryUri": "https://purview.microsoft.com/settings/devices",
+      "groups": [
+        {
+          "name": "Devices",
+          "requests": [
+            {
+              "name": "GetPurviewDeviceFilter",
+              "pathTemplate": "/apiproxy/mtp/ndr/dlpmachines/filters?lookingBackInDays=30",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/devices",
+                "x-clientpage": "Devices@wicd-cloud",
+                "x-clientpkgversion": "20260515.1"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewDevice",
+              "pathTemplate": "/apiproxy/mtp/ndr/dlpmachines?lookingBackInDays=30&pageSize=50&pageIndex=1",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/devices",
+                "x-clientpage": "Devices@wicd-cloud",
+                "x-clientpkgversion": "20260515.1"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "device-health",
+      "displayName": "Device health capture",
+      "entryUri": "https://purview.microsoft.com/settings/reportdeviceshealth",
+      "groups": [
+        {
+          "name": "DeviceHealth",
+          "requests": [
+            {
+              "name": "GetPurviewDeviceUpdatedCountLast1Day",
+              "pathTemplate": "/apiproxy/mtp/ndr/dlpmachines/count?lookingBackInDays=1&configurationStatus=Updated",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/reportdeviceshealth",
+                "x-clientpage": "reportdeviceshealth@mip",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewDeviceCountLast1Day",
+              "pathTemplate": "/apiproxy/mtp/ndr/dlpmachines/count?lookingBackInDays=1",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/reportdeviceshealth",
+                "x-clientpage": "reportdeviceshealth@mip",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewDeviceCountLast3Day",
+              "pathTemplate": "/apiproxy/mtp/ndr/dlpmachines/count?lookingBackInDays=3",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/reportdeviceshealth",
+                "x-clientpage": "reportdeviceshealth@mip",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewDeviceCountLast7Day",
+              "pathTemplate": "/apiproxy/mtp/ndr/dlpmachines/count?lookingBackInDays=7",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/reportdeviceshealth",
+                "x-clientpage": "reportdeviceshealth@mip",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewDeviceCountLast30Day",
+              "pathTemplate": "/apiproxy/mtp/ndr/dlpmachines/count?lookingBackInDays=30",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/reportdeviceshealth",
+                "x-clientpage": "reportdeviceshealth@mip",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "device-packages",
+      "displayName": "Device packages capture",
+      "entryUri": "https://purview.microsoft.com/settings/deviceonboarding",
+      "groups": [
+        {
+          "name": "DevicePackages",
+          "requests": [
+            {
+              "name": "GetPurviewDeviceOnboardingPackage",
+              "pathTemplate": "/apiproxy/WdatpPublicApi/dlp/onboard/sasuri?packageType=0&mgmtTool=4",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/deviceonboarding",
+                "x-clientpage": "Onboarding@wicd-cloud",
+                "x-clientpkgversion": "20260515.1"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewDeviceOffboardingPackage",
+              "pathTemplate": "/apiproxy/WdatpPublicApi/dlp/onboard/sasuri?packageType=1&mgmtTool=4",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/deviceoffboarding",
+                "x-clientpage": "Offboarding@wicd-cloud",
+                "x-clientpkgversion": "20260515.1"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "optical-character-recognition",
+      "displayName": "OCR capture",
+      "entryUri": "https://purview.microsoft.com/settings/opticalcharacterrecognition",
+      "groups": [
+        {
+          "name": "OcrSettings",
+          "requests": [
+            {
+              "name": "GetPurviewOcrConfiguration",
+              "pathTemplate": "/apiproxy/di/find/OcrConfiguration?tenantId={TenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/opticalcharacterrecognition",
+                "x-clientpage": "opticalcharacterrecognition@mip",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "purview-permissions",
+      "displayName": "Purview permissions capture",
+      "entryUri": "https://purview.microsoft.com/settings/purviewpermissions",
+      "groups": [
+        {
+          "name": "PurviewPermissions",
+          "requests": [
+            {
+              "name": "GetPurviewRoleGroupDefinition",
+              "pathTemplate": "/apiproxy/gws/ComplianceAuthServer/v1.0/GetRBACRoleGroupDefinitions",
+              "method": "POST",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/purviewpermissions?tid={TenantId}",
+                "x-clientpage": "purviewpermissions@permission",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "contentType": "application/json",
+              "body": {
+                "Version": "1"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewRoleDefinition",
+              "pathTemplate": "/apiproxy/gws/ComplianceAuthServer/v1.0/GetRBACRoleDefinitions",
+              "method": "POST",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/purviewpermissions?tid={TenantId}",
+                "x-clientpage": "purviewpermissions@permission",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "contentType": "application/json",
+              "body": {
+                "Version": "1"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "TestPurviewRoleGroupPermission",
+              "pathTemplate": "/apiproxy/gws/ComplianceAuthServer/v1.0/IsAllowedPermissionWithScopes",
+              "method": "POST",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/purviewpermissions?tid={TenantId}",
+                "x-clientpage": "purviewpermissions@permission",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "contentType": "application/json",
+              "body": {
+                "Version": "1",
+                "ScopePermissionInfo": {
+                  "Permission": "microsoft.compliance/RoleGroup/Get",
+                  "PermissionParameters": [],
+                  "ScopeResourceType": "Geo"
+                }
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "administrative-units",
+      "displayName": "Administrative units capture",
+      "entryUri": "https://purview.microsoft.com/settings/administrativeUnit",
+      "groups": [
+        {
+          "name": "AdministrativeUnits",
+          "requests": [
+            {
+              "name": "GetPurviewAdministrativeUnit",
+              "pathTemplate": "/apiproxy/msgraph/v1.0/directory/administrativeUnits",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/administrativeUnit?tid={TenantId}",
+                "x-clientpage": "administrativeUnit@permission",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "TestPurviewAdministrativeUnitPermission",
+              "pathTemplate": "/apiproxy/gws/ComplianceAuthServer/v1.0/IsAllowedPermissionWithScopes",
+              "method": "POST",
+              "headerProfile": "proxy-default",
+              "headers": {
+                "Referer": "https://purview.microsoft.com/settings/administrativeUnit?tid={TenantId}",
+                "x-clientpage": "administrativeUnit@permission",
+                "x-clientpkgversion": "1.1.722.14"
+              },
+              "contentType": "application/json",
+              "body": {
+                "Version": "1",
+                "ScopePermissionInfo": {
+                  "Permission": "microsoft.compliance/AdministrativeUnitExtension/Get",
+                  "ScopeResourceType": "Geo"
+                }
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "information-protection-settings",
+      "displayName": "Information Protection settings capture",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/informationprotection",
+      "groups": [
+        {
+          "name": "InformationProtectionSettings",
+          "requests": [
+            {
+              "name": "GetSensitivityLabel",
+              "pathTemplate": "/apiproxy/di/find/Label?filter=SkipValidation%20eq%20%27true%27&tenantid={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetSensitivityLabelPolicy",
+              "pathTemplate": "/apiproxy/di/find/LabelPolicy?filter=SkipBindings%20eq%20true%20AND%20SkipScopes%20eq%20true&tenantid={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetAutoSensitivityLabelPolicy",
+              "pathTemplate": "/apiproxy/di/find/AutoSensitivityLabelPolicy?tenantid={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetDlpSetting",
+              "pathTemplate": "/apiproxy/di/find/PolicyConfig?tenantid={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "retention-labels",
+      "displayName": "Retention labels capture",
+      "entryUri": "https://purview.microsoft.com/datalifecyclemanagement/labels",
+      "groups": [
+        {
+          "name": "RetentionLabels",
+          "requests": [
+            {
+              "name": "GetRetentionLabel",
+              "pathTemplate": "/apiproxy/di/find/ComplianceTag?tenantid={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "retention-policies",
+      "displayName": "Retention policies capture",
+      "entryUri": "https://purview.microsoft.com/datalifecyclemanagement/retention",
+      "groups": [
+        {
+          "name": "RetentionPolicies",
+          "requests": [
+            {
+              "name": "GetRetentionPolicy",
+              "pathTemplate": "/apiproxy/di/find/RetentionCompliancePolicy?filter=RetentionRuleTypes%20eq%20True&tenantid={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "retention-label-policies",
+      "displayName": "Retention label policies capture",
+      "entryUri": "https://purview.microsoft.com/datalifecyclemanagement/labelpolicies",
+      "groups": [
+        {
+          "name": "RetentionLabelPolicies",
+          "requests": [
+            {
+              "name": "GetRetentionLabelPolicy",
+              "pathTemplate": "/apiproxy/di/find/RetentionCompliancePolicy?tenantid={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetAppRetentionPolicy",
+              "pathTemplate": "/apiproxy/di/find/AppRetentionCompliancePolicy?tenantid={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "records-management-settings",
+      "displayName": "Records management settings capture",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/recordsmanagement",
+      "groups": [
+        {
+          "name": "RecordsManagementSettings",
+          "requests": [
+            {
+              "name": "GetRecordsManagementAdvancedRecordVersioningDisabled",
+              "pathTemplate": "/apiproxy/spo/default/_api/SP.CompliancePolicy.SPPolicyStoreProxy.GetAdvancedRecordVersioningDisabled/",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetRecordsManagementAllowKeepLabelDeletionSharePoint",
+              "pathTemplate": "/apiproxy/spo/default/_api/SP.CompliancePolicy.SPPolicyStoreProxy.GetAllowFilesWithKeepLabelToBeDeletedSPO/",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetRecordsManagementAllowKeepLabelDeletionOneDrive",
+              "pathTemplate": "/apiproxy/spo/default/_api/SP.CompliancePolicy.SPPolicyStoreProxy.GetAllowFilesWithKeepLabelToBeDeletedODB/",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetRecordsManagementMetadataEditBlockingEnabled",
+              "pathTemplate": "/apiproxy/spo/default/_api/SP.CompliancePolicy.SPPolicyStoreProxy.GetMetadataEditBlockingEnabled/",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "trainable-classifiers",
+      "displayName": "Trainable classifiers capture",
+      "entryUri": "https://purview.microsoft.com/datalifecyclemanagement/dataclassification/trainableclassifiers",
+      "groups": [
+        {
+          "name": "TrainableClassifiers",
+          "requests": [
+            {
+              "name": "GetTrainableClassifierMetadata",
+              "pathTemplate": "/apiproxy/gws/ipmlservice/CategoryTrainingModel/ModelMetadata?type=GlobalOOB%2CCustomizedOOB%2CCategoryModel",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetTrainableClassifierModel",
+              "pathTemplate": "/apiproxy/gws/ipmlservice/CategoryTrainingModel/getAll",
+              "method": "POST",
+              "headerProfile": "proxy-default",
+              "contentType": "application/json",
+              "body": {},
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "exchange-legacy-admin",
+      "displayName": "Exchange legacy admin capture",
+      "entryUri": "https://purview.microsoft.com/datalifecyclemanagement/exchange/journalrules",
+      "groups": [
+        {
+          "name": "ExchangeLegacyAdmin",
+          "requests": [
+            {
+              "name": "GetExchangeRetentionPolicyAdminCommand",
+              "pathTemplate": "/apiproxy/admin/beta/{TenantId}/InvokeCommand/",
+              "method": "POST",
+              "headers": {
+                "Accept": "application/json, text/plain, */*",
+                "Referer": "https://purview.microsoft.com/datalifecyclemanagement/exchange/retentionpolicies?tid={TenantId}",
+                "x-clientpage": "datalifecyclemanagementexchangeretentionpolicies@datagovernance",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-tabvisible": "visible",
+                "request-context": "appId=cid-v1:24b64180-172a-4f78-a057-708a336e0df1",
+                "x-tid": "{TenantId}"
+              },
+              "contentType": "application/json",
+              "body": {
+                "CmdletInput": {
+                  "CmdletName": "Get-RetentionPolicy"
+                }
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetExchangeRetentionTagAdminCommand",
+              "pathTemplate": "/apiproxy/admin/beta/{TenantId}/InvokeCommand/",
+              "method": "POST",
+              "headers": {
+                "Accept": "application/json, text/plain, */*",
+                "Referer": "https://purview.microsoft.com/datalifecyclemanagement/exchange/retentiontags?tid={TenantId}",
+                "x-clientpage": "datalifecyclemanagementexchangeretentiontags@datagovernance",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-tabvisible": "visible",
+                "request-context": "appId=cid-v1:24b64180-172a-4f78-a057-708a336e0df1",
+                "x-tid": "{TenantId}"
+              },
+              "contentType": "application/json",
+              "body": {
+                "CmdletInput": {
+                  "CmdletName": "Get-RetentionPolicyTag"
+                }
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetJournalRuleAdminCommand",
+              "pathTemplate": "/apiproxy/admin/beta/{TenantId}/InvokeCommand/",
+              "method": "POST",
+              "headers": {
+                "Accept": "application/json, text/plain, */*",
+                "Referer": "https://purview.microsoft.com/datalifecyclemanagement/exchange/journalrules?tid={TenantId}",
+                "x-clientpage": "datalifecyclemanagementexchangejournalrules@datagovernance",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-tabvisible": "visible",
+                "request-context": "appId=cid-v1:24b64180-172a-4f78-a057-708a336e0df1",
+                "x-tid": "{TenantId}"
+              },
+              "contentType": "application/json",
+              "body": {
+                "CmdletInput": {
+                  "CmdletName": "Get-JournalRule"
+                }
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetTransportConfigAdminCommand",
+              "pathTemplate": "/apiproxy/admin/beta/{TenantId}/InvokeCommand/",
+              "method": "POST",
+              "headers": {
+                "Accept": "application/json, text/plain, */*",
+                "Referer": "https://purview.microsoft.com/datalifecyclemanagement/exchange/journalrules?tid={TenantId}",
+                "x-clientpage": "datalifecyclemanagementexchangejournalrules@datagovernance",
+                "x-clientpkgversion": "1.1.722.14",
+                "x-tabvisible": "visible",
+                "request-context": "appId=cid-v1:24b64180-172a-4f78-a057-708a336e0df1",
+                "x-tid": "{TenantId}"
+              },
+              "contentType": "application/json",
+              "body": {
+                "CmdletInput": {
+                  "CmdletName": "Get-TransportConfig"
+                }
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "account-settings",
+      "displayName": "Purview account settings capture",
+      "entryUri": "https://purview.microsoft.com/settings/account",
+      "groups": [
+        {
+          "name": "AccountSettings",
+          "requests": [
+            {
+              "name": "GetPurviewAccountDetail",
+              "pathTemplate": "https://api.purview-service.microsoft.com/account?api-version=2019-11-01-preview",
+              "method": "GET",
+              "resource": "https://api.purview-service.microsoft.com/",
+              "serviceType": "73c2949e-da2d-457a-9607-fcc665198967",
+              "headerProfile": "portal-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewAccountProvisioningStatus",
+              "pathTemplate": "https://api.purview-service.microsoft.com/provisioning/checkTenant?api-version=2022-06-01-preview",
+              "method": "GET",
+              "resource": "https://api.purview-service.microsoft.com/",
+              "serviceType": "73c2949e-da2d-457a-9607-fcc665198967",
+              "headerProfile": "portal-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewAccountFeature",
+              "pathTemplate": "https://api.purview-service.microsoft.com/account/features?api-version=2019-11-01-preview",
+              "method": "POST",
+              "resource": "https://api.purview-service.microsoft.com/",
+              "serviceType": "73c2949e-da2d-457a-9607-fcc665198967",
+              "contentType": "application/json",
+              "headers": {
+                "x-clientpage": "/settings/account",
+                "x-tabvisible": "visible",
+                "x-clientpkgversion": ""
+              },
+              "body": {
+                "features": [
+                  "PowerBIReportsEnabled",
+                  "UnifiedAuditLogEnabled",
+                  "CustomerManagedKeyEnabled",
+                  "InformationProtectionAnalyticsEnabled",
+                  "AdaptiveProtectionEnabled"
+                ]
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewAccountPermission",
+              "pathTemplate": "https://api.purview-service.microsoft.com/api/gateway/actions/collections/me",
+              "method": "POST",
+              "resource": "https://api.purview-service.microsoft.com/",
+              "serviceType": "73c2949e-da2d-457a-9607-fcc665198967",
+              "contentType": "application/json",
+              "headers": {
+                "x-clientpage": "/settings/account",
+                "x-tabvisible": "visible",
+                "x-clientpkgversion": ""
+              },
+              "body": [
+                "Microsoft.Purview/accounts/read",
+                "Microsoft.Purview/accounts/write",
+                "Microsoft.Purview/consents/read",
+                "Microsoft.Purview/consents/write"
+              ],
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "data-catalog",
+      "displayName": "Data Catalog capture",
+      "entryUri": "https://purview.microsoft.com/datacatalog/governance/main/catalog/home",
+      "groups": [
+        {
+          "name": "DataCatalog",
+          "requests": [
+            {
+              "name": "GetPurviewCollectionPermission",
+              "pathTemplate": "https://api.purview-service.microsoft.com/api/gateway/collections/actions/me",
+              "method": "POST",
+              "resource": "https://api.purview-service.microsoft.com/",
+              "serviceType": "73c2949e-da2d-457a-9607-fcc665198967",
+              "contentType": "application/json",
+              "headerProfile": "portal-default",
+              "body": [
+                "root"
+              ],
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewCatalogTypeDefinition",
+              "pathTemplate": "https://api.purview-service.microsoft.com/catalog/api/atlas/v2/types/typedefs?includeTermTemplate=true&api-version=2022-11-03",
+              "method": "GET",
+              "resource": "https://api.purview-service.microsoft.com/",
+              "serviceType": "73c2949e-da2d-457a-9607-fcc665198967",
+              "headerProfile": "portal-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewCatalogOverview",
+              "pathTemplate": "https://api.purview-service.microsoft.com/catalog/api/search/query?api-version=2023-02-01-preview",
+              "method": "POST",
+              "resource": "https://api.purview-service.microsoft.com/",
+              "serviceType": "73c2949e-da2d-457a-9607-fcc665198967",
+              "contentType": "application/json",
+              "headerProfile": "portal-default",
+              "body": {
+                "keywords": null,
+                "filter": {
+                  "and": [
+                    {
+                      "not": {
+                        "or": [
+                          {
+                            "attributeName": "size",
+                            "operator": "eq",
+                            "attributeValue": 0
+                          },
+                          {
+                            "attributeName": "fileSize",
+                            "operator": "eq",
+                            "attributeValue": 0
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "not": {
+                        "classification": "MICROSOFT.SYSTEM.TEMP_FILE"
+                      }
+                    },
+                    {
+                      "not": {
+                        "glossaryType": "AtlasGlossary"
+                      }
+                    },
+                    {
+                      "not": {
+                        "objectType": "Glossary terms"
+                      }
+                    }
+                  ]
+                },
+                "limit": 0,
+                "offset": 0,
+                "facets": [
+                  {
+                    "facet": "assetType",
+                    "count": 0,
+                    "sort": {
+                      "count": "desc"
+                    }
+                  },
+                  {
+                    "facet": "collectionId",
+                    "count": 10,
+                    "sort": {
+                      "count": "desc"
+                    }
+                  },
+                  {
+                    "facet": "classification",
+                    "count": 11,
+                    "sort": {
+                      "count": "desc"
+                    }
+                  },
+                  {
+                    "facet": "sensitiveInfoType",
+                    "count": 10,
+                    "sort": {
+                      "count": "desc"
+                    }
+                  },
+                  {
+                    "facet": "contactId",
+                    "count": 10,
+                    "sort": {
+                      "count": "desc"
+                    }
+                  },
+                  {
+                    "facet": "label",
+                    "count": 10,
+                    "sort": {
+                      "count": "desc"
+                    }
+                  },
+                  {
+                    "facet": "termGuid",
+                    "count": 10,
+                    "sort": {
+                      "count": "desc"
+                    }
+                  },
+                  {
+                    "facet": "tag",
+                    "count": 0,
+                    "sort": {
+                      "count": "desc"
+                    }
+                  }
+                ],
+                "enableRankingFunction": false
+              },
+              "timeoutMs": 20000
+            },
+            {
+              "name": "SearchPurviewCatalog",
+              "pathTemplate": "https://api.purview-service.microsoft.com/catalog/api/search/query?api-version=2023-02-01-preview&includeTermHierarchy=false",
+              "method": "POST",
+              "resource": "https://api.purview-service.microsoft.com/",
+              "serviceType": "73c2949e-da2d-457a-9607-fcc665198967",
+              "contentType": "application/json",
+              "headerProfile": "portal-default",
+              "body": {
+                "keywords": "azure",
+                "filter": {
+                  "and": [
+                    {
+                      "not": {
+                        "or": [
+                          {
+                            "attributeName": "size",
+                            "operator": "eq",
+                            "attributeValue": 0
+                          },
+                          {
+                            "attributeName": "fileSize",
+                            "operator": "eq",
+                            "attributeValue": 0
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "not": {
+                        "classification": "MICROSOFT.SYSTEM.TEMP_FILE"
+                      }
+                    },
+                    {
+                      "not": {
+                        "glossaryType": "AtlasGlossary"
+                      }
+                    }
+                  ]
+                },
+                "limit": 25,
+                "offset": 0,
+                "facets": [
+                  {
+                    "facet": "assetType",
+                    "count": 0,
+                    "sort": {
+                      "count": "desc"
+                    }
+                  },
+                  {
+                    "facet": "collectionId",
+                    "count": 10,
+                    "sort": {
+                      "count": "desc"
+                    }
+                  },
+                  {
+                    "facet": "classification",
+                    "count": 11,
+                    "sort": {
+                      "count": "desc"
+                    }
+                  },
+                  {
+                    "facet": "sensitiveInfoType",
+                    "count": 10,
+                    "sort": {
+                      "count": "desc"
+                    }
+                  },
+                  {
+                    "facet": "contactId",
+                    "count": 10,
+                    "sort": {
+                      "count": "desc"
+                    }
+                  },
+                  {
+                    "facet": "label",
+                    "count": 10,
+                    "sort": {
+                      "count": "desc"
+                    }
+                  },
+                  {
+                    "facet": "termGuid",
+                    "count": 10,
+                    "sort": {
+                      "count": "desc"
+                    }
+                  },
+                  {
+                    "facet": "tag",
+                    "count": 0,
+                    "sort": {
+                      "count": "desc"
+                    }
+                  }
+                ],
+                "enableRankingFunction": false
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "data-shares",
+      "displayName": "Data Share capture",
+      "entryUri": "https://purview.microsoft.com/datacatalog/governance/main/catalog/home",
+      "groups": [
+        {
+          "name": "DataShares",
+          "requests": [
+            {
+              "name": "GetPurviewReceivedShare",
+              "pathTemplate": "https://api.purview-service.microsoft.com/share/receivedShares/detached?$orderBy=properties/createdAt%20desc&api-version=2023-02-15-preview",
+              "method": "GET",
+              "resource": "https://api.purview-service.microsoft.com/",
+              "serviceType": "73c2949e-da2d-457a-9607-fcc665198967",
+              "headers": {
+                "Referer": "https://datashare.prod.ext.web.purview.azure.com/"
+              },
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ai-settings",
+      "displayName": "AI settings candidate capture",
+      "entryUri": "https://purview.microsoft.com/",
+      "groups": [
+        {
+          "name": "AISettings",
+          "requests": [
+            {
+              "name": "GetAIBaselineSummary",
+              "pathTemplate": "/apiproxy/cpm/v1.0/Tenant/AIBaselineSummary",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewForAISetting",
+              "pathTemplate": "/apiproxy/di/find/PurviewForAISetting?tenantid={EncodedTenantId}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewForAIOversharingRecommendation",
+              "pathTemplate": "/apiproxy/di/find/PurviewForAI?tenantid={EncodedTenantId}&filter={EncodedPurviewForAIOversharingFilter}&startTime={EncodedRecommendationStartTime}&endTime={EncodedRecommendationEndTime}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewForAIComplianceRecommendation",
+              "pathTemplate": "/apiproxy/di/find/PurviewForAI?tenantid={EncodedTenantId}&filter={EncodedPurviewForAIComplianceFilter}&startTime={EncodedRecommendationStartTime}&endTime={EncodedRecommendationEndTime}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            },
+            {
+              "name": "GetPurviewForAIDataLeakRecommendation",
+              "pathTemplate": "/apiproxy/di/find/PurviewForAI?tenantid={EncodedTenantId}&filter={EncodedPurviewForAIDataLeakFilter}&startTime={EncodedRecommendationStartTime}&endTime={EncodedRecommendationEndTime}",
+              "method": "GET",
+              "headerProfile": "proxy-default",
+              "timeoutMs": 20000
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "discoveryRoutes": [
+    {
+      "name": "PortalBootstrap",
+      "displayName": "Portal bootstrap shell",
+      "route": "/",
+      "entryUri": "https://purview.microsoft.com/",
+      "planIds": [
+        "portal-bootstrap"
+      ],
+      "surface": "Portal",
+      "workload": "Shell",
+      "waitMs": 3000,
+      "notes": "Use the Purview home shell as the starting point before replaying bootstrap requests."
+    },
+    {
+      "name": "AuditSearch",
+      "displayName": "Audit search shell",
+      "route": "/audit/auditsearch",
+      "entryUri": "https://purview.microsoft.com/audit/auditsearch",
+      "planIds": [
+        "audit-search"
+      ],
+      "surface": "Proxy",
+      "workload": "Audit",
+      "waitMs": 3000,
+      "notes": "Capture the audit search shell and replay the live-backed audit status, config, and default search-result requests."
+    },
+    {
+      "name": "HomeInsights",
+      "displayName": "Home insights shell",
+      "route": "/home",
+      "entryUri": "https://purview.microsoft.com/home",
+      "planIds": [
+        "home-insights"
+      ],
+      "surface": "Proxy",
+      "workload": "HomeInsights",
+      "waitMs": 3000,
+      "notes": "Capture the Purview home shell and replay the live-proven overall protection, scan status, sensitive information workload, and DLP alert insight requests."
+    },
+    {
+      "name": "DsiOverview",
+      "displayName": "Data Security Investigations overview shell",
+      "route": "/dsi/overviewpage",
+      "entryUri": "https://purview.microsoft.com/dsi/overviewpage",
+      "planIds": [
+        "dsi-overview"
+      ],
+      "surface": "Proxy",
+      "workload": "DataSecurityInvestigations",
+      "waitMs": 3000,
+      "notes": "Capture the DSI overview shell and replay the live-backed investigation listing request."
+    },
+    {
+      "name": "UsageCenterPremium",
+      "displayName": "Usage center premium shell",
+      "route": "/payAsYouGo/cbill/LicenseUsage",
+      "entryUri": "https://purview.microsoft.com/payAsYouGo/cbill/LicenseUsage",
+      "planIds": [
+        "usage-center-premium"
+      ],
+      "surface": "Proxy",
+      "workload": "UsageCenter",
+      "waitMs": 3000,
+      "notes": "Capture the Usage center premium shell and replay the live-backed premium usage summary, solution breakdown, and license breakdown requests."
+    },
+    {
+      "name": "DataInfrastructureCandidates",
+      "displayName": "Data infrastructure candidate shell",
+      "route": "/",
+      "entryUri": "https://purview.microsoft.com/",
+      "planIds": [
+        "di-candidates"
+      ],
+      "surface": "Proxy",
+      "workload": "DataInfrastructure",
+      "waitMs": 3000,
+      "notes": "Seed repeatable candidate capture for DI-family routes after authentication is established."
+    },
+    {
+      "name": "ComplianceManagerSettings",
+      "displayName": "Compliance Manager settings shell",
+      "route": "/settings/application-settings/compliancemanager",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/compliancemanager",
+      "planIds": [
+        "compliance-manager-settings"
+      ],
+      "surface": "Proxy",
+      "workload": "ComplianceManager",
+      "waitMs": 3000,
+      "notes": "Capture the Compliance Manager settings shell and replay the live-proven overview and automation requests."
+    },
+    {
+      "name": "CommunicationComplianceSettings",
+      "displayName": "Communication Compliance settings shell",
+      "route": "/settings/application-settings/cc",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/cc",
+      "planIds": [
+        "communication-compliance-settings"
+      ],
+      "surface": "Proxy",
+      "workload": "CommunicationCompliance",
+      "waitMs": 3000,
+      "notes": "Capture the Communication Compliance settings shell and replay the authenticated service settings, policy list, notice template list, settings, and capability probe requests."
+    },
+    {
+      "name": "ComplianceAlerts",
+      "displayName": "Compliance alerts shell",
+      "route": "/compliancealerts/compliancealerts",
+      "entryUri": "https://purview.microsoft.com/compliancealerts/compliancealerts",
+      "planIds": [
+        "compliance-alerts"
+      ],
+      "surface": "Proxy",
+      "workload": "ComplianceAlerts",
+      "waitMs": 3000,
+      "notes": "Capture the compliance alerts shell and replay the live-backed alert policy listing request."
+    },
+    {
+      "name": "DlpSettings",
+      "displayName": "Data Loss Prevention settings shell",
+      "route": "/settings/application-settings/datalossprevention",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention",
+      "planIds": [
+        "dlp-settings"
+      ],
+      "surface": "Proxy",
+      "workload": "DataLossPrevention",
+      "waitMs": 3000,
+      "notes": "Capture the DLP settings shell and replay the stable policy, summary, rule, and sensitive information type requests."
+    },
+    {
+      "name": "EndpointDlpSettings",
+      "displayName": "Endpoint DLP settings shell",
+      "route": "/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings",
+      "planIds": [
+        "endpoint-dlp-settings"
+      ],
+      "surface": "Proxy",
+      "workload": "DataLossPrevention",
+      "waitMs": 3000,
+      "notes": "Capture the endpoint DLP settings shell and replay the stable PolicyConfig read model; live create/delete of a removable media group also validates the Set-PolicyConfig mutation path."
+    },
+    {
+      "name": "DeviceDiagnosticsSettings",
+      "displayName": "Endpoint DLP device diagnostics shell",
+      "route": "/settings/application-settings/datalossprevention?settingid=DeviceDiagnosticsSettings",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=DeviceDiagnosticsSettings",
+      "planIds": [
+        "device-diagnostics-settings"
+      ],
+      "surface": "Proxy",
+      "workload": "DataLossPrevention",
+      "waitMs": 3000,
+      "notes": "Capture the device diagnostics shell and replay the dedicated on-demand diagnostics collection route; live save operations on this page also validate the separate Set-PolicyConfig mutation path for always-on diagnostics."
+    },
+    {
+      "name": "UserbasedAggregation",
+      "displayName": "DLP alert aggregation settings shell",
+      "route": "/settings/application-settings/datalossprevention?settingid=UserbasedAggregation",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=UserbasedAggregation",
+      "planIds": [
+        "userbased-aggregation-settings"
+      ],
+      "surface": "Proxy",
+      "workload": "DataLossPrevention",
+      "waitMs": 3000,
+      "notes": "Capture the DLP alert aggregation shell and replay the PolicyConfig read model with the page-specific referer that backs user-based alert aggregation."
+    },
+    {
+      "name": "FileQuarantine",
+      "displayName": "DLP file quarantine settings shell",
+      "route": "/settings/application-settings/datalossprevention?settingid=FileQuarantine",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=FileQuarantine",
+      "planIds": [
+        "file-quarantine-settings"
+      ],
+      "surface": "Proxy",
+      "workload": "DataLossPrevention",
+      "waitMs": 3000,
+      "notes": "Capture the file quarantine shell, replay the PolicyConfig read model, and enumerate the SharePoint site search request the picker uses."
+    },
+    {
+      "name": "PowerAutomate",
+      "displayName": "DLP Power Automate settings shell",
+      "route": "/settings/application-settings/datalossprevention?settingid=PowerAutomate",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=PowerAutomate",
+      "planIds": [
+        "power-automate-settings"
+      ],
+      "surface": "Proxy",
+      "workload": "DataLossPrevention",
+      "waitMs": 3000,
+      "notes": "Capture the Power Automate shell and replay the DLP-triggered workflow list route that filters for the Microsoft 365 compliance trigger."
+    },
+    {
+      "name": "EmailTemplates",
+      "displayName": "DLP email template settings shell",
+      "route": "/settings/application-settings/datalossprevention?settingid=EmailTemplates",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=EmailTemplates",
+      "planIds": [
+        "email-template-settings"
+      ],
+      "surface": "Proxy",
+      "workload": "DataLossPrevention",
+      "waitMs": 3000,
+      "notes": "Capture the email-template shell and replay the dedicated CustomDlpEmailTemplate route, including tenants with no custom templates."
+    },
+    {
+      "name": "AnalyticsSettings",
+      "displayName": "DLP analytics settings shell",
+      "route": "/settings/application-settings/datalossprevention?settingid=AnalyticsSettings",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=AnalyticsSettings",
+      "planIds": [
+        "analytics-settings"
+      ],
+      "surface": "Proxy",
+      "workload": "DataLossPrevention",
+      "waitMs": 3000,
+      "notes": "Capture the analytics shell and replay the Activity Explorer search route against a recent time window."
+    },
+    {
+      "name": "JustInTimeProtectionSettings",
+      "displayName": "Endpoint DLP just-in-time protection shell",
+      "route": "/settings/application-settings/datalossprevention?settingid=JustInTimeProtectionSettings",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/datalossprevention?settingid=JustInTimeProtectionSettings",
+      "planIds": [
+        "jit-protection-settings"
+      ],
+      "surface": "Proxy",
+      "workload": "DataLossPrevention",
+      "waitMs": 3000,
+      "notes": "Capture the just-in-time protection shell and replay the dedicated JitConfiguration route that surfaces enabled, disabled, and pending-deletion states."
+    },
+    {
+      "name": "InformationBarriersOverview",
+      "displayName": "Information Barriers overview shell",
+      "route": "/informationbarrier/overview",
+      "entryUri": "https://purview.microsoft.com/informationbarrier/overview",
+      "planIds": [
+        "information-barriers-overview"
+      ],
+      "surface": "Proxy",
+      "workload": "InformationBarriers",
+      "waitMs": 3000,
+      "notes": "Capture the Information Barriers overview shell and replay the MipAnalyticsTenantSettings route that exposes the tenant analytics toggle."
+    },
+    {
+      "name": "InformationBarriersSegments",
+      "displayName": "Information Barriers segments shell",
+      "route": "/informationbarrier/segments",
+      "entryUri": "https://purview.microsoft.com/informationbarrier/segments",
+      "planIds": [
+        "information-barriers-segments"
+      ],
+      "surface": "Proxy",
+      "workload": "InformationBarriers",
+      "waitMs": 3000,
+      "notes": "Capture the Information Barriers segments shell and replay the OrganizationSegment list route, including empty-state tenants."
+    },
+    {
+      "name": "InformationBarriersPolicies",
+      "displayName": "Information Barriers policies shell",
+      "route": "/informationbarrier/policies",
+      "entryUri": "https://purview.microsoft.com/informationbarrier/policies",
+      "planIds": [
+        "information-barriers-policies"
+      ],
+      "surface": "Proxy",
+      "workload": "InformationBarriers",
+      "waitMs": 3000,
+      "notes": "Capture the Information Barriers policies shell and replay the InformationBarrierPolicy list route, plus the validated New/Set/Remove admin mutations."
+    },
+    {
+      "name": "InformationBarriersPolicyApplications",
+      "displayName": "Information Barriers policy applications shell",
+      "route": "/informationbarrier/applications",
+      "entryUri": "https://purview.microsoft.com/informationbarrier/applications",
+      "planIds": [
+        "information-barriers-policy-applications"
+      ],
+      "surface": "Proxy",
+      "workload": "InformationBarriers",
+      "waitMs": 3000,
+      "notes": "Capture the Information Barriers policy applications shell and replay both the status route and the validated apply mutation."
+    },
+    {
+      "name": "InsiderRiskSettings",
+      "displayName": "Insider Risk settings shell",
+      "route": "/settings/application-settings/insiderriskmgmt",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/insiderriskmgmt",
+      "planIds": [
+        "insider-risk-settings"
+      ],
+      "surface": "Proxy",
+      "workload": "InsiderRisk",
+      "waitMs": 3000,
+      "notes": "Capture the Insider Risk settings shell and replay the policy list, tenant status, MCAS, policy-scoring-default, and extensible-indicator settings requests that the page issues."
+    },
+    {
+      "name": "EDiscoverySettings",
+      "displayName": "eDiscovery settings shell",
+      "route": "/settings/application-settings/ediscovery",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/ediscovery",
+      "planIds": [
+        "ediscovery-settings"
+      ],
+      "surface": "Proxy",
+      "workload": "EDiscovery",
+      "waitMs": 3000,
+      "notes": "Capture the eDiscovery settings shell and replay the authenticated role-mapping and case-list requests, including tenants with empty case state."
+    },
+    {
+      "name": "PurviewEntraRoles",
+      "displayName": "Microsoft Entra ID shell",
+      "route": "/settings/purviewaadpermissions",
+      "entryUri": "https://purview.microsoft.com/settings/purviewaadpermissions",
+      "planIds": [
+        "purview-entra-roles"
+      ],
+      "surface": "Portal",
+      "workload": "Permissions",
+      "waitMs": 3000,
+      "notes": "Capture the Roles and scopes Microsoft Entra ID shell and replay the populated Entra role listing request."
+    },
+    {
+      "name": "AdaptiveScopes",
+      "displayName": "Adaptive scopes shell",
+      "route": "/settings/adaptivescope",
+      "entryUri": "https://purview.microsoft.com/settings/adaptivescope",
+      "planIds": [
+        "adaptive-scopes"
+      ],
+      "surface": "Proxy",
+      "workload": "Permissions",
+      "waitMs": 3000,
+      "notes": "Capture the adaptive scopes shell and replay the populated adaptive scope list request, the authenticated permission probe, and the disposable New-AdaptiveScope / Remove-AdaptiveScope mutations."
+    },
+    {
+      "name": "DataConnectors",
+      "displayName": "Data connectors shell",
+      "route": "/settings/dataconnector_allconnectors",
+      "entryUri": "https://purview.microsoft.com/settings/dataconnector_allconnectors",
+      "planIds": [
+        "data-connectors"
+      ],
+      "surface": "Proxy",
+      "workload": "DataConnectors",
+      "waitMs": 3000,
+      "notes": "Capture the all-connectors shell and replay the live-backed connector catalog plus tenant-license requests."
+    },
+    {
+      "name": "MyDataConnectors",
+      "displayName": "My connectors shell",
+      "route": "/settings/dataconnector_myconnectors",
+      "entryUri": "https://purview.microsoft.com/settings/dataconnector_myconnectors",
+      "planIds": [
+        "my-data-connectors"
+      ],
+      "surface": "Proxy",
+      "workload": "DataConnectors",
+      "waitMs": 3000,
+      "notes": "Capture the my-connectors shell and replay the live-backed provisioning, license-status, and connector-job requests."
+    },
+    {
+      "name": "Devices",
+      "displayName": "Devices shell",
+      "route": "/settings/devices",
+      "entryUri": "https://purview.microsoft.com/settings/devices",
+      "planIds": [
+        "devices"
+      ],
+      "surface": "Proxy",
+      "workload": "Devices",
+      "waitMs": 3000,
+      "notes": "Capture the devices shell and replay the live-backed endpoint DLP filter and device inventory requests."
+    },
+    {
+      "name": "DeviceHealth",
+      "displayName": "Device health shell",
+      "route": "/settings/reportdeviceshealth",
+      "entryUri": "https://purview.microsoft.com/settings/reportdeviceshealth",
+      "planIds": [
+        "device-health"
+      ],
+      "surface": "Proxy",
+      "workload": "Devices",
+      "waitMs": 3000,
+      "notes": "Capture the device health shell and replay the live-backed endpoint DLP device-count report queries."
+    },
+    {
+      "name": "DevicePackages",
+      "displayName": "Device package shell",
+      "route": "/settings/deviceonboarding",
+      "entryUri": "https://purview.microsoft.com/settings/deviceonboarding",
+      "planIds": [
+        "device-packages"
+      ],
+      "surface": "Proxy",
+      "workload": "Devices",
+      "waitMs": 3000,
+      "notes": "Capture the onboarding shell and replay the live-backed onboarding and offboarding package download endpoints."
+    },
+    {
+      "name": "OcrSettings",
+      "displayName": "OCR shell",
+      "route": "/settings/opticalcharacterrecognition",
+      "entryUri": "https://purview.microsoft.com/settings/opticalcharacterrecognition",
+      "planIds": [
+        "optical-character-recognition"
+      ],
+      "surface": "Proxy",
+      "workload": "DataLossPrevention",
+      "waitMs": 3000,
+      "notes": "Capture the OCR settings shell and replay the live-backed OCR configuration route."
+    },
+    {
+      "name": "PurviewPermissions",
+      "displayName": "Purview permissions shell",
+      "route": "/settings/purviewpermissions",
+      "entryUri": "https://purview.microsoft.com/settings/purviewpermissions",
+      "planIds": [
+        "purview-permissions"
+      ],
+      "surface": "Proxy",
+      "workload": "Permissions",
+      "waitMs": 3000,
+      "notes": "Capture the roles and scopes shell and replay the live-backed role group definition and permission probe requests."
+    },
+    {
+      "name": "AdministrativeUnits",
+      "displayName": "Administrative units shell",
+      "route": "/settings/administrativeUnit",
+      "entryUri": "https://purview.microsoft.com/settings/administrativeUnit",
+      "planIds": [
+        "administrative-units"
+      ],
+      "surface": "Proxy",
+      "workload": "Permissions",
+      "waitMs": 3000,
+      "notes": "Capture the administrative units shell and replay the live-backed administrative unit list route plus its authenticated permission probe."
+    },
+    {
+      "name": "InformationProtectionSettings",
+      "displayName": "Information Protection settings shell",
+      "route": "/settings/application-settings/informationprotection",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/informationprotection",
+      "planIds": [
+        "information-protection-settings"
+      ],
+      "surface": "Proxy",
+      "workload": "InformationProtection",
+      "waitMs": 3000,
+      "notes": "Capture the Information Protection settings shell and replay the live-proven sensitivity label, label policy, and auto-label policy requests."
+    },
+    {
+      "name": "RetentionLabels",
+      "displayName": "Retention labels shell",
+      "route": "/datalifecyclemanagement/labels",
+      "entryUri": "https://purview.microsoft.com/datalifecyclemanagement/labels",
+      "planIds": [
+        "retention-labels"
+      ],
+      "surface": "Proxy",
+      "workload": "DataLifecycleManagement",
+      "waitMs": 3000,
+      "notes": "Capture the retention labels shell and replay the live-issued ComplianceTag request, including empty-state tenants."
+    },
+    {
+      "name": "RetentionPolicies",
+      "displayName": "Retention policies shell",
+      "route": "/datalifecyclemanagement/retention",
+      "entryUri": "https://purview.microsoft.com/datalifecyclemanagement/retention",
+      "planIds": [
+        "retention-policies"
+      ],
+      "surface": "Proxy",
+      "workload": "DataLifecycleManagement",
+      "waitMs": 3000,
+      "notes": "Capture the retention policies shell and replay the live-proven retention policy list request."
+    },
+    {
+      "name": "RetentionLabelPolicies",
+      "displayName": "Retention label policies shell",
+      "route": "/datalifecyclemanagement/labelpolicies",
+      "entryUri": "https://purview.microsoft.com/datalifecyclemanagement/labelpolicies",
+      "planIds": [
+        "retention-label-policies"
+      ],
+      "surface": "Proxy",
+      "workload": "DataLifecycleManagement",
+      "waitMs": 3000,
+      "notes": "Capture the label policies shell, replay the live RetentionCompliancePolicy list request that backs the page, and keep the stale AppRetentionCompliancePolicy probe for comparison."
+    },
+    {
+      "name": "RecordsManagementSettings",
+      "displayName": "Records management settings shell",
+      "route": "/settings/application-settings/recordsmanagement",
+      "entryUri": "https://purview.microsoft.com/settings/application-settings/recordsmanagement",
+      "planIds": [
+        "records-management-settings"
+      ],
+      "surface": "Proxy",
+      "workload": "RecordsManagement",
+      "waitMs": 3000,
+      "notes": "Capture the records management settings shell and replay the SharePoint policy proxy requests that back the tenant-wide retention label toggles."
+    },
+    {
+      "name": "TrainableClassifiers",
+      "displayName": "Trainable classifiers shell",
+      "route": "/datalifecyclemanagement/dataclassification/trainableclassifiers",
+      "entryUri": "https://purview.microsoft.com/datalifecyclemanagement/dataclassification/trainableclassifiers",
+      "planIds": [
+        "trainable-classifiers"
+      ],
+      "surface": "Proxy",
+      "workload": "DataClassification",
+      "waitMs": 3000,
+      "notes": "Capture the trainable classifiers shell and replay the live-proven GWS classifier metadata and model requests. x-anchormailbox appeared in the browser capture but was not required for replay."
+    },
+    {
+      "name": "ExchangeLegacyAdmin",
+      "displayName": "Exchange legacy admin shell",
+      "route": "/datalifecyclemanagement/exchange/journalrules",
+      "entryUri": "https://purview.microsoft.com/datalifecyclemanagement/exchange/journalrules",
+      "planIds": [
+        "exchange-legacy-admin"
+      ],
+      "surface": "Proxy",
+      "workload": "ExchangeLegacy",
+      "waitMs": 3000,
+      "notes": "Capture the Exchange legacy shell and replay the Purview admin InvokeCommand requests for MRM retention policies, tags, journal rules, and transport configuration."
+    },
+    {
+      "name": "AccountSettings",
+      "displayName": "Purview account settings shell",
+      "route": "/settings/account",
+      "entryUri": "https://purview.microsoft.com/settings/account",
+      "planIds": [
+        "account-settings"
+      ],
+      "surface": "Service",
+      "workload": "PurviewAccount",
+      "waitMs": 3000,
+      "notes": "Capture the account settings shell and replay the live-backed service-host account detail, provisioning, feature, and permission requests."
+    },
+    {
+      "name": "DataCatalog",
+      "displayName": "Data Catalog shell",
+      "route": "/datacatalog/governance/main/catalog/home",
+      "entryUri": "https://purview.microsoft.com/datacatalog/governance/main/catalog/home",
+      "planIds": [
+        "data-catalog"
+      ],
+      "surface": "Service",
+      "workload": "DataCatalog",
+      "waitMs": 5000,
+      "notes": "Capture the Data Catalog shell and replay the live-backed collection-permission probe plus the Atlas type-definition and catalog overview/search requests."
+    },
+    {
+      "name": "DataShares",
+      "displayName": "Data Share shell",
+      "route": "/datacatalog/governance/main/catalog/home",
+      "entryUri": "https://purview.microsoft.com/datacatalog/governance/main/catalog/home",
+      "planIds": [
+        "data-shares"
+      ],
+      "surface": "Service",
+      "workload": "DataShare",
+      "waitMs": 5000,
+      "notes": "Capture the Data Share microfrontend loaded from the catalog home shell and replay the detached received-share list request."
+    },
+    {
+      "name": "AISettingsCandidates",
+      "displayName": "AI settings candidate shell",
+      "route": "/",
+      "entryUri": "https://purview.microsoft.com/",
+      "planIds": [
+        "ai-settings"
+      ],
+      "surface": "Proxy",
+      "workload": "AISettings",
+      "waitMs": 3000,
+      "notes": "Capture the Purview AI settings, CPM baseline summary, and recommendation time-window queries from an authenticated shell context."
+    }
+  ],
+  "routes": [
+    {
+      "name": "GetToken",
+      "surface": "Portal",
+      "family": "auth",
+      "method": "GET",
+      "path": "/api/Auth/getToken",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetSpaAuthCode",
+      "surface": "Portal",
+      "family": "auth",
+      "method": "GET",
+      "path": "/api/Auth/getSpaAuthCode",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetCachedRoles",
+      "surface": "Portal",
+      "family": "auth",
+      "method": "GET",
+      "path": "/api/v2/auth/GetCachedRoles",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetAdminAuditLogConfig",
+      "surface": "Portal",
+      "family": "audit",
+      "method": "GET",
+      "path": "/api/adminauditlogconfig/",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetAuditEnabled",
+      "surface": "Proxy",
+      "family": "adtsch",
+      "method": "GET",
+      "path": "/adtsch/AuditEnabled",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "playwright-live"
+    },
+    {
+      "name": "GetAuditLogSearch",
+      "surface": "Proxy",
+      "family": "adtsch",
+      "method": "GET",
+      "path": "/adtsch/AuditLogSearch?pageSize=150",
+      "confidence": "medium",
+      "stable": true,
+      "evidence": "playwright-live-empty"
+    },
+    {
+      "name": "GetOverallProtectionStatus",
+      "surface": "Proxy",
+      "family": "purviewplatform",
+      "method": "GET",
+      "path": "/purviewplatform/api/v1/insight/GetOverallProtectionStatus",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetHomeScanStatusAggregate",
+      "surface": "Proxy",
+      "family": "purviewplatform",
+      "method": "GET",
+      "path": "/purviewplatform/api/v1/insight/GetTypeAggregates?type=ScanStatus",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetHomeSensitiveInformationTypeWorkloadAggregate",
+      "surface": "Proxy",
+      "family": "purviewplatform",
+      "method": "GET",
+      "path": "/purviewplatform/api/v1/insight/GetTypeAggregatesByWorkload?type=SensitiveInformationType",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetDlpAlertAgentPolicyInsight",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/DlpAlertAgentPolicyInsights",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetInvestigation",
+      "surface": "Proxy",
+      "family": "dsi",
+      "method": "GET",
+      "path": "/dsi/api/v1/investigations",
+      "confidence": "medium",
+      "stable": true,
+      "evidence": "portal-live-empty-plus-iwr-replay"
+    },
+    {
+      "name": "GetDlpCompliancePolicy",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/DlpCompliancePolicy",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetDlpCompliancePolicySummary",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/DlpCompliancePolicy?filter=Summary%20eq%20true",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetDlpSensitiveInformationType",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/DlpSensitiveInformationType",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetDlpComplianceRule",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/DlpComplianceRule?filter=Lite%20eq%20true",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetInsiderRiskPolicy",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/InsiderRiskPolicy?PageSize=200&filter=SkipPolicyHealth%20eq%20true",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewInsiderRiskTenantStatus",
+      "surface": "Proxy",
+      "family": "WdatpPublicApi",
+      "method": "GET",
+      "path": "/WdatpPublicApi/irm/tenant/status",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewInsiderRiskMcasEnabled",
+      "surface": "Proxy",
+      "family": "insiderrisk",
+      "method": "GET",
+      "path": "/insiderrisk/insiderrisk/api/v1.0/{TenantId}/IsMcasEnabled",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewInsiderRiskIndicatorLimit",
+      "surface": "Proxy",
+      "family": "insiderrisk",
+      "method": "GET",
+      "path": "/insiderrisk/insiderrisk/api/v1.0/{TenantId}/ExtensibleIndicators/limits",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewInsiderRiskCustomIndicator",
+      "surface": "Proxy",
+      "family": "insiderrisk",
+      "method": "GET",
+      "path": "/insiderrisk/insiderrisk/api/v1.0/{TenantId}/ExtensibleIndicators?$filter=(inputConfig%2FType%20eq%20%27UserDefinedDetection%27)&$top=200&includeDeleted=false&pageSize=200&type=UserDefinedDetection",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewInsiderRiskPolicyScoringDefault",
+      "surface": "Proxy",
+      "family": "insiderrisk",
+      "method": "GET",
+      "path": "/insiderrisk/insiderrisk/api/v1.0/{TenantId}/PolicyScoringDefaults",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetSensitivityLabel",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/Label?filter=SkipValidation%20eq%20%27true%27",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetSensitivityLabelPolicy",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/LabelPolicy?filter=SkipBindings%20eq%20true%20AND%20SkipScopes%20eq%20true",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetAutoSensitivityLabelPolicy",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/AutoSensitivityLabelPolicy",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetDlpSetting",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/PolicyConfig",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewEndpointDlpJustInTimeProtection",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/JitConfiguration?tenantId={EncodedTenantId}",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "playwright-live-mutation"
+    },
+    {
+      "name": "GetPurviewDlpEmailTemplate",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/CustomDlpEmailTemplate?tenantId={EncodedTenantId}",
+      "confidence": "medium",
+      "stable": true,
+      "evidence": "playwright-live-empty"
+    },
+    {
+      "name": "SearchPurviewActivityExplorer",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "POST",
+      "path": "/di/search/LabelAnalyticsActivityData?tenantid={EncodedTenantId}&startTime={EncodedActivityExplorerStartTime}&endTime={EncodedActivityExplorerEndTime}&StoreType=DataInsightsKusto",
+      "contentType": "application/json",
+      "body": {
+        "QueryFilter": {
+          "Filter": {
+            "Name": "Activity",
+            "Value": "Any",
+            "ValueType": "string",
+            "Op": "eq"
+          }
+        },
+        "SortBy": [
+          {
+            "key": "CreationTime",
+            "value": "Descending"
+          }
+        ],
+        "PageSize": 100,
+        "WaterMark": ""
+      },
+      "confidence": "high",
+      "stable": true,
+      "evidence": "playwright-live"
+    },
+    {
+      "name": "GetPurviewInformationBarrierAnalyticsSetting",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/MipAnalyticsTenantSettings?tenantid={EncodedTenantId}",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "playwright-live"
+    },
+    {
+      "name": "GetPurviewInformationBarrierSegment",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/OrganizationSegment?tenantId={EncodedTenantId}",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "playwright-live-populated"
+    },
+    {
+      "name": "GetPurviewInformationBarrierPolicy",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/InformationBarrierPolicy?tenantId={EncodedTenantId}",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "playwright-live-populated"
+    },
+    {
+      "name": "GetPurviewInformationBarrierPolicyApplicationStatus",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/InformationBarrierPoliciesApplicationStatus?tenantId={EncodedTenantId}&filter=all+eq+true",
+      "confidence": "medium",
+      "stable": true,
+      "evidence": "playwright-live-empty"
+    },
+    {
+      "name": "InvokePurviewAdminCommand",
+      "surface": "Proxy",
+      "family": "admin",
+      "method": "POST",
+      "path": "/admin/beta/{TenantId}/InvokeCommand/",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "playwright-live-mutation"
+    },
+    {
+      "name": "GetProtectionAlert",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/ProtectionAlert",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "playwright-live"
+    },
+    {
+      "name": "GetRetentionLabel",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/ComplianceTag",
+      "confidence": "medium",
+      "stable": true,
+      "evidence": "portal-live-capture-empty"
+    },
+    {
+      "name": "GetRetentionPolicy",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/RetentionCompliancePolicy?filter=RetentionRuleTypes%20eq%20True",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetRetentionLabelPolicy",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/RetentionCompliancePolicy",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetAppRetentionPolicy",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/AppRetentionCompliancePolicy",
+      "confidence": "low",
+      "stable": false,
+      "evidence": "portal-live-capture-nocontent"
+    },
+    {
+      "name": "GetPurviewDlpPowerAutomateWorkflow",
+      "surface": "Proxy",
+      "family": "msflow",
+      "method": "GET",
+      "path": "/msflow/environments/~default/flows?$filter=properties/definitionSummary/triggers/any(t:%20t/api/name%20eq%20'shared_microsoft365compliance'%20and%20t/operationId%20eq%20'OnDlpRuleMatch')&$top=50",
+      "confidence": "medium",
+      "stable": true,
+      "evidence": "playwright-live-empty"
+    },
+    {
+      "name": "GetEDiscoveryRoleMapping",
+      "surface": "Proxy",
+      "family": "aedmcc",
+      "method": "GET",
+      "path": "/aedmcc/ediscovery/v1/getEDiscoveryRolesMapping",
+      "confidence": "medium",
+      "stable": true,
+      "evidence": "playwright-authenticated-fetch"
+    },
+    {
+      "name": "GetEDiscoveryCase",
+      "surface": "Proxy",
+      "family": "aedmcc",
+      "method": "GET",
+      "path": "/aedmcc/ediscovery/v1/purviewcases",
+      "confidence": "medium",
+      "stable": true,
+      "evidence": "playwright-authenticated-fetch-empty"
+    },
+    {
+      "name": "GetPurviewEntraRole",
+      "surface": "Portal",
+      "family": "m365",
+      "method": "POST",
+      "path": "/api/m365/platform/permissions/GetAll",
+      "contentType": "application/json",
+      "body": {
+        "filter": {}
+      },
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewAdaptiveScope",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/AdaptiveScope",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "playwright-live-populated"
+    },
+    {
+      "name": "GetPurviewDataConnectorCatalog",
+      "surface": "Proxy",
+      "family": "ingestion",
+      "method": "GET",
+      "path": "/Ingestion/NativeConnectorSetup/NativeConnectorsInfo",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewDataConnectorTenantLicense",
+      "surface": "Proxy",
+      "family": "dgs",
+      "method": "GET",
+      "path": "/dgs/Item/GetTenantLicense",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewDataConnectorProvisioningInfo",
+      "surface": "Proxy",
+      "family": "ingestion",
+      "method": "POST",
+      "path": "/Ingestion/ConnectorProvisioningInfo",
+      "contentType": "application/json",
+      "body": {
+        "TenantName": "Contoso"
+      },
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewDataConnectorLicenseStatus",
+      "surface": "Proxy",
+      "family": "ingestion",
+      "method": "GET",
+      "path": "/Ingestion/NativeConnectorJob/hasValidLicense",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewDataConnectorJob",
+      "surface": "Proxy",
+      "family": "ingestion",
+      "method": "GET",
+      "path": "/Ingestion/NativeConnectorJob",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewDeviceFilter",
+      "surface": "Proxy",
+      "family": "mtp",
+      "method": "GET",
+      "path": "/mtp/ndr/dlpmachines/filters",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewDevice",
+      "surface": "Proxy",
+      "family": "mtp",
+      "method": "GET",
+      "path": "/mtp/ndr/dlpmachines",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewDeviceUpdatedCountLast1Day",
+      "surface": "Proxy",
+      "family": "mtp",
+      "method": "GET",
+      "path": "/mtp/ndr/dlpmachines/count?lookingBackInDays=1&configurationStatus=Updated",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewDeviceCountLast1Day",
+      "surface": "Proxy",
+      "family": "mtp",
+      "method": "GET",
+      "path": "/mtp/ndr/dlpmachines/count?lookingBackInDays=1",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewDeviceCountLast3Day",
+      "surface": "Proxy",
+      "family": "mtp",
+      "method": "GET",
+      "path": "/mtp/ndr/dlpmachines/count?lookingBackInDays=3",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewDeviceCountLast7Day",
+      "surface": "Proxy",
+      "family": "mtp",
+      "method": "GET",
+      "path": "/mtp/ndr/dlpmachines/count?lookingBackInDays=7",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewDeviceCountLast30Day",
+      "surface": "Proxy",
+      "family": "mtp",
+      "method": "GET",
+      "path": "/mtp/ndr/dlpmachines/count?lookingBackInDays=30",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewDeviceOnboardingPackage",
+      "surface": "Proxy",
+      "family": "WdatpPublicApi",
+      "method": "GET",
+      "path": "/WdatpPublicApi/dlp/onboard/sasuri?packageType=0&mgmtTool=4",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewDeviceOffboardingPackage",
+      "surface": "Proxy",
+      "family": "WdatpPublicApi",
+      "method": "GET",
+      "path": "/WdatpPublicApi/dlp/onboard/sasuri?packageType=1&mgmtTool=4",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewOcrConfiguration",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/OcrConfiguration",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewRoleGroupDefinition",
+      "surface": "Proxy",
+      "family": "gws",
+      "method": "POST",
+      "path": "/gws/ComplianceAuthServer/v1.0/GetRBACRoleGroupDefinitions",
+      "contentType": "application/json",
+      "body": {
+        "Version": "1"
+      },
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewRoleGroupDetail",
+      "surface": "Proxy",
+      "family": "gws",
+      "method": "POST",
+      "path": "/gws/ComplianceAuthServer/v1.0/GetRBACRoleGroupDefinition",
+      "contentType": "application/json",
+      "body": {
+        "Version": "1",
+        "RoleIdentifier": {
+          "RoleType": "RBACRoleGroup",
+          "Name": "OrganizationManagement",
+          "RoleId": "00000000-0000-0000-0000-000000000000"
+        }
+      },
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewRoleDefinition",
+      "surface": "Proxy",
+      "family": "gws",
+      "method": "POST",
+      "path": "/gws/ComplianceAuthServer/v1.0/GetRBACRoleDefinitions",
+      "contentType": "application/json",
+      "body": {
+        "Version": "1"
+      },
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewRoleGroupAssignment",
+      "surface": "Proxy",
+      "family": "gws",
+      "method": "POST",
+      "path": "/gws/ComplianceAuthServer/v1.0/GetPermissionsByRoleIdentifier",
+      "contentType": "application/json",
+      "body": {
+        "Version": "1",
+        "RoleIdentifier": {
+          "RoleType": "RBACRoleGroup",
+          "Name": "OrganizationManagement",
+          "RoleId": "00000000-0000-0000-0000-000000000000"
+        },
+        "ScopeResourceType": "Geo"
+      },
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "TestPurviewRoleGroupPermission",
+      "surface": "Proxy",
+      "family": "gws",
+      "method": "POST",
+      "path": "/gws/ComplianceAuthServer/v1.0/IsAllowedPermissionWithScopes",
+      "contentType": "application/json",
+      "body": {
+        "Version": "1",
+        "ScopePermissionInfo": {
+          "Permission": "microsoft.compliance/RoleGroup/Get",
+          "PermissionParameters": [],
+          "ScopeResourceType": "Geo"
+        }
+      },
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewAdministrativeUnit",
+      "surface": "Proxy",
+      "family": "msgraph",
+      "method": "GET",
+      "path": "/msgraph/v1.0/directory/administrativeUnits",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewFileQuarantineSite",
+      "surface": "Proxy",
+      "family": "msgraph",
+      "method": "GET",
+      "path": "/msgraph/v1.0/sites?search={EncodedSiteSearch}&$top={SiteTop}",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetRecordsManagementAdvancedRecordVersioningDisabled",
+      "surface": "Proxy",
+      "family": "spo",
+      "method": "GET",
+      "path": "/spo/default/_api/SP.CompliancePolicy.SPPolicyStoreProxy.GetAdvancedRecordVersioningDisabled/",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetRecordsManagementAllowKeepLabelDeletionSharePoint",
+      "surface": "Proxy",
+      "family": "spo",
+      "method": "GET",
+      "path": "/spo/default/_api/SP.CompliancePolicy.SPPolicyStoreProxy.GetAllowFilesWithKeepLabelToBeDeletedSPO/",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetRecordsManagementAllowKeepLabelDeletionOneDrive",
+      "surface": "Proxy",
+      "family": "spo",
+      "method": "GET",
+      "path": "/spo/default/_api/SP.CompliancePolicy.SPPolicyStoreProxy.GetAllowFilesWithKeepLabelToBeDeletedODB/",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetRecordsManagementMetadataEditBlockingEnabled",
+      "surface": "Proxy",
+      "family": "spo",
+      "method": "GET",
+      "path": "/spo/default/_api/SP.CompliancePolicy.SPPolicyStoreProxy.GetMetadataEditBlockingEnabled/",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetTrainableClassifierMetadata",
+      "surface": "Proxy",
+      "family": "gws",
+      "method": "GET",
+      "path": "/gws/ipmlservice/CategoryTrainingModel/ModelMetadata?type=GlobalOOB%2CCustomizedOOB%2CCategoryModel",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetTrainableClassifierModel",
+      "surface": "Proxy",
+      "family": "gws",
+      "method": "POST",
+      "path": "/gws/ipmlservice/CategoryTrainingModel/getAll",
+      "contentType": "application/json",
+      "body": {},
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetCommunicationComplianceServiceSetting",
+      "surface": "Proxy",
+      "family": "gws",
+      "method": "GET",
+      "path": "/gws/CommsComplianceService/api/v1/Supervision/ServiceSettings",
+      "confidence": "medium",
+      "stable": true,
+      "evidence": "playwright-authenticated-fetch"
+    },
+    {
+      "name": "GetCommunicationCompliancePolicy",
+      "surface": "Proxy",
+      "family": "gws",
+      "method": "GET",
+      "path": "/gws/CommsComplianceService/api/v1/Supervision/Policy?$top=25",
+      "confidence": "medium",
+      "stable": true,
+      "evidence": "playwright-authenticated-fetch"
+    },
+    {
+      "name": "GetCommunicationCompliancePrivacySetting",
+      "surface": "Proxy",
+      "family": "gws",
+      "method": "GET",
+      "path": "/gws/CommsComplianceService/api/v1/Supervision/Setting('Privacy')",
+      "confidence": "medium",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetCommunicationComplianceCrossPolicyRemediationSetting",
+      "surface": "Proxy",
+      "family": "gws",
+      "method": "GET",
+      "path": "/gws/CommsComplianceService/api/v1/Supervision/Setting('CrossPolicyRemediation')",
+      "confidence": "medium",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetCommunicationCompliancePolicyMatchPreservationSetting",
+      "surface": "Proxy",
+      "family": "gws",
+      "method": "GET",
+      "path": "/gws/CommsComplianceService/api/v1/Supervision/Setting('PolicyMatchPreservation')",
+      "confidence": "medium",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetCommunicationComplianceNoticeTemplate",
+      "surface": "Proxy",
+      "family": "gws",
+      "method": "GET",
+      "path": "/gws/CommsComplianceService/api/v1/Supervision/CommunicationTemplate?$top=50",
+      "confidence": "medium",
+      "stable": true,
+      "evidence": "playwright-authenticated-fetch"
+    },
+    {
+      "name": "TestCommunicationComplianceCapability",
+      "surface": "Proxy",
+      "family": "gws",
+      "method": "POST",
+      "path": "/gws/CommsComplianceService/api/v1/Supervision/CBAC/",
+      "contentType": "application/json",
+      "body": {
+        "CBACAlias": "CommunicationCompliance"
+      },
+      "confidence": "medium",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewAccountDetail",
+      "surface": "Service",
+      "family": "account",
+      "method": "GET",
+      "path": "/account?api-version=2019-11-01-preview",
+      "resource": "https://api.purview-service.microsoft.com/",
+      "serviceType": "73c2949e-da2d-457a-9607-fcc665198967",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewAccountProvisioningStatus",
+      "surface": "Service",
+      "family": "account",
+      "method": "GET",
+      "path": "/provisioning/checkTenant?api-version=2022-06-01-preview",
+      "resource": "https://api.purview-service.microsoft.com/",
+      "serviceType": "73c2949e-da2d-457a-9607-fcc665198967",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewAccountFeature",
+      "surface": "Service",
+      "family": "account",
+      "method": "POST",
+      "path": "/account/features?api-version=2019-11-01-preview",
+      "resource": "https://api.purview-service.microsoft.com/",
+      "serviceType": "73c2949e-da2d-457a-9607-fcc665198967",
+      "contentType": "application/json",
+      "body": {
+        "features": [
+          "PowerBIReportsEnabled",
+          "UnifiedAuditLogEnabled",
+          "CustomerManagedKeyEnabled",
+          "InformationProtectionAnalyticsEnabled",
+          "AdaptiveProtectionEnabled"
+        ]
+      },
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewAccountPermission",
+      "surface": "Service",
+      "family": "account",
+      "method": "POST",
+      "path": "/api/gateway/actions/collections/me",
+      "resource": "https://api.purview-service.microsoft.com/",
+      "serviceType": "73c2949e-da2d-457a-9607-fcc665198967",
+      "contentType": "application/json",
+      "body": [
+        "Microsoft.Purview/accounts/read",
+        "Microsoft.Purview/accounts/write",
+        "Microsoft.Purview/consents/read",
+        "Microsoft.Purview/consents/write"
+      ],
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewCollectionPermission",
+      "surface": "Service",
+      "family": "account",
+      "method": "POST",
+      "path": "/api/gateway/collections/actions/me",
+      "resource": "https://api.purview-service.microsoft.com/",
+      "serviceType": "73c2949e-da2d-457a-9607-fcc665198967",
+      "contentType": "application/json",
+      "body": [
+        "root"
+      ],
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewCatalogTypeDefinition",
+      "surface": "Service",
+      "family": "catalog",
+      "method": "GET",
+      "path": "/catalog/api/atlas/v2/types/typedefs?includeTermTemplate=true&api-version=2022-11-03",
+      "resource": "https://api.purview-service.microsoft.com/",
+      "serviceType": "73c2949e-da2d-457a-9607-fcc665198967",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewCatalogOverview",
+      "surface": "Service",
+      "family": "catalog",
+      "method": "POST",
+      "path": "/catalog/api/search/query?api-version=2023-02-01-preview",
+      "resource": "https://api.purview-service.microsoft.com/",
+      "serviceType": "73c2949e-da2d-457a-9607-fcc665198967",
+      "contentType": "application/json",
+      "body": {
+        "keywords": null,
+        "filter": {
+          "and": [
+            {
+              "not": {
+                "or": [
+                  {
+                    "attributeName": "size",
+                    "operator": "eq",
+                    "attributeValue": 0
+                  },
+                  {
+                    "attributeName": "fileSize",
+                    "operator": "eq",
+                    "attributeValue": 0
+                  }
+                ]
+              }
+            },
+            {
+              "not": {
+                "classification": "MICROSOFT.SYSTEM.TEMP_FILE"
+              }
+            },
+            {
+              "not": {
+                "glossaryType": "AtlasGlossary"
+              }
+            },
+            {
+              "not": {
+                "objectType": "Glossary terms"
+              }
+            }
+          ]
+        },
+        "limit": 0,
+        "offset": 0,
+        "facets": [
+          {
+            "facet": "assetType",
+            "count": 0,
+            "sort": {
+              "count": "desc"
+            }
+          },
+          {
+            "facet": "collectionId",
+            "count": 10,
+            "sort": {
+              "count": "desc"
+            }
+          },
+          {
+            "facet": "classification",
+            "count": 11,
+            "sort": {
+              "count": "desc"
+            }
+          },
+          {
+            "facet": "sensitiveInfoType",
+            "count": 10,
+            "sort": {
+              "count": "desc"
+            }
+          },
+          {
+            "facet": "contactId",
+            "count": 10,
+            "sort": {
+              "count": "desc"
+            }
+          },
+          {
+            "facet": "label",
+            "count": 10,
+            "sort": {
+              "count": "desc"
+            }
+          },
+          {
+            "facet": "termGuid",
+            "count": 10,
+            "sort": {
+              "count": "desc"
+            }
+          },
+          {
+            "facet": "tag",
+            "count": 0,
+            "sort": {
+              "count": "desc"
+            }
+          }
+        ],
+        "enableRankingFunction": false
+      },
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewReceivedShare",
+      "surface": "Service",
+      "family": "share",
+      "method": "GET",
+      "path": "/share/receivedShares/detached?$orderBy=properties/createdAt%20desc&api-version=2023-02-15-preview",
+      "resource": "https://api.purview-service.microsoft.com/",
+      "serviceType": "73c2949e-da2d-457a-9607-fcc665198967",
+      "confidence": "medium",
+      "stable": true,
+      "evidence": "portal-live-empty"
+    },
+    {
+      "name": "SearchPurviewCatalog",
+      "surface": "Service",
+      "family": "catalog",
+      "method": "POST",
+      "path": "/catalog/api/search/query?api-version=2023-02-01-preview&includeTermHierarchy=false",
+      "resource": "https://api.purview-service.microsoft.com/",
+      "serviceType": "73c2949e-da2d-457a-9607-fcc665198967",
+      "contentType": "application/json",
+      "body": {
+        "keywords": "azure",
+        "filter": {
+          "and": [
+            {
+              "not": {
+                "or": [
+                  {
+                    "attributeName": "size",
+                    "operator": "eq",
+                    "attributeValue": 0
+                  },
+                  {
+                    "attributeName": "fileSize",
+                    "operator": "eq",
+                    "attributeValue": 0
+                  }
+                ]
+              }
+            },
+            {
+              "not": {
+                "classification": "MICROSOFT.SYSTEM.TEMP_FILE"
+              }
+            },
+            {
+              "not": {
+                "glossaryType": "AtlasGlossary"
+              }
+            }
+          ]
+        },
+        "limit": 25,
+        "offset": 0,
+        "facets": [
+          {
+            "facet": "assetType",
+            "count": 0,
+            "sort": {
+              "count": "desc"
+            }
+          },
+          {
+            "facet": "collectionId",
+            "count": 10,
+            "sort": {
+              "count": "desc"
+            }
+          },
+          {
+            "facet": "classification",
+            "count": 11,
+            "sort": {
+              "count": "desc"
+            }
+          },
+          {
+            "facet": "sensitiveInfoType",
+            "count": 10,
+            "sort": {
+              "count": "desc"
+            }
+          },
+          {
+            "facet": "contactId",
+            "count": 10,
+            "sort": {
+              "count": "desc"
+            }
+          },
+          {
+            "facet": "label",
+            "count": 10,
+            "sort": {
+              "count": "desc"
+            }
+          },
+          {
+            "facet": "termGuid",
+            "count": 10,
+            "sort": {
+              "count": "desc"
+            }
+          },
+          {
+            "facet": "tag",
+            "count": 0,
+            "sort": {
+              "count": "desc"
+            }
+          }
+        ],
+        "enableRankingFunction": false
+      },
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetPurviewForAISetting",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/PurviewForAISetting?tenantid={EncodedTenantId}",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "playwright-live-fetch"
+    },
+    {
+      "name": "GetPurviewForAIOversharingRecommendation",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/PurviewForAI?tenantid={EncodedTenantId}&filter={EncodedPurviewForAIOversharingFilter}&startTime={EncodedRecommendationStartTime}&endTime={EncodedRecommendationEndTime}",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "playwright-live-fetch"
+    },
+    {
+      "name": "GetPurviewForAIComplianceRecommendation",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/PurviewForAI?tenantid={EncodedTenantId}&filter={EncodedPurviewForAIComplianceFilter}&startTime={EncodedRecommendationStartTime}&endTime={EncodedRecommendationEndTime}",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "playwright-live-fetch"
+    },
+    {
+      "name": "GetPurviewForAIDataLeakRecommendation",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/PurviewForAI?tenantid={EncodedTenantId}&filter={EncodedPurviewForAIDataLeakFilter}&startTime={EncodedRecommendationStartTime}&endTime={EncodedRecommendationEndTime}",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "playwright-live-fetch"
+    },
+    {
+      "name": "GetComplianceManagerApplicationUserContext",
+      "surface": "Proxy",
+      "family": "cpm",
+      "method": "GET",
+      "path": "/cpm/v1.0/ApplicationUserContext",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetComplianceManagerPostureSummary",
+      "surface": "Proxy",
+      "family": "cpm",
+      "method": "POST",
+      "path": "/cpm/v1.0/Tenant/CompliancePostureSummary",
+      "contentType": "application/json",
+      "body": {
+        "summaryType": "OverallScoreWithRegulationAndServiceBreakdown",
+        "topEntitiesCount": 5
+      },
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetComplianceManagerAutomationData",
+      "surface": "Proxy",
+      "family": "cpm",
+      "method": "GET",
+      "path": "/cpm/v1.0/Tenant/AutomationData",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
+      "name": "GetAIBaselineSummary",
+      "surface": "Proxy",
+      "family": "cpm",
+      "method": "GET",
+      "path": "/cpm/v1.0/Tenant/AIBaselineSummary",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "playwright-live-fetch"
+    }
+  ]
+}

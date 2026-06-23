@@ -1,0 +1,24 @@
+function Test-PurviewCommunicationComplianceCapability {
+    [CmdletBinding()]
+    [OutputType([object])]
+    param(
+        [string]$Alias = 'CommunicationCompliance',
+
+        [string]$TenantId
+    )
+
+    $headers = Get-PurviewCommunicationCompliancePageHeader -TenantId $TenantId
+    $response = Invoke-PurviewRegisteredRoute -Name 'TestCommunicationComplianceCapability' -Headers $headers -TenantId $TenantId -Body ([ordered]@{
+            CBACAlias = $Alias
+        })
+
+    return [pscustomobject][ordered]@{
+        Alias          = [string]$response.CBACAlias
+        CheckResult    = [bool]$response.CBACCheckResult
+        CheckAll       = [bool]$response.CheckAll
+        ResultDetails  = [string]$response.ResultDetails
+        DiagnosticInfo = [string]$response.CBACCheckDiagnosticInfo
+        Capabilities   = @($response.Capabilities)
+        Raw            = $response
+    }
+}

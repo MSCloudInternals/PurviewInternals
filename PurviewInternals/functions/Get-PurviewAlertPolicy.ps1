@@ -1,0 +1,58 @@
+function Get-PurviewAlertPolicy {
+    [CmdletBinding()]
+    [OutputType([object[]])]
+    param(
+        [string]$Name,
+
+        [string]$Workload,
+
+        [switch]$EnabledOnly,
+
+        [string]$TenantId
+    )
+
+    $headers = Get-PurviewComplianceAlertsPageHeader -TenantId $TenantId
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetProtectionAlert' -Headers $headers -TenantId $TenantId
+    $policies = @($response.ResultData)
+
+    if (-not [string]::IsNullOrWhiteSpace($Name)) {
+        $policies = @($policies | Where-Object { $_.Name -like $Name -or $_.Policy -like $Name })
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($Workload)) {
+        $policies = @($policies | Where-Object { $_.Workload -like $Workload })
+    }
+
+    if ($EnabledOnly) {
+        $policies = @($policies | Where-Object { -not [bool]$_.Disabled })
+    }
+
+    $output = foreach ($policy in $policies) {
+        $dlpRuleId = $null
+        if ([string]$policy.ExternalScenarioData -match '"DlpRuleId":"([^"]+)"') {
+            $dlpRuleId = $Matches[1]
+        }
+
+        [pscustomobject][ordered]@{
+            Name                 = $policy.Name
+            Policy               = $policy.Policy
+            Workload             = $policy.Workload
+            Severity             = $policy.Severity
+            Enabled              = -not [bool]$policy.Disabled
+            Mode                 = $policy.Mode
+            Priority             = $policy.Priority
+            IsSystemRule         = [bool]$policy.IsSystemRule
+            NotificationEnabled  = [bool]$policy.NotificationEnabled
+            NotificationTargets  = @($policy.NotifyUser)
+            Operations           = @($policy.Operation)
+            DlpRuleId            = $dlpRuleId
+            CreatedBy            = $policy.CreatedBy
+            LastModifiedBy       = $policy.LastModifiedBy
+            WhenCreatedUtc       = $policy.WhenCreatedUTC
+            WhenChangedUtc       = $policy.WhenChangedUTC
+            Raw                  = $policy
+        }
+    }
+
+    return @($output)
+}
