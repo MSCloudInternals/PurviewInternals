@@ -70,6 +70,39 @@ Describe 'Purview audit search history paging' {
         $summary.UniqueOperationCount | Should -Be 0
     }
 
+    It 'groups search history by search user and preserves the legacy user fallbacks' {
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{
+                totalCount = 100
+                pageResult = @(
+                    [pscustomobject]@{ searchUser = 'a@example.test'; UserId = 'different-user' }
+                    [pscustomobject]@{ searchUser = 'a@example.test' }
+                    [pscustomobject]@{ searchUser = 'b@example.test' }
+                    [pscustomobject]@{ searchUser = ' '; UserId = 'b@example.test'; Actor = 'different-user' }
+                    [pscustomobject]@{ UserKey = 'legacy-key' }
+                    [pscustomobject]@{ Actor = 'legacy-actor' }
+                    [pscustomobject]@{ jobId = 'no-user' }
+                )
+            }
+        } -ParameterFilter { $Name -eq 'GetAuditLogSearch' -and $TenantId -eq 'synthetic-tenant' -and $Headers['x-ms-continuationtoken'] -ceq '' }
+
+        $groups = @(Get-PurviewAuditEventAggregate -By User -TenantId 'synthetic-tenant')
+        $groups | Should -HaveCount 5
+        $groups[0].GroupBy | Should -BeExactly 'User'
+        $groups[0].Value | Should -BeExactly 'a@example.test'
+        $groups[0].Count | Should -Be 2
+        $groups[0].Percentage | Should -Be 28.57
+        $groups[0].Raw[0].UserId | Should -BeExactly 'different-user'
+        $groups[1].Value | Should -BeExactly 'b@example.test'
+        $groups[1].Count | Should -Be 2
+        $groups.Value | Should -Contain 'legacy-key'
+        $groups.Value | Should -Contain 'legacy-actor'
+        $unknown = $groups | Where-Object Value -eq '[Unknown]'
+        $unknown.Count | Should -Be 1
+        $unknown.Raw[0].jobId | Should -BeExactly 'no-user'
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 1
+    }
+
     It 'returns typed empty records and zero summary counts for a null page' {
         Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
             [pscustomobject]@{ pageResult = $null; continuationToken = $null; totalCount = 0 }
