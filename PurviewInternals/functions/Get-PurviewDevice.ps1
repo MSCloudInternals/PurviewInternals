@@ -1,6 +1,23 @@
 function Get-PurviewDevice {
+    <#
+    .SYNOPSIS
+    Gets device inventory from one or more Purview pages.
+
+    .PARAMETER PageIndex
+    The starting page index. The default is 1, matching the first request observed in the Purview Devices view. The cmdlet also accepts an explicit index of 0.
+
+    .PARAMETER PageSize
+    The requested number of devices per page, before local filtering. The default is 50.
+
+    .PARAMETER MaxPages
+    The maximum number of pages to request, starting at PageIndex. The default is 1. An empty page or a repeated set of machine IDs ends the scan early.
+
+    .EXAMPLE
+    Get-PurviewDevice -ActiveOnly -MaxPages 5
+    Applies the filter across up to five pages, starting at index 1.
+    #>
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string]$Name,
 
@@ -16,22 +33,59 @@ function Get-PurviewDevice {
 
         [int]$LookingBackInDays = 30,
 
+        [ValidateRange(1, 2147483647)]
         [int]$PageSize = 50,
 
+        [ValidateRange(0, 2147483647)]
         [int]$PageIndex = 1,
 
         [switch]$ActiveOnly,
 
         [switch]$DlpEnabledOnly,
 
-        [string]$TenantId
+        [string]$TenantId,
+
+        [ValidateRange(1, 2147483647)]
+        [int]$MaxPages = 1
     )
+
+    if ([long]$PageIndex + $MaxPages - 1 -gt [int]::MaxValue) {
+        throw 'The requested device page range exceeds the maximum page index.'
+    }
 
     $route = Get-PurviewRegisteredRoute -Name 'GetPurviewDevice'
     $headers = Get-PurviewDevicePageHeader -TenantId $TenantId
-    $query = 'lookingBackInDays={0}&pageSize={1}&pageIndex={2}' -f $LookingBackInDays, $PageSize, $PageIndex
-    $response = Invoke-PurviewProxyRequest -Path ('{0}?{1}' -f ([string]$route.path), $query) -Method ([string]$route.method) -Headers $headers -TenantId $TenantId
-    $devices = @($response)
+    $seenPages = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $devices = for ($offset = 0; $offset -lt $MaxPages; $offset++) {
+        $index = $PageIndex + $offset
+        $query = 'lookingBackInDays={0}&pageSize={1}&pageIndex={2}' -f $LookingBackInDays, $PageSize, $index
+        $response = Invoke-PurviewProxyRequest -Path ('{0}?{1}' -f ([string]$route.path), $query) -Method ([string]$route.method) -Headers $headers -TenantId $TenantId
+        $page = if ($null -ne $response -and $response.PSObject.Properties['value']) { $response.value } else { $response }
+        $page = @($page | Where-Object { $null -ne $_ })
+        if ($page.Count -eq 0) {
+            break
+        }
+
+        $unrecognized = $page | Where-Object {
+            -not $_.PSObject.Properties['ComputerDnsName'] -and -not $_.PSObject.Properties['SenseMachineId']
+        } | Select-Object -First 1
+        if ($null -ne $unrecognized) {
+            throw "Purview device inventory returned an unrecognized response on page $index."
+        }
+
+        if ($MaxPages -gt 1) {
+            $machineIds = @($page.SenseMachineId | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Sort-Object)
+            if ($machineIds.Count -eq $page.Count) {
+                $pageKey = ConvertTo-Json -InputObject $machineIds -Compress
+                if (-not $seenPages.Add($pageKey)) {
+                    Write-Warning "Purview device inventory repeated a page at index $index. Results may be incomplete."
+                    break
+                }
+            }
+        }
+
+        $page
+    }
 
     $output = foreach ($device in $devices) {
         [pscustomobject][ordered]@{

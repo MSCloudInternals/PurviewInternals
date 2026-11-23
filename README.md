@@ -2,7 +2,7 @@
 
 PowerShell tooling for interacting with the Microsoft Purview portal.
 
-This repository now contains a working private module scaffold modeled after the proven layouts in `M365Internals` and `xdrinternals`, with Purview-specific connection state, request helpers, discovery metadata, and evidence-backed read-only cmdlet slices.
+This private preview includes Purview connection state, request helpers, discovery metadata, read cmdlets, and scoped write cmdlets.
 
 ## Current scope
 
@@ -12,7 +12,7 @@ This repository now contains a working private module scaffold modeled after the
 - dedicated token-backed Purview service request helper for `api.purview-service.microsoft.com`
 - registry-backed route metadata under `build\metadata\purview-surface-registry.json`
 - nodoc inventory normalization via `Get-PurviewNodocSpecCandidate`
-- stable read-only cmdlets validated against live Purview traffic:
+- read and discovery cmdlets with prior Purview traffic evidence:
   - `Get-PurviewAdministrativeUnit`
   - `Get-PurviewCachedRole`
   - `Get-PurviewAccessToken`
@@ -61,7 +61,6 @@ This repository now contains a working private module scaffold modeled after the
   - `Get-PurviewOcrSetting`
   - `Get-PurviewDlpFileQuarantineSetting`
   - `Get-PurviewFileQuarantineSite`
-  - `Disable-PurviewInformationBarrierPolicy`
   - `Get-PurviewInformationBarrierAnalyticsSetting`
   - `Get-PurviewInformationBarrierPolicyApplication`
   - `Get-PurviewInformationBarrierPolicy`
@@ -85,29 +84,6 @@ This repository now contains a working private module scaffold modeled after the
   - `Get-PurviewEndpointDlpSetting`
   - `Get-PurviewEndpointDlpUnallowedApplication`
   - `Get-PurviewEndpointDlpUnallowedBrowser`
-  - `Set-PurviewEndpointDlpApplicationGroup`
-  - `Set-PurviewEndpointDlpAdvancedClassificationSetting`
-  - `Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting`
-  - `Set-PurviewEndpointDlpAuditFileActivitySetting`
-  - `Set-PurviewEndpointDlpBusinessJustificationSetting`
-  - `Set-PurviewEndpointDlpJustInTimeProtectionSetting`
-  - `Remove-PurviewEndpointDlpApplicationGroup`
-  - `Remove-PurviewEndpointDlpJustInTimeProtectionSetting`
-  - `Set-PurviewEndpointDlpCloudServiceDomain`
-  - `Set-PurviewEndpointDlpDefaultPathExclusionSetting`
-  - `Set-PurviewEndpointDlpEvidenceCollectionSetting`
-  - `Remove-PurviewEndpointDlpCloudServiceDomain`
-  - `Set-PurviewEndpointDlpNetworkShareCoverageSetting`
-  - `Set-PurviewEndpointDlpOnDemandDiagnosticsSetting`
-  - `Set-PurviewEndpointDlpUnallowedApplication`
-  - `Remove-PurviewEndpointDlpUnallowedApplication`
-  - `Set-PurviewEndpointDlpUnallowedBrowser`
-  - `Remove-PurviewEndpointDlpUnallowedBrowser`
-  - `Set-PurviewEndpointDlpOnboardedServerSetting`
-  - `Set-PurviewEndpointDlpPathExclusion`
-  - `Remove-PurviewEndpointDlpPathExclusion`
-  - `Set-PurviewDlpAlertAggregationSetting`
-  - `Set-PurviewDlpFileQuarantineSetting`
   - `Get-PurviewInsiderRiskCloudAppStatus`
   - `Get-PurviewInsiderRiskCustomIndicator`
   - `Get-PurviewInsiderRiskIndicatorLimit`
@@ -127,28 +103,53 @@ This repository now contains a working private module scaffold modeled after the
   - `Get-PurviewInsiderRiskTenantStatus`
   - `Get-PurviewJournalRule`
   - `Get-PurviewPremiumUsage`
-  - `New-PurviewAdaptiveScope`
-  - `New-PurviewInformationBarrierPolicy`
-  - `New-PurviewInformationBarrierSegment`
   - `Get-PurviewRemovableMediaGroup`
-  - `Remove-PurviewAdaptiveScope`
-  - `Remove-PurviewInformationBarrierPolicy`
-  - `Remove-PurviewInformationBarrierSegment`
-  - `Set-PurviewEndpointDlpFileExtensionGroup`
-  - `Set-PurviewEndpointDlpPrinterGroup`
-  - `Remove-PurviewEndpointDlpFileExtensionGroup`
-  - `Remove-PurviewEndpointDlpPrinterGroup`
   - `Get-PurviewRoleGroup`
   - `Get-PurviewRoleDefinition`
-  - `Set-PurviewRemovableMediaGroup`
-  - `Remove-PurviewRemovableMediaGroup`
   - `Search-PurviewCatalog`
   - `Search-PurviewActivityExplorer`
   - `Test-PurviewAdministrativeUnitPermission`
   - `Test-PurviewCommunicationComplianceCapability`
   - `Test-PurviewRoleGroupPermission`
+- write cmdlets for adaptive scopes, information barriers, and DLP settings and groups. Prior validation varies by operation:
+  - `Disable-PurviewInformationBarrierPolicy`
+  - `New-PurviewAdaptiveScope`
+  - `New-PurviewInformationBarrierPolicy`
+  - `New-PurviewInformationBarrierSegment`
+  - `Remove-PurviewAdaptiveScope`
+  - `Remove-PurviewEndpointDlpApplicationGroup`
+  - `Remove-PurviewEndpointDlpCloudServiceDomain`
+  - `Remove-PurviewEndpointDlpFileExtensionGroup`
+  - `Remove-PurviewEndpointDlpJustInTimeProtectionSetting`
+  - `Remove-PurviewEndpointDlpPathExclusion`
+  - `Remove-PurviewEndpointDlpPrinterGroup`
+  - `Remove-PurviewEndpointDlpUnallowedApplication`
+  - `Remove-PurviewEndpointDlpUnallowedBrowser`
+  - `Remove-PurviewInformationBarrierPolicy`
+  - `Remove-PurviewInformationBarrierSegment`
+  - `Remove-PurviewRemovableMediaGroup`
+  - `Set-PurviewDlpAlertAggregationSetting`
+  - `Set-PurviewDlpFileQuarantineSetting`
+  - `Set-PurviewEndpointDlpAdvancedClassificationSetting`
+  - `Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting`
+  - `Set-PurviewEndpointDlpApplicationGroup`
+  - `Set-PurviewEndpointDlpAuditFileActivitySetting`
+  - `Set-PurviewEndpointDlpBusinessJustificationSetting`
+  - `Set-PurviewEndpointDlpCloudServiceDomain`
+  - `Set-PurviewEndpointDlpDefaultPathExclusionSetting`
+  - `Set-PurviewEndpointDlpEvidenceCollectionSetting`
+  - `Set-PurviewEndpointDlpFileExtensionGroup`
+  - `Set-PurviewEndpointDlpJustInTimeProtectionSetting`
+  - `Set-PurviewEndpointDlpNetworkShareCoverageSetting`
+  - `Set-PurviewEndpointDlpOnboardedServerSetting`
+  - `Set-PurviewEndpointDlpOnDemandDiagnosticsSetting`
+  - `Set-PurviewEndpointDlpPathExclusion`
+  - `Set-PurviewEndpointDlpPrinterGroup`
+  - `Set-PurviewEndpointDlpUnallowedApplication`
+  - `Set-PurviewEndpointDlpUnallowedBrowser`
+  - `Set-PurviewRemovableMediaGroup`
   - `Start-PurviewInformationBarrierPolicyApplication`
-  - `Invoke-PurviewRestMethod`
+- `Invoke-PurviewRestMethod` is a general request helper. Its effects depend on the target and HTTP method.
 - preview cmdlets still awaiting stronger live evidence:
   - `Get-PurviewAppRetentionPolicy`
 
@@ -161,6 +162,14 @@ This repository now contains a working private module scaffold modeled after the
 | `tests\` | Pester harness, module tests, helper tests, and YAML fixtures |
 
 ## Usage
+
+The write examples use `-WhatIf` to preview the planned tenant change. Some cmdlets read current state to prepare that preview and require a connection.
+
+If an admin write reports `PurviewAdminCommandOutcomeUnknown`, check the affected object or job in the Purview portal or with the matching `Get-Purview*` cmdlet before retrying. Use the client request ID in the error to correlate logs when available. The helper stops after an ambiguous failure and leaves the retry decision to the operator.
+
+Use the emitted outcome error for incident triage. The write helper handles ordinary non-success HTTP statuses directly, including redirects stopped at the redirect limit. PowerShell's automatic `$Error` history can still retain details from terminating transport or parser failures, including rejected HTTPS-to-HTTP redirects. Review that history before sharing it. The module turns off `Invoke-WebRequest` debug output for admin writes and audit continuation requests. External tracing and diagnostics can still capture sensitive data.
+
+Admin writes use a fresh PowerShell web session to prevent inherited retries. The module carries forward cookies, headers, the proxy object, credentials, certificates, and the user agent. PowerShell keeps some custom session settings internal, including proxy bypass, TLS protocol, and connection timeout. Those settings can differ on the fresh session.
 
 ```powershell
 Import-Module .\PurviewInternals\PurviewInternals.psd1 -Force
@@ -177,13 +186,16 @@ Get-PurviewAdaptiveScope -Mode Enforce
 Get-PurviewAdministrativeUnit
 Get-PurviewAdministrativeUnit -RestrictedOnly
 Test-PurviewAdministrativeUnitPermission
-New-PurviewAdaptiveScope -Name 'Pilot Users' -RawQuery "Department -eq 'Research'" -PassThru
-Remove-PurviewAdaptiveScope -Identity 'Pilot Users' -Confirm:$false
+New-PurviewAdaptiveScope -Name 'Pilot Users' -RawQuery "Department -eq 'Research'" -PassThru -WhatIf
+Remove-PurviewAdaptiveScope -Identity 'Pilot Users' -WhatIf
 Get-PurviewAdminAuditLogConfig
 Get-PurviewAlertPolicy
 Get-PurviewAuditEventAggregate
 Get-PurviewAuditOverview
-Get-PurviewAuditSearchResult
+$auditPage = Get-PurviewAuditSearchResult
+if ($auditPage.HasMorePages) {
+    Get-PurviewAuditSearchResult -ContinuationToken $auditPage.ContinuationToken
+}
 Get-PurviewAuditSearchSummary
 Get-PurviewAccount
 Get-PurviewAccountFeature
@@ -218,7 +230,7 @@ Get-PurviewDataConnectorStatus -TenantName 'Contoso'
 Get-PurviewDevice
 Get-PurviewDeviceFilter
 Get-PurviewDeviceHealth
-Get-PurviewDevice -ActiveOnly -OsPlatform Windows11
+Get-PurviewDevice -ActiveOnly -OsPlatform Windows11 -MaxPages 5
 Get-PurviewDevicePackage
 Get-PurviewDevicePackage -PackageType Offboarding
 Get-PurviewDlpAlertAggregationSetting
@@ -231,16 +243,16 @@ Get-PurviewInformationBarrierAnalyticsSetting
 Get-PurviewInformationBarrierSegment
 Get-PurviewInformationBarrierPolicy
 Get-PurviewInformationBarrierPolicyApplication
-New-PurviewInformationBarrierSegment -Name 'Research' -UserGroupFilter "Department -eq 'Research'" -PassThru -Confirm:$false
-New-PurviewInformationBarrierPolicy -Name 'Research-HR' -AssignedSegment 'Research' -SegmentsBlocked 'HumanResources' -PassThru -Confirm:$false
-Disable-PurviewInformationBarrierPolicy -Identity '55555555-5555-5555-5555-555555555555' -PassThru -Confirm:$false
-Start-PurviewInformationBarrierPolicyApplication -Confirm:$false
+New-PurviewInformationBarrierSegment -Name 'Research' -UserGroupFilter "Department -eq 'Research'" -PassThru -WhatIf
+New-PurviewInformationBarrierPolicy -Name 'Research-HR' -AssignedSegment 'Research' -SegmentsBlocked 'HumanResources' -PassThru -WhatIf
+Disable-PurviewInformationBarrierPolicy -Identity '55555555-5555-5555-5555-555555555555' -PassThru -WhatIf
+Start-PurviewInformationBarrierPolicyApplication -WhatIf
 Get-PurviewOcrSetting
 Get-PurviewJournalRule
 Get-PurviewDlpCompliancePolicy
 Get-PurviewDlpCompliancePolicy -Summary
-Set-PurviewDlpAlertAggregationSetting -Enabled $true -PassThru
-Set-PurviewDlpFileQuarantineSetting -Location 'https://contoso.sharepoint.com/sites/security' -Message 'Files were quarantined by DLP.' -PassThru
+Set-PurviewDlpAlertAggregationSetting -Enabled $true -PassThru -WhatIf
+Set-PurviewDlpFileQuarantineSetting -Location 'https://contoso.sharepoint.com/sites/security' -Message 'Files were quarantined by DLP.' -PassThru -WhatIf
 Get-PurviewDlpSetting
 Get-PurviewEndpointDlpApplicationGroup
 Get-PurviewEndpointDlpAdvancedClassificationSetting
@@ -257,49 +269,49 @@ Get-PurviewEndpointDlpPathExclusion -Platform Windows
 Get-PurviewEndpointDlpPathExclusion -Platform Mac -Path '/opt/*'
 Set-PurviewEndpointDlpApplicationGroup -Name 'Copilot App Group' -Application @(
     @{ Name = 'Copilot Group App'; ExecutableName = 'copilotgroupapp.exe' }
-) -PassThru
-Set-PurviewEndpointDlpAdvancedClassificationSetting -Enabled $true -BandwidthLimitEnabled $true -DailyBandwidthLimitInMb 1000 -PassThru
-Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting -Enabled $true -RetentionDays 90 -MaximumStoragePerDeviceInMb 1024 -PassThru
+) -PassThru -WhatIf
+Set-PurviewEndpointDlpAdvancedClassificationSetting -Enabled $true -BandwidthLimitEnabled $true -DailyBandwidthLimitInMb 1000 -PassThru -WhatIf
+Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting -Enabled $true -RetentionDays 90 -MaximumStoragePerDeviceInMb 1024 -PassThru -WhatIf
 # JIT enable/disable is validated, but advanced fallback-action updates are not promoted yet.
-Set-PurviewEndpointDlpJustInTimeProtectionSetting -Enabled $true -PassThru
-Remove-PurviewEndpointDlpJustInTimeProtectionSetting -PassThru
+Set-PurviewEndpointDlpJustInTimeProtectionSetting -Enabled $true -PassThru -WhatIf
+Remove-PurviewEndpointDlpJustInTimeProtectionSetting -PassThru -WhatIf
 # The portal currently labels on-demand collection as a preview feature, but the toggle is live-backed.
-Set-PurviewEndpointDlpOnDemandDiagnosticsSetting -Enabled $true -PassThru
-Set-PurviewEndpointDlpAuditFileActivitySetting -Enabled $true -PassThru
-Set-PurviewEndpointDlpDefaultPathExclusionSetting -Platform Windows -Enabled $true -PassThru
-Set-PurviewEndpointDlpEvidenceCollectionSetting -Enabled $true -RetentionDays 60 -PassThru
-Set-PurviewEndpointDlpNetworkShareCoverageSetting -Enabled $true -PassThru
-Set-PurviewEndpointDlpOnboardedServerSetting -Enabled $false -PassThru
+Set-PurviewEndpointDlpOnDemandDiagnosticsSetting -Enabled $true -PassThru -WhatIf
+Set-PurviewEndpointDlpAuditFileActivitySetting -Enabled $true -PassThru -WhatIf
+Set-PurviewEndpointDlpDefaultPathExclusionSetting -Platform Windows -Enabled $true -PassThru -WhatIf
+Set-PurviewEndpointDlpEvidenceCollectionSetting -Enabled $true -RetentionDays 60 -PassThru -WhatIf
+Set-PurviewEndpointDlpNetworkShareCoverageSetting -Enabled $true -PassThru -WhatIf
+Set-PurviewEndpointDlpOnboardedServerSetting -Enabled $false -PassThru -WhatIf
 # Set-PurviewEndpointDlpPathExclusion is additive for the selected platform; it preserves existing exclusions.
-Set-PurviewEndpointDlpPathExclusion -Platform Windows -Path 'C:\Temp', 'C:\SensitiveLogs' -PassThru
-Set-PurviewEndpointDlpPathExclusion -Platform Mac -Path '/opt/test' -PassThru
-Remove-PurviewEndpointDlpApplicationGroup -Name 'Copilot App Group' -Confirm:$false
-Set-PurviewEndpointDlpBusinessJustificationSetting -Mode OnlyShowDefaultOptions -PassThru
+Set-PurviewEndpointDlpPathExclusion -Platform Windows -Path 'C:\Temp', 'C:\SensitiveLogs' -PassThru -WhatIf
+Set-PurviewEndpointDlpPathExclusion -Platform Mac -Path '/opt/test' -PassThru -WhatIf
+Remove-PurviewEndpointDlpApplicationGroup -Name 'Copilot App Group' -WhatIf
+Set-PurviewEndpointDlpBusinessJustificationSetting -Mode OnlyShowDefaultOptions -PassThru -WhatIf
 Get-PurviewEndpointDlpCloudServiceDomain
 Get-PurviewEndpointDlpSetting
 Get-PurviewEndpointDlpUnallowedApplication
 Get-PurviewEndpointDlpUnallowedBrowser
-Set-PurviewEndpointDlpCloudServiceDomain -Domain 'contoso.example' -PassThru
-Set-PurviewEndpointDlpCloudServiceDomain -Domain 'trusted.contoso.example' -RestrictionMode Allow -PassThru
-Remove-PurviewEndpointDlpCloudServiceDomain -Domain 'contoso.example' -Confirm:$false
-Remove-PurviewEndpointDlpPathExclusion -Platform Windows -Path 'C:\SensitiveLogs' -Confirm:$false
-Set-PurviewEndpointDlpUnallowedApplication -Name 'Copilot App' -Executable 'copilotapp.exe' -PassThru
-Remove-PurviewEndpointDlpUnallowedApplication -Name 'Copilot App' -Confirm:$false
-Set-PurviewEndpointDlpUnallowedBrowser -Name 'Copilot Browser' -Executable 'copilotbrowser.exe' -PassThru
-Remove-PurviewEndpointDlpUnallowedBrowser -Name 'Copilot Browser' -Confirm:$false
+Set-PurviewEndpointDlpCloudServiceDomain -Domain 'contoso.example' -PassThru -WhatIf
+Set-PurviewEndpointDlpCloudServiceDomain -Domain 'trusted.contoso.example' -RestrictionMode Allow -PassThru -WhatIf
+Remove-PurviewEndpointDlpCloudServiceDomain -Domain 'contoso.example' -WhatIf
+Remove-PurviewEndpointDlpPathExclusion -Platform Windows -Path 'C:\SensitiveLogs' -WhatIf
+Set-PurviewEndpointDlpUnallowedApplication -Name 'Copilot App' -Executable 'copilotapp.exe' -PassThru -WhatIf
+Remove-PurviewEndpointDlpUnallowedApplication -Name 'Copilot App' -WhatIf
+Set-PurviewEndpointDlpUnallowedBrowser -Name 'Copilot Browser' -Executable 'copilotbrowser.exe' -PassThru -WhatIf
+Remove-PurviewEndpointDlpUnallowedBrowser -Name 'Copilot Browser' -WhatIf
 Get-PurviewEndpointDlpPrinterGroup
 Get-PurviewEndpointDlpFileExtensionGroup
 Get-PurviewRemovableMediaGroup
 Set-PurviewEndpointDlpPrinterGroup -Name 'Copilot Printers' -Printer @(
     @{ Alias = 'Copilot Friendly Printer'; FriendlyPrinterName = 'Copilot Friendly Printer' }
-)
-Set-PurviewEndpointDlpFileExtensionGroup -Name 'Engineering Files' -Extension @('.cad', '.step')
+) -WhatIf
+Set-PurviewEndpointDlpFileExtensionGroup -Name 'Engineering Files' -Extension @('.cad', '.step') -WhatIf
 Set-PurviewRemovableMediaGroup -Name 'Allowed USB Keys' -RemovableMedia @(
     @{ Alias = 'Finance USB'; SerialNumberId = 'finance-usb-001' }
-)
-Remove-PurviewEndpointDlpPrinterGroup -Name 'Copilot Printers' -Confirm:$false
-Remove-PurviewEndpointDlpFileExtensionGroup -Name 'Engineering Files' -Confirm:$false
-Remove-PurviewRemovableMediaGroup -Name 'Allowed USB Keys' -Confirm:$false
+) -WhatIf
+Remove-PurviewEndpointDlpPrinterGroup -Name 'Copilot Printers' -WhatIf
+Remove-PurviewEndpointDlpFileExtensionGroup -Name 'Engineering Files' -WhatIf
+Remove-PurviewRemovableMediaGroup -Name 'Allowed USB Keys' -WhatIf
 Get-PurviewEntraRole
 Get-PurviewEntraRole -AssignedOnly
 Get-PurviewEDiscoveryRoleMapping
@@ -340,7 +352,7 @@ Get-PurviewAIBaselineSummary
 - the device health cmdlet is promoted only after direct Playwright-backed capture from `settings/reportdeviceshealth`, including the `reportdeviceshealth@mip` page header profile and the live `mtp/ndr/dlpmachines/count` report queries
 - the device package cmdlet is promoted only after direct Playwright-backed capture from `settings/deviceonboarding` and `settings/deviceoffboarding`, including the `Onboarding@wicd-cloud` / `Offboarding@wicd-cloud` page header profiles and the live `WdatpPublicApi/dlp/onboard/sasuri` package endpoint
 - the OCR settings cmdlet is promoted only after direct Playwright-backed capture from `settings/opticalcharacterrecognition`, including the `opticalcharacterrecognition@mip` page header profile and the live `di/find/OcrConfiguration` route
-- the endpoint DLP settings cmdlets are promoted only after direct Playwright-backed capture from `settings/application-settings/datalossprevention`, including replay validation for the `settings_appview@scc-runtime` header profile, the live `di/find/PolicyConfig` read model, and the `Set-PolicyConfig` path-exclusion, default-path-exclusion, removable-media, printer-group, file-extension-group, application-group, cloud-service-domain, and adjacent settings mutations sent through the Purview admin `InvokeCommand` surface with `x-servicetype: Ucc`
+- endpoint DLP captures cover the page header profile, the `di/find/PolicyConfig` read model, and selected `Set-PolicyConfig` request shapes with `x-servicetype: Ucc`. Successful UI captures for file extension, printer, and removable media groups document request shapes. Module write parity is tracked in [TODO.md](TODO.md).
 - the administrative unit inventory and permission cmdlets are promoted only after direct Playwright-backed capture from `settings/administrativeUnit`, including replay validation for the `administrativeUnit@permission` page header profile, the proxied Microsoft Graph administrative-unit list route, and the live `AdministrativeUnitExtension/Get` permission probe
 - the adaptive scope surface is promoted after direct Playwright-backed populated capture from `settings/adaptivescope`, including disposable `New-AdaptiveScope` and `Remove-AdaptiveScope` validation through the Purview admin `InvokeCommand` endpoint and replay validation for the `adaptivescope@permission` page header profile
 - the audit cmdlets in this module are promoted after direct Playwright-backed capture from the `audit/auditsearch` shell, including replay validation for the page-specific `auditsearch@auditlogsearch` header profile and the default `AuditLogSearch?pageSize=150` result envelope
@@ -358,9 +370,23 @@ Get-PurviewAIBaselineSummary
 - the Data Catalog cmdlets are promoted only after direct Playwright-backed capture from the Data Catalog home and search shells, including bearer-token replay against the Atlas `typedefs` route, the 2023-02-01-preview catalog search routes used for both overview facets and keyword search, and the root collection-permission probe; this slice requires a provisioned Data Catalog or Data Governance account to return data
 - `Get-PurviewRetentionLabelPolicy` is promoted from the live `RetentionCompliancePolicy` list route used by the label-policies page after creating a disposable label-publishing policy and replaying the populated list response
 - `Get-PurviewAppRetentionPolicy` remains preview because `AppRetentionCompliancePolicy` still returned live `NoContent` even after the tenant contained a visible label-publishing policy
-- write-capable Purview cmdlets remain tightly scoped to live-validated endpoint DLP settings and group flows until more admin mutation routes are captured and replayed safely
+- historical write evidence includes disposable adaptive-scope operations and selected Endpoint DLP group flows. See [TODO.md](TODO.md) for Endpoint DLP request parity and remaining validation.
+
+## Device inventory and audit history paging
+
+`Get-PurviewDevice` requests page index 1 by default, matching the initial device inventory request observed in the Purview portal. The cmdlet accepts an explicit `-PageIndex 0`. `-MaxPages` increases the scan from the one-page default before applying the local filters. Subsequent indices, the response envelope, and terminal-page behavior need qualification.
+
+`Get-PurviewAuditSearchResult` and `Get-PurviewAuditSearchSummary` each return one page. Pass the previous page's `ContinuationToken` to request the next page for the same tenant. The summary uses the search history creation time and search user when available.
+
+Token-bearing requests go only to the Purview audit history endpoint. If a request fails or the portal redirects, use `Connect-PurviewPortal` to reconnect and retry from the first page.
 
 ## Tests
+
+Run the same offline import, export, admin command, and pagination checks as CI with Pester 5.7.1 installed.
+
+```powershell
+pwsh -NoProfile -File ./tests/pester.ps1 -Focused -Output Normal
+```
 
 Run the local Pester harness:
 

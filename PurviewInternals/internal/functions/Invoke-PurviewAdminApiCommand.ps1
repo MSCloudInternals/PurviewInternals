@@ -22,20 +22,6 @@ function Invoke-PurviewAdminApiCommand {
         [switch]$RawResponse
     )
 
-    function Test-PurviewAdminCommandSupportsBrowserFallback {
-        param(
-            [string]$Name
-        )
-
-        return (
-            $Name -like 'Set-*' -or
-            $Name -like 'New-*' -or
-            $Name -like 'Remove-*' -or
-            $Name -like 'Start-*' -or
-            $Name -like 'Disable-*'
-        )
-    }
-
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:purviewPortalSession }
     if (-not $resolvedSession) {
         throw 'No Purview portal session is available. Run Connect-PurviewPortal first or provide -WebSession.'
@@ -85,56 +71,100 @@ function Invoke-PurviewAdminApiCommand {
         ErrorAction = 'Stop'
     }
 
-    $contentType = $null
+    # The admin endpoint uses POST for reads as well as writes.
+    $isRead = $CmdletName -like 'Get-*'
+    $writeSession = $null
+    if (-not $isRead) {
+        # PowerShell stores transport options on the session, including retries from earlier requests.
+        $writeSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+        $writeSession.Cookies = $resolvedSession.Cookies
+        $writeSession.UserAgent = $resolvedSession.UserAgent
+        $writeSession.Proxy = $resolvedSession.Proxy
+        $writeSession.Credentials = $resolvedSession.Credentials
+        $writeSession.UseDefaultCredentials = $resolvedSession.UseDefaultCredentials
+        $writeSession.Certificates = $resolvedSession.Certificates
+        foreach ($key in $resolvedSession.Headers.Keys) {
+            $writeSession.Headers[$key] = $resolvedSession.Headers[$key]
+        }
+        $writeSession.MaximumRetryCount = 0
+        $writeSession.MaximumRedirection = 0
+        $invokeParams.WebSession = $writeSession
+        $invokeParams.MaximumRedirection = 0
+        $invokeParams.MaximumRetryCount = 0
+        # The web cmdlet's debug stream can contain request headers and body data.
+        $invokeParams.Debug = $false
+        # Handle HTTP statuses here, including the response after the cmdlet's nonterminating
+        # redirect-limit error. That error carries the original request as its target.
+        $invokeParams.ErrorAction = 'Ignore'
+        $invokeParams.SkipHttpErrorCheck = $true
+    }
+
+    $response = $null
+    $failedStatusCode = $null
     try {
         $response = Invoke-WebRequest @invokeParams
+        if (-not $isRead) {
+            $statusCode = [int]$response.StatusCode
+            if ($statusCode -lt 200 -or $statusCode -ge 300) {
+                $failedStatusCode = $statusCode
+                throw 'Purview admin InvokeCommand returned an unsuccessful HTTP status.'
+            }
+        }
+
+        if ($RawResponse) {
+            return $response
+        }
+
+        if (Test-PurviewUnexpectedHtmlResponse -Content $response.Content) {
+            throw "Purview admin InvokeCommand returned HTML instead of the expected payload for $CmdletName."
+        }
+
+        $contentType = [string]$response.Headers['Content-Type']
+        if ($contentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($response.Content)) {
+            try {
+                return $response.Content | ConvertFrom-Json -Depth 50 -ErrorAction Stop
+            }
+            catch {
+                if ($isRead) {
+                    return $response.Content
+                }
+                throw
+            }
+        }
+
+        return $response.Content
     }
     catch {
-        $transportErrorMessage = $_.Exception.Message
-        $connection = $script:purviewPortalConnection
-        if (
-            -not (Test-PurviewAdminCommandSupportsBrowserFallback -Name $CmdletName) -or
-            -not $connection -or
-            [string]::IsNullOrWhiteSpace([string]$connection.BrowserProfilePath)
-        ) {
-            throw "Purview admin InvokeCommand request failed for $CmdletName at $requestUri. $transportErrorMessage"
+        if ($isRead) {
+            if ($null -eq $response) {
+                throw "Purview admin InvokeCommand request failed for $CmdletName at $requestUri. $($_.Exception.Message)"
+            }
+            throw
         }
 
-        try {
-            $browserResponse = Invoke-PurviewBrowserContextRequest -Uri $requestUri -Method 'Post' -StartUrl ('https://purview.microsoft.com{0}' -f $RefererPath) -Headers $headers -Body $requestBody -BrowserPath ([string]$connection.BrowserPath) -ProfilePath ([string]$connection.BrowserProfilePath) -UserAgent $resolvedSession.UserAgent
+        # A transport or response failure cannot establish whether Purview ran the command.
+        $message = "Purview could not confirm the outcome of $CmdletName. Check the affected object or job in Purview before retrying."
+        if ($headers['request-id'] -match '^\|[a-f0-9]{32}\.[a-f0-9]{32}$') {
+            $message += " Client request ID $($headers['request-id'])."
         }
-        catch {
-            throw "Purview admin InvokeCommand request failed for $CmdletName at $requestUri. $transportErrorMessage Browser fallback failed: $($_.Exception.Message)"
+        # Web and JSON exceptions can retain request headers, request bodies, or response content.
+        if ($_.Exception -is [Microsoft.PowerShell.Commands.HttpResponseException]) {
+            $failedStatusCode = [int]$_.Exception.Response.StatusCode
         }
-
-        if ($browserResponse.StatusCode -ge 400) {
-            throw "Purview admin InvokeCommand request failed for $CmdletName at $requestUri. Response status code does not indicate success: $($browserResponse.StatusCode)."
+        if ($failedStatusCode -ge 100 -and $failedStatusCode -le 599) {
+            $message += " HTTP $failedStatusCode."
         }
-
-        $response = [pscustomobject]@{
-            StatusCode = $browserResponse.StatusCode
-            Headers    = @{ 'Content-Type' = $browserResponse.ContentType }
-            Content    = $browserResponse.Body
+        $exception = [System.InvalidOperationException]::new($message)
+        $errorRecord = [System.Management.Automation.ErrorRecord]::new(
+            $exception, 'PurviewAdminCommandOutcomeUnknown', [System.Management.Automation.ErrorCategory]::InvalidResult, $CmdletName
+        )
+        # Stop the public operation even when the caller suppresses ordinary errors.
+        $ErrorActionPreference = 'Stop'
+        throw $errorRecord
+    }
+    finally {
+        if ($writeSession) {
+            $writeSession.Dispose()
         }
     }
-
-    if ($RawResponse) {
-        return $response
-    }
-
-    if (Test-PurviewUnexpectedHtmlResponse -Content $response.Content) {
-        throw "Purview admin InvokeCommand returned HTML instead of the expected payload for $CmdletName."
-    }
-
-    $contentType = [string]$response.Headers['Content-Type']
-    if ($contentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($response.Content)) {
-        try {
-            return $response.Content | ConvertFrom-Json -Depth 50
-        }
-        catch {
-            return $response.Content
-        }
-    }
-
-    return $response.Content
 }

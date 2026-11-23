@@ -6,10 +6,12 @@ function ConvertTo-PurviewAuditSearchSummary {
         $SearchResult
     )
 
-    $records = if ($SearchResult.PSObject.Properties['Records']) { @($SearchResult.Records) } else { @() }
+    $records = @($SearchResult.Records | Where-Object { $null -ne $_ })
     $creationTimes = @(
         $records | ForEach-Object {
-            if ($_.PSObject.Properties['CreationTime'] -and -not [string]::IsNullOrWhiteSpace([string]$_.CreationTime)) {
+            if (-not [string]::IsNullOrWhiteSpace([string]$_.CreatedTimeUtc)) {
+                [datetime]$_.CreatedTimeUtc
+            } elseif ($_.PSObject.Properties['CreationTime'] -and -not [string]::IsNullOrWhiteSpace([string]$_.CreationTime)) {
                 [datetime]$_.CreationTime
             } elseif ($_.PSObject.Properties['CreationDate'] -and -not [string]::IsNullOrWhiteSpace([string]$_.CreationDate)) {
                 [datetime]$_.CreationDate
@@ -21,7 +23,9 @@ function ConvertTo-PurviewAuditSearchSummary {
     $workloads = @($records | ForEach-Object { if ($_.PSObject.Properties['Workload']) { [string]$_.Workload } } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Sort-Object -Unique)
     $users = @(
         $records | ForEach-Object {
-            if ($_.PSObject.Properties['UserId'] -and -not [string]::IsNullOrWhiteSpace([string]$_.UserId)) {
+            if (-not [string]::IsNullOrWhiteSpace([string]$_.SearchUser)) {
+                [string]$_.SearchUser
+            } elseif ($_.PSObject.Properties['UserId'] -and -not [string]::IsNullOrWhiteSpace([string]$_.UserId)) {
                 [string]$_.UserId
             } elseif ($_.PSObject.Properties['UserKey'] -and -not [string]::IsNullOrWhiteSpace([string]$_.UserKey)) {
                 [string]$_.UserKey
