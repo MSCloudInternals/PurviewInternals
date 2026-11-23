@@ -834,6 +834,7 @@ function Stop-PurviewBrowserProcess {
         [int]$CloseTimeoutMilliseconds = 5000
     )
 
+    $ErrorActionPreference = 'Stop'
     try {
         if ($BrowserWebSocketUrl) {
             $closeTimer = [System.Diagnostics.Stopwatch]::StartNew()
@@ -870,9 +871,15 @@ function Stop-PurviewBrowserProcess {
         Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue
         $null = Wait-PurviewBrowserProcessExit -Process $Process -TimeoutMilliseconds 1000
     }
+    catch {
+        # An unknown shutdown outcome must not replace the caller's result or error.
+    }
     finally {
         if ($Process -is [System.Diagnostics.Process]) {
-            Close-PurviewBrowserProcessResources -Process $Process
+            try { Close-PurviewBrowserProcessResources -Process $Process }
+            catch {
+                # A handle-disposal failure must not replace the caller's outcome.
+            }
         }
     }
 }
@@ -974,6 +981,7 @@ function Invoke-PurviewBrowserAuthentication {
         $attempt = $attemptConfigurations[$attemptIndex]
         $attemptProfilePath = [string]$attempt.ProfilePath
         $attemptUsesPrivateSession = [bool]$attempt.TemporaryProfilePrefix
+        $launchAttempted = $false
         $browserProcess = $null
         $browserWebSocketUrl = $null
         $selectedSccAuth = $null
@@ -1013,6 +1021,7 @@ function Invoke-PurviewBrowserAuthentication {
             }
 
             $diagnostic.Stage = 'BrowserLaunch'
+            $launchAttempted = $true
             $browserProcess = Start-PurviewBrowserProcess -BrowserPath $resolvedBrowserPath -ArgumentList $arguments -ErrorAction Stop
             if (-not $browserProcess) {
                 throw [InvalidOperationException]::new('The browser launcher returned no process.')
@@ -1023,6 +1032,7 @@ function Invoke-PurviewBrowserAuthentication {
             $diagnostic.Stage = 'DevToolsStartup'
             $versionInfo = Get-PurviewBrowserCdpVersion -Port $debugPort -DeadlineMilliseconds $deadline
             $browserWebSocketUrl = [string]$versionInfo.webSocketDebuggerUrl
+            $pollWebSocketUrl = $browserWebSocketUrl
             $diagnostic.Stage = 'InteractiveSignIn'
             $elapsed = (Get-PurviewBrowserMonotonicMilliseconds) - $startedAt
             Write-Verbose "Purview browser sign-in is pending at $($diagnostic.Stage) after $elapsed ms."
@@ -1042,16 +1052,16 @@ function Invoke-PurviewBrowserAuthentication {
                 }
 
                 try {
-                    $targetContext = Get-PurviewBrowserPreferredTargetContext -Port $debugPort -FallbackWebSocketUrl $browserWebSocketUrl -DeadlineMilliseconds $deadline
+                    $targetContext = Get-PurviewBrowserPreferredTargetContext -Port $debugPort -FallbackWebSocketUrl $pollWebSocketUrl -DeadlineMilliseconds $deadline
                     if ($targetContext.EndpointClosed) {
                         break
                     }
 
-                    $browserWebSocketUrl = [string]$targetContext.WebSocketUrl
+                    $pollWebSocketUrl = [string]$targetContext.WebSocketUrl
                     if ((Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $deadline) -le 0) {
                         throw [TimeoutException]::new()
                     }
-                    $observedCookies = @(Get-PurviewBrowserCookieJar -WebSocketUrl $browserWebSocketUrl -DeadlineMilliseconds $deadline)
+                    $observedCookies = @(Get-PurviewBrowserCookieJar -WebSocketUrl $pollWebSocketUrl -DeadlineMilliseconds $deadline)
                     $selectedSccAuth = Get-PurviewBrowserCookieValue -Cookies $observedCookies -Name 'sccauth' -DomainLike 'purview.microsoft.com'
                     $selectedEstsCookie = Get-PurviewBestBrowserEstsCookie -Cookies $observedCookies
                     if ($selectedEstsCookie -and $null -eq $firstEstsCookieObservedAt) {
@@ -1128,9 +1138,27 @@ function Invoke-PurviewBrowserAuthentication {
                 Stop-PurviewBrowserProcess -Process $browserProcess -BrowserWebSocketUrl $browserWebSocketUrl
             }
 
-            if ($attemptUsesPrivateSession -and $attemptProfilePath -and (Test-Path -LiteralPath $attemptProfilePath)) {
-                Start-Sleep -Milliseconds 500
-                Remove-Item -LiteralPath $attemptProfilePath -Recurse -Force -ErrorAction SilentlyContinue
+            if ($attemptUsesPrivateSession -and $attemptProfilePath) {
+                $cleanupWarning = $null
+                if ($launchAttempted) {
+                    # Launchers can detach children. Launcher exit and local endpoint refusal do not prove the directory is unused.
+                    $cleanupWarning = 'PurviewTemporaryProfileRetained: Purview left a temporary profile in place after attempting launch. Close any dedicated window for this attempt before reconnecting. Run Get-Help Connect-PurviewPortal -Full for cleanup guidance.'
+                }
+                else {
+                    try {
+                        if (Test-Path -LiteralPath $attemptProfilePath -ErrorAction Stop) {
+                            Remove-Item -LiteralPath $attemptProfilePath -Recurse -Force -ErrorAction Stop
+                        }
+                    }
+                    catch {
+                        $cleanupWarning = 'PurviewTemporaryProfileCleanupIncomplete: Purview could not finish removing a temporary profile before launch. Run Get-Help Connect-PurviewPortal -Full for cleanup guidance.'
+                    }
+                }
+                if ($cleanupWarning -and $WarningPreference -ne 'Ignore') {
+                    # Keep silently captured warnings available to status-only callers.
+                    $warningAction = if ($WarningPreference -eq 'SilentlyContinue') { 'SilentlyContinue' } else { 'Continue' }
+                    Write-Warning $cleanupWarning -WarningAction $warningAction
+                }
             }
         }
     }

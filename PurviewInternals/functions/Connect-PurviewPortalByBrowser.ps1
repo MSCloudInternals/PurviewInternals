@@ -23,8 +23,13 @@ function Connect-PurviewPortalByBrowser {
 
     .PARAMETER PrivateSession
     Uses a temporary browser profile and takes precedence over ProfilePath.
-    The module attempts to clean up the profile when sign-in ends. A successful
-    connection can still be used in this PowerShell process.
+    Automatic removal is limited to attempts that end before browser launch.
+    Once launch is attempted, the module leaves the profile on disk for manual
+    cleanup. A successful connection can still be used in this PowerShell process.
+    Close any dedicated window for that attempt before reconnecting. Remove only
+    the exact module-created directory once you have verified it is no longer in
+    use. It is under the system temporary folder and starts with
+    PurviewInternals-Browser-. Leave unidentified directories in place.
 
     .PARAMETER Username
     Supplies a browser sign-in hint. Confirm the selected account in the browser.

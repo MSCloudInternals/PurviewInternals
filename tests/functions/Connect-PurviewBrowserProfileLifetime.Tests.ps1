@@ -107,7 +107,7 @@ Describe 'Purview retained browser profile lifetime' {
                 (Get-PurviewConnection).BrowserProfilePath | Should -BeNullOrEmpty
                 $script:purviewRetainedBrowserProfile | Should -BeNullOrEmpty
                 $script:fixtureLaunches[-1] | Should -Be $script:fixtureTemporaryProfile
-                Test-Path -LiteralPath $script:fixtureTemporaryProfile | Should -BeFalse
+                Test-Path -LiteralPath $script:fixtureTemporaryProfile | Should -BeTrue
                 { Invoke-PurviewBrowserContextRequest -Uri 'https://purview.microsoft.com/fixture' -ErrorAction Stop } |
                     Should -Throw -ErrorId 'PurviewBrowserProfileUnavailable*'
                 $script:fixtureLaunches.Count | Should -Be $Attempts
