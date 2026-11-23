@@ -1,4 +1,74 @@
 function Connect-PurviewPortalByBrowser {
+    <#
+    .SYNOPSIS
+    Connects to the Microsoft Purview portal through a visible browser.
+
+    .DESCRIPTION
+    Opens a dedicated Chromium profile for interactive sign-in. A later invocation
+    with the same browser and profile can reuse that profile's sign-in state.
+    Connect-PurviewPortal also offers Manual and WebSession parameter sets.
+
+    If sign-in offers a passkey, select and approve it through the normal browser
+    or operating system prompt. Broker SSO requires a supported Purview transport
+    outside this command.
+
+    .PARAMETER BrowserPath
+    Selects a trusted Chromium browser executable or launcher. Windows and Linux
+    have automatic discovery. Use an explicit executable path on macOS.
+
+    .PARAMETER ProfilePath
+    Selects a dedicated persistent browser profile directory. Reuse the same
+    directory with the same browser for warm sign-in. For a persistent profile
+    on macOS, supply this directory with BrowserPath.
+
+    .PARAMETER PrivateSession
+    Uses a temporary browser profile and takes precedence over ProfilePath.
+    The module attempts to clean up the profile when sign-in ends. A successful
+    connection can still be used in this PowerShell process.
+
+    .PARAMETER Username
+    Supplies a browser sign-in hint. Confirm the selected account in the browser.
+
+    .PARAMETER TenantId
+    Supplies an optional tenant routing selector. Account and resource-tenant
+    verification require separate evidence tied to the module session.
+
+    .PARAMETER TimeoutSeconds
+    Sets the shared time budget for browser startup, sign-in and startup recovery.
+    Browser cleanup has a separate bounded wait.
+
+    .PARAMETER SkipValidation
+    Skips the optional portal validation probes. Ordinary session setup can still
+    occur. Use Get-PurviewConnection -Status to view the module's local state.
+
+    .PARAMETER ResetProfile
+    Compatibility switch that stops execution before accessing any profile.
+    Use PrivateSession or choose a new dedicated ProfilePath for a fresh sign-in.
+
+    .PARAMETER ClientVersion
+    Overrides the portal client version used by the connection.
+
+    .PARAMETER UserAgent
+    Overrides the user agent used for supported browser and portal requests.
+
+    .EXAMPLE
+    Connect-PurviewPortalByBrowser -ProfilePath (Join-Path $HOME 'PurviewBrowserProfile')
+
+    Use a dedicated profile. Repeat with the same browser and profile to check
+    whether the browser can reuse sign-in state.
+
+    .EXAMPLE
+    Connect-PurviewPortalByBrowser -PrivateSession
+
+    Sign in through a temporary profile. Get-PurviewConnection -Status can report
+    a local connection even when the browser profile is temporary.
+
+    .LINK
+    Get-PurviewConnection
+
+    .LINK
+    Disconnect-PurviewPortal
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

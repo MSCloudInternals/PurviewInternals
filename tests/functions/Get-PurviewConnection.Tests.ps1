@@ -150,3 +150,51 @@ Describe 'Parrot operator handoff' {
         finally { $runner.Dispose() }
     }
 }
+
+Describe 'Purview connection command help' {
+    It 'documents the browser contract on <CommandName>' -ForEach @(
+        @{ CommandName = 'Connect-PurviewPortal' }
+        @{ CommandName = 'Connect-PurviewPortalByBrowser' }
+    ) {
+        $help = Get-Help $CommandName -Full
+        $description = $help.Description.Text -join ' '
+        $description | Should -Match 'same browser and profile'
+        $description | Should -Match 'normal browser\s+or operating system prompt'
+        $description | Should -Match 'Broker SSO requires a supported Purview transport'
+
+        $parameters = $help.Parameters.Parameter
+        $privateHelp = ($parameters | Where-Object Name -eq 'PrivateSession').Description.Text -join ' '
+        $privateHelp | Should -Match 'temporary browser profile'
+        $privateHelp | Should -Match 'takes precedence over ProfilePath'
+        ($parameters | Where-Object Name -eq 'TenantId').Description.Text -join ' ' |
+            Should -Match 'tenant routing selector'
+        ($parameters | Where-Object Name -eq 'SkipValidation').Description.Text -join ' ' |
+            Should -Match 'Ordinary session setup can still'
+        $examples = $help.Examples.Example.Code -join ' '
+        $examples | Should -Match ($CommandName + ' -ProfilePath')
+        $examples | Should -Match ($CommandName + ' -PrivateSession')
+
+        $command = Get-Command $CommandName -Module PurviewInternals
+        foreach ($name in 'SSO', 'Passkey', 'KeyFilePath') {
+            $command.Parameters.ContainsKey($name) | Should -BeFalse
+        }
+    }
+
+    It 'keeps Browser as the default and lists the two existing alternate inputs' {
+        $command = Get-Command Connect-PurviewPortal -Module PurviewInternals
+        $command.DefaultParameterSet | Should -Be 'Browser'
+        ($command.ParameterSets.Name -join ',') | Should -Be 'Browser,Manual,WebSession'
+        $manual = $command.ParameterSets | Where-Object Name -eq 'Manual'
+        $webSession = $command.ParameterSets | Where-Object Name -eq 'WebSession'
+        ($manual.Parameters | Where-Object Name -eq 'SccAuth').IsMandatory | Should -BeTrue
+        ($webSession.Parameters | Where-Object Name -eq 'WebSession').IsMandatory | Should -BeTrue
+        $manual.Parameters.Name | Should -Not -Contain 'PrivateSession'
+        $webSession.Parameters.Name | Should -Not -Contain 'PrivateSession'
+
+        $help = Get-Help Connect-PurviewPortal -Full
+        ($help.Parameters.Parameter | Where-Object Name -eq 'SccAuth').Description.Text -join ' ' |
+            Should -Match 'Manual parameter set'
+        ($help.Parameters.Parameter | Where-Object Name -eq 'WebSession').Description.Text -join ' ' |
+            Should -Match 'existing WebRequestSession'
+    }
+}
