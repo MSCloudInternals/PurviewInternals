@@ -13,6 +13,57 @@ Describe 'Invoke-PurviewBrowserAuthentication helpers' {
         }
     }
 
+    It 'refuses ResetProfile before accessing <Case>' -ForEach @(
+        @{ Case = 'the default profile'; Path = ''; Private = $false; EntryPoint = 'Connect-PurviewPortal' }
+        @{ Case = 'a caller-owned Linux profile'; Path = '/offline-fixture/existing-profile'; Private = $false; EntryPoint = 'Connect-PurviewPortal' }
+        @{ Case = 'a browser-managed Windows path'; Path = 'C:\OfflineFixture\Edge\User Data'; Private = $false; EntryPoint = 'Connect-PurviewPortalByBrowser' }
+        @{ Case = 'a Linux symlink-shaped path'; Path = '/offline-fixture/profile-link'; Private = $false; EntryPoint = 'Connect-PurviewPortalByBrowser' }
+        @{ Case = 'a Windows junction-shaped path'; Path = '\\?\C:\OfflineFixture\profile-junction'; Private = $false; EntryPoint = 'Connect-PurviewPortalByBrowser' }
+        @{ Case = 'a path with parent traversal'; Path = '../OfflineFixture/profile'; Private = $false; EntryPoint = 'Connect-PurviewPortal' }
+        @{ Case = 'a drive-relative Windows path'; Path = 'C:OfflineFixture\profile'; Private = $false; EntryPoint = 'Connect-PurviewPortalByBrowser' }
+        @{ Case = 'a UNC path with private mode requested'; Path = '\\offline-fixture\browser\profile'; Private = $true; EntryPoint = 'Connect-PurviewPortal' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Path = $Path; Private = $Private; EntryPoint = $EntryPoint } {
+            param($Path, $Private, $EntryPoint)
+            $script:fixtureDefault = 'TestDrive:/synthetic-default-profile'
+            Mock Get-PurviewBrowserDefaultProfilePath { $script:fixtureDefault }
+            Mock Get-PurviewBrowserMonotonicMilliseconds { 1000 }
+            Mock Resolve-PurviewBrowserPath { 'synthetic browser' }
+            Mock Test-Path { $true }
+            Mock Remove-Item {}
+            Mock New-Item {}
+            Mock New-PurviewBrowserTemporaryProfile { 'TestDrive:/synthetic-temporary-profile' }
+            Mock Get-PurviewUnusedTcpPort { 9222 }
+            Mock Start-Sleep {}
+            Mock Start-PurviewBrowserProcess { throw 'Synthetic launch was intercepted.' }
+
+            $arguments = @{ ResetProfile = $true; PrivateSession = $Private; ErrorAction = 'SilentlyContinue' }
+            if ($Path) { $arguments.ProfilePath = $Path }
+            $failure = try {
+                & $EntryPoint @arguments
+            }
+            catch {
+                $_
+            }
+
+            if (-not $Private) {
+                $script:expectedPersistentTarget = if ($Path) { $Path } else { $script:fixtureDefault }
+                Should -Invoke Remove-Item -Times 0 -Exactly -ParameterFilter { $LiteralPath -eq $script:expectedPersistentTarget }
+            }
+            Should -Invoke Remove-Item -Times 0 -Exactly
+            Should -Invoke Test-Path -Times 0 -Exactly
+            Should -Invoke Get-PurviewBrowserDefaultProfilePath -Times 0 -Exactly
+            Should -Invoke Resolve-PurviewBrowserPath -Times 0 -Exactly
+            Should -Invoke New-Item -Times 0 -Exactly
+            Should -Invoke New-PurviewBrowserTemporaryProfile -Times 0 -Exactly
+            Should -Invoke Start-PurviewBrowserProcess -Times 0 -Exactly
+            $failure.FullyQualifiedErrorId.Split(',')[0] | Should -Be 'PurviewBrowserProfileResetUnsupported'
+            $failure.TargetObject | Should -BeNullOrEmpty
+            $failure.Exception.Message | Should -Match 'PrivateSession'
+            $failure.Exception.Message | Should -Match 'ProfilePath'
+        }
+    }
+
     It 'retries with a temporary private profile and preserves the explicit profile when TEMP is unset' {
         $configuredProfile = Join-Path $TestDrive 'configured profile'
         $null = New-Item -ItemType Directory -Path $configuredProfile
@@ -97,7 +148,7 @@ Describe 'Invoke-PurviewBrowserAuthentication helpers' {
             $savedTemp = $env:TEMP
             try {
                 $env:TEMP = $null
-                $result = Invoke-PurviewBrowserAuthentication -ProfilePath $ConfiguredProfile -TimeoutSeconds 30
+                $result = Invoke-PurviewBrowserAuthentication -ProfilePath $ConfiguredProfile -TimeoutSeconds 30 -ResetProfile:$false
             }
             finally {
                 $env:TEMP = $savedTemp
