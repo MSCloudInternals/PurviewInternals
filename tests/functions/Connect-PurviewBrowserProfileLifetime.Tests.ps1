@@ -1,0 +1,206 @@
+Describe 'Purview retained browser profile lifetime' {
+    It 'publishes the correct capability after <Mode>' -ForEach @(
+        @{ Mode = 'ordinary Browser'; Retained = $true; Attempts = 1 }
+        @{ Mode = 'temporary recovery'; Recovery = $true; Attempts = 2 }
+        @{ Mode = 'PrivateSession'; Private = $true; Attempts = 1 }
+    ) {
+        $root = (New-Item -Path (Join-Path TestDrive: ([guid]::NewGuid().ToString())) -ItemType Directory).FullName
+        $profile = (New-Item -Path (Join-Path $root 'caller profile') -ItemType Directory).FullName
+        $marker = (New-Item -Path (Join-Path $profile 'caller-marker') -ItemType File).FullName
+        InModuleScope PurviewInternals -Parameters @{
+            FixtureRoot = $root; Profile = $profile; Marker = $marker
+            Retained = [bool]$Retained; Private = [bool]$Private
+            Recovery = [bool]$Recovery; Attempts = $Attempts
+        } {
+            param($FixtureRoot, $Profile, $Marker, $Retained, $Private, $Recovery, $Attempts)
+            $null = Disconnect-PurviewPortal
+            $script:fixturePersistentProfile = $Profile
+            $script:fixtureTemporaryProfile = Join-Path $FixtureRoot 'temporary'
+            $script:fixtureBrowser = (New-Item -Path (Join-Path $FixtureRoot 'synthetic-browser') -ItemType File).FullName
+            $script:fixtureRecovery = $Recovery
+            $script:fixtureLaunches = [System.Collections.Generic.List[string]]::new()
+
+            Mock Resolve-PurviewBrowserPath { $script:fixtureBrowser }
+            Mock Get-PurviewBrowserDefaultProfilePath { throw 'Unexpected default profile discovery.' }
+            Mock New-PurviewBrowserTemporaryProfile {
+                (New-Item -Path $script:fixtureTemporaryProfile -ItemType Directory).FullName
+            }
+            Mock Get-PurviewUnusedTcpPort { 9222 }
+            Mock Start-PurviewBrowserProcess {
+                $profileArgument = $ArgumentList | Where-Object { $_ -like '--user-data-dir=*' }
+                $script:fixtureLaunches.Add($profileArgument.Substring('--user-data-dir='.Length))
+                [pscustomobject]@{ Id = 42 }
+            }
+            Mock Stop-PurviewBrowserProcess {}
+            Mock Start-Sleep {}
+            Mock Get-PurviewBrowserCdpVersion {
+                if ($script:fixtureRecovery -and $script:fixtureLaunches.Count -eq 1) { throw 'Synthetic startup failure.' }
+                @{ webSocketDebuggerUrl = 'ws://offline-fixture' }
+            }
+            Mock Get-PurviewBrowserPreferredTargetContext {
+                @{ Type = 'page'; Url = 'https://purview.microsoft.com/'; WebSocketUrl = 'ws://offline-fixture' }
+            }
+            Mock Get-PurviewBrowserCookieJar {
+                [pscustomobject]@{ name = 'sccauth'; value = 'synthetic'; domain = 'purview.microsoft.com'; path = '/' }
+                [pscustomobject]@{ name = 'XSRF-TOKEN'; value = 'synthetic'; domain = 'purview.microsoft.com'; path = '/' }
+            }
+            Mock Invoke-PurviewBrowserDevToolsCommand {
+                @{ result = @{ value = '{"statusCode":200,"ok":true,"body":"synthetic"}' } }
+            }
+            Mock Invoke-WebRequest { throw 'Unexpected wire request.' }
+
+            $connection = Connect-PurviewPortal -ProfilePath $Profile -PrivateSession:$Private -SkipValidation -ErrorAction Stop
+            $script:fixtureLaunches.Count | Should -Be $Attempts
+            $connection.HasRetainedBrowserProfile | Should -Be $Retained
+            $connection.Source | Should -Be 'BrowserCookies'
+            $script:purviewPortalSession | Should -Not -BeNullOrEmpty
+            (Get-PurviewConnection).HasRetainedBrowserProfile | Should -Be $Retained
+            Test-Path -LiteralPath $Marker | Should -BeTrue
+
+            if ($Retained) {
+                $connection.BrowserProfilePath | Should -Be $Profile
+                $activeProfile = $script:purviewRetainedBrowserProfile
+                $activeSession = $script:purviewPortalSession
+                $candidate = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                $candidate.Cookies.Add([System.Net.Cookie]::new('sccauth', 'synthetic candidate', '/', 'purview.microsoft.com'))
+                $candidate.Cookies.Add([System.Net.Cookie]::new('XSRF-TOKEN', 'synthetic candidate', '/', 'purview.microsoft.com'))
+                $script:fixtureCapabilityDuringValidation = $null
+                Mock Invoke-PurviewPortalRequest {
+                    $script:fixtureCapabilityDuringValidation = [bool]$script:purviewRetainedBrowserProfile
+                    throw 'Synthetic candidate rejection.'
+                }
+                { Connect-PurviewPortal -WebSession $candidate -ErrorAction Stop } | Should -Throw '*CachedRoles*'
+                Should -Invoke Invoke-PurviewPortalRequest -Times 1 -Exactly
+                $script:fixtureCapabilityDuringValidation | Should -BeFalse
+                [object]::ReferenceEquals($script:purviewRetainedBrowserProfile, $activeProfile) | Should -BeTrue
+                [object]::ReferenceEquals($script:purviewPortalSession, $activeSession) | Should -BeTrue
+                [object]::ReferenceEquals((Get-PurviewConnection), $connection) | Should -BeTrue
+                (Get-PurviewConnection).HasRetainedBrowserProfile | Should -BeTrue
+
+                # Public metadata is informational. It cannot redirect the retained capability.
+                $connection.BrowserProfilePath = Join-Path $FixtureRoot 'unrelated'
+                $connection.BrowserPath = 'unrelated'
+                (Invoke-PurviewBrowserContextRequest -Uri 'https://purview.microsoft.com/fixture' -Headers @{} -ErrorAction Stop).StatusCode |
+                    Should -Be 200
+                $script:fixtureLaunches[-1] | Should -Be $Profile
+                Should -Invoke Resolve-PurviewBrowserPath -Times 1 -Exactly
+                Should -Invoke Start-PurviewBrowserProcess -Times 2 -Exactly -ParameterFilter { $BrowserPath -eq $script:fixtureBrowser }
+                Should -Invoke Invoke-PurviewBrowserDevToolsCommand -Times 1 -Exactly -ParameterFilter {
+                    $ConnectionGuard.ContainsKey('ConnectionRevision')
+                }
+                { Invoke-PurviewBrowserContextRequest -Uri 'https://purview.microsoft.com/fixture' -BrowserPath 'unrelated' -ErrorAction Stop } |
+                    Should -Throw -ErrorId 'PurviewBrowserProfileUnavailable*'
+
+                Mock Test-Path { $false } -ParameterFilter { $LiteralPath -eq $script:fixtureBrowser }
+                { Invoke-PurviewBrowserContextRequest -Uri 'https://purview.microsoft.com/fixture' -ErrorAction Stop } |
+                    Should -Throw -ErrorId 'PurviewBrowserProfileUnavailable*'
+                Should -Invoke Resolve-PurviewBrowserPath -Times 1 -Exactly
+
+                Mock Test-Path { $true } -ParameterFilter { $LiteralPath -eq $script:fixtureBrowser }
+                Mock Test-Path { $false } -ParameterFilter { $LiteralPath -eq $script:fixturePersistentProfile }
+                { Invoke-PurviewBrowserContextRequest -Uri 'https://purview.microsoft.com/fixture' -ErrorAction Stop } |
+                    Should -Throw -ErrorId 'PurviewBrowserProfileUnavailable*'
+                $script:fixtureLaunches.Count | Should -Be 2
+            }
+            else {
+                $connection.BrowserProfilePath | Should -BeNullOrEmpty
+                (Get-PurviewConnection).BrowserProfilePath | Should -BeNullOrEmpty
+                $script:purviewRetainedBrowserProfile | Should -BeNullOrEmpty
+                $script:fixtureLaunches[-1] | Should -Be $script:fixtureTemporaryProfile
+                Test-Path -LiteralPath $script:fixtureTemporaryProfile | Should -BeFalse
+                { Invoke-PurviewBrowserContextRequest -Uri 'https://purview.microsoft.com/fixture' -ErrorAction Stop } |
+                    Should -Throw -ErrorId 'PurviewBrowserProfileUnavailable*'
+                $script:fixtureLaunches.Count | Should -Be $Attempts
+            }
+
+            $null = Disconnect-PurviewPortal
+            $script:purviewRetainedBrowserProfile | Should -BeNullOrEmpty
+            Get-PurviewConnection | Should -BeNullOrEmpty
+            { Invoke-PurviewBrowserContextRequest -Uri 'https://purview.microsoft.com/fixture' -ErrorAction Stop } |
+                Should -Throw -ErrorId 'PurviewBrowserProfileUnavailable*'
+            Should -Invoke Get-PurviewBrowserDefaultProfilePath -Times 0 -Exactly
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+        }
+    }
+
+    It 'clears a previous capability for a successful <Mode> reconnect' -ForEach @(
+        @{ Mode = 'Manual' }
+        @{ Mode = 'WebSession'; UseSession = $true }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ UseSession = [bool]$UseSession } {
+            param($UseSession)
+            $null = Disconnect-PurviewPortal
+            $script:purviewRetainedBrowserProfile = @{ Marker = 'prior synthetic capability' }
+            $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $session.Cookies.Add([System.Net.Cookie]::new('sccauth', 'synthetic', '/', 'purview.microsoft.com'))
+            $session.Cookies.Add([System.Net.Cookie]::new('XSRF-TOKEN', 'synthetic', '/', 'purview.microsoft.com'))
+            Mock Invoke-WebRequest {
+                $WebSession.Cookies.Add([System.Net.Cookie]::new('XSRF-TOKEN', 'synthetic', '/', 'purview.microsoft.com'))
+                @{ StatusCode = 200 }
+            }
+            Mock Resolve-PurviewBrowserPath { throw 'Unexpected browser resolver.' }
+            Mock Start-PurviewBrowserProcess { throw 'Unexpected launch.' }
+
+            $connection = if ($UseSession) {
+                Connect-PurviewPortal -WebSession $session -SkipValidation -ErrorAction Stop
+            }
+            else {
+                Connect-PurviewPortal -SccAuth 'synthetic manual' -SkipValidation -ErrorAction Stop
+            }
+            $connection.HasRetainedBrowserProfile | Should -BeFalse
+            $connection.BrowserProfilePath | Should -BeNullOrEmpty
+            $script:purviewRetainedBrowserProfile | Should -BeNullOrEmpty
+            { Invoke-PurviewBrowserContextRequest -Uri 'https://purview.microsoft.com/fixture' -ErrorAction Stop } |
+                Should -Throw -ErrorId 'PurviewBrowserProfileUnavailable*'
+            Should -Invoke Resolve-PurviewBrowserPath -Times 0 -Exactly
+            Should -Invoke Start-PurviewBrowserProcess -Times 0 -Exactly
+            $null = Disconnect-PurviewPortal
+        }
+    }
+
+    It 'terminates a caller without a retained profile under <Action>' -ForEach @(
+        @{ Action = 'Ignore' }
+        @{ Action = 'Stop' }
+    ) {
+        $exercise = {
+            param($Manifest, $Action)
+            $global:fixtureEffects = 0
+            $global:fixtureContinued = $false
+            $module = Import-Module $Manifest -PassThru -ErrorAction Stop
+            & $module {
+                function script:Resolve-PurviewBrowserPath { $global:fixtureEffects++; throw 'Unexpected resolver.' }
+                function script:Get-PurviewBrowserDefaultProfilePath { $global:fixtureEffects++; throw 'Unexpected fallback.' }
+                function script:Start-PurviewBrowserProcess { $global:fixtureEffects++; throw 'Unexpected launch.' }
+                function script:Invoke-LifetimeFixtureCaller {
+                    param($Action)
+                    Invoke-PurviewBrowserContextRequest -Uri 'https://purview.microsoft.com/fixture' -ErrorAction $Action
+                    $global:fixtureContinued = $true
+                }
+            }
+            & $module { param($Action) Invoke-LifetimeFixtureCaller -Action $Action } $Action
+        }
+
+        $runner = [powershell]::Create()
+        try {
+            $manifest = Join-Path (Get-Module PurviewInternals).ModuleBase 'PurviewInternals.psd1'
+            $null = $runner.AddScript($exercise.ToString()).AddArgument($manifest).AddArgument($Action)
+            $output = @()
+            $failure = $null
+            try { $output = @($runner.Invoke()) }
+            catch { $failure = $_.Exception }
+            $output | Should -BeNullOrEmpty
+            $state = $runner.Runspace.SessionStateProxy
+            $state.GetVariable('fixtureEffects') | Should -Be 0
+            $state.GetVariable('fixtureContinued') | Should -BeFalse
+            $ids = @($runner.Streams.Error.FullyQualifiedErrorId)
+            while ($failure) {
+                if ($failure -is [System.Management.Automation.IContainsErrorRecord]) {
+                    $ids += $failure.ErrorRecord.FullyQualifiedErrorId
+                }
+                $failure = $failure.InnerException
+            }
+            ($ids -join ' ') | Should -Match 'PurviewBrowserProfileUnavailable'
+        }
+        finally { $runner.Dispose() }
+    }
+}

@@ -181,6 +181,8 @@ Run `Connect-PurviewPortal` again with the same browser and profile to reuse sig
 
 `-ResetProfile` now stops before accessing any profile because the module lacks a persistent ownership record. For a fresh temporary profile, remove `-ResetProfile` and use `-PrivateSession`. For a fresh persistent profile, omit `-ResetProfile` and use `-ProfilePath` with a new absolute directory dedicated to PurviewInternals. Keep the old directory intact.
 
+`Get-PurviewConnection` reports `HasRetainedBrowserProfile` when Browser sign-in kept a profile and recorded fixed absolute paths for the profile and browser. `-PrivateSession` and temporary startup recovery leave `BrowserProfilePath` empty. The PowerShell web session from that sign-in remains usable. Manual and WebSession connections have no retained browser capability. An internal browser-context request that uses the active connection requires the recorded profile and executable to still exist. If it is unavailable, reconnect using a dedicated absolute `-ProfilePath` without `-PrivateSession`. The capability describes profile lifetime.
+
 Confirm the signed-in account and selected organization in the Purview portal before using a connection for a specific tenant. Use a separate candidate web session with its own cookie container when reconnecting. This lets a failed candidate leave the existing connection and cache in place.
 
 Run `Disconnect-PurviewPortal` to clear this PowerShell session's active module connection, request headers and cached access tokens. It returns only `WasConnected`, which is true if the module held a portal session. Repeating the command reports false. `Get-PurviewConnection` then returns no connection. Reconnect before running commands that use the active session.

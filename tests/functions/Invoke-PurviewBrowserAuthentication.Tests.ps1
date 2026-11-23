@@ -675,9 +675,11 @@ Describe 'Invoke-PurviewBrowserAuthentication helpers' {
             $script:launchArgumentSets[0] | Should -Contain "--user-data-dir=$ConfiguredProfile"
             $script:launchArgumentSets[0] | Should -Not -Contain '--inprivate'
             $script:launchArgumentSets[1] | Should -Contain '--inprivate'
-            $script:launchArgumentSets[1] | Should -Contain "--user-data-dir=$($result.ProfilePath)"
-            Split-Path -Leaf $result.ProfilePath | Should -Match '^PurviewInternals-Browser-Retry-.+'
-            Test-Path -LiteralPath $result.ProfilePath | Should -BeFalse
+            $recoveryArgument = $script:launchArgumentSets[1] | Where-Object { $_ -like '--user-data-dir=*' }
+            $recoveryProfile = $recoveryArgument.Substring('--user-data-dir='.Length)
+            $result.ProfilePath | Should -BeNullOrEmpty
+            Split-Path -Leaf $recoveryProfile | Should -Match '^PurviewInternals-Browser-Retry-.+'
+            Test-Path -LiteralPath $recoveryProfile | Should -BeFalse
             Get-Content -LiteralPath $Marker | Should -Be 'persistent fixture'
             Should -Invoke Stop-PurviewBrowserProcess -Times 2 -Exactly
         }
@@ -733,7 +735,7 @@ Describe 'Invoke-PurviewBrowserAuthentication helpers' {
                 else {
                     $result = Invoke-PurviewBrowserAuthentication -PrivateSession -TimeoutSeconds 30
                     $result.SccAuthCookieValue | Should -Be 'scc-cookie'
-                    $result.ProfilePath | Should -Be $script:launchedPrivateProfile
+                    $result.ProfilePath | Should -BeNullOrEmpty
                 }
 
                 $script:privateProfileExistedAtLaunch | Should -BeTrue

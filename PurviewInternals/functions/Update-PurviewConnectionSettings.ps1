@@ -132,6 +132,9 @@ function Update-PurviewConnectionSettings {
             RefreshedAt                   = $refreshedAt
             Validated                     = $false
             SupportsProxyTenantInjection  = (-not [string]::IsNullOrWhiteSpace($resolvedTenantId))
+            BrowserPath                   = $null
+            BrowserProfilePath            = $null
+            HasRetainedBrowserProfile     = $false
             Validation                    = @()
         }
         $script:purviewPortalConnection.PSObject.TypeNames.Insert(0, 'PurviewPortal.Connection')

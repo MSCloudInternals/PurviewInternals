@@ -546,7 +546,7 @@ function Invoke-PurviewBrowserDevToolsCommand {
 
         [long]$DeadlineMilliseconds,
 
-        [object]$DisconnectEpoch
+        [hashtable]$ConnectionGuard
     )
 
     if ($DeadlineMilliseconds) {
@@ -556,9 +556,8 @@ function Invoke-PurviewBrowserDevToolsCommand {
         }
     }
 
-    $guardDispatch = $PSBoundParameters.ContainsKey('DisconnectEpoch')
-    if ($guardDispatch) {
-        Assert-PurviewConnectionNotDisconnected -Epoch $DisconnectEpoch
+    if ($ConnectionGuard) {
+        Assert-PurviewConnectionNotDisconnected @ConnectionGuard
     }
 
     $socket = [System.Net.WebSockets.ClientWebSocket]::new()
@@ -577,8 +576,8 @@ function Invoke-PurviewBrowserDevToolsCommand {
 
         $buffer = [System.Text.Encoding]::UTF8.GetBytes(($payload | ConvertTo-Json -Depth 10 -Compress))
         $segment = [ArraySegment[byte]]::new($buffer)
-        if ($guardDispatch) {
-            Assert-PurviewConnectionNotDisconnected -Epoch $DisconnectEpoch
+        if ($ConnectionGuard) {
+            Assert-PurviewConnectionNotDisconnected @ConnectionGuard
         }
         $dispatchStarted = $true
         $socket.SendAsync($segment, [System.Net.WebSockets.WebSocketMessageType]::Text, $true, $cancellationToken).GetAwaiter().GetResult()
@@ -593,8 +592,8 @@ function Invoke-PurviewBrowserDevToolsCommand {
             }
         } while (-not $result.EndOfMessage)
 
-        if ($guardDispatch) {
-            Assert-PurviewConnectionNotDisconnected -Epoch $DisconnectEpoch -AfterDispatch
+        if ($ConnectionGuard) {
+            Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
         }
         $message = $builder.ToString() | ConvertFrom-Json -Depth 20
         if ($message.error) {
@@ -604,8 +603,8 @@ function Invoke-PurviewBrowserDevToolsCommand {
         return $message.result
     }
     catch {
-        if ($guardDispatch) {
-            Assert-PurviewConnectionNotDisconnected -Epoch $DisconnectEpoch -AfterDispatch:$dispatchStarted
+        if ($ConnectionGuard) {
+            Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch:$dispatchStarted
         }
         if ($deadline.IsCancellationRequested) {
             throw [TimeoutException]::new('The browser DevTools command timed out.')
@@ -961,7 +960,7 @@ function Invoke-PurviewBrowserAuthentication {
                 SccAuthCookieValue  = $selectedSccAuth
                 Cookies             = [object[]]@($observedCookies)
                 BrowserPath         = $resolvedBrowserPath
-                ProfilePath         = $attemptProfilePath
+                ProfilePath         = if (-not $attemptUsesPrivateSession) { $attemptProfilePath }
             }
         }
         catch [System.Management.Automation.PipelineStoppedException] {
