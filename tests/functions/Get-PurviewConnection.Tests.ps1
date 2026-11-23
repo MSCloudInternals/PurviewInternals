@@ -61,6 +61,7 @@ Describe 'Parrot operator handoff' {
     It 'emits only the documented outcome for <Scenario>' -ForEach @(
         @{ Scenario = 'connected'; Outcome = 'Connected' }
         @{ Scenario = 'cancelled'; ErrorId = 'PurviewBrowserSignInCancelled'; Outcome = 'Cancelled' }
+        @{ Scenario = 'browser endpoint lost'; ErrorId = 'PurviewBrowserEndpointUnavailable'; Outcome = 'EndpointUnavailable' }
         @{ Scenario = 'timed out'; ErrorId = 'PurviewBrowserSignInTimedOut'; Outcome = 'TimedOut' }
         @{ Scenario = 'unsafe profile'; ErrorId = 'PurviewBrowserDefaultProfileUnsafe'; Outcome = 'ProfileUnavailable' }
         @{ Scenario = 'unrecognized failure'; ErrorId = 'SyntheticCanaryException'; Outcome = 'Failed' }

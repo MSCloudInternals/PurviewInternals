@@ -365,6 +365,10 @@ Describe 'Browser executable and dedicated profile defaults' {
                     Join-Path $FixtureHome '.config/PurviewInternals/BrowserProfile'
                 }
                 $script:fixtureMarker = Join-Path $script:fixtureSelectedPath 'synthetic-reuse-marker'
+                $script:fixtureEverydayProfile = Join-Path $FixtureHome 'everyday profile'
+                $null = New-Item -Path $script:fixtureEverydayProfile -ItemType Directory
+                $everydayMarker = Join-Path $script:fixtureEverydayProfile 'synthetic-everyday-marker'
+                Set-Content -LiteralPath $everydayMarker -Value 'everyday profile'
                 $script:fixtureLaunches = 0
                 $script:fixtureMarkerObserved = $false
 
@@ -393,9 +397,12 @@ Describe 'Browser executable and dedicated profile defaults' {
                 $second.ProfilePath | Should -Be $first.ProfilePath
                 $second.BrowserPath | Should -Be '/offline-fixture/chromium'
                 $script:fixtureMarkerObserved | Should -BeTrue
+                Get-Content -LiteralPath $everydayMarker | Should -Be 'everyday profile'
                 Should -Invoke Start-PurviewBrowserProcess -Times 2 -Exactly -ParameterFilter {
                     $BrowserPath -eq '/offline-fixture/chromium' -and
+                    @($ArgumentList -like '--user-data-dir=*').Count -eq 1 -and
                     $ArgumentList -contains "--user-data-dir=$script:fixtureSelectedPath" -and
+                    $ArgumentList -notcontains "--user-data-dir=$script:fixtureEverydayProfile" -and
                     $ArgumentList -contains '--profile-directory=Default' -and
                     $ArgumentList -notcontains '--inprivate'
                 }
@@ -811,13 +818,13 @@ Describe 'Invoke-PurviewBrowserAuthentication helpers' {
     }
 
     It 'reports <Status> with fixed diagnostics and no second launch' -ForEach @(
-        @{ Status = 'timeout'; Cancelled = $false; LauncherExited = $true; ErrorId = 'PurviewBrowserSignInTimedOut' }
-        @{ Status = 'closure after launcher exit'; Cancelled = $true; LauncherExited = $true; ErrorId = 'PurviewBrowserSignInCancelled' }
-        @{ Status = 'closure while the launcher is alive'; Cancelled = $true; LauncherExited = $false; ErrorId = 'PurviewBrowserSignInCancelled' }
+        @{ Status = 'timeout'; EndpointClosed = $false; LauncherExited = $true; ErrorId = 'PurviewBrowserSignInTimedOut' }
+        @{ Status = 'endpoint loss after launcher exit'; EndpointClosed = $true; LauncherExited = $true; ErrorId = 'PurviewBrowserEndpointUnavailable' }
+        @{ Status = 'endpoint loss while the launcher is alive'; EndpointClosed = $true; LauncherExited = $false; ErrorId = 'PurviewBrowserEndpointUnavailable' }
     ) {
-        InModuleScope PurviewInternals -Parameters @{ Profile = $TestDrive; Cancelled = $Cancelled; LauncherExited = $LauncherExited; ExpectedError = $ErrorId } {
-            param($Profile, $Cancelled, $LauncherExited, $ExpectedError)
-            $script:refuseTargetConnection = $Cancelled
+        InModuleScope PurviewInternals -Parameters @{ Profile = $TestDrive; EndpointClosed = $EndpointClosed; LauncherExited = $LauncherExited; ExpectedError = $ErrorId } {
+            param($Profile, $EndpointClosed, $LauncherExited, $ExpectedError)
+            $script:refuseTargetConnection = $EndpointClosed
             $script:launcherExited = $LauncherExited
             $script:now = 1000
             Mock Get-PurviewBrowserMonotonicMilliseconds { $script:now }
@@ -844,7 +851,7 @@ Describe 'Invoke-PurviewBrowserAuthentication helpers' {
                 throw 'private-exception-marker'
             }
 
-            $browserParameters = if ($Cancelled) { @{ ProfilePath = $Profile } } else { @{ PrivateSession = $true } }
+            $browserParameters = if ($EndpointClosed) { @{ ProfilePath = $Profile } } else { @{ PrivateSession = $true } }
             $emitted = [System.Collections.Generic.List[object]]::new()
             try {
                 Invoke-PurviewBrowserAuthentication @browserParameters -TimeoutSeconds 30 -Verbose 4>&1 |
@@ -859,6 +866,10 @@ Describe 'Invoke-PurviewBrowserAuthentication helpers' {
             ($emitted -join ' ') | Should -Not -Match 'private-(url|title|exception)-marker'
             Should -Invoke Start-PurviewBrowserProcess -Times 1 -Exactly
             Should -Invoke Stop-PurviewBrowserProcess -Times 1 -Exactly
+            if ($EndpointClosed) {
+                $emitted[$emitted.Count - 1].Exception.Message | Should -Match 'endpoint became unavailable at InteractiveSignIn'
+                Should -Invoke Get-PurviewBrowserCookieJar -Times 0 -Exactly
+            }
         }
     }
 
