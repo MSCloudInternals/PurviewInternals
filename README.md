@@ -214,7 +214,7 @@ New-PurviewAdaptiveScope -Name 'Pilot Users' -RawQuery "Department -eq 'Research
 Remove-PurviewAdaptiveScope -Identity 'Pilot Users' -WhatIf
 Get-PurviewAdminAuditLogConfig
 Get-PurviewAlertPolicy
-Get-PurviewAuditEventAggregate
+Get-PurviewAuditEventAggregate -By User
 Get-PurviewAuditOverview
 $auditPage = Get-PurviewAuditSearchResult
 if ($auditPage.HasMorePages) {
@@ -400,7 +400,7 @@ Get-PurviewAIBaselineSummary
 
 `Get-PurviewDevice` requests page index 1 by default, matching the initial device inventory request observed in the Purview portal. The cmdlet accepts an explicit `-PageIndex 0`. `-MaxPages` increases the scan from the one-page default before applying the local filters. Subsequent indices, the response envelope, and terminal-page behavior need qualification.
 
-`Get-PurviewAuditSearchResult` and `Get-PurviewAuditSearchSummary` each return one page. Pass the previous page's `ContinuationToken` to request the next page for the same tenant. The summary uses the search history creation time and search user when available.
+`Get-PurviewAuditSearchResult` and `Get-PurviewAuditSearchSummary` each return one page. Pass the previous page's `ContinuationToken` to request the next page for the same tenant. The summary uses the search history creation time and search user when available. `Get-PurviewAuditEventAggregate -By User` groups search jobs on the first history page by search user. Counts and percentages describe only that page.
 
 Token-bearing requests go only to the Purview audit history endpoint. If a request fails or the portal redirects, use `Connect-PurviewPortal` to reconnect and retry from the first page.
 

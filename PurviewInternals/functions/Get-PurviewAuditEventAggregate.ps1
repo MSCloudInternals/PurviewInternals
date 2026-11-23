@@ -1,4 +1,16 @@
 function Get-PurviewAuditEventAggregate {
+    <#
+    .SYNOPSIS
+    Groups rows from the first page of Purview audit search history.
+
+    .DESCRIPTION
+    Reads search jobs from history. Counts and percentages describe that page.
+
+    .PARAMETER By
+    Groups by Operation, Workload, or User. User uses the search user when present.
+    Operation and Workload use those fields when returned. Missing values are grouped
+    under [Unknown].
+    #>
     [CmdletBinding()]
     [OutputType([object[]])]
     param(
@@ -28,7 +40,9 @@ function Get-PurviewAuditEventAggregate {
                 }
             }
             'User' {
-                if ($record.PSObject.Properties['UserId'] -and -not [string]::IsNullOrWhiteSpace([string]$record.UserId)) {
+                if ($record.PSObject.Properties['SearchUser'] -and -not [string]::IsNullOrWhiteSpace([string]$record.SearchUser)) {
+                    $value = [string]$record.SearchUser
+                } elseif ($record.PSObject.Properties['UserId'] -and -not [string]::IsNullOrWhiteSpace([string]$record.UserId)) {
                     $value = [string]$record.UserId
                 } elseif ($record.PSObject.Properties['UserKey'] -and -not [string]::IsNullOrWhiteSpace([string]$record.UserKey)) {
                     $value = [string]$record.UserKey
