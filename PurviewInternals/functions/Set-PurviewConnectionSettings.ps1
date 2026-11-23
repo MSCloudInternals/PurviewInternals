@@ -60,10 +60,10 @@ function Set-PurviewConnectionSettings {
         }
 
         try {
-            $null = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $Session -Headers @{ Referer = 'https://purview.microsoft.com/' } -ErrorAction Stop
+            $null = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $Session -Headers @{ Referer = 'https://purview.microsoft.com/' } -Debug:$false -Verbose:$false -ErrorAction Stop
         }
         catch {
-            Write-Verbose "Priming the Purview portal session did not yield an XSRF token: $($_.Exception.Message)"
+            Write-Verbose 'Purview portal session priming did not complete.'
         }
     }
 
@@ -96,6 +96,7 @@ function Set-PurviewConnectionSettings {
     $previousSession = $script:purviewPortalSession
     $previousHeaders = $script:purviewPortalHeaders
     $previousConnection = $script:purviewPortalConnection
+    $validationStage = $null
 
     try {
         $script:purviewPortalSession = $resolvedSession
@@ -111,22 +112,25 @@ function Set-PurviewConnectionSettings {
         $resolvedUsername = $null
 
         if (-not $SkipValidation) {
-            $cachedRolesResponse = Invoke-PurviewPortalRequest -Path '/api/v2/auth/GetCachedRoles?refreshCache=false' -RawResponse -SkipConnectionRefresh
+            $validationStage = 'CachedRoles'
+            $cachedRolesResponse = Invoke-PurviewPortalRequest -Path '/api/v2/auth/GetCachedRoles?refreshCache=false' -RawResponse -SkipConnectionRefresh -Debug:$false -Verbose:$false
             $validationResults.Add([pscustomobject]@{
                     Name       = 'GetCachedRoles'
                     Path       = '/api/v2/auth/GetCachedRoles?refreshCache=false'
                     StatusCode = [int]$cachedRolesResponse.StatusCode
                 }) | Out-Null
 
-            $spaAuthCodeResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getSpaAuthCode' -RawResponse -SkipConnectionRefresh
+            $validationStage = 'SpaAuthCode'
+            $spaAuthCodeResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getSpaAuthCode' -RawResponse -SkipConnectionRefresh -Debug:$false -Verbose:$false
             $validationResults.Add([pscustomobject]@{
                     Name       = 'GetSpaAuthCode'
                     Path       = '/api/Auth/getSpaAuthCode'
                     StatusCode = [int]$spaAuthCodeResponse.StatusCode
                 }) | Out-Null
 
+            $validationStage = $null
             try {
-                $tokenResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F' -SkipConnectionRefresh
+                $tokenResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F' -SkipConnectionRefresh -Debug:$false -Verbose:$false
                 if ($tokenResponse -and $tokenResponse.Token) {
                     $tokenMetadata = Get-PurviewJwtTokenDetail -AccessToken $tokenResponse.Token
                     if (-not $resolvedTenantId) {
@@ -148,7 +152,7 @@ function Set-PurviewConnectionSettings {
                         Name       = 'GetToken'
                         Path       = '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F'
                         StatusCode = $null
-                        Error      = $_.Exception.Message
+                        Error      = 'The optional portal metadata probe did not complete.'
                     }) | Out-Null
             }
         }
@@ -184,6 +188,12 @@ function Set-PurviewConnectionSettings {
         $script:purviewPortalSession = $previousSession
         $script:purviewPortalHeaders = $previousHeaders
         $script:purviewPortalConnection = $previousConnection
+        if ($validationStage) {
+            throw [System.Management.Automation.ErrorRecord]::new(
+                [InvalidOperationException]::new("Purview connection validation failed at $validationStage. Reconnect and try again."),
+                'PurviewConnectionValidationFailed', 'ConnectionError', $null
+            )
+        }
         throw
     }
 }

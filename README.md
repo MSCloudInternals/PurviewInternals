@@ -171,6 +171,10 @@ Use the emitted outcome error for incident triage. The write helper handles ordi
 
 Admin writes use a fresh PowerShell web session to prevent inherited retries. The module carries forward cookies, headers, the proxy object, credentials, certificates, and the user agent. PowerShell keeps some custom session settings internal, including proxy bypass, TLS protocol, and connection timeout. Those settings can differ on the fresh session.
 
+The browser connection reports fixed phases and outcomes. When the launched process has exited and its previously reached DevTools endpoint refuses connections, sign-in ends with `PurviewBrowserSignInCancelled`. An empty poll remains pending. PowerShell error history and external traces can still retain details from underlying failures.
+
+Confirm the signed-in account and selected organization in the Purview portal before using a connection for a specific tenant. Use a separate candidate web session with its own cookie container when reconnecting. This lets a failed candidate leave the existing connection and cache in place.
+
 ```powershell
 Import-Module .\PurviewInternals\PurviewInternals.psd1 -Force
 
@@ -382,7 +386,7 @@ Token-bearing requests go only to the Purview audit history endpoint. If a reque
 
 ## Tests
 
-Run the same offline import, export, admin command, and pagination checks as CI with Pester 5.7.1 installed.
+Run the same offline import, export, connection, admin command, and pagination checks as CI with Pester 5.7.1 installed.
 
 ```powershell
 pwsh -NoProfile -File ./tests/pester.ps1 -Focused -Output Normal

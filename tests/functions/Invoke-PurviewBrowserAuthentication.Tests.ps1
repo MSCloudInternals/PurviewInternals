@@ -163,7 +163,7 @@ Describe 'Invoke-PurviewBrowserAuthentication helpers' {
                 if ($Fail) {
                     Mock Get-PurviewBrowserCdpVersion { throw 'Synthetic DevTools startup failure.' }
                     { Invoke-PurviewBrowserAuthentication -PrivateSession -TimeoutSeconds 30 } |
-                        Should -Throw '*Synthetic DevTools startup failure*'
+                        Should -Throw '*failed at BrowserStartup*'
                 }
                 else {
                     $result = Invoke-PurviewBrowserAuthentication -PrivateSession -TimeoutSeconds 30
@@ -187,7 +187,7 @@ Describe 'Invoke-PurviewBrowserAuthentication helpers' {
         }
     }
 
-    It 'keeps polling when the starter process exits but DevTools stays reachable' {
+    It 'keeps polling after an empty first poll when the starter exits and DevTools stays reachable' {
         InModuleScope PurviewInternals {
             Mock Resolve-PurviewBrowserPath { 'C:\Program Files\Microsoft\Edge\Application\msedge.exe' }
             Mock Get-PurviewBrowserDefaultProfilePath { 'C:\PurviewBrowserProfile' }
@@ -211,15 +211,20 @@ Describe 'Invoke-PurviewBrowserAuthentication helpers' {
                     webSocketDebuggerUrl = 'ws://purview-browser'
                 }
             }
-            Mock Get-PurviewBrowserPreferredTargetContext {
+            Mock Get-PurviewBrowserTargetList {
                 [pscustomobject]@{
-                    Url          = 'https://purview.microsoft.com/'
-                    Title        = 'Microsoft Purview'
-                    Type         = 'page'
-                    WebSocketUrl = 'ws://purview-browser'
+                    url          = 'https://purview.microsoft.com/'
+                    title        = 'Microsoft Purview'
+                    type         = 'page'
+                    webSocketDebuggerUrl = 'ws://purview-browser'
                 }
             }
+            $script:pollCount = 0
             Mock Get-PurviewBrowserCookieJar {
+                $script:pollCount++
+                if ($script:pollCount -eq 1) {
+                    return @()
+                }
                 @(
                     [pscustomobject]@{
                         name   = 'sccauth'
@@ -231,8 +236,62 @@ Describe 'Invoke-PurviewBrowserAuthentication helpers' {
 
             $result = Invoke-PurviewBrowserAuthentication -TimeoutSeconds 30
             $result.SccAuthCookieValue | Should -Be 'scc-cookie'
+            Should -Invoke Get-PurviewBrowserTargetList -Times 2 -Exactly
+            Should -Invoke Get-PurviewBrowserCookieJar -Times 2 -Exactly
             Should -Invoke Start-PurviewBrowserProcess -Times 1 -Exactly
             Should -Invoke Remove-Item -Times 0 -Exactly
+        }
+    }
+
+    It 'reports <Status> with fixed diagnostics and no second launch' -ForEach @(
+        @{ Status = 'timeout'; Cancelled = $false; ErrorId = 'PurviewBrowserSignInTimedOut' }
+        @{ Status = 'cancellation'; Cancelled = $true; ErrorId = 'PurviewBrowserSignInCancelled' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Profile = $TestDrive; Cancelled = $Cancelled; ExpectedError = $ErrorId } {
+            param($Profile, $Cancelled, $ExpectedError)
+            $script:refuseTargetConnection = $Cancelled
+            $script:clockReads = 0
+            Mock Resolve-PurviewBrowserPath { 'fake browser executable' }
+            Mock Get-PurviewUnusedTcpPort { 9222 }
+            Mock Start-Sleep {}
+            Mock Stop-PurviewBrowserProcess {}
+            Mock Start-PurviewBrowserProcess { [pscustomobject]@{ HasExited = $true } }
+            Mock Get-Date {
+                $script:clockReads++
+                $now = [datetime]::new(2026, 1, 1)
+                if ($script:clockReads -gt 2) { return $now.AddMinutes(1) }
+                return $now
+            }
+            Mock Get-PurviewBrowserCdpVersion { [pscustomobject]@{ webSocketDebuggerUrl = 'ws://purview-browser' } }
+            Mock Get-PurviewBrowserTargetList {
+                if ($script:refuseTargetConnection) {
+                    throw [System.Net.Sockets.SocketException]::new([int][System.Net.Sockets.SocketError]::ConnectionRefused)
+                }
+
+                [pscustomobject]@{
+                    webSocketDebuggerUrl = 'ws://purview-browser'
+                    url = 'https://example.test/callback?test=private-url-marker'
+                    title = 'private-title-marker'
+                    type = 'page'
+                }
+            }
+            Mock Get-PurviewBrowserCookieJar { throw 'private-exception-marker' }
+
+            $browserParameters = if ($Cancelled) { @{ ProfilePath = $Profile } } else { @{ PrivateSession = $true } }
+            $emitted = [System.Collections.Generic.List[object]]::new()
+            try {
+                Invoke-PurviewBrowserAuthentication @browserParameters -TimeoutSeconds 30 -Verbose 4>&1 |
+                    ForEach-Object { $emitted.Add($_) }
+            }
+            catch {
+                $emitted.Add($_)
+            }
+
+            @($emitted | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] }).Count | Should -Be 1
+            $emitted[$emitted.Count - 1].FullyQualifiedErrorId.Split(',')[0] | Should -Be $ExpectedError
+            ($emitted -join ' ') | Should -Not -Match 'private-(url|title|exception)-marker'
+            Should -Invoke Start-PurviewBrowserProcess -Times 1 -Exactly
+            Should -Invoke Stop-PurviewBrowserProcess -Times 1 -Exactly
         }
     }
 
@@ -318,6 +377,49 @@ Describe 'Invoke-PurviewBrowserAuthentication helpers' {
 
             $result = Test-PurviewBrowserAuthenticationCompletion -EstsCookie ([pscustomobject]@{ name = 'ESTSAUTHPERSISTENT'; value = 'cookie-value' }) -FirstEstsCookieObservedAt ([datetime]'2026-05-30T00:00:00Z') -Deadline ([datetime]'2026-05-30T00:10:00Z')
             $result | Should -BeTrue
+        }
+    }
+
+    It 'bounds a stalled DevTools close command on a local synthetic endpoint' {
+        InModuleScope PurviewInternals {
+            $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+            $listener.Start()
+            try {
+                # The listener accepts a TCP handshake through its backlog and deliberately sends no response.
+                $timer = [System.Diagnostics.Stopwatch]::StartNew()
+                $failure = try {
+                    Invoke-PurviewBrowserDevToolsCommand -WebSocketUrl "ws://127.0.0.1:$($listener.LocalEndpoint.Port)" -Method 'Browser.close' -TimeoutMilliseconds 200
+                }
+                catch {
+                    $_
+                }
+                $timer.Stop()
+                $failure.Exception | Should -BeOfType ([TimeoutException])
+                $failure.Exception.Message | Should -Be 'The browser DevTools command timed out.'
+                $timer.ElapsedMilliseconds | Should -BeLessThan 5000
+            }
+            finally {
+                $listener.Stop()
+            }
+        }
+    }
+
+    It 'forces the launched process to stop when graceful shutdown fails' {
+        InModuleScope PurviewInternals {
+            $process = [pscustomobject]@{ Id = 100; HasExited = $false }
+            Mock Invoke-PurviewBrowserDevToolsCommand { throw 'synthetic-close-failure' }
+            Mock Wait-PurviewBrowserProcessExit { $false }
+            Mock Stop-Process {}
+
+            $messages = Stop-PurviewBrowserProcess -Process $process -BrowserWebSocketUrl 'ws://purview-browser' -CloseTimeoutMilliseconds 750 -Verbose 4>&1
+
+            ($messages -join ' ') | Should -Match 'Graceful browser shutdown did not complete'
+            ($messages -join ' ') | Should -Not -Match 'synthetic-close-failure'
+            Should -Invoke Invoke-PurviewBrowserDevToolsCommand -Times 1 -Exactly -ParameterFilter {
+                $Method -eq 'Browser.close' -and $TimeoutMilliseconds -eq 750
+            }
+            Should -Invoke Stop-Process -Times 1 -Exactly -ParameterFilter { $Id -eq 100 -and $Force }
+            Should -Invoke Wait-PurviewBrowserProcessExit -Times 1 -Exactly -ParameterFilter { $TimeoutMilliseconds -eq 1000 }
         }
     }
 

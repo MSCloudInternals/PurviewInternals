@@ -30,6 +30,47 @@ Describe 'Set-PurviewConnectionSettings' {
         }
     }
 
+    It 'reports only the failed validation stage and restores active state on failed reconnect' {
+        InModuleScope PurviewInternals {
+            $previousSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $previousConnection = [pscustomobject]@{ Source = 'synthetic prior connection' }
+            $previousHeaders = @{ marker = 'prior headers' }
+            $previousCache = @{ marker = 'prior cache' }
+            $script:purviewPortalSession = $previousSession
+            $script:purviewPortalConnection = $previousConnection
+            $script:purviewPortalHeaders = $previousHeaders
+            $script:purviewAccessTokenCache = $previousCache
+
+            Mock Find-PurviewSessionCookie { [pscustomobject]@{ Value = 'fixture' } }
+            Mock Invoke-WebRequest {
+                Write-Debug 'private-wire-marker'
+                throw 'private-validation-detail-marker'
+            }
+
+            $candidate = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $emitted = [System.Collections.Generic.List[object]]::new()
+            try {
+                Connect-PurviewPortal -WebSession $candidate -Debug -ErrorAction SilentlyContinue 5>&1 |
+                    ForEach-Object { $emitted.Add($_) }
+            }
+            catch {
+                $emitted.Add($_)
+            }
+
+            ($emitted -join ' ') | Should -Not -Match 'private-(wire|validation-detail)-marker'
+            $failure = $emitted[$emitted.Count - 1]
+            $failure.FullyQualifiedErrorId.Split(',')[0] | Should -Be 'PurviewConnectionValidationFailed'
+            $failure.Exception.Message | Should -Match 'CachedRoles'
+            $failure.Exception.Message | Should -Not -Match 'private-validation-detail-marker'
+            $failure.TargetObject | Should -BeNullOrEmpty
+            [object]::ReferenceEquals($script:purviewPortalSession, $previousSession) | Should -BeTrue
+            [object]::ReferenceEquals($script:purviewPortalConnection, $previousConnection) | Should -BeTrue
+            [object]::ReferenceEquals($script:purviewPortalHeaders, $previousHeaders) | Should -BeTrue
+            [object]::ReferenceEquals($script:purviewAccessTokenCache, $previousCache) | Should -BeTrue
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly
+        }
+    }
+
     It 'reuses a supplied web session' {
         InModuleScope PurviewInternals {
             $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
