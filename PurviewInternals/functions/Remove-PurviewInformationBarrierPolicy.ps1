@@ -9,7 +9,11 @@ function Remove-PurviewInformationBarrierPolicy {
         [string]$TenantId
     )
 
-    $policy = Find-PurviewInformationBarrierRecord -Records @(Get-PurviewInformationBarrierPolicy -TenantId $TenantId) -Identity $Identity -IdentityProperties @('PolicyId', 'Guid', 'ExoPolicyId', 'Identity') -RecordType 'policy'
+    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $connectionRevision = $script:purviewConnectionRevision
+    $records = @(Get-PurviewInformationBarrierPolicy -TenantId $TenantId)
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+    $policy = Find-PurviewInformationBarrierRecord -Records $records -Identity $Identity -IdentityProperties @('PolicyId', 'Guid', 'ExoPolicyId', 'Identity') -RecordType 'policy'
     if ($policy.State -eq 'Active') {
         throw "Information Barriers policy '$($policy.DisplayName)' is Active. Call Disable-PurviewInformationBarrierPolicy first."
     }
@@ -25,6 +29,7 @@ function Remove-PurviewInformationBarrierPolicy {
     }
 
     if ($PSCmdlet.ShouldProcess($policy.DisplayName, 'Remove Purview Information Barriers policy')) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $response = Invoke-PurviewAdminApiCommand -CmdletName 'Remove-InformationBarrierPolicy' -RefererPath '/informationbarrier/policies' -ClientPage 'informationbarrierpoliciespurview@mip' -TenantId $TenantId -Parameters @{
             Identity = $policyIdentity
         } -AdditionalHeaders @{
@@ -32,6 +37,7 @@ function Remove-PurviewInformationBarrierPolicy {
             'x-servicetype'      = 'Ucc'
         }
 
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
         $errorMessage = Get-PurviewAdminApiErrorMessage -Response $response
         if (-not [string]::IsNullOrWhiteSpace($errorMessage)) {
             throw "Removing Information Barriers policy '$($policy.DisplayName)' failed. $errorMessage"

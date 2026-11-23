@@ -5,7 +5,7 @@ BeforeAll {
 
     $manifest = Join-Path $PSScriptRoot '../../PurviewInternals/PurviewInternals.psd1'
     $setup = {
-        param($Manifest)
+        param($Manifest, [bool]$JitEnabled, [string]$SwitchAt)
         $module = Import-Module $Manifest -PassThru -ErrorAction Stop
         $global:firstSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
         $global:secondSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
@@ -15,6 +15,8 @@ BeforeAll {
         }
         $global:firstTenant = '11111111-1111-1111-1111-111111111111'
         $global:secondTenant = '22222222-2222-2222-2222-222222222222'
+        $global:fixtureJitEnabled = $JitEnabled
+        $global:fixtureSwitchAt = $SwitchAt
         $global:fixtureReads = 0
         $global:fixtureWrites = 0
         $global:fixtureReadUsedFirst = $false
@@ -26,25 +28,57 @@ BeforeAll {
             function script:Invoke-WebRequest {
                 [CmdletBinding()]
                 param($Uri, $Method, $WebSession, $Headers, $Body, $ContentType, $MaximumRetryCount, $MaximumRedirection, $SkipHttpErrorCheck)
-                if ($Uri -like '*/InvokeCommand') {
+                $isDiagnostics = $Uri -like '*/logCollectionsSetting'
+                $isWrite = $Uri -like '*/InvokeCommand' -or ($isDiagnostics -and $Method -eq 'Post')
+                if ($isWrite) {
                     $global:fixtureWrites++
-                    $global:fixtureWriteUsedFirst = $Uri -like "*/$global:firstTenant/*" -and
-                        [object]::ReferenceEquals($WebSession.Cookies, $global:firstSession.Cookies)
+                    $global:fixtureWriteUsedFirst = if ($isDiagnostics) {
+                        [object]::ReferenceEquals($WebSession, $global:firstSession)
+                    }
+                    else {
+                        $Uri -like "*/$global:firstTenant/*" -and
+                            [object]::ReferenceEquals($WebSession.Cookies, $global:firstSession.Cookies)
+                    }
                     $parameters = ($Body | ConvertFrom-Json).CmdletInput.Parameters
-                    $global:fixtureWriteKeptPreflight = if ($parameters.PSObject.Properties['AggregationTimeWindowForDlpAlerts']) {
+                    $global:fixtureWriteKeptPreflight = if ($isDiagnostics) {
+                        ($Body | ConvertFrom-Json).isEnabled -eq $true
+                    }
+                    elseif ($parameters.PSObject.Properties['AggregationTimeWindowForDlpAlerts']) {
                         $parameters.AggregationTimeWindowForDlpAlerts -eq '27'
                     }
                     else {
                         @($parameters.EndpointDlpGlobalSettingsPsws | Where-Object { $_ -match 'preserved-from-first' }).Count -eq 1
                     }
-                    return [pscustomobject]@{ StatusCode = 200; Content = '{}'; Headers = @{ 'Content-Type' = 'application/json' } }
+                    if ($global:fixtureSwitchAt -eq 'Write') {
+                        $null = Connect-PurviewPortal -WebSession $global:secondSession -TenantId $global:secondTenant -SkipValidation -ErrorAction Stop
+                    }
+                    $content = if ($isDiagnostics) { '{"isEnabled":true}' } else { '{}' }
+                    return [pscustomobject]@{ StatusCode = 200; Content = $content; Headers = @{ 'Content-Type' = 'application/json' } }
                 }
 
                 $global:fixtureReads++
                 if ($global:fixtureReads -eq 1) {
                     $global:fixtureReadUsedFirst = [object]::ReferenceEquals($WebSession, $global:firstSession)
                 }
+                if ($global:fixtureSwitchAt -eq "Read$global:fixtureReads") {
+                    $null = Connect-PurviewPortal -WebSession $global:secondSession -TenantId $global:secondTenant -SkipValidation -ErrorAction Stop
+                }
+                if ($isDiagnostics) {
+                    return [pscustomobject]@{
+                        StatusCode = 200
+                        Content = '{"isEnabled":false}'
+                        Headers = @{ 'Content-Type' = 'application/json' }
+                    }
+                }
+
                 $record = @{
+                    Name = 'synthetic-first'
+                    Guid = '33333333-3333-3333-3333-333333333333'
+                    Identity = 'synthetic-first'
+                    State = 'Active'
+                    Enabled = $global:fixtureJitEnabled
+                    EndpointDlpLocation = @('All')
+                    DlpPrinterGroupsPsws = @('{"groupName":"synthetic-printers","printers":["fixture"]}')
                     IsUserBaseDlpAlertAggregationEnabled = $false
                     AggregationTimeWindowForDlpAlerts = 27
                     SpoQuarantineFileSettings = @{
@@ -73,46 +107,69 @@ BeforeAll {
 }
 
 Describe 'Purview mutations across native confirmation' {
-    It 'stops <Command> after <Change> during native confirmation' -ForEach @(
+    It 'stops <Command> after <Change>' -ForEach @(
         @{ Command = 'alert aggregation'; Change = 'disconnect and reconnect'; CommandName = 'alertCommand'; Disconnect = $true; ErrorId = 'PurviewPortalDisconnected' }
         @{ Command = 'alert aggregation'; Change = 'ordinary reconnect'; CommandName = 'alertCommand'; ErrorId = 'PurviewPortalConnectionChanged' }
         @{ Command = 'alert aggregation'; Change = 'reconnect with the same WebRequestSession'; CommandName = 'alertCommand'; ReuseSession = $true; ErrorId = 'PurviewPortalConnectionChanged' }
         @{ Command = 'file quarantine'; Change = 'ordinary reconnect'; CommandName = 'quarantineCommand'; ErrorId = 'PurviewPortalConnectionChanged' }
         @{ Command = 'path exclusion set'; Change = 'disconnect and reconnect'; CommandName = 'setPathCommand'; Disconnect = $true; ErrorId = 'PurviewPortalDisconnected' }
         @{ Command = 'path exclusion remove'; Change = 'ordinary reconnect'; CommandName = 'removePathCommand'; ErrorId = 'PurviewPortalConnectionChanged' }
+        @{ Command = 'PolicyConfig setting'; Change = 'ordinary reconnect'; Expression = 'Set-PurviewEndpointDlpAuditFileActivitySetting -Enabled $true'; ErrorId = 'PurviewPortalConnectionChanged' }
+        @{ Command = 'PolicyConfig readback'; Change = 'ordinary reconnect followed by No'; Choice = 2; Expression = 'Set-PurviewEndpointDlpAuditFileActivitySetting -Enabled $true'; ErrorId = 'PurviewPortalConnectionChanged' }
+        @{ Command = 'PolicyConfig group removal'; Change = 'ordinary reconnect'; Expression = 'Remove-PurviewEndpointDlpPrinterGroup -Name synthetic-printers'; NoPassThru = $true; ErrorId = 'PurviewPortalConnectionChanged' }
+        @{ Command = 'PolicyConfig setting with two reads'; Change = 'disconnect and reconnect'; Expression = 'Set-PurviewEndpointDlpAdvancedClassificationSetting -Enabled $true'; Disconnect = $true; ReadCount = 2; ErrorId = 'PurviewPortalDisconnected' }
+        @{ Command = 'JIT enable'; Change = 'ordinary reconnect'; Expression = 'Set-PurviewEndpointDlpJustInTimeProtectionSetting -Enabled $true'; ErrorId = 'PurviewPortalConnectionChanged' }
+        @{ Command = 'JIT disable'; Change = 'ordinary reconnect'; Expression = 'Set-PurviewEndpointDlpJustInTimeProtectionSetting -Enabled $false'; JitEnabled = $true; ErrorId = 'PurviewPortalConnectionChanged' }
+        @{ Command = 'JIT removal'; Change = 'ordinary reconnect'; Expression = 'Remove-PurviewEndpointDlpJustInTimeProtectionSetting'; JitEnabled = $true; ErrorId = 'PurviewPortalConnectionChanged' }
+        @{ Command = 'page request diagnostics'; Change = 'ordinary reconnect'; Expression = 'Set-PurviewEndpointDlpOnDemandDiagnosticsSetting -Enabled $true'; ErrorId = 'PurviewPortalConnectionChanged' }
+        @{ Command = 'Information Barriers policy disable'; Change = 'ordinary reconnect'; Expression = 'Disable-PurviewInformationBarrierPolicy -Identity synthetic-first'; ErrorId = 'PurviewPortalConnectionChanged' }
+        @{ Command = 'Information Barriers policy removal'; Change = 'ordinary reconnect'; Expression = 'Remove-PurviewInformationBarrierPolicy -Identity synthetic-first'; NoPassThru = $true; ErrorId = 'PurviewPortalConnectionChanged' }
+        @{ Command = 'Information Barriers segment removal'; Change = 'ordinary reconnect'; Expression = 'Remove-PurviewInformationBarrierSegment -Identity synthetic-first'; NoPassThru = $true; ErrorId = 'PurviewPortalConnectionChanged' }
+        @{ Command = 'adaptive scope removal'; Change = 'ordinary reconnect'; Expression = 'Remove-PurviewAdaptiveScope -Identity synthetic-first'; NoPassThru = $true; ErrorId = 'PurviewPortalConnectionChanged' }
+        @{ Command = 'multi-read PolicyConfig setting'; Change = 'reconnect in first read'; Expression = 'Set-PurviewEndpointDlpAdvancedClassificationSetting -Enabled $true'; SwitchAt = 'Read1'; PromptCount = 0; ErrorId = 'PurviewPortalConnectionChanged' }
+        @{ Command = 'PolicyConfig setting'; Change = 'reconnect after write dispatch'; Expression = 'Set-PurviewEndpointDlpAuditFileActivitySetting -Enabled $true'; SwitchAt = 'Write'; WriteCount = 1; ErrorId = 'PurviewPortalConnectionChanged' }
+        @{ Command = 'PolicyConfig setting'; Change = 'reconnect during readback'; Expression = 'Set-PurviewEndpointDlpAuditFileActivitySetting -Enabled $true'; SwitchAt = 'Read2'; ReadCount = 2; WriteCount = 1; ErrorId = 'PurviewPortalConnectionChanged' }
     ) {
-        $callback = $reconnect
+        $callback = if ($SwitchAt) { '' } else { $reconnect }
+        $expectedReads = if ($null -ne $ReadCount) { $ReadCount } else { 1 }
+        $expectedPrompts = if ($null -ne $PromptCount) { $PromptCount } else { 1 }
         if ($ReuseSession) { $callback = $callback.Replace('$secondSession', '$firstSession') }
         if ($Disconnect) { $callback = '$null = Disconnect-PurviewPortal; ' + $callback }
-        $confirmationHost = [PurviewConfirmationTestHost]::new($callback, 0)
+        $confirmationHost = [PurviewConfirmationTestHost]::new($callback, [int]$Choice)
         $runspace = [runspacefactory]::CreateRunspace($confirmationHost)
         $runner = [powershell]::Create()
         try {
             $runspace.Open()
             $runner.Runspace = $runspace
-            $null = $runner.AddScript($setup.ToString()).AddArgument($manifest).Invoke()
+            $null = $runner.AddScript($setup.ToString()).AddArgument($manifest).AddArgument([bool]$JitEnabled).AddArgument($SwitchAt).Invoke()
             $runner.HadErrors | Should -BeFalse
             $runner.Commands.Clear()
-            $null = $runner.AddScript((Get-Variable $CommandName -ValueOnly) + ' -Confirm -PassThru -ErrorAction Ignore')
+            $invocation = if ($Expression) { $Expression } else { Get-Variable $CommandName -ValueOnly }
+            $invocation += ' -Confirm -ErrorAction Ignore'
+            if (-not $NoPassThru) { $invocation += ' -PassThru' }
+            $null = $runner.AddScript($invocation)
             $output = @()
             $invocationFailure = $null
             try { $output = @($runner.Invoke()) }
             catch { $invocationFailure = $_.Exception }
 
-            $confirmationHost.PromptCount | Should -Be 1
+            $confirmationHost.PromptCount | Should -Be $expectedPrompts
             $state = $runspace.SessionStateProxy
             $state.GetVariable('fixtureReadUsedFirst') | Should -BeTrue
-            $state.GetVariable('fixtureReads') | Should -Be 1
-            $state.GetVariable('fixtureWrites') | Should -Be 0
+            $state.GetVariable('fixtureReads') | Should -Be $expectedReads
+            $state.GetVariable('fixtureWrites') | Should -Be ([int]$WriteCount)
             $output | Should -BeNullOrEmpty
             $errorIds = @($runner.Streams.Error.FullyQualifiedErrorId)
+            $errorMessages = @($runner.Streams.Error.Exception.Message)
             while ($invocationFailure) {
                 if ($invocationFailure -is [System.Management.Automation.IContainsErrorRecord]) {
                     $errorIds += $invocationFailure.ErrorRecord.FullyQualifiedErrorId
+                    $errorMessages += $invocationFailure.ErrorRecord.Exception.Message
                 }
                 $invocationFailure = $invocationFailure.InnerException
             }
             ($errorIds -join ' ') | Should -Match $ErrorId
+            if ($WriteCount) { ($errorMessages -join ' ') | Should -Match 'request was already attempted' }
             $runner.Commands.Clear()
             $null = $runner.AddScript('(Get-PurviewConnection).TenantId -eq $secondTenant')
             @($runner.Invoke())[0] | Should -BeTrue
@@ -123,9 +180,13 @@ Describe 'Purview mutations across native confirmation' {
         }
     }
 
-    It 'honors <Decision> without a connection change' -ForEach @(
-        @{ Decision = 'Yes'; Choice = 0; WriteCount = 1 }
-        @{ Decision = 'No'; Choice = 2; WriteCount = 0 }
+    It 'honors <Decision> for <Context> without a connection change' -ForEach @(
+        @{ Context = 'alert aggregation'; Decision = 'Yes'; Choice = 0; WriteCount = 1; PromptCount = 1 }
+        @{ Context = 'alert aggregation'; Decision = 'No'; Choice = 2; WriteCount = 0; PromptCount = 1 }
+        @{ Context = 'PolicyConfig'; Decision = 'Yes'; Choice = 0; WriteCount = 1; PromptCount = 1; Expression = 'Set-PurviewEndpointDlpAuditFileActivitySetting -Enabled $true' }
+        @{ Context = 'PolicyConfig'; Decision = 'No'; Choice = 2; WriteCount = 0; PromptCount = 1; Expression = 'Set-PurviewEndpointDlpAuditFileActivitySetting -Enabled $true' }
+        @{ Context = 'page diagnostics'; Decision = 'Yes'; Choice = 0; WriteCount = 1; PromptCount = 1; ReadCount = 1; Expression = 'Set-PurviewEndpointDlpOnDemandDiagnosticsSetting -Enabled $true' }
+        @{ Context = 'PolicyConfig'; Decision = 'WhatIf'; Choice = 0; WriteCount = 0; PromptCount = 0; Expression = 'Set-PurviewEndpointDlpAuditFileActivitySetting -Enabled $true' }
     ) {
         $confirmationHost = [PurviewConfirmationTestHost]::new('', $Choice)
         $runspace = [runspacefactory]::CreateRunspace($confirmationHost)
@@ -136,12 +197,15 @@ Describe 'Purview mutations across native confirmation' {
             $null = $runner.AddScript($setup.ToString()).AddArgument($manifest).Invoke()
             $runner.HadErrors | Should -BeFalse
             $runner.Commands.Clear()
-            $null = $runner.AddScript($alertCommand + ' -Confirm -PassThru -ErrorAction Stop')
+            $invocation = if ($Expression) { $Expression } else { $alertCommand }
+            $invocation += if ($Decision -eq 'WhatIf') { ' -WhatIf' } else { ' -Confirm' }
+            $null = $runner.AddScript($invocation + ' -PassThru -ErrorAction Stop')
             @($runner.Invoke()).Count | Should -Be 1
             $runner.HadErrors | Should -BeFalse
-            $confirmationHost.PromptCount | Should -Be 1
+            $confirmationHost.PromptCount | Should -Be $PromptCount
             $state = $runspace.SessionStateProxy
-            $state.GetVariable('fixtureReads') | Should -Be 2
+            $expectedReads = if ($null -ne $ReadCount) { $ReadCount } else { 2 }
+            $state.GetVariable('fixtureReads') | Should -Be $expectedReads
             $state.GetVariable('fixtureWrites') | Should -Be $WriteCount
             if ($WriteCount) {
                 $state.GetVariable('fixtureWriteUsedFirst') | Should -BeTrue

@@ -9,7 +9,11 @@ function Remove-PurviewInformationBarrierSegment {
         [string]$TenantId
     )
 
-    $segment = Find-PurviewInformationBarrierRecord -Records @(Get-PurviewInformationBarrierSegment -TenantId $TenantId) -Identity $Identity -IdentityProperties @('SegmentId', 'Guid', 'ExoSegmentId', 'Identity') -RecordType 'segment'
+    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $connectionRevision = $script:purviewConnectionRevision
+    $records = @(Get-PurviewInformationBarrierSegment -TenantId $TenantId)
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+    $segment = Find-PurviewInformationBarrierRecord -Records $records -Identity $Identity -IdentityProperties @('SegmentId', 'Guid', 'ExoSegmentId', 'Identity') -RecordType 'segment'
     $segmentIdentity = if (-not [string]::IsNullOrWhiteSpace([string]$segment.Guid)) {
         [string]$segment.Guid
     }
@@ -21,6 +25,7 @@ function Remove-PurviewInformationBarrierSegment {
     }
 
     if ($PSCmdlet.ShouldProcess($segment.DisplayName, 'Remove Purview Information Barriers segment')) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $response = Invoke-PurviewAdminApiCommand -CmdletName 'Remove-OrganizationSegment' -RefererPath '/informationbarrier/segments' -ClientPage 'informationbarriersegmentspurview@mip' -TenantId $TenantId -Parameters @{
             Identity = $segmentIdentity
         } -AdditionalHeaders @{
@@ -28,6 +33,7 @@ function Remove-PurviewInformationBarrierSegment {
             'x-servicetype'      = 'Ucc'
         }
 
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
         $errorMessage = Get-PurviewAdminApiErrorMessage -Response $response
         if (-not [string]::IsNullOrWhiteSpace($errorMessage)) {
             throw "Removing Information Barriers segment '$($segment.DisplayName)' failed. $errorMessage"

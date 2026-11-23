@@ -9,8 +9,12 @@ function Remove-PurviewAdaptiveScope {
         [string]$TenantId
     )
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $connectionRevision = $script:purviewConnectionRevision
+    $scopes = @(Get-PurviewAdaptiveScope -TenantId $TenantId)
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     $matchedScopes = @(
-        Get-PurviewAdaptiveScope -TenantId $TenantId | Where-Object {
+        $scopes | Where-Object {
             $_.Name -eq $Identity -or
             $_.DisplayName -eq $Identity -or
             $_.ScopeId -eq $Identity -or
@@ -32,6 +36,7 @@ function Remove-PurviewAdaptiveScope {
     $scopeName = [string]$adaptiveScope.Name
 
     if ($PSCmdlet.ShouldProcess($adaptiveScope.DisplayName, 'Remove Purview adaptive scope')) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $response = Invoke-PurviewAdminApiCommand -CmdletName 'Remove-AdaptiveScope' -RefererPath '/settings/adaptivescope' -ClientPage 'adaptivescope@permission' -TenantId $TenantId -Parameters @{
             Identity = $scopeName
         } -AdditionalHeaders @{
@@ -39,6 +44,7 @@ function Remove-PurviewAdaptiveScope {
             'x-servicetype'      = 'Ucc'
         }
 
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
         $errorMessage = Get-PurviewAdminApiErrorMessage -Response $response
         if (-not [string]::IsNullOrWhiteSpace($errorMessage)) {
             throw "Removing adaptive scope '$($adaptiveScope.DisplayName)' failed. $errorMessage"
