@@ -106,6 +106,10 @@ function Invoke-PurviewProxyRequest {
         Headers     = $mergedHeaders
         ErrorAction = 'Stop'
     }
+    if ($mergedHeaders['x-ms-continuationtoken']) {
+        # Keep the audit continuation token out of the web cmdlet's debug stream.
+        $invokeParams.Debug = $false
+    }
 
     if ($PSBoundParameters.ContainsKey('Body')) {
         if ($PSBoundParameters.ContainsKey('ContentType')) {

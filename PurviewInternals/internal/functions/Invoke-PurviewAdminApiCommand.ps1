@@ -91,11 +91,24 @@ function Invoke-PurviewAdminApiCommand {
         $invokeParams.WebSession = $writeSession
         $invokeParams.MaximumRedirection = 0
         $invokeParams.MaximumRetryCount = 0
+        # The web cmdlet's debug stream can contain request headers and body data.
+        $invokeParams.Debug = $false
+        # Handle HTTP statuses here so PowerShell does not add response bodies to its error history.
+        $invokeParams.SkipHttpErrorCheck = $true
     }
 
     $response = $null
+    $failedStatusCode = $null
     try {
         $response = Invoke-WebRequest @invokeParams
+        if (-not $isRead) {
+            $statusCode = [int]$response.StatusCode
+            if ($statusCode -lt 200 -or $statusCode -ge 300) {
+                $failedStatusCode = $statusCode
+                throw 'Purview admin InvokeCommand returned an unsuccessful HTTP status.'
+            }
+        }
+
         if ($RawResponse) {
             return $response
         }
@@ -133,17 +146,19 @@ function Invoke-PurviewAdminApiCommand {
             $message += " Client request ID $($headers['request-id'])."
         }
         # Web and JSON exceptions can retain request headers, request bodies, or response content.
-        $statusCode = if ($_.Exception -is [Microsoft.PowerShell.Commands.HttpResponseException]) {
-            [int]$_.Exception.Response.StatusCode
+        if ($_.Exception -is [Microsoft.PowerShell.Commands.HttpResponseException]) {
+            $failedStatusCode = [int]$_.Exception.Response.StatusCode
         }
-        if ($statusCode -ge 100 -and $statusCode -le 599) {
-            $message += " HTTP $statusCode."
+        if ($failedStatusCode -ge 100 -and $failedStatusCode -le 599) {
+            $message += " HTTP $failedStatusCode."
         }
         $exception = [System.InvalidOperationException]::new($message)
         $errorRecord = [System.Management.Automation.ErrorRecord]::new(
             $exception, 'PurviewAdminCommandOutcomeUnknown', [System.Management.Automation.ErrorCategory]::InvalidResult, $CmdletName
         )
-        $PSCmdlet.ThrowTerminatingError($errorRecord)
+        # Stop the public operation even when the caller suppresses ordinary errors.
+        $ErrorActionPreference = 'Stop'
+        throw $errorRecord
     }
     finally {
         if ($writeSession) {

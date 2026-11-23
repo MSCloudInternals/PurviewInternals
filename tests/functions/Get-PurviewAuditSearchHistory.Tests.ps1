@@ -100,3 +100,30 @@ Describe 'Purview audit search history paging' {
         }
     }
 }
+
+Describe 'Audit continuation wire diagnostics' {
+    It 'suppresses the web debug stream when a continuation token is sent' {
+        InModuleScope PurviewInternals {
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            Mock Get-PurviewAuditPageHeader { @{} }
+            Mock Get-PurviewPortalContextHeaders { @{} }
+            Mock Test-PurviewConnectionRefreshRequired { $false }
+            Mock Invoke-WebRequest {
+                Write-Debug 'synthetic-audit-wire-token'
+                [pscustomobject]@{
+                    StatusCode = 200
+                    Headers    = @{ 'Content-Type' = 'application/json' }
+                    Content    = '{"pageResult":[]}'
+                }
+            }
+
+            $output = @(Get-PurviewAuditSearchResult -ContinuationToken 'synthetic-audit-wire-token' -Debug 5>&1)
+            $output | Should -HaveCount 1
+            $output[0].RecordCount | Should -Be 0
+            ($output | Out-String) | Should -Not -Match 'synthetic-audit-wire-token'
+            Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter {
+                $Headers['x-ms-continuationtoken'] -ceq 'synthetic-audit-wire-token'
+            }
+        }
+    }
+}

@@ -67,6 +67,7 @@ Describe 'Invoke-PurviewAdminApiCommand' {
 
             Mock Invoke-WebRequest {
                 [pscustomobject]@{
+                    StatusCode = 200
                     Headers = @{
                         'Content-Type' = 'application/json'
                     }
@@ -107,6 +108,30 @@ Describe 'Invoke-PurviewAdminApiCommand' {
             }
         }
 
+        It 'keeps an HTTP error body out of shell history and preserves prior errors' {
+            InModuleScope PurviewInternals {
+                Mock Invoke-WebRequest {
+                    if (-not $SkipHttpErrorCheck) {
+                        Write-Error 'synthetic-http-error-body' -ErrorAction Stop
+                    }
+                    [pscustomobject]@{ StatusCode = 500; Content = 'synthetic-http-error-body' }
+                }
+
+                Write-Error 'synthetic-unrelated-history' -ErrorAction SilentlyContinue
+                $priorError = $global:Error[0]
+                $priorHistory = @($global:Error)
+                $failure = {
+                    Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings' -ClientPage 'settings' -RawResponse
+                } | Should -Throw -ErrorId 'PurviewAdminCommandOutcomeUnknown' -PassThru
+
+                $failure.Exception.Message | Should -Match 'HTTP 500'
+                $newHistory = @($global:Error | Where-Object { $priorHistory -notcontains $_ })
+                ($newHistory | Get-Error | Out-String) | Should -Not -Match 'synthetic-http-error-body'
+                $global:Error.Contains($priorError) | Should -BeTrue
+                Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter { $SkipHttpErrorCheck }
+            }
+        }
+
         It 'reports an unknown write outcome after an HTTP 500 with a browser profile configured' {
             InModuleScope PurviewInternals {
                 Mock Invoke-WebRequest {
@@ -122,7 +147,7 @@ Describe 'Invoke-PurviewAdminApiCommand' {
 
                 $failure = {
                     Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings' -ClientPage 'settings'
-                } | Should -Throw -ErrorId 'PurviewAdminCommandOutcomeUnknown,Invoke-PurviewAdminApiCommand' -PassThru
+                } | Should -Throw -ErrorId 'PurviewAdminCommandOutcomeUnknown' -PassThru
 
                 $failure.Exception.Message | Should -Match 'Set-PolicyConfig.*Check the affected object or job in Purview before retrying'
                 $failure.Exception.Message | Should -Match 'Client request ID \|a{32}\.b{32}'
@@ -141,7 +166,7 @@ Describe 'Invoke-PurviewAdminApiCommand' {
                 $additionalHeaders = @{ 'request-id' = 'synthetic-private-value' }
                 $failure = {
                     Invoke-PurviewAdminApiCommand -CmdletName 'New-AdaptiveScope' -RefererPath '/settings' -ClientPage 'settings' -AdditionalHeaders $additionalHeaders
-                } | Should -Throw -ErrorId 'PurviewAdminCommandOutcomeUnknown,Invoke-PurviewAdminApiCommand' -PassThru
+                } | Should -Throw -ErrorId 'PurviewAdminCommandOutcomeUnknown' -PassThru
 
                 $failure.Exception.Message | Should -Not -Match 'Client request ID|synthetic-transport-detail|synthetic-private-value'
                 $failure.Exception.InnerException | Should -BeNullOrEmpty
@@ -152,12 +177,12 @@ Describe 'Invoke-PurviewAdminApiCommand' {
         It 'reports an unknown outcome when a write returns unexpected HTML' {
             InModuleScope PurviewInternals {
                 Mock Invoke-WebRequest {
-                    [pscustomobject]@{ Headers = @{ 'Content-Type' = 'text/html' }; Content = '<html>Unexpected page</html>' }
+                    [pscustomobject]@{ StatusCode = 200; Headers = @{ 'Content-Type' = 'text/html' }; Content = '<html>Unexpected page</html>' }
                 }
 
                 {
                     Invoke-PurviewAdminApiCommand -CmdletName 'Remove-AdaptiveScope' -RefererPath '/settings' -ClientPage 'settings'
-                } | Should -Throw -ErrorId 'PurviewAdminCommandOutcomeUnknown,Invoke-PurviewAdminApiCommand'
+                } | Should -Throw -ErrorId 'PurviewAdminCommandOutcomeUnknown'
                 Should -Invoke Invoke-WebRequest -Exactly -Times 1
             }
         }
@@ -165,12 +190,12 @@ Describe 'Invoke-PurviewAdminApiCommand' {
         It 'fails closed for invalid write JSON and preserves the read response' {
             InModuleScope PurviewInternals {
                 Mock Invoke-WebRequest {
-                    [pscustomobject]@{ Headers = @{ 'Content-Type' = 'application/json' }; Content = '{invalid}' }
+                    [pscustomobject]@{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{invalid}' }
                 }
 
                 {
                     Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings' -ClientPage 'settings'
-                } | Should -Throw -ErrorId 'PurviewAdminCommandOutcomeUnknown,Invoke-PurviewAdminApiCommand'
+                } | Should -Throw -ErrorId 'PurviewAdminCommandOutcomeUnknown'
                 Invoke-PurviewAdminApiCommand -CmdletName 'Get-RetentionPolicy' -RefererPath '/settings' -ClientPage 'settings' |
                     Should -Be '{invalid}'
                 Should -Invoke Invoke-WebRequest -Exactly -Times 2
@@ -198,6 +223,81 @@ Describe 'Invoke-PurviewAdminApiCommand' {
                 $failure.FullyQualifiedErrorId | Should -Not -Match 'PurviewAdminCommandOutcomeUnknown'
                 Should -Invoke Invoke-WebRequest -Exactly -Times 0
             }
+        }
+    }
+}
+
+Describe 'A public Purview write with an unknown outcome' {
+    It 'stops the caller before readback for <Preference>' -ForEach @(
+        @{ Preference = 'the default ErrorAction'; Action = $null }
+        @{ Preference = 'ErrorAction Stop'; Action = 'Stop' }
+        @{ Preference = 'ErrorAction Continue'; Action = 'Continue' }
+        @{ Preference = 'ErrorAction SilentlyContinue'; Action = 'SilentlyContinue' }
+        @{ Preference = 'ErrorAction Ignore'; Action = 'Ignore' }
+    ) {
+        $exercise = {
+            param($ManifestPath, $Action)
+
+            $global:PurviewTestReads = 0
+            $global:PurviewTestWrites = 0
+            $module = Import-Module $ManifestPath -PassThru -ErrorAction Stop
+            & $module {
+                $script:purviewPortalConnection = [pscustomobject]@{ TenantId = 'synthetic-tenant' }
+                $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+
+                function script:Get-PurviewDlpFileQuarantineSetting {
+                    param($TenantId)
+                    $global:PurviewTestReads++
+                    [pscustomobject]@{ Location = 'https://example.test/old'; Message = 'synthetic-message' }
+                }
+
+                function script:Get-PurviewPortalRequestHeader {
+                    @{}
+                }
+
+                function script:Invoke-WebRequest {
+                    [CmdletBinding()]
+                    param($Uri, $Method, $WebSession, $Headers, $Body, $ContentType, $MaximumRetryCount, $MaximumRedirection, $SkipHttpErrorCheck)
+                    $global:PurviewTestWrites++
+                    Write-Debug 'synthetic-write-wire-detail'
+                    throw [System.TimeoutException]::new('synthetic-timeout')
+                }
+            }
+
+            $parameters = @{ Location = 'https://example.test/new'; PassThru = $true; Confirm = $false; Debug = $true }
+            if ($Action) {
+                $parameters.ErrorAction = $Action
+            }
+            Set-PurviewDlpFileQuarantineSetting @parameters
+        }
+
+        # The isolated invocation has no try/catch around the public call.
+        $runner = [powershell]::Create()
+        try {
+            $manifestPath = Join-Path (Get-Module PurviewInternals).ModuleBase 'PurviewInternals.psd1'
+            $null = $runner.AddScript($exercise.ToString()).AddArgument($manifestPath).AddArgument($Action)
+            $output = @()
+            $invocationFailure = $null
+            try {
+                $output = @($runner.Invoke())
+            }
+            catch {
+                $invocationFailure = $_.Exception.InnerException
+            }
+
+            $state = $runner.Runspace.SessionStateProxy
+            $state.GetVariable('PurviewTestReads') | Should -Be 1
+            $state.GetVariable('PurviewTestWrites') | Should -Be 1
+            $output | Should -HaveCount 0
+            $errorIds = @($runner.Streams.Error.FullyQualifiedErrorId)
+            if ($invocationFailure -is [System.Management.Automation.IContainsErrorRecord]) {
+                $errorIds += $invocationFailure.ErrorRecord.FullyQualifiedErrorId
+            }
+            ($errorIds -join ' ') | Should -Match '\bPurviewAdminCommandOutcomeUnknown\b'
+            ($runner.Streams.Debug.Message -join ' ') | Should -Not -Match 'synthetic-write-wire-detail'
+        }
+        finally {
+            $runner.Dispose()
         }
     }
 }

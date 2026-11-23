@@ -167,6 +167,10 @@ The write examples use `-WhatIf` to preview the planned tenant change. Some cmdl
 
 If an admin write reports `PurviewAdminCommandOutcomeUnknown`, check the affected object or job in the Purview portal or with the matching `Get-Purview*` cmdlet before retrying. Use the client request ID in the error to correlate logs when available. The helper stops after an ambiguous failure and leaves the retry decision to the operator.
 
+Use the emitted outcome error for incident triage. PowerShell's automatic `$Error` history can retain lower-level transport or parser details. Review that history before sharing it. The module turns off `Invoke-WebRequest` debug output for admin writes and audit continuation requests. External tracing and diagnostics can still capture sensitive data.
+
+Admin writes use a fresh PowerShell web session to prevent inherited retries. The module carries forward cookies, headers, the proxy object, credentials, certificates, and the user agent. PowerShell keeps some custom session settings internal, including proxy bypass, TLS protocol, and connection timeout. Those settings can differ on the fresh session.
+
 ```powershell
 Import-Module .\PurviewInternals\PurviewInternals.psd1 -Force
 
