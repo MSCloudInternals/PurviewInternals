@@ -33,6 +33,8 @@ This file tracks the remaining follow-up work that benefits from live tenant int
 
 ## Non-interactive follow-up
 
-- [ ] Decide whether the browser-context admin-write fallback should stay enabled as a recovery path or remain diagnostic-only once the final request-shape gap is understood.
+- [x] Stop automatic browser replay of admin writes after a transport failure. An unknown outcome requires checking the affected object or job before retrying.
+- [ ] Define the device inventory paging contract. `Get-PurviewDevice` applies filters to one returned page. The module registry uses `pageIndex=1`, while the reviewed nodoc spec calls the index zero-based and allows array or object responses. Verify the first-page and empty-page contracts before changing defaults. Cover empty pages so a null payload emits zero devices. Verify boolean and timestamp types against retained fixtures.
+- [ ] Add audit search history continuation and verify output types. The module always sends an empty continuation header and reports tokens it cannot accept. Cover empty and populated pages and use the history job fields `createdTimeUtc` and `searchUser` when summarizing this schema.
 - [ ] Tighten copied-profile capture ergonomics so future live runs are less sensitive to stale Edge helper tabs and profile lock artifacts.
 - [ ] Revisit module versioning / release notes when the Settings write scope is finalized.
