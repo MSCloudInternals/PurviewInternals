@@ -163,7 +163,7 @@ Describe 'Invoke-PurviewBrowserAuthentication helpers' {
                 if ($Fail) {
                     Mock Get-PurviewBrowserCdpVersion { throw 'Synthetic DevTools startup failure.' }
                     { Invoke-PurviewBrowserAuthentication -PrivateSession -TimeoutSeconds 30 } |
-                        Should -Throw '*Synthetic DevTools startup failure*'
+                        Should -Throw '*failed at BrowserStartup*'
                 }
                 else {
                     $result = Invoke-PurviewBrowserAuthentication -PrivateSession -TimeoutSeconds 30
@@ -233,6 +233,53 @@ Describe 'Invoke-PurviewBrowserAuthentication helpers' {
             $result.SccAuthCookieValue | Should -Be 'scc-cookie'
             Should -Invoke Start-PurviewBrowserProcess -Times 1 -Exactly
             Should -Invoke Remove-Item -Times 0 -Exactly
+        }
+    }
+
+    It 'reports <Status> with fixed diagnostics and no second launch' -ForEach @(
+        @{ Status = 'timeout'; Cancelled = $false; ErrorId = 'PurviewBrowserSignInTimedOut' }
+        @{ Status = 'cancellation'; Cancelled = $true; ErrorId = 'PurviewBrowserSignInCancelled' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Profile = $TestDrive; Cancelled = $Cancelled; ExpectedError = $ErrorId } {
+            param($Profile, $Cancelled, $ExpectedError)
+            $script:closed = $Cancelled
+            $script:clockReads = 0
+            Mock Resolve-PurviewBrowserPath { 'fake browser executable' }
+            Mock Get-PurviewUnusedTcpPort { 9222 }
+            Mock Start-Sleep {}
+            Mock Stop-PurviewBrowserProcess {}
+            Mock Start-PurviewBrowserProcess { [pscustomobject]@{ HasExited = $script:closed } }
+            Mock Get-Date {
+                $script:clockReads++
+                $now = [datetime]::new(2026, 1, 1)
+                if ($script:clockReads -gt 2) { return $now.AddMinutes(1) }
+                return $now
+            }
+            Mock Get-PurviewBrowserCdpVersion { [pscustomobject]@{ webSocketDebuggerUrl = 'ws://purview-browser' } }
+            Mock Get-PurviewBrowserPreferredTargetContext {
+                [pscustomobject]@{
+                    WebSocketUrl = 'ws://purview-browser'
+                    Url = 'https://example.test/callback?test=private-url-marker'
+                    Title = 'private-title-marker'
+                }
+            }
+            Mock Get-PurviewBrowserCookieJar { throw 'private-exception-marker' }
+
+            $browserParameters = if ($Cancelled) { @{ ProfilePath = $Profile } } else { @{ PrivateSession = $true } }
+            $emitted = [System.Collections.Generic.List[object]]::new()
+            try {
+                Invoke-PurviewBrowserAuthentication @browserParameters -TimeoutSeconds 30 -Verbose 4>&1 |
+                    ForEach-Object { $emitted.Add($_) }
+            }
+            catch {
+                $emitted.Add($_)
+            }
+
+            @($emitted | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] }).Count | Should -Be 1
+            $emitted[$emitted.Count - 1].FullyQualifiedErrorId.Split(',')[0] | Should -Be $ExpectedError
+            ($emitted -join ' ') | Should -Not -Match 'private-(url|title|exception)-marker'
+            Should -Invoke Start-PurviewBrowserProcess -Times 1 -Exactly
+            Should -Invoke Stop-PurviewBrowserProcess -Times 1 -Exactly
         }
     }
 

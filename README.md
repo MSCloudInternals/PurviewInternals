@@ -171,11 +171,18 @@ Use the emitted outcome error for incident triage. The write helper handles ordi
 
 Admin writes use a fresh PowerShell web session to prevent inherited retries. The module carries forward cookies, headers, the proxy object, credentials, certificates, and the user agent. PowerShell keeps some custom session settings internal, including proxy bypass, TLS protocol, and connection timeout. Those settings can differ on the fresh session.
 
+For a connection that must use a specific account and tenant, supply both `-ExpectedUsername` and `-ExpectedTenantId`. The connection is published only if the existing Purview identity probe returns matching account and tenant metadata. `-Username` remains a browser sign-in hint and `-TenantId` remains a routing hint. The expectations work with browser sign-in, a caller-prepared `-WebSession`, and the existing manual connection path. Omit `-SkipValidation` when supplying expectations. Use a separate candidate session when verifying a caller-prepared `-WebSession` while another connection is active.
+
+If the identity is unavailable or mismatched, reconnect with the intended account and tenant. The emitted connection errors use fixed messages. PowerShell error history and external traces can still retain details from underlying failures. Identity checks apply when establishing the connection.
+
 ```powershell
 Import-Module .\PurviewInternals\PurviewInternals.psd1 -Force
 
 # Preferred interactive flow
 Connect-PurviewPortal
+
+# Require the selected account and tenant to match
+Connect-PurviewPortal -ExpectedUsername '<account-upn>' -ExpectedTenantId '<tenant-guid>'
 
 # Manual cookie bootstrap
 Set-PurviewConnectionSettings -SccAuth '<sccauth>' -SkipValidation
@@ -382,7 +389,7 @@ Token-bearing requests go only to the Purview audit history endpoint. If a reque
 
 ## Tests
 
-Run the same offline import, export, admin command, and pagination checks as CI with Pester 5.7.1 installed.
+Run the same offline import, export, connection, admin command, and pagination checks as CI with Pester 5.7.1 installed.
 
 ```powershell
 pwsh -NoProfile -File ./tests/pester.ps1 -Focused -Output Normal

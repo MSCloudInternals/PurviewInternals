@@ -20,7 +20,9 @@ function Invoke-PurviewPortalRequest {
 
         [switch]$SkipConnectionRefresh,
 
-        [switch]$RawResponse
+        [switch]$RawResponse,
+
+        [switch]$SkipConnectionContext
     )
 
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:purviewPortalSession }
@@ -43,10 +45,10 @@ function Invoke-PurviewPortalRequest {
     }
 
     $mergedHeaders = @{}
-    foreach ($entry in @((Get-PurviewPortalContextHeaders -Mode Portal).GetEnumerator())) {
+    foreach ($entry in @((Get-PurviewPortalContextHeaders -Mode Portal -SkipConnectionContext:$SkipConnectionContext).GetEnumerator())) {
         $mergedHeaders[$entry.Key] = $entry.Value
     }
-    if ($script:purviewPortalHeaders) {
+    if (-not $SkipConnectionContext -and $script:purviewPortalHeaders) {
         foreach ($entry in @($script:purviewPortalHeaders.GetEnumerator())) {
             $mergedHeaders[$entry.Key] = $entry.Value
         }
@@ -61,7 +63,7 @@ function Invoke-PurviewPortalRequest {
         $mergedHeaders['request-id'] = '|{0}.{1}' -f ([guid]::NewGuid().ToString('N')), ([guid]::NewGuid().ToString('N'))
     }
 
-    if (-not $mergedHeaders.ContainsKey('x-clientpkgversion') -and $script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['ClientPackageVersion']) {
+    if (-not $SkipConnectionContext -and -not $mergedHeaders.ContainsKey('x-clientpkgversion') -and $script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['ClientPackageVersion']) {
         $mergedHeaders['x-clientpkgversion'] = [string]$script:purviewPortalConnection.ClientPackageVersion
     }
 
@@ -78,6 +80,11 @@ function Invoke-PurviewPortalRequest {
         WebSession  = $resolvedSession
         Headers     = $mergedHeaders
         ErrorAction = 'Stop'
+    }
+
+    if ($SkipConnectionContext) {
+        $invokeParams.Debug = $false
+        $invokeParams.Verbose = $false
     }
 
     if ($PSBoundParameters.ContainsKey('Body')) {

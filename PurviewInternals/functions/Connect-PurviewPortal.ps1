@@ -45,18 +45,23 @@ function Connect-PurviewPortal {
         [Parameter(ParameterSetName = 'Browser')]
         [Parameter(ParameterSetName = 'Manual')]
         [Parameter(ParameterSetName = 'WebSession')]
-        [switch]$SkipValidation
+        [switch]$SkipValidation,
+
+        [string]$ExpectedUsername,
+
+        [guid]$ExpectedTenantId
     )
 
+    $identityParameters = Get-PurviewConnectionIdentityParameters -BoundParameters $PSBoundParameters
     switch ($PSCmdlet.ParameterSetName) {
         'Manual' {
-            return Set-PurviewConnectionSettings -SccAuth $SccAuth -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $UserAgent -SkipValidation:$SkipValidation
+            return Set-PurviewConnectionSettings -SccAuth $SccAuth -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $UserAgent -SkipValidation:$SkipValidation @identityParameters
         }
         'WebSession' {
-            return Set-PurviewConnectionSettings -WebSession $WebSession -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $UserAgent -SkipValidation:$SkipValidation -AuthSource 'WebSession'
+            return Set-PurviewConnectionSettings -WebSession $WebSession -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $UserAgent -SkipValidation:$SkipValidation @identityParameters -AuthSource 'WebSession'
         }
         default {
-            return Connect-PurviewPortalByBrowser -Username $Username -TenantId $TenantId -ClientVersion $ClientVersion -TimeoutSeconds $TimeoutSeconds -BrowserPath $BrowserPath -ProfilePath $ProfilePath -ResetProfile:$ResetProfile -PrivateSession:$PrivateSession -UserAgent $UserAgent -SkipValidation:$SkipValidation
+            return Connect-PurviewPortalByBrowser -Username $Username -TenantId $TenantId -ClientVersion $ClientVersion -TimeoutSeconds $TimeoutSeconds -BrowserPath $BrowserPath -ProfilePath $ProfilePath -ResetProfile:$ResetProfile -PrivateSession:$PrivateSession -UserAgent $UserAgent -SkipValidation:$SkipValidation @identityParameters
         }
     }
 }
