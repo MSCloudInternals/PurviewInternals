@@ -23,8 +23,11 @@ function Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting {
         throw 'Specify at least one always-on diagnostics setting to update.'
     }
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $connectionRevision = $script:purviewConnectionRevision
     $headers = Get-PurviewEndpointDlpPageHeader -TenantId $TenantId
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     $existingSettings = @($state.Record.EndpointDlpGlobalSettingsPsws | ForEach-Object {
             if ($_ -is [string]) {
                 ConvertFrom-PurviewJsonValue -Value $_
@@ -34,7 +37,9 @@ function Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting {
             }
         })
 
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     $currentSettings = Get-PurviewEndpointDlpSetting -TenantId $TenantId
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     $settingsToApply = [ordered]@{
         TraceEventMonitoringEnabled = if ($PSBoundParameters.ContainsKey('Enabled')) {
             ([string]$Enabled).ToLowerInvariant()
@@ -107,7 +112,10 @@ function Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting {
 
     if ($currentMatchesDesired) {
         if ($PassThru) {
-            return Get-PurviewEndpointDlpAlwaysOnDiagnosticsSetting -TenantId $TenantId
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+            $setting = @(Get-PurviewEndpointDlpAlwaysOnDiagnosticsSetting -TenantId $TenantId)
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+            return $setting
         }
 
         return
@@ -116,10 +124,15 @@ function Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting {
     $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings)
 
     if ($PSCmdlet.ShouldProcess('Always-on diagnostics', 'Update Purview endpoint DLP always-on diagnostics settings')) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=DeviceDiagnosticsSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
     }
 
     if ($PassThru) {
-        return Get-PurviewEndpointDlpAlwaysOnDiagnosticsSetting -TenantId $TenantId
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+        $setting = @(Get-PurviewEndpointDlpAlwaysOnDiagnosticsSetting -TenantId $TenantId)
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+        return $setting
     }
 }

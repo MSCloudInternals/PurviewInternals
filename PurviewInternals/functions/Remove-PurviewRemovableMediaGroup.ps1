@@ -7,8 +7,11 @@ function Remove-PurviewRemovableMediaGroup {
         [string]$TenantId
     )
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $connectionRevision = $script:purviewConnectionRevision
     $headers = Get-PurviewEndpointDlpPageHeader -TenantId $TenantId
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     $existingGroups = @($state.RemovableMediaGroups)
     $matchingGroups = @($existingGroups | Where-Object { $_.groupName -eq $Name })
 
@@ -24,6 +27,8 @@ function Remove-PurviewRemovableMediaGroup {
     $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -RemovableMediaGroups @($remainingGroups)
 
     if ($PSCmdlet.ShouldProcess($Name, 'Remove Purview endpoint DLP removable media group')) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
     }
 }

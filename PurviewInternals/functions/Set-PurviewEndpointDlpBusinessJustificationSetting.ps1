@@ -18,8 +18,11 @@ function Set-PurviewEndpointDlpBusinessJustificationSetting {
     }
 
     $desiredValue = $modeMap[$Mode]
+    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $connectionRevision = $script:purviewConnectionRevision
     $headers = Get-PurviewEndpointDlpPageHeader -TenantId $TenantId
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     $existingSettings = @($state.EndpointDlpSettings)
     $updatedSettings = @()
     $settingName = 'CustomBusinessJustificationNotification'
@@ -57,7 +60,10 @@ function Set-PurviewEndpointDlpBusinessJustificationSetting {
 
     if ($currentValue -eq $desiredValue) {
         if ($PassThru) {
-            return Get-PurviewEndpointDlpBusinessJustificationSetting -TenantId $TenantId
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+            $setting = @(Get-PurviewEndpointDlpBusinessJustificationSetting -TenantId $TenantId)
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+            return $setting
         }
 
         return
@@ -66,10 +72,15 @@ function Set-PurviewEndpointDlpBusinessJustificationSetting {
     $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings)
 
     if ($PSCmdlet.ShouldProcess($Mode, 'Update Purview endpoint DLP business justification setting')) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
     }
 
     if ($PassThru) {
-        return Get-PurviewEndpointDlpBusinessJustificationSetting -TenantId $TenantId
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+        $setting = @(Get-PurviewEndpointDlpBusinessJustificationSetting -TenantId $TenantId)
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+        return $setting
     }
 }

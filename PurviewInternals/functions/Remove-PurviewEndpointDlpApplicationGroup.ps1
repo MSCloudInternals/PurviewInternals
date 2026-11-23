@@ -8,8 +8,11 @@ function Remove-PurviewEndpointDlpApplicationGroup {
         [string]$TenantId
     )
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $connectionRevision = $script:purviewConnectionRevision
     $headers = Get-PurviewEndpointDlpPageHeader -TenantId $TenantId
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     $existingGroups = @($state.ApplicationGroups)
     $matchingGroups = @($existingGroups | Where-Object { $_.Name -like $Name })
 
@@ -25,6 +28,8 @@ function Remove-PurviewEndpointDlpApplicationGroup {
     $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -ApplicationGroups @($updatedGroups)
 
     if ($PSCmdlet.ShouldProcess([string]$matchingGroups[0].Name, 'Remove Purview endpoint DLP application group')) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
     }
 }

@@ -13,8 +13,11 @@ function Set-PurviewEndpointDlpCloudServiceDomain {
         [switch]$PassThru
     )
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $connectionRevision = $script:purviewConnectionRevision
     $headers = Get-PurviewEndpointDlpPageHeader -TenantId $TenantId
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     $existingSettings = @($state.Record.EndpointDlpGlobalSettingsPsws | ForEach-Object {
             if ($_ -is [string]) {
                 ConvertFrom-PurviewJsonValue -Value $_
@@ -42,7 +45,10 @@ function Set-PurviewEndpointDlpCloudServiceDomain {
 
     if (([string]$existingMode -eq $resolvedMode) -and (($existingDomains -join "`n") -eq ($updatedDomains -join "`n"))) {
         if ($PassThru) {
-            return Get-PurviewEndpointDlpCloudServiceDomain -TenantId $TenantId
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+            $setting = @(Get-PurviewEndpointDlpCloudServiceDomain -TenantId $TenantId)
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+            return $setting
         }
 
         return
@@ -108,10 +114,15 @@ function Set-PurviewEndpointDlpCloudServiceDomain {
     $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings)
 
     if ($PSCmdlet.ShouldProcess(($requestedDomains -join ', '), 'Update Purview endpoint DLP cloud service domains')) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
     }
 
     if ($PassThru) {
-        return Get-PurviewEndpointDlpCloudServiceDomain -TenantId $TenantId
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+        $setting = @(Get-PurviewEndpointDlpCloudServiceDomain -TenantId $TenantId)
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+        return $setting
     }
 }
