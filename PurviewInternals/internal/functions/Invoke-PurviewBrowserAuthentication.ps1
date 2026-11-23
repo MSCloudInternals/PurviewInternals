@@ -298,6 +298,8 @@ function Get-PurviewBrowserLaunchArgumentList {
         [Parameter(Mandatory)]
         [string]$StartUrl,
 
+        [string]$BrowserPath,
+
         [string]$UserAgent
     )
 
@@ -312,7 +314,18 @@ function Get-PurviewBrowserLaunchArgumentList {
     )
 
     if ($UsePrivateSession) {
-        $arguments = @('--inprivate') + $arguments
+        $launcherName = ($BrowserPath -split '[\\/]')[-1]
+        $privateArgument = if ($launcherName -in @(
+                'chrome', 'chrome.exe', 'Google Chrome', 'google-chrome', 'google-chrome-stable',
+                'chromium', 'chromium-browser', 'chromium.exe',
+                'brave', 'brave-browser', 'brave.exe', 'Brave Browser'
+            )) {
+            '--incognito'
+        }
+        else {
+            '--inprivate'
+        }
+        $arguments = @($privateArgument) + $arguments
     }
 
     if ($UserAgent) {
@@ -994,7 +1007,7 @@ function Invoke-PurviewBrowserAuthentication {
                 throw [TimeoutException]::new()
             }
             $debugPort = Get-PurviewUnusedTcpPort
-            $arguments = Get-PurviewBrowserLaunchArgumentList -UsePrivateSession:$attemptUsesPrivateSession -DebugPort $debugPort -ProfileDirectory $attemptProfilePath -StartUrl $startUri -UserAgent $UserAgent
+            $arguments = Get-PurviewBrowserLaunchArgumentList -UsePrivateSession:$attemptUsesPrivateSession -DebugPort $debugPort -ProfileDirectory $attemptProfilePath -StartUrl $startUri -BrowserPath $resolvedBrowserPath -UserAgent $UserAgent
             if ((Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $deadline) -le 0) {
                 throw [TimeoutException]::new()
             }
