@@ -634,10 +634,13 @@ function Invoke-PurviewBrowserAuthentication {
     )
 
     if ($ResetProfile) {
-        throw [System.Management.Automation.ErrorRecord]::new(
+        # A caller's error preference must never let this invocation continue into browser setup.
+        $ErrorActionPreference = 'Stop'
+        $errorRecord = [System.Management.Automation.ErrorRecord]::new(
             [NotSupportedException]::new('Purview cannot verify ownership of persistent browser profiles. Remove -ResetProfile. Use -PrivateSession for a temporary profile or choose a new dedicated -ProfilePath.'),
             'PurviewBrowserProfileResetUnsupported', 'InvalidArgument', $null
         )
+        throw $errorRecord
     }
 
     $startedAt = Get-PurviewBrowserMonotonicMilliseconds
