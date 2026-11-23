@@ -191,6 +191,7 @@ function Set-PurviewConnectionSettings {
         $script:purviewPortalHeaders['client-version'] = $resolvedClientVersion
         $script:purviewPortalConnection = $connection
         $script:purviewAccessTokenCache = @{}
+        $script:purviewConnectionRevision = [object]::new()
         return $connection
     }
     catch {

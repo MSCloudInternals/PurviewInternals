@@ -5,6 +5,7 @@ function Disconnect-PurviewPortal {
 
     $wasConnected = $null -ne $script:purviewPortalSession
     $script:purviewDisconnectEpoch = [object]::new()
+    $script:purviewConnectionRevision = $null
     $script:purviewPortalSession = $null
     $script:purviewPortalConnection = $null
     $script:purviewPortalHeaders = @{}
