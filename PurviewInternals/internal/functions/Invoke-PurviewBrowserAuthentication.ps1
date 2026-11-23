@@ -166,6 +166,16 @@ function Start-PurviewBrowserProcess {
     return Start-Process -FilePath $BrowserPath -ArgumentList $formattedArgumentList -PassThru
 }
 
+function Get-PurviewBrowserMonotonicMilliseconds {
+    return [long][Math]::Floor([System.Diagnostics.Stopwatch]::GetTimestamp() * 1000.0 / [System.Diagnostics.Stopwatch]::Frequency)
+}
+
+function Get-PurviewBrowserRemainingMilliseconds {
+    param([long]$DeadlineMilliseconds)
+
+    return [int][Math]::Max(0, $DeadlineMilliseconds - (Get-PurviewBrowserMonotonicMilliseconds))
+}
+
 function Wait-PurviewBrowserProcessExit {
     [CmdletBinding()]
     [OutputType([bool])]
@@ -180,10 +190,9 @@ function Wait-PurviewBrowserProcessExit {
         return [bool]$Process.WaitForExit($TimeoutMilliseconds)
     }
 
-    $deadline = (Get-Date).AddMilliseconds($TimeoutMilliseconds)
-    do {
-        Start-Sleep -Milliseconds 100
-
+    $deadline = (Get-PurviewBrowserMonotonicMilliseconds) + $TimeoutMilliseconds
+    while (($remaining = Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $deadline) -gt 0) {
+        Start-Sleep -Milliseconds ([Math]::Min(100, $remaining))
         if ($Process.PSObject.Methods.Name -contains 'Refresh') {
             $Process.Refresh()
         }
@@ -191,7 +200,7 @@ function Wait-PurviewBrowserProcessExit {
         if ($Process.HasExited) {
             return $true
         }
-    } while ((Get-Date) -lt $deadline)
+    }
 
     return $false
 }
@@ -200,15 +209,43 @@ function Invoke-PurviewBrowserCdpRead {
     param(
         [int]$Port,
         [ValidateSet('version', 'list')]
-        [string]$Path
+        [string]$Path,
+        [long]$DeadlineMilliseconds
     )
 
-    $timeouts = @{ TimeoutSec = 2 }
-    if ($PSVersionTable.PSVersion -ge [version]'7.4') {
-        $timeouts.OperationTimeoutSeconds = 2
-    }
+    $handler = [System.Net.Http.HttpClientHandler]::new()
+    $handler.UseProxy = $false
+    $handler.AllowAutoRedirect = $false
+    $client = [System.Net.Http.HttpClient]::new($handler)
+    $timeout = $null
+    try {
+        $remaining = Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $DeadlineMilliseconds
+        if ($remaining -le 0) {
+            throw [TimeoutException]::new('The browser DevTools read timed out.')
+        }
 
-    return Invoke-RestMethod -Uri "http://127.0.0.1:$Port/json/$Path" -Method Get -Debug:$false -Verbose:$false -ErrorAction Stop @timeouts
+        $timeout = [System.Threading.CancellationTokenSource]::new([Math]::Min(2000, $remaining))
+        $response = $client.GetAsync("http://127.0.0.1:$Port/json/$Path", $timeout.Token).GetAwaiter().GetResult()
+        try {
+            $null = $response.EnsureSuccessStatusCode()
+            return $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json -Depth 20
+        }
+        finally {
+            $response.Dispose()
+        }
+    }
+    catch {
+        if ($timeout -and $timeout.IsCancellationRequested) {
+            throw [TimeoutException]::new('The browser DevTools read timed out.')
+        }
+        throw
+    }
+    finally {
+        if ($timeout) {
+            $timeout.Dispose()
+        }
+        $client.Dispose()
+    }
 }
 
 function Get-PurviewBrowserCdpVersion {
@@ -217,33 +254,48 @@ function Get-PurviewBrowserCdpVersion {
         [Parameter(Mandatory)]
         [int]$Port,
 
-        [int]$TimeoutSeconds = 20
+        [int]$TimeoutSeconds = 20,
+
+        [long]$DeadlineMilliseconds
     )
 
-    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-
-    do {
+    $startupDeadline = (Get-PurviewBrowserMonotonicMilliseconds) + ($TimeoutSeconds * 1000)
+    if ($DeadlineMilliseconds) {
+        $startupDeadline = [Math]::Min($startupDeadline, $DeadlineMilliseconds)
+    }
+    while ((Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $startupDeadline) -gt 0) {
         try {
-            return Invoke-PurviewBrowserCdpRead -Port $Port -Path version
+            return Invoke-PurviewBrowserCdpRead -Port $Port -Path version -DeadlineMilliseconds $startupDeadline
+        }
+        catch [System.Management.Automation.PipelineStoppedException] {
+            throw
+        }
+        catch [OperationCanceledException] {
+            throw
         }
         catch {
-            Start-Sleep -Milliseconds 500
+            $remaining = Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $startupDeadline
+            if ($remaining -gt 0) {
+                Start-Sleep -Milliseconds ([Math]::Min(500, $remaining))
+            }
         }
-    } while ((Get-Date) -lt $deadline)
+    }
 
-    throw "Timed out waiting for the browser DevTools endpoint on port $Port."
+    throw [TimeoutException]::new('The browser DevTools startup did not complete in time.')
 }
 
-    function Get-PurviewBrowserTargetList {
-        [CmdletBinding()]
-        [OutputType([object[]])]
-        param(
-            [Parameter(Mandatory)]
-            [int]$Port
-        )
+function Get-PurviewBrowserTargetList {
+    [CmdletBinding()]
+    [OutputType([object[]])]
+    param(
+        [Parameter(Mandatory)]
+        [int]$Port,
 
-        return @(Invoke-PurviewBrowserCdpRead -Port $Port -Path list)
-    }
+        [long]$DeadlineMilliseconds
+    )
+
+    return @(Invoke-PurviewBrowserCdpRead -Port $Port -Path list -DeadlineMilliseconds $DeadlineMilliseconds)
+}
 
     function Get-PurviewBrowserPreferredTargetContext {
         [CmdletBinding()]
@@ -252,11 +304,19 @@ function Get-PurviewBrowserCdpVersion {
             [Parameter(Mandatory)]
             [int]$Port,
 
-            [string]$FallbackWebSocketUrl
+            [string]$FallbackWebSocketUrl,
+
+            [long]$DeadlineMilliseconds = ((Get-PurviewBrowserMonotonicMilliseconds) + 2000)
         )
 
         try {
-            $targets = @(Get-PurviewBrowserTargetList -Port $Port)
+            $targets = @(Get-PurviewBrowserTargetList -Port $Port -DeadlineMilliseconds $DeadlineMilliseconds)
+        }
+        catch [System.Management.Automation.PipelineStoppedException] {
+            throw
+        }
+        catch [OperationCanceledException] {
+            throw
         }
         catch {
             $cause = $_.Exception.GetBaseException()
@@ -310,8 +370,17 @@ function Invoke-PurviewBrowserDevToolsCommand {
         [hashtable]$Params,
 
         [ValidateRange(1, 60000)]
-        [int]$TimeoutMilliseconds = 5000
+        [int]$TimeoutMilliseconds = 5000,
+
+        [long]$DeadlineMilliseconds
     )
+
+    if ($DeadlineMilliseconds) {
+        $TimeoutMilliseconds = [Math]::Min($TimeoutMilliseconds, (Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $DeadlineMilliseconds))
+        if ($TimeoutMilliseconds -le 0) {
+            throw [TimeoutException]::new('The browser DevTools command timed out.')
+        }
+    }
 
     $socket = [System.Net.WebSockets.ClientWebSocket]::new()
     $deadline = [System.Threading.CancellationTokenSource]::new($TimeoutMilliseconds)
@@ -364,15 +433,26 @@ function Get-PurviewBrowserCookieJar {
     [OutputType([object[]])]
     param(
         [Parameter(Mandatory)]
-        [string]$WebSocketUrl
+        [string]$WebSocketUrl,
+
+        [long]$DeadlineMilliseconds
     )
 
     foreach ($method in @('Network.getAllCookies', 'Network.getCookies', 'Storage.getCookies')) {
+        if ((Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $DeadlineMilliseconds) -le 0) {
+            break
+        }
         try {
-            $result = Invoke-PurviewBrowserDevToolsCommand -WebSocketUrl $WebSocketUrl -Method $method
+            $result = Invoke-PurviewBrowserDevToolsCommand -WebSocketUrl $WebSocketUrl -Method $method -DeadlineMilliseconds $DeadlineMilliseconds
             if ($result.cookies) {
                 return @($result.cookies)
             }
+        }
+        catch [System.Management.Automation.PipelineStoppedException] {
+            throw
+        }
+        catch [OperationCanceledException] {
+            throw
         }
         catch {
             continue
@@ -413,27 +493,24 @@ function Test-PurviewBrowserAuthenticationCompletion {
 
         [object]$EstsCookie,
 
-        [Nullable[datetime]]$FirstEstsCookieObservedAt,
+        [Nullable[long]]$FirstEstsCookieObservedAtMilliseconds,
 
-        [datetime]$Deadline,
+        [long]$DeadlineMilliseconds,
 
-        [int]$PortalCookieGracePeriodSeconds = 45
+        [int]$PollIntervalMilliseconds
     )
 
     if ($SccAuthCookieValue) {
         return $true
     }
 
-    if (-not $EstsCookie -or -not $FirstEstsCookieObservedAt) {
+    if (-not $EstsCookie -or $null -eq $FirstEstsCookieObservedAtMilliseconds) {
         return $false
     }
 
-    $portalCookieGraceDeadline = ([datetime]$FirstEstsCookieObservedAt).AddSeconds($PortalCookieGracePeriodSeconds)
-    if ($portalCookieGraceDeadline -gt $Deadline) {
-        $portalCookieGraceDeadline = $Deadline
-    }
-
-    return (Get-Date) -ge $portalCookieGraceDeadline
+    # Use the existing fallback before the next poll would spend the remaining budget.
+    $graceDeadline = [Math]::Min($FirstEstsCookieObservedAtMilliseconds + 45000, $DeadlineMilliseconds - $PollIntervalMilliseconds)
+    return (Get-PurviewBrowserMonotonicMilliseconds) -ge $graceDeadline
 }
 
 function Get-PurviewBrowserCookieValue {
@@ -556,6 +633,9 @@ function Invoke-PurviewBrowserAuthentication {
         [string]$UserAgent
     )
 
+    $startedAt = Get-PurviewBrowserMonotonicMilliseconds
+    $deadline = $startedAt + ($TimeoutSeconds * 1000)
+    $pollInterval = 2000
     $resolvedBrowserPath = Resolve-PurviewBrowserPath -BrowserPath $BrowserPath
     $requestedProfilePath = if (-not $PrivateSession) {
         if ($ProfilePath) {
@@ -596,9 +676,13 @@ function Invoke-PurviewBrowserAuthentication {
         $selectedEstsCookie = $null
         $observedCookies = @()
         $firstEstsCookieObservedAt = $null
-        $phase = 'BrowserStartup'
+        $phase = if ($attemptIndex -eq 0) { 'BrowserStartup' } else { 'BrowserRecovery' }
 
         try {
+            if ((Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $deadline) -le 0) {
+                throw [TimeoutException]::new()
+            }
+
             if ($attemptUsesPrivateSession) {
                 $attemptProfilePath = New-PurviewBrowserTemporaryProfile -Prefix $attempt.TemporaryProfilePrefix
             }
@@ -612,60 +696,66 @@ function Invoke-PurviewBrowserAuthentication {
                 }
             }
 
+            if ((Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $deadline) -le 0) {
+                throw [TimeoutException]::new()
+            }
             $debugPort = Get-PurviewUnusedTcpPort
             $arguments = Get-PurviewBrowserLaunchArgumentList -UsePrivateSession:$attemptUsesPrivateSession -DebugPort $debugPort -ProfileDirectory $attemptProfilePath -StartUrl $startUri -UserAgent $UserAgent
+            if ((Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $deadline) -le 0) {
+                throw [TimeoutException]::new()
+            }
 
             $browserProcess = Start-PurviewBrowserProcess -BrowserPath $resolvedBrowserPath -ArgumentList $arguments
-            $versionInfo = Get-PurviewBrowserCdpVersion -Port $debugPort -TimeoutSeconds 20
+            if ((Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $deadline) -le 0) {
+                throw [TimeoutException]::new()
+            }
+            $versionInfo = Get-PurviewBrowserCdpVersion -Port $debugPort -DeadlineMilliseconds $deadline
             $browserWebSocketUrl = [string]$versionInfo.webSocketDebuggerUrl
             $phase = 'InteractiveSignIn'
-            Write-Verbose 'Waiting for Purview browser sign-in.'
-            $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+            $elapsed = (Get-PurviewBrowserMonotonicMilliseconds) - $startedAt
+            Write-Verbose "Purview browser sign-in is pending at $phase after $elapsed ms."
 
-            while ((Get-Date) -lt $deadline) {
-                Start-Sleep -Seconds 2
+            while ($true) {
+                $remaining = Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $deadline
+                if ($remaining -le 0) {
+                    throw [TimeoutException]::new()
+                }
+                if (Test-PurviewBrowserAuthenticationCompletion -SccAuthCookieValue $selectedSccAuth -EstsCookie $selectedEstsCookie -FirstEstsCookieObservedAtMilliseconds $firstEstsCookieObservedAt -DeadlineMilliseconds $deadline -PollIntervalMilliseconds $pollInterval) {
+                    break
+                }
 
-                if ($browserProcess.PSObject.Methods.Name -contains 'Refresh') {
-                    $browserProcess.Refresh()
+                Start-Sleep -Milliseconds ([Math]::Min($pollInterval, $remaining))
+                if ((Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $deadline) -le 0) {
+                    throw [TimeoutException]::new()
                 }
 
                 try {
-                    $targetContext = Get-PurviewBrowserPreferredTargetContext -Port $debugPort -FallbackWebSocketUrl $browserWebSocketUrl
-                    if ($browserProcess.HasExited -and $targetContext.EndpointClosed) {
-                        throw [System.Management.Automation.ErrorRecord]::new(
-                            [OperationCanceledException]::new('The browser closed before Purview sign-in completed. Reconnect when ready.'),
-                            'PurviewBrowserSignInCancelled', 'OperationStopped', $null
-                        )
+                    $targetContext = Get-PurviewBrowserPreferredTargetContext -Port $debugPort -FallbackWebSocketUrl $browserWebSocketUrl -DeadlineMilliseconds $deadline
+                    if ($targetContext.EndpointClosed) {
+                        throw [OperationCanceledException]::new()
                     }
 
                     $browserWebSocketUrl = [string]$targetContext.WebSocketUrl
-                    $observedCookies = @(Get-PurviewBrowserCookieJar -WebSocketUrl $browserWebSocketUrl)
+                    if ((Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $deadline) -le 0) {
+                        throw [TimeoutException]::new()
+                    }
+                    $observedCookies = @(Get-PurviewBrowserCookieJar -WebSocketUrl $browserWebSocketUrl -DeadlineMilliseconds $deadline)
                     $selectedSccAuth = Get-PurviewBrowserCookieValue -Cookies $observedCookies -Name 'sccauth' -DomainLike 'purview.microsoft.com'
                     $selectedEstsCookie = Get-PurviewBestBrowserEstsCookie -Cookies $observedCookies
-
-                    if ($selectedEstsCookie -and -not $firstEstsCookieObservedAt) {
-                        $firstEstsCookieObservedAt = Get-Date
+                    if ($selectedEstsCookie -and $null -eq $firstEstsCookieObservedAt) {
+                        $firstEstsCookieObservedAt = Get-PurviewBrowserMonotonicMilliseconds
                     }
+                }
+                catch [System.Management.Automation.PipelineStoppedException] {
+                    throw
+                }
+                catch [OperationCanceledException] {
+                    throw
                 }
                 catch {
-                    if ($_.FullyQualifiedErrorId.Split(',')[0] -eq 'PurviewBrowserSignInCancelled') {
-                        throw
-                    }
-
-                    Write-Verbose 'Purview browser sign-in polling did not complete.'
-                    continue
+                    $elapsed = (Get-PurviewBrowserMonotonicMilliseconds) - $startedAt
+                    Write-Verbose "Purview browser sign-in polling is pending at $phase after $elapsed ms."
                 }
-
-                if (Test-PurviewBrowserAuthenticationCompletion -SccAuthCookieValue $selectedSccAuth -EstsCookie $selectedEstsCookie -FirstEstsCookieObservedAt $firstEstsCookieObservedAt -Deadline $deadline) {
-                    break
-                }
-            }
-
-            if (-not $selectedSccAuth -and -not $selectedEstsCookie) {
-                throw [System.Management.Automation.ErrorRecord]::new(
-                    [TimeoutException]::new('Purview browser sign-in timed out. Reconnect and finish browser sign-in within the configured timeout.'),
-                    'PurviewBrowserSignInTimedOut', 'OperationTimeout', $null
-                )
             }
 
             return [pscustomobject]@{
@@ -676,24 +766,32 @@ function Invoke-PurviewBrowserAuthentication {
                 ProfilePath         = $attemptProfilePath
             }
         }
+        catch [System.Management.Automation.PipelineStoppedException] {
+            throw
+        }
         catch {
-            $failureId = $_.FullyQualifiedErrorId.Split(',')[0]
-            if ($failureId -eq 'PurviewBrowserSignInCancelled') {
-                throw
+            $elapsed = (Get-PurviewBrowserMonotonicMilliseconds) - $startedAt
+            if ($_.Exception.GetBaseException() -is [OperationCanceledException]) {
+                throw [System.Management.Automation.ErrorRecord]::new(
+                    [OperationCanceledException]::new("Purview browser sign-in was cancelled at $phase after $elapsed ms. Reconnect when ready."),
+                    'PurviewBrowserSignInCancelled', 'OperationStopped', $null
+                )
             }
 
-            $hasRetryAttempt = ($attemptIndex + 1) -lt $attemptConfigurations.Count
-            if ($hasRetryAttempt) {
-                Write-Verbose "Purview browser sign-in failed at $phase. Retrying with a temporary profile."
+            if ($elapsed -ge ($TimeoutSeconds * 1000)) {
+                throw [System.Management.Automation.ErrorRecord]::new(
+                    [TimeoutException]::new("Purview browser sign-in timed out at $phase after $elapsed ms. Reconnect when ready."),
+                    'PurviewBrowserSignInTimedOut', 'OperationTimeout', $null
+                )
+            }
+
+            if (($attemptIndex + 1) -lt $attemptConfigurations.Count) {
+                Write-Verbose "Purview browser sign-in failed at $phase after $elapsed ms. Temporary-profile recovery is pending."
                 continue
             }
 
-            if ($failureId -eq 'PurviewBrowserSignInTimedOut') {
-                throw
-            }
-
             throw [System.Management.Automation.ErrorRecord]::new(
-                [InvalidOperationException]::new("Purview browser sign-in failed at $phase. Check the browser executable and profile, then reconnect."),
+                [InvalidOperationException]::new("Purview browser sign-in failed at $phase after $elapsed ms. Check the browser executable and profile, then reconnect."),
                 'PurviewBrowserSignInFailed', 'ConnectionError', $null
             )
         }

@@ -171,7 +171,9 @@ Use the emitted outcome error for incident triage. The write helper handles ordi
 
 Admin writes use a fresh PowerShell web session to prevent inherited retries. The module carries forward cookies, headers, the proxy object, credentials, certificates, and the user agent. PowerShell keeps some custom session settings internal, including proxy bypass, TLS protocol, and connection timeout. Those settings can differ on the fresh session.
 
-The browser connection reports fixed phases and outcomes. When the launched process has exited and its previously reached DevTools endpoint refuses connections, sign-in ends with `PurviewBrowserSignInCancelled`. An empty poll remains pending. PowerShell error history and external traces can still retain details from underlying failures.
+`-TimeoutSeconds` is a single monotonic budget for browser setup, launch, local DevTools calls, sign-in polling, and any startup recovery. An empty poll remains pending. Explicit cancellation or a refusal from the previously reached DevTools endpoint ends the attempt. Recovery uses only time left in the original budget.
+
+Browser launch and profile operations are synchronous OS calls. Their elapsed time counts toward the deadline. If one returns after expiry, the module goes straight to cleanup. Browser cleanup has separate bounded waits. Portal connection validation follows browser sign-in. The module reports fixed phases, outcomes, and elapsed time. PowerShell error history and external traces can still retain details from underlying failures.
 
 Confirm the signed-in account and selected organization in the Purview portal before using a connection for a specific tenant. Use a separate candidate web session with its own cookie container when reconnecting. This lets a failed candidate leave the existing connection and cache in place.
 
