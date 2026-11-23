@@ -875,6 +875,7 @@ function Invoke-PurviewBrowserAuthentication {
         $selectedSccAuth = $null
         $selectedEstsCookie = $null
         $observedCookies = @()
+        $targetContext = $null
         $firstEstsCookieObservedAt = $null
         $phase = if ($attemptIndex -eq 0) { 'BrowserStartup' } else { 'BrowserRecovery' }
 
@@ -929,7 +930,7 @@ function Invoke-PurviewBrowserAuthentication {
                 try {
                     $targetContext = Get-PurviewBrowserPreferredTargetContext -Port $debugPort -FallbackWebSocketUrl $browserWebSocketUrl -DeadlineMilliseconds $deadline
                     if ($targetContext.EndpointClosed) {
-                        throw [OperationCanceledException]::new()
+                        break
                     }
 
                     $browserWebSocketUrl = [string]$targetContext.WebSocketUrl
@@ -955,6 +956,15 @@ function Invoke-PurviewBrowserAuthentication {
                 }
             }
 
+            if ($targetContext -and $targetContext.EndpointClosed) {
+                $ErrorActionPreference = 'Stop'
+                $elapsed = (Get-PurviewBrowserMonotonicMilliseconds) - $startedAt
+                throw [System.Management.Automation.ErrorRecord]::new(
+                    [InvalidOperationException]::new("The browser sign-in endpoint became unavailable at $phase after $elapsed ms. Check the dedicated browser window and reconnect when ready."),
+                    'PurviewBrowserEndpointUnavailable', 'ResourceUnavailable', $null
+                )
+            }
+
             return [pscustomobject]@{
                 EstsAuthCookieValue = if ($selectedEstsCookie) { [string]$selectedEstsCookie.value } else { $null }
                 SccAuthCookieValue  = $selectedSccAuth
@@ -967,7 +977,8 @@ function Invoke-PurviewBrowserAuthentication {
             throw
         }
         catch {
-            if ($_.FullyQualifiedErrorId -like 'PurviewBrowserDefaultProfileUnsafe*') {
+            if ($_.FullyQualifiedErrorId -like 'PurviewBrowserDefaultProfileUnsafe*' -or
+                $_.FullyQualifiedErrorId -like 'PurviewBrowserEndpointUnavailable*') {
                 $ErrorActionPreference = 'Stop'
                 throw
             }
