@@ -17,16 +17,7 @@ function Get-PurviewAuditSearchResult {
     $headers = Get-PurviewAuditPageHeader -TenantId $TenantId -IncludeAcceptedStatusCode
     $headers['x-ms-continuationtoken'] = $ContinuationToken
 
-    $session = $script:purviewPortalSession
-    try {
-        $response = Invoke-PurviewRegisteredRoute -Name 'GetAuditLogSearch' -Headers $headers -TenantId $TenantId
-    }
-    finally {
-        # Invoke-WebRequest copies per-request headers into the reusable web session.
-        if ($session -and $ContinuationToken) {
-            $null = $session.Headers.Remove('x-ms-continuationtoken')
-        }
-    }
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetAuditLogSearch' -Headers $headers -TenantId $TenantId
     $records = @($response.pageResult | Where-Object { $null -ne $_ })
 
     return [pscustomobject]@{

@@ -87,21 +87,43 @@ Describe 'Purview audit search history paging' {
         $summary.UniqueUserCount | Should -Be 0
     }
 
-    It 'clears the sent token from the reusable web session after a request failure' {
+    It 'leaves the ordinary first page on the shared proxy session' {
         InModuleScope PurviewInternals {
             $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $script:purviewPortalSession.MaximumRedirection = 7
             Mock Invoke-PurviewRegisteredRoute {
-                $script:purviewPortalSession.Headers['x-ms-continuationtoken'] = $Headers['x-ms-continuationtoken']
-                throw 'Synthetic transport failure'
+                Invoke-PurviewProxyRequest -Path '/adtsch/AuditLogSearch?pageSize=150' -Headers $Headers
+            }
+            Mock Get-PurviewPortalContextHeaders { @{} }
+            Mock Test-PurviewConnectionRefreshRequired { $false }
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{ Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"pageResult":[]}' }
             }
 
-            { Get-PurviewAuditSearchResult -ContinuationToken 'synthetic-token' } | Should -Throw 'Synthetic transport failure'
-            $script:purviewPortalSession.Headers.ContainsKey('x-ms-continuationtoken') | Should -BeFalse
+            (Get-PurviewAuditSearchResult).RecordCount | Should -Be 0
+            Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter {
+                $WebSession -eq $script:purviewPortalSession -and $WebSession.MaximumRedirection -eq 7
+            }
         }
     }
 }
 
 Describe 'Audit continuation wire diagnostics' {
+    It 'rejects a foreign initial destination before sending any headers' {
+        InModuleScope PurviewInternals {
+            $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            Mock Get-PurviewPortalContextHeaders { @{} }
+            Mock Invoke-WebRequest { throw 'Unexpected dispatch.' }
+
+            {
+                Invoke-PurviewProxyRequest -Uri 'https://example.test/apiproxy/adtsch/AuditLogSearch' -WebSession $session -Headers @{
+                    'x-ms-continuationtoken' = 'synthetic-token'
+                } -ErrorAction SilentlyContinue
+            } | Should -Throw '*may only be sent to the Purview audit history endpoint*'
+            Should -Invoke Invoke-WebRequest -Exactly -Times 0
+        }
+    }
+
     It 'suppresses the web debug stream when a continuation token is sent' {
         InModuleScope PurviewInternals {
             $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
@@ -122,8 +144,137 @@ Describe 'Audit continuation wire diagnostics' {
             $output[0].RecordCount | Should -Be 0
             ($output | Out-String) | Should -Not -Match 'synthetic-audit-wire-token'
             Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter {
-                $Headers['x-ms-continuationtoken'] -ceq 'synthetic-audit-wire-token'
+                $Headers['x-ms-continuationtoken'] -ceq 'synthetic-audit-wire-token' -and
+                $WebSession -ne $script:purviewPortalSession -and $MaximumRedirection -eq 0
             }
+        }
+    }
+}
+
+Describe 'Audit continuation at a cross-origin redirect' {
+    It 'keeps both fake headers at the original HTTPS endpoint when Location uses <RedirectScheme>' -ForEach @(
+        @{ RedirectScheme = 'https' }
+        @{ RedirectScheme = 'http' }
+    ) {
+        $request = {
+            param($ManifestPath, $LoopbackUri)
+
+            $module = Import-Module $ManifestPath -PassThru -ErrorAction Stop
+            & $module {
+                param($OriginUri)
+                $script:SyntheticAuditOrigin = $OriginUri
+                $script:purviewPortalConnection = [pscustomobject]@{ TenantId = 'synthetic-tenant' }
+                $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                $script:purviewPortalSession.MaximumRedirection = 7
+                $script:purviewPortalSession.Cookies.Add(
+                    [uri]'https://purview.microsoft.com/', [System.Net.Cookie]::new('XSRF-TOKEN', 'synthetic-audit-xsrf-canary')
+                )
+                function script:Test-PurviewConnectionRefreshRequired { $false }
+                function script:Invoke-WebRequest {
+                    [CmdletBinding()]
+                    param($Uri, $Method, $Headers, $WebSession, $MaximumRedirection, $MaximumRetryCount,
+                        $AllowInsecureRedirect, $SkipHttpErrorCheck)
+                    if ($Uri -ne 'https://purview.microsoft.com/apiproxy/adtsch/AuditLogSearch?pageSize=150') {
+                        throw 'Unexpected origin in the synthetic request.'
+                    }
+                    $PSBoundParameters.Uri = $script:SyntheticAuditOrigin
+                    Microsoft.PowerShell.Utility\Invoke-WebRequest @PSBoundParameters -NoProxy -SkipCertificateCheck -ConnectionTimeoutSeconds 5 -OperationTimeoutSeconds 5
+                }
+
+                $previousErrors = @($global:Error)
+                $token = 'synthetic-audit-continuation-canary'
+                $failure = $null
+                $page = $null
+                try {
+                    $page = Get-PurviewAuditSearchResult -ContinuationToken $token -Debug -ErrorAction SilentlyContinue
+                }
+                catch {
+                    $failure = $_
+                }
+                $history = $global:Error | Where-Object { $previousErrors -notcontains $_ }
+                $diagnostics = @($history | ForEach-Object { Get-Error -InputObject $_ })
+                if ($failure) { $diagnostics += Get-Error -InputObject $failure }
+                [pscustomobject]@{
+                    Failure          = $failure.Exception.Message
+                    ReturnedPage     = $null -ne $page
+                    DiagnosticCanary = ($diagnostics | Out-String) -match 'synthetic-audit-(?:xsrf|continuation|redirect|body)-canary'
+                    RequestInHistory = [bool]($history | Where-Object { $_.TargetObject -is [System.Net.Http.HttpRequestMessage] })
+                    SharedToken      = $script:purviewPortalSession.Headers.ContainsKey('x-ms-continuationtoken')
+                    SharedRedirects  = $script:purviewPortalSession.MaximumRedirection
+                }
+            } $LoopbackUri
+        }
+
+        $origin = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+        $destination = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+        $runner = [powershell]::Create()
+        $rsa = [System.Security.Cryptography.RSA]::Create(2048)
+        $cert = $null
+        $client = $null
+        try {
+            $certificateRequest = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new(
+                'CN=localhost', $rsa, [System.Security.Cryptography.HashAlgorithmName]::SHA256,
+                [System.Security.Cryptography.RSASignaturePadding]::Pkcs1
+            )
+            $cert = $certificateRequest.CreateSelfSigned([datetimeoffset]::UtcNow.AddMinutes(-1), [datetimeoffset]::UtcNow.AddMinutes(5))
+            $origin.Start()
+            $destination.Start()
+            $location = '{0}://127.0.0.1:{1}/synthetic-audit-redirect-canary' -f $RedirectScheme, $destination.LocalEndpoint.Port
+            $uri = 'https://127.0.0.1:{0}/history' -f $origin.LocalEndpoint.Port
+            $manifest = Join-Path (Get-Module PurviewInternals).ModuleBase 'PurviewInternals.psd1'
+            $null = $runner.AddScript($request.ToString()).AddArgument($manifest).AddArgument($uri)
+            $pending = $runner.BeginInvoke()
+            $timeout = [timespan]::FromSeconds(12)
+            $client = $origin.AcceptTcpClientAsync().WaitAsync($timeout).GetAwaiter().GetResult()
+            $stream = [System.Net.Security.SslStream]::new($client.GetStream())
+            try {
+                $stream.AuthenticateAsServerAsync($cert).WaitAsync($timeout).GetAwaiter().GetResult()
+                $stream.ReadTimeout = 5000
+                $reader = [System.IO.StreamReader]::new($stream, [System.Text.Encoding]::ASCII, $false, 1024, $true)
+                try {
+                    $reader.ReadLine() | Should -Be 'GET /history HTTP/1.1'
+                    $headers = @{}
+                    while ($line = $reader.ReadLine()) {
+                        $key, $value = $line -split ':', 2
+                        $headers[$key] = $value.Trim()
+                    }
+                    $headers['x-ms-continuationtoken'] | Should -BeExactly 'synthetic-audit-continuation-canary'
+                    $headers['x-xsrf-token'] | Should -BeExactly 'synthetic-audit-xsrf-canary'
+                }
+                finally {
+                    $reader.Dispose()
+                }
+
+                $body = 'synthetic-audit-body-canary'
+                $lineEnd = [string][char]13 + [char]10
+                $response = @('HTTP/1.1 307 Temporary Redirect', "Location: $location", "Content-Length: $($body.Length)", 'Connection: close', '', $body) -join $lineEnd
+                $bytes = [System.Text.Encoding]::ASCII.GetBytes($response)
+                $stream.Write($bytes, 0, $bytes.Length)
+            }
+            finally {
+                $stream.Dispose()
+            }
+
+            $pending.AsyncWaitHandle.WaitOne($timeout) | Should -BeTrue
+            $result = @($runner.EndInvoke($pending))
+            $destination.Pending() | Should -BeFalse
+            $origin.Pending() | Should -BeFalse
+            $result | Should -HaveCount 1
+            $result[0].ReturnedPage | Should -BeFalse
+            $result[0].Failure | Should -Match 'Connect-PurviewPortal.*retry from the first page.*HTTP 307'
+            $result[0].DiagnosticCanary | Should -BeFalse
+            $result[0].RequestInHistory | Should -BeFalse
+            $result[0].SharedToken | Should -BeFalse
+            $result[0].SharedRedirects | Should -Be 7
+            ($runner.Streams.Debug.Message -join ' ') | Should -Not -Match 'synthetic-audit-(?:xsrf|continuation|redirect|body)-canary'
+        }
+        finally {
+            if ($client) { $client.Dispose() }
+            $origin.Stop()
+            $destination.Stop()
+            $runner.Dispose()
+            if ($cert) { $cert.Dispose() }
+            $rsa.Dispose()
         }
     }
 }

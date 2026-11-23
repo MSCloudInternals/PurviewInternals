@@ -378,6 +378,8 @@ Get-PurviewAIBaselineSummary
 
 `Get-PurviewAuditSearchResult` and `Get-PurviewAuditSearchSummary` each return one page. Pass the previous page's `ContinuationToken` to request the next page for the same tenant. The summary uses the search history creation time and search user when available.
 
+Token-bearing requests go only to the Purview audit history endpoint. If a request fails or the portal redirects, use `Connect-PurviewPortal` to reconnect and retry from the first page.
+
 ## Tests
 
 Run the same offline import, export, admin command, and pagination checks as CI with Pester 5.7.1 installed.

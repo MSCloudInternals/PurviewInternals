@@ -106,8 +106,42 @@ function Invoke-PurviewProxyRequest {
         Headers     = $mergedHeaders
         ErrorAction = 'Stop'
     }
-    if ($mergedHeaders['x-ms-continuationtoken']) {
-        # Keep the audit continuation token out of the web cmdlet's debug stream.
+    $hasAuditContinuation = [bool]$mergedHeaders['x-ms-continuationtoken']
+    $continuationSession = $null
+    if ($hasAuditContinuation) {
+        $ErrorActionPreference = 'Stop'
+        $continuationUri = $null
+        if (
+            $Method -ne 'Get' -or
+            -not [uri]::TryCreate($requestUri, [System.UriKind]::Absolute, [ref]$continuationUri) -or
+            $continuationUri.Scheme -ne 'https' -or
+            $continuationUri.Host -ne 'purview.microsoft.com' -or
+            $continuationUri.Port -ne 443 -or
+            $continuationUri.UserInfo -or
+            $continuationUri.AbsolutePath -ne '/apiproxy/adtsch/AuditLogSearch'
+        ) {
+            throw 'A Purview audit continuation token may only be sent to the Purview audit history endpoint.'
+        }
+
+        # The web cmdlet stores headers and redirect settings on its session.
+        $continuationSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+        $continuationSession.Cookies = $resolvedSession.Cookies
+        $continuationSession.UserAgent = $resolvedSession.UserAgent
+        $continuationSession.Proxy = $resolvedSession.Proxy
+        $continuationSession.Credentials = $resolvedSession.Credentials
+        $continuationSession.UseDefaultCredentials = $resolvedSession.UseDefaultCredentials
+        $continuationSession.Certificates = $resolvedSession.Certificates
+        foreach ($key in $resolvedSession.Headers.Keys) {
+            $continuationSession.Headers[$key] = $resolvedSession.Headers[$key]
+        }
+        $continuationSession.MaximumRedirection = 0
+        $invokeParams.WebSession = $continuationSession
+        $invokeParams.MaximumRedirection = 0
+        $invokeParams.MaximumRetryCount = 0
+        # With zero redirects, this switch only prevents a raw downgrade error before status handling.
+        $invokeParams.AllowInsecureRedirect = $true
+        $invokeParams.SkipHttpErrorCheck = $true
+        $invokeParams.ErrorAction = 'Ignore'
         $invokeParams.Debug = $false
     }
 
@@ -126,11 +160,28 @@ function Invoke-PurviewProxyRequest {
         }
     }
 
+    $response = $null
     try {
         $response = Invoke-WebRequest @invokeParams
+        if ($hasAuditContinuation -and ([int]$response.StatusCode -lt 200 -or [int]$response.StatusCode -ge 300)) {
+            throw 'Purview did not return a successful audit history response.'
+        }
     }
     catch {
+        if ($hasAuditContinuation) {
+            $message = 'Purview audit continuation failed. Run Connect-PurviewPortal to reconnect and retry from the first page.'
+            $statusCode = [int]$response.StatusCode
+            if ($statusCode -ge 100 -and $statusCode -le 599) {
+                $message += " HTTP $statusCode."
+            }
+            throw $message
+        }
         throw "Purview apiproxy request failed for $Method $requestUri. $($_.Exception.Message)"
+    }
+    finally {
+        if ($continuationSession) {
+            $continuationSession.Dispose()
+        }
     }
 
     if ($RawResponse) {
