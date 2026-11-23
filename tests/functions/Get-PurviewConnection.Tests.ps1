@@ -62,17 +62,21 @@ Describe 'Parrot operator handoff' {
         @{ Scenario = 'connected'; Outcome = 'Connected' }
         @{ Scenario = 'cancelled'; ErrorId = 'PurviewBrowserSignInCancelled'; Outcome = 'Cancelled' }
         @{ Scenario = 'browser endpoint lost'; ErrorId = 'PurviewBrowserEndpointUnavailable'; Outcome = 'EndpointUnavailable' }
-        @{ Scenario = 'timed out'; ErrorId = 'PurviewBrowserSignInTimedOut'; Outcome = 'TimedOut' }
+        @{ Scenario = 'older timeout record'; ErrorId = 'PurviewBrowserSignInTimedOut'; Outcome = 'TimedOut' }
+        @{ Scenario = 'DevTools startup timeout'; ErrorId = 'PurviewBrowserSignInTimedOut'; Outcome = 'TimedOut'; Stage = 'DevToolsStartup'; ExpectStartup = $true }
+        @{ Scenario = 'interrupted sign-in'; ErrorId = 'PurviewBrowserSignInCancelled'; Outcome = 'Cancelled'; Stage = 'InteractiveSignIn'; ExpectStartup = $true }
+        @{ Scenario = 'invalid reported stage'; ErrorId = 'PurviewBrowserSignInFailed'; Outcome = 'Failed'; Stage = 'synthetic-invalid-stage' }
         @{ Scenario = 'unsafe profile'; ErrorId = 'PurviewBrowserDefaultProfileUnsafe'; Outcome = 'ProfileUnavailable' }
         @{ Scenario = 'unrecognized failure'; ErrorId = 'SyntheticCanaryException'; Outcome = 'Failed' }
     ) {
         $setup = {
-            param($Repository, $ErrorId)
+            param($Repository, $ErrorId, $Stage)
             Set-Location -LiteralPath $Repository
             $module = Import-Module ./PurviewInternals/PurviewInternals.psd1 -PassThru -ErrorAction Stop
             $global:fixtureConnects = 0
             $global:fixtureWireCalls = 0
             $global:fixtureErrorId = $ErrorId
+            $global:fixtureStage = $Stage
             & $module {
                 function script:Invoke-PurviewBrowserAuthentication {
                     param($Username, $TimeoutSeconds, $BrowserPath, $ProfilePath, $ResetProfile, $PrivateSession, $UserAgent)
@@ -81,9 +85,18 @@ Describe 'Parrot operator handoff' {
                         throw 'Unexpected explicit selector in the handoff.'
                     }
                     if ($global:fixtureErrorId) {
+                        $target = 'synthetic-sensitive-target'
+                        if ($global:fixtureStage) {
+                            $target = [pscustomobject]@{
+                                Attempt = 2
+                                Stage = $global:fixtureStage
+                                ElapsedMilliseconds = 23000L
+                                PrivateField = 'synthetic-sensitive-target'
+                            }
+                        }
                         throw [System.Management.Automation.ErrorRecord]::new(
                             [InvalidOperationException]::new('synthetic-sensitive-error-canary'),
-                            $global:fixtureErrorId, 'InvalidOperation', 'synthetic-sensitive-target'
+                            $global:fixtureErrorId, 'InvalidOperation', $target
                         )
                     }
                     [pscustomobject]@{
@@ -104,7 +117,7 @@ Describe 'Parrot operator handoff' {
         $runner = [powershell]::Create()
         try {
             $handoff | Should -Not -BeNullOrEmpty
-            $null = $runner.AddScript($setup.ToString()).AddArgument($repository).AddArgument($ErrorId).Invoke()
+            $null = $runner.AddScript($setup.ToString()).AddArgument($repository).AddArgument($ErrorId).AddArgument($Stage).Invoke()
             $runner.HadErrors | Should -BeFalse
             $runner.Commands.Clear()
             $null = $runner.AddScript($handoff)
@@ -117,6 +130,13 @@ Describe 'Parrot operator handoff' {
             $report = [string]$output[0] | ConvertFrom-Json
             $report.Phase | Should -Be 'BrowserSignIn'
             $report.Outcome | Should -Be $Outcome
+            if ($ExpectStartup) {
+                ($report.Startup.PSObject.Properties.Name -join ',') | Should -Be 'Attempt,Stage,ElapsedMilliseconds'
+                $report.Startup.Attempt | Should -Be 2
+                $report.Startup.Stage | Should -Be $Stage
+                $report.Startup.ElapsedMilliseconds | Should -Be 23000
+            }
+            else { $report.Startup | Should -BeNullOrEmpty }
             if ($ErrorId) { $report.Status | Should -BeNullOrEmpty }
             else {
                 $report.Status.Connected | Should -BeTrue

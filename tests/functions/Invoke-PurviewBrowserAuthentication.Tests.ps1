@@ -843,7 +843,7 @@ $module = Import-Module $Manifest -PassThru
                 if ($Fail) {
                     Mock Get-PurviewBrowserCdpVersion { throw 'Synthetic DevTools startup failure.' }
                     { Invoke-PurviewBrowserAuthentication -PrivateSession -TimeoutSeconds 30 } |
-                        Should -Throw '*failed at BrowserStartup*'
+                        Should -Throw '*failed at DevToolsStartup*'
                 }
                 else {
                     $result = Invoke-PurviewBrowserAuthentication -PrivateSession -TimeoutSeconds 30
@@ -970,10 +970,15 @@ $module = Import-Module $Manifest -PassThru
             @($emitted | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] }).Count | Should -Be 1
             $emitted[$emitted.Count - 1].FullyQualifiedErrorId.Split(',')[0] | Should -Be $ExpectedError
             ($emitted -join ' ') | Should -Not -Match 'private-(url|title|exception)-marker'
+            $diagnostic = $emitted[$emitted.Count - 1].TargetObject
+            ($diagnostic.PSObject.Properties.Name -join ',') | Should -Be 'Attempt,Stage,ElapsedMilliseconds'
+            $diagnostic.Stage | Should -Be 'InteractiveSignIn'
+            $diagnostic.Attempt | Should -Be 1
+            $diagnostic.ElapsedMilliseconds | Should -Be $(if ($EndpointClosed) { 2000 } else { 30000 })
             Should -Invoke Start-PurviewBrowserProcess -Times 1 -Exactly
             Should -Invoke Stop-PurviewBrowserProcess -Times 1 -Exactly
             if ($EndpointClosed) {
-                $emitted[$emitted.Count - 1].Exception.Message | Should -Match 'endpoint became unavailable at InteractiveSignIn'
+                $emitted[$emitted.Count - 1].Exception.Message | Should -Match 'endpoint became unavailable after 2000 ms'
                 Should -Invoke Get-PurviewBrowserCookieJar -Times 0 -Exactly
             }
         }
@@ -1062,16 +1067,20 @@ $module = Import-Module $Manifest -PassThru
     }
 
     It 'shares one browser deadline for <Case>' -ForEach @(
-        @{ Case = 'expiry before launch'; Scenario = 'Preparation'; ErrorId = 'PurviewBrowserSignInTimedOut'; Launches = 0 }
-        @{ Case = 'slow launch'; Scenario = 'Launch'; ErrorId = 'PurviewBrowserSignInTimedOut'; Launches = 1 }
-        @{ Case = 'expiry during first-attempt cleanup'; Scenario = 'Cleanup'; ErrorId = 'PurviewBrowserSignInTimedOut'; Launches = 1 }
-        @{ Case = 'expiry while waiting for the target'; Scenario = 'Target'; ErrorId = 'PurviewBrowserSignInTimedOut'; Launches = 1 }
-        @{ Case = 'a result arriving after expiry'; Scenario = 'LateResult'; ErrorId = 'PurviewBrowserSignInTimedOut'; Launches = 1 }
-        @{ Case = 'explicit cancellation'; Scenario = 'Cancel'; ErrorId = 'PurviewBrowserSignInCancelled'; Launches = 1 }
+        @{ Case = 'expiry before launch'; Scenario = 'Preparation'; ErrorId = 'PurviewBrowserSignInTimedOut'; Launches = 0; Stage = 'ProfilePreparation' }
+        @{ Case = 'slow launch'; Scenario = 'Launch'; ErrorId = 'PurviewBrowserSignInTimedOut'; Launches = 1; Stage = 'BrowserLaunch' }
+        @{ Case = 'launcher returns no process'; Scenario = 'NoProcess'; ErrorId = 'PurviewBrowserSignInFailed'; Launches = 2; Stage = 'BrowserLaunch' }
+        @{ Case = 'expiry waiting for DevTools startup'; Scenario = 'DevTools'; ErrorId = 'PurviewBrowserSignInTimedOut'; Launches = 1; Stage = 'DevToolsStartup' }
+        @{ Case = 'expiry during first-attempt cleanup'; Scenario = 'Cleanup'; ErrorId = 'PurviewBrowserSignInTimedOut'; Launches = 1; Stage = 'AttemptStart' }
+        @{ Case = 'expiry while waiting for the target'; Scenario = 'Target'; ErrorId = 'PurviewBrowserSignInTimedOut'; Launches = 1; Stage = 'InteractiveSignIn' }
+        @{ Case = 'a result arriving after expiry'; Scenario = 'LateResult'; ErrorId = 'PurviewBrowserSignInTimedOut'; Launches = 1; Stage = 'InteractiveSignIn' }
+        @{ Case = 'explicit cancellation'; Scenario = 'Cancel'; ErrorId = 'PurviewBrowserSignInCancelled'; Launches = 1; Stage = 'InteractiveSignIn' }
         @{ Case = 'ordinary recovery with time remaining'; Scenario = 'Recovery'; ErrorId = ''; Launches = 2 }
     ) {
-        InModuleScope PurviewInternals -Parameters @{ Profile = $TestDrive; Scenario = $Scenario; ErrorId = $ErrorId; Launches = $Launches } {
-            param($Profile, $Scenario, $ErrorId, $Launches)
+        InModuleScope PurviewInternals -Parameters @{
+            Profile = $TestDrive; Scenario = $Scenario; ErrorId = $ErrorId; Launches = $Launches; Stage = $Stage
+        } {
+            param($Profile, $Scenario, $ErrorId, $Launches, $Stage)
             $script:now = 1000
             $script:scenario = $Scenario
             $script:starts = 0
@@ -1089,11 +1098,19 @@ $module = Import-Module $Manifest -PassThru
                 if ($script:scenario -eq 'Launch') {
                     $script:now = 31000
                 }
+                if ($script:scenario -eq 'NoProcess') {
+                    $script:now += 500
+                    return
+                }
 
                 [pscustomobject]@{ HasExited = $false }
             }
             Mock Get-PurviewBrowserCdpVersion {
                 $script:deadlines += $DeadlineMilliseconds
+                if ($script:scenario -eq 'DevTools') {
+                    $script:now = 31000
+                    throw [TimeoutException]::new('synthetic-devtools-detail')
+                }
                 if ($script:scenario -in @('Cleanup', 'Recovery') -and $script:starts -eq 1) {
                     $script:now = 21000
                     throw [TimeoutException]::new('synthetic startup timeout')
@@ -1126,11 +1143,18 @@ $module = Import-Module $Manifest -PassThru
 
             if ($ErrorId) {
                 $outcome.FullyQualifiedErrorId.Split(',')[0] | Should -Be $ErrorId
-                $outcome.Exception.Message | Should -Not -Match 'synthetic-cancel-detail'
-                Should -Invoke New-PurviewBrowserTemporaryProfile -Times 0 -Exactly
+                $outcome.Exception.Message | Should -Not -Match 'synthetic-(cancel|devtools)-detail'
+                $diagnostic = $outcome.TargetObject
+                ($diagnostic.PSObject.Properties.Name -join ',') | Should -Be 'Attempt,Stage,ElapsedMilliseconds'
+                $diagnostic.Stage | Should -Be $Stage
+                $diagnostic.Attempt | Should -Be $(if ($Scenario -in @('Cleanup', 'NoProcess')) { 2 } else { 1 })
+                $diagnostic.ElapsedMilliseconds | Should -BeOfType ([long])
+                $diagnostic.ElapsedMilliseconds | Should -Be ($script:now - 1000)
+                $expectedRecovery = [int]($Scenario -eq 'NoProcess')
+                Should -Invoke New-PurviewBrowserTemporaryProfile -Times $expectedRecovery -Exactly
                 $expectedPolls = [int]($Scenario -eq 'LateResult')
                 Should -Invoke Get-PurviewBrowserCookieJar -Times $expectedPolls -Exactly
-                if ($Scenario -in @('Preparation', 'Launch')) {
+                if ($Scenario -in @('Preparation', 'Launch', 'NoProcess')) {
                     Should -Invoke Get-PurviewBrowserCdpVersion -Times 0 -Exactly
                 }
             }
@@ -1142,7 +1166,8 @@ $module = Import-Module $Manifest -PassThru
 
             foreach ($value in $script:deadlines) { $value | Should -Be 31000 }
             Should -Invoke Start-PurviewBrowserProcess -Times $Launches -Exactly
-            Should -Invoke Stop-PurviewBrowserProcess -Times $Launches -Exactly
+            $expectedStops = if ($Scenario -eq 'NoProcess') { 0 } else { $Launches }
+            Should -Invoke Stop-PurviewBrowserProcess -Times $expectedStops -Exactly
         }
     }
 

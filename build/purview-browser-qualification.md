@@ -1,8 +1,8 @@
 # Parrot browser sign-in qualification
 
-Use this procedure when the operator is present, the expected lab account and resource tenant have been agreed privately, and other sign-in flows have ended. Open a visible terminal from the normal Parrot desktop. In the reviewed worktree, open a fresh `pwsh -NoProfile` in that terminal with transcription and tracing off. Run the block once. The module launches its dedicated Linux browser window on that desktop and leaves the resulting connection in the same PowerShell session.
+Use this procedure after any other portal work has finished and both the lab account and resource tenant have been agreed privately. On Parrot, open Konsole from the visible KDE Plasma desktop. Change to the reviewed worktree, then run `pwsh -NoLogo -NoProfile` with transcription and tracing off. Run the block once in that PowerShell session.
 
-Use the window that opens from this run for any prompts. Browser tools connected to another Edge profile may continue to show only the already signed-in window. If the dedicated window cannot be seen, stop and check the desktop session before scheduling another attempt.
+Use the Plasma task switcher to check that a new dedicated browser window actually appeared. The regular browser may still be open with a different account. Parrot uses Wayland, and an X11 window list can omit native Wayland windows. Direct observation is the visibility check. If you cannot see the new window, stop the attempt with Ctrl+C and report whether a window appeared. Avoid rerunning from a remote shell to test visibility.
 
 ```powershell
 $DebugPreference = 'SilentlyContinue'
@@ -12,6 +12,7 @@ $InformationPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'
 $phase = 'Import'
 $status = $null
+$startup = $null
 try {
     Import-Module ./PurviewInternals/PurviewInternals.psd1 -ErrorAction Stop
     $phase = 'BrowserSignIn'
@@ -20,19 +21,36 @@ try {
     $outcome = if ($status.Connected) { 'Connected' } else { 'Disconnected' }
 }
 catch {
-    $outcome = switch (($_.FullyQualifiedErrorId -split ',', 2)[0]) {
+    $errorId = ($_.FullyQualifiedErrorId -split ',', 2)[0]
+    $diagnostic = $_.TargetObject
+    $outcome = switch ($errorId) {
         'PurviewBrowserSignInCancelled' { 'Cancelled' }
         'PurviewBrowserEndpointUnavailable' { 'EndpointUnavailable' }
         'PurviewBrowserSignInTimedOut' { 'TimedOut' }
         'PurviewBrowserDefaultProfileUnsafe' { 'ProfileUnavailable' }
         default { 'Failed' }
     }
+    if ($errorId -in @('PurviewBrowserSignInCancelled', 'PurviewBrowserEndpointUnavailable',
+            'PurviewBrowserSignInTimedOut', 'PurviewBrowserSignInFailed') -and
+        $diagnostic -is [pscustomobject] -and
+        $diagnostic.Attempt -is [int] -and $diagnostic.Attempt -in @(1, 2) -and
+        $diagnostic.Stage -is [string] -and $diagnostic.Stage -cin @('AttemptStart',
+            'ProfilePreparation', 'BrowserLaunch', 'DevToolsStartup', 'InteractiveSignIn') -and
+        $diagnostic.ElapsedMilliseconds -is [long] -and $diagnostic.ElapsedMilliseconds -ge 0) {
+        $startup = [pscustomobject]@{
+            Attempt = $diagnostic.Attempt
+            Stage = $diagnostic.Stage
+            ElapsedMilliseconds = $diagnostic.ElapsedMilliseconds
+        }
+    }
 }
-[pscustomobject]@{ Phase = $phase; Outcome = $outcome; Status = $status } |
+[pscustomobject]@{ Phase = $phase; Outcome = $outcome; Startup = $startup; Status = $status } |
     ConvertTo-Json -Depth 3
 ```
 
 In the visible browser, complete the normal sign-in prompts for the approved account. If the Purview account menu and selected organization are both visible in that window, compare each with the approved values. Cancel on a mismatch or unexpected consent. If the browser closes before either check is possible, record that check as unknown. Share only the JSON report and a match, mismatch, or unknown outcome for each visible check.
+
+On a handled failure, `Startup` reports the last stage entered, the attempt number, and elapsed milliseconds since the first attempt. `AttemptStart` means setup for that attempt had yet to begin. `ProfilePreparation` covers profile, port, and argument setup. `BrowserLaunch` covers starting the launcher. `DevToolsStartup` covers waiting for the local browser endpoint. `InteractiveSignIn` means the startup check returned and sign-in polling began. None of these stages confirms a visible window. The report can have an empty `Startup` for earlier discovery failures or when run with an older module.
 
 `EndpointUnavailable` means the browser endpoint accepted a startup check and later refused a connection. It leaves the cause of the window loss unknown. Review the outcome with the operator before retrying.
 
