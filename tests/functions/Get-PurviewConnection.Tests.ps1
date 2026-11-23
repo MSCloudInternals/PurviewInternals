@@ -1,0 +1,131 @@
+Describe 'Get-PurviewConnection safe status' {
+    It 'reports only fixed fields for <Mode>' -ForEach @(
+        @{ Mode = 'disconnected'; Connected = $false }
+        @{ Mode = 'session without published connection'; SessionOnly = $true; Connected = $false }
+        @{ Mode = 'connected without a retained profile'; Connected = $true }
+        @{ Mode = 'connected with its retained profile'; Connected = $true; Retained = $true }
+        @{ Mode = 'candidate session with a stale profile binding'; Connected = $true; Stale = $true }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Connected = $Connected; SessionOnly = $SessionOnly; Retained = $Retained; Stale = $Stale } {
+            param($Connected, $SessionOnly, $Retained, $Stale)
+            $null = Disconnect-PurviewPortal
+            try {
+                $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                $connection = [pscustomobject]@{
+                    Username = 'synthetic-account@example.test'
+                    TenantId = 'synthetic-tenant-id'
+                    BrowserPath = 'synthetic-browser-path'
+                    BrowserProfilePath = 'synthetic-profile-path'
+                    HasRetainedBrowserProfile = $true
+                    Validated = $true
+                    WebSession = $session
+                    AuthData = 'synthetic-auth-canary'
+                }
+                if ($Connected -or $SessionOnly) { $script:purviewPortalSession = $session }
+                if ($Connected) { $script:purviewPortalConnection = $connection }
+                if ($Retained -or $Stale) {
+                    $bindingSession = if ($Stale) { [Microsoft.PowerShell.Commands.WebRequestSession]::new() } else { $session }
+                    $script:purviewRetainedBrowserProfile = @{ Connection = $connection; WebSession = $bindingSession }
+                }
+                Mock Invoke-WebRequest { throw 'Unexpected network request.' }
+                Mock Invoke-PurviewPortalRequest { throw 'Unexpected portal request.' }
+                Mock Test-Path { throw 'Unexpected filesystem check.' }
+
+                $status = Get-PurviewConnection -Status
+                ($status.PSObject.Properties.Name -join ',') |
+                    Should -Be 'Connected,HasRetainedBrowserProfile,AccountVerification,ResourceTenantVerification'
+                $status.Connected | Should -Be $Connected
+                $status.HasRetainedBrowserProfile | Should -Be ([bool]$Retained)
+                $status.AccountVerification | Should -Be 'Unknown'
+                $status.ResourceTenantVerification | Should -Be 'Unknown'
+                ($status | ConvertTo-Json -Compress) | Should -Not -Match 'synthetic-|WebSession|AuthData|Username|TenantId|Validated'
+
+                if ($Connected) { [object]::ReferenceEquals((Get-PurviewConnection), $connection) | Should -BeTrue }
+                else { Get-PurviewConnection | Should -BeNullOrEmpty }
+                Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+                Should -Invoke Invoke-PurviewPortalRequest -Times 0 -Exactly
+                Should -Invoke Test-Path -Times 0 -Exactly
+            }
+            finally { $null = Disconnect-PurviewPortal }
+        }
+    }
+}
+
+Describe 'Parrot operator handoff' {
+    BeforeAll {
+        $repository = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+        $document = Get-Content -LiteralPath (Join-Path $repository 'build/purview-browser-qualification.md') -Raw
+        $handoff = [regex]::Match($document, ('(?ms)^{0}powershell\r?\n(.*?)^{0}\s*$' -f ([string][char]96 * 3))).Groups[1].Value
+    }
+
+    It 'emits only the documented outcome for <Scenario>' -ForEach @(
+        @{ Scenario = 'connected'; Outcome = 'Connected' }
+        @{ Scenario = 'cancelled'; ErrorId = 'PurviewBrowserSignInCancelled'; Outcome = 'Cancelled' }
+        @{ Scenario = 'timed out'; ErrorId = 'PurviewBrowserSignInTimedOut'; Outcome = 'TimedOut' }
+        @{ Scenario = 'unsafe profile'; ErrorId = 'PurviewBrowserDefaultProfileUnsafe'; Outcome = 'ProfileUnavailable' }
+        @{ Scenario = 'unrecognized failure'; ErrorId = 'SyntheticCanaryException'; Outcome = 'Failed' }
+    ) {
+        $setup = {
+            param($Repository, $ErrorId)
+            Set-Location -LiteralPath $Repository
+            $module = Import-Module ./PurviewInternals/PurviewInternals.psd1 -PassThru -ErrorAction Stop
+            $global:fixtureConnects = 0
+            $global:fixtureWireCalls = 0
+            $global:fixtureErrorId = $ErrorId
+            & $module {
+                function script:Invoke-PurviewBrowserAuthentication {
+                    param($Username, $TimeoutSeconds, $BrowserPath, $ProfilePath, $ResetProfile, $PrivateSession, $UserAgent)
+                    $global:fixtureConnects++
+                    if ($Username -or $BrowserPath -or $ProfilePath -or $ResetProfile -or $PrivateSession) {
+                        throw 'Unexpected explicit selector in the handoff.'
+                    }
+                    if ($global:fixtureErrorId) {
+                        throw [System.Management.Automation.ErrorRecord]::new(
+                            [InvalidOperationException]::new('synthetic-sensitive-error-canary'),
+                            $global:fixtureErrorId, 'InvalidOperation', 'synthetic-sensitive-target'
+                        )
+                    }
+                    [pscustomobject]@{
+                        BrowserPath = Join-Path ([IO.Path]::GetPathRoot($PWD.Path)) 'synthetic-browser'
+                        ProfilePath = Join-Path ([IO.Path]::GetPathRoot($PWD.Path)) 'synthetic-profile'
+                        SccAuthCookieValue = 'synthetic-auth-canary'
+                        Cookies = @(
+                            [pscustomobject]@{ name = 'sccauth'; value = 'synthetic-auth-canary'; domain = 'purview.microsoft.com'; path = '/' }
+                            [pscustomobject]@{ name = 'XSRF-TOKEN'; value = 'synthetic-xsrf-canary'; domain = 'purview.microsoft.com'; path = '/' }
+                        )
+                    }
+                }
+                function script:Invoke-WebRequest { $global:fixtureWireCalls++; throw 'Unexpected wire call.' }
+                function script:Invoke-PurviewPortalRequest { $global:fixtureWireCalls++; throw 'Unexpected validation call.' }
+            }
+        }
+
+        $runner = [powershell]::Create()
+        try {
+            $handoff | Should -Not -BeNullOrEmpty
+            $null = $runner.AddScript($setup.ToString()).AddArgument($repository).AddArgument($ErrorId).Invoke()
+            $runner.HadErrors | Should -BeFalse
+            $runner.Commands.Clear()
+            $null = $runner.AddScript($handoff)
+            $output = @($runner.Invoke())
+            foreach ($stream in @('Error', 'Warning', 'Debug', 'Verbose', 'Information', 'Progress')) {
+                $runner.Streams.$stream.Count | Should -Be 0
+            }
+            $output.Count | Should -Be 1
+            [string]$output[0] | Should -Not -Match 'synthetic-|WebSession|Cookie|Username|TenantId|Validated'
+            $report = [string]$output[0] | ConvertFrom-Json
+            $report.Phase | Should -Be 'BrowserSignIn'
+            $report.Outcome | Should -Be $Outcome
+            if ($ErrorId) { $report.Status | Should -BeNullOrEmpty }
+            else {
+                $report.Status.Connected | Should -BeTrue
+                $report.Status.HasRetainedBrowserProfile | Should -BeTrue
+                $report.Status.AccountVerification | Should -Be 'Unknown'
+                $report.Status.ResourceTenantVerification | Should -Be 'Unknown'
+            }
+            $runner.Runspace.SessionStateProxy.GetVariable('fixtureConnects') | Should -Be 1
+            $runner.Runspace.SessionStateProxy.GetVariable('fixtureWireCalls') | Should -Be 0
+        }
+        finally { $runner.Dispose() }
+    }
+}
