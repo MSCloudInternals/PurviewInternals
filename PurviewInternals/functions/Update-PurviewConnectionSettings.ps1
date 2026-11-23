@@ -66,10 +66,13 @@ function Update-PurviewConnectionSettings {
 
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
     try {
-        $homeResponse = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $script:purviewPortalSession -Headers @{ Referer = 'https://purview.microsoft.com/' } -ErrorAction Stop
+        $homeResponse = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $script:purviewPortalSession -Headers @{ Referer = 'https://purview.microsoft.com/' } -ErrorAction Stop -Debug:$false -Verbose:$false
     }
     catch {
-        throw "Refreshing the Purview portal session failed. $($_.Exception.Message)"
+        throw [System.Management.Automation.ErrorRecord]::new(
+            [InvalidOperationException]::new('Refreshing the Purview portal session failed. Reconnect with Connect-PurviewPortal.'),
+            'PurviewConnectionRefreshFailed', 'ConnectionError', $null
+        )
     }
 
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
@@ -95,7 +98,7 @@ function Update-PurviewConnectionSettings {
     if (-not $resolvedTenantId -or -not $resolvedUsername) {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
         try {
-            $tokenResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F' -SkipConnectionRefresh
+            $tokenResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F' -SkipConnectionRefresh -Debug:$false -Verbose:$false
             if ($tokenResponse -and $tokenResponse.Token) {
                 $tokenMetadata = Get-PurviewJwtTokenDetail -AccessToken $tokenResponse.Token
                 if (-not $resolvedTenantId) {
@@ -107,7 +110,7 @@ function Update-PurviewConnectionSettings {
             }
         }
         catch {
-            Write-Verbose "Tenant or username refresh via the Purview token broker failed: $($_.Exception.Message)"
+            Write-Verbose 'The optional Purview connection metadata refresh failed.'
         }
     }
 
