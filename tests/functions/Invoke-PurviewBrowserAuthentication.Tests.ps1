@@ -1,3 +1,222 @@
+Describe 'Browser executable and dedicated profile defaults' {
+    It 'finds <Command> using only Linux application names on PATH' -Skip:(-not $IsLinux) -ForEach @(
+        @{ Command = 'microsoft-edge'; Attempts = 1 }
+        @{ Command = 'google-chrome-stable'; Attempts = 4 }
+        @{ Command = 'chromium-browser'; Attempts = 8 }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Command = $Command; Attempts = $Attempts } {
+            param($Command, $Attempts)
+            $script:fixtureBrowserCommand = $Command
+            Mock Get-Command { $null }
+            Mock Get-Command { [pscustomobject]@{ Source = "/offline-fixture/$Name" } } -ParameterFilter {
+                $Name -eq $script:fixtureBrowserCommand -and $CommandType -eq 'Application'
+            }
+            Mock Test-Path { throw 'Unexpected filesystem search.' }
+
+            Resolve-PurviewBrowserPath | Should -Be "/offline-fixture/$Command"
+            Should -Invoke Get-Command -Times $Attempts -Exactly
+            Should -Invoke Get-Command -Times 0 -Exactly -ParameterFilter {
+                $Name -like '*.exe' -or $CommandType -ne 'Application'
+            }
+            Should -Invoke Test-Path -Times 0 -Exactly
+        }
+    }
+
+    It 'stops with executable selection guidance when Linux has no supported application' -Skip:(-not $IsLinux) {
+        InModuleScope PurviewInternals {
+            Mock Get-Command { $null }
+            Mock Test-Path { throw 'Unexpected filesystem search.' }
+
+            { Resolve-PurviewBrowserPath } | Should -Throw '*-BrowserPath*'
+            Should -Invoke Test-Path -Times 0 -Exactly
+        }
+    }
+
+    It 'preserves Windows installation fallback and the LOCALAPPDATA profile' {
+        $manifest = Join-Path (Get-Module PurviewInternals).ModuleBase 'PurviewInternals.psd1'
+        $root = (Get-Item -LiteralPath TestDrive:/).FullName
+        $exercise = {
+            param($Manifest, $LocalAppData)
+            $originalLocalAppData = $env:LOCALAPPDATA
+            try {
+                Set-Variable -Name IsLinux -Scope Global -Value $false -Force
+                $env:LOCALAPPDATA = $LocalAppData
+                $module = Import-Module $Manifest -PassThru -ErrorAction Stop
+                & $module {
+                    $script:syntheticInstalledBrowser = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+                    function script:Get-Command {
+                        [CmdletBinding()]
+                        param($Name, $CommandType)
+                        if ($Name -notmatch '^[A-Za-z]:\\' -and $Name -notlike '*.exe') {
+                            throw 'Used a non-Windows name in the Windows fixture.'
+                        }
+                    }
+                    function script:Test-Path {
+                        param($LiteralPath, $PathType)
+                        $LiteralPath -eq $script:syntheticInstalledBrowser -and $PathType -eq 'Leaf'
+                    }
+                    function script:Resolve-Path {
+                        param($LiteralPath)
+                        [pscustomobject]@{ ProviderPath = $LiteralPath }
+                    }
+
+                    [pscustomobject]@{
+                        Browser = Resolve-PurviewBrowserPath
+                        Profile = Get-PurviewBrowserDefaultProfilePath
+                    }
+                }
+            }
+            finally {
+                $env:LOCALAPPDATA = $originalLocalAppData
+            }
+        }
+
+        $runner = [powershell]::Create()
+        try {
+            $null = $runner.AddScript($exercise.ToString()).AddArgument($manifest).AddArgument($root)
+            $result = $runner.Invoke()
+            $runner.HadErrors | Should -BeFalse
+            $result.Browser | Should -Be 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+            $result.Profile | Should -Be (Join-Path $root 'PurviewInternals/BrowserProfile')
+            Test-Path (Join-Path $root 'PurviewInternals') | Should -BeFalse
+        }
+        finally { $runner.Dispose() }
+    }
+
+    It 'honors a literal browser executable override before PATH discovery' {
+        $path = (New-Item -Path TestDrive:/synthetic-executable -ItemType File).FullName
+        InModuleScope PurviewInternals -Parameters @{ Browser = $path } {
+            param($Browser)
+            Mock Get-Command { throw 'Unexpected PATH discovery.' }
+            Resolve-PurviewBrowserPath -BrowserPath $Browser | Should -Be $Browser
+            Should -Invoke Get-Command -Times 0 -Exactly
+        }
+    }
+
+    It 'accepts an explicit application command name' {
+        InModuleScope PurviewInternals {
+            Mock Test-Path { $false }
+            Mock Get-Command { [pscustomobject]@{ Source = '/offline-fixture/selected-browser' } } -ParameterFilter {
+                $Name -eq 'selected-browser' -and $CommandType -eq 'Application'
+            }
+            Resolve-PurviewBrowserPath -BrowserPath 'selected-browser' | Should -Be '/offline-fixture/selected-browser'
+            Should -Invoke Get-Command -Times 1 -Exactly
+        }
+    }
+
+    It 'rejects a Linux default profile redirected at <Component>' -Skip:(-not $IsLinux) -ForEach @(
+        @{ Component = '.config'; Link = $true }
+        @{ Component = '.config/PurviewInternals'; Link = $true }
+        @{ Component = '.config/PurviewInternals/BrowserProfile'; Link = $true }
+        @{ Component = '.config/PurviewInternals/BrowserProfile/Default'; Link = $true }
+        @{ Component = '.config/PurviewInternals/BrowserProfile'; Dangling = $true; Link = $true }
+        @{ Component = '.config/PurviewInternals/BrowserProfile'; Link = $false }
+    ) {
+        $root = (New-Item -Path (Join-Path TestDrive: ([guid]::NewGuid().ToString())) -ItemType Directory).FullName
+        $redirected = Join-Path $root $Component
+        $destination = Join-Path $root 'unrelated directory'
+        $null = New-Item -Path (Split-Path -Parent $redirected) -ItemType Directory -Force
+        if ($Link) {
+            $null = New-Item -Path $destination -ItemType Directory
+            $null = New-Item -Path $redirected -ItemType SymbolicLink -Target $destination
+            if ($Dangling) { Remove-Item -LiteralPath $destination }
+        }
+        else {
+            $null = New-Item -Path $redirected -ItemType File
+        }
+
+        InModuleScope PurviewInternals -Parameters @{ FixtureHome = $root } {
+            param($FixtureHome)
+            $previousHome = $HOME
+            try {
+                Set-Variable -Name HOME -Scope Global -Value $FixtureHome -Force
+                Mock Resolve-PurviewBrowserPath { '/offline-fixture/chromium' }
+                Mock Start-PurviewBrowserProcess { throw 'Unexpected browser launch.' }
+                Mock New-PurviewBrowserTemporaryProfile { throw 'Unexpected recovery.' }
+
+                { Invoke-PurviewBrowserAuthentication -ErrorAction Stop } | Should -Throw '*directories without symbolic links*'
+                Should -Invoke Start-PurviewBrowserProcess -Times 0 -Exactly
+                Should -Invoke New-PurviewBrowserTemporaryProfile -Times 0 -Exactly
+            }
+            finally { Set-Variable -Name HOME -Scope Global -Value $previousHome -Force }
+        }
+    }
+
+    It 'connects twice with the same Linux <Selection> profile through the public Browser parameter set' -Skip:(-not $IsLinux) -ForEach @(
+        @{ Selection = 'default' }
+        @{ Selection = 'caller-selected'; Explicit = $true }
+    ) {
+        $root = (New-Item -Path (Join-Path TestDrive: ('synthetic home ' + [guid]::NewGuid().ToString())) -ItemType Directory).FullName
+        InModuleScope PurviewInternals -Parameters @{ FixtureHome = $root; Explicit = $Explicit } {
+            param($FixtureHome, $Explicit)
+            $previousHome = $HOME
+            $oldLocalAppData = $env:LOCALAPPDATA
+            try {
+                Set-Variable -Name HOME -Scope Global -Value $FixtureHome -Force
+                $env:LOCALAPPDATA = $null
+                $script:fixtureSelectedPath = if ($Explicit) { Join-Path $FixtureHome 'caller-chosen profile' } else {
+                    Join-Path $FixtureHome '.config/PurviewInternals/BrowserProfile'
+                }
+                $script:fixtureMarker = Join-Path $script:fixtureSelectedPath 'synthetic-reuse-marker'
+                $script:fixtureLaunches = 0
+                $script:fixtureMarkerObserved = $false
+
+                Mock Get-Command { $null } -ParameterFilter { $CommandType -eq 'Application' }
+                Mock Get-Command { [pscustomobject]@{ Source = '/offline-fixture/chromium' } } -ParameterFilter {
+                    $Name -eq 'chromium' -and $CommandType -eq 'Application'
+                }
+                Mock Get-PurviewUnusedTcpPort { 9222 }
+                Mock Start-PurviewBrowserProcess {
+                    $script:fixtureLaunches++
+                    if ($script:fixtureLaunches -eq 2) {
+                        $script:fixtureMarkerObserved = Test-Path -LiteralPath $script:fixtureMarker -PathType Leaf
+                    }
+                    [pscustomobject]@{ Id = 42 }
+                }
+                Mock Get-PurviewBrowserCdpVersion { [pscustomobject]@{ webSocketDebuggerUrl = 'ws://offline-fixture' } }
+                Mock Test-PurviewBrowserAuthenticationCompletion { $true }
+                Mock Get-PurviewBrowserCookieJar { throw 'Unexpected browser data access.' }
+                Mock Stop-PurviewBrowserProcess {}
+                Mock Connect-PurviewAuthArtifactSet { [pscustomobject]@{ BrowserPath = $BrowserPath; ProfilePath = $BrowserProfilePath } }
+
+                $parameters = @{ ErrorAction = 'Stop' }
+                if ($Explicit) { $parameters.ProfilePath = $script:fixtureSelectedPath }
+                $first = Connect-PurviewPortal @parameters
+                $null = New-Item -Path $script:fixtureMarker -ItemType File
+                $second = Connect-PurviewPortal @parameters
+
+                $first.ProfilePath | Should -Be $script:fixtureSelectedPath
+                $second.ProfilePath | Should -Be $first.ProfilePath
+                $second.BrowserPath | Should -Be '/offline-fixture/chromium'
+                $script:fixtureMarkerObserved | Should -BeTrue
+                Should -Invoke Start-PurviewBrowserProcess -Times 2 -Exactly -ParameterFilter {
+                    $BrowserPath -eq '/offline-fixture/chromium' -and
+                    $ArgumentList -contains "--user-data-dir=$script:fixtureSelectedPath" -and
+                    $ArgumentList -contains '--profile-directory=Default' -and
+                    $ArgumentList -notcontains '--inprivate'
+                }
+                Should -Invoke Get-PurviewBrowserCookieJar -Times 0 -Exactly
+                Should -Invoke Stop-PurviewBrowserProcess -Times 2 -Exactly
+                if ($Explicit) {
+                    Test-Path -LiteralPath (Join-Path $FixtureHome '.config') | Should -BeFalse
+                }
+                else {
+                    Test-Path -LiteralPath (Join-Path $script:fixtureSelectedPath 'Default') | Should -BeFalse
+                }
+                if (-not $Explicit -and ('System.IO.UnixFileMode' -as [type])) {
+                    foreach ($directory in @($script:fixtureSelectedPath, (Split-Path $script:fixtureSelectedPath))) {
+                        [int][System.IO.File]::GetUnixFileMode($directory) | Should -Be 448
+                    }
+                }
+            }
+            finally {
+                $env:LOCALAPPDATA = $oldLocalAppData
+                Set-Variable -Name HOME -Scope Global -Value $previousHome -Force
+            }
+        }
+    }
+}
+
 Describe 'Invoke-PurviewBrowserAuthentication helpers' {
     It 'quotes browser arguments that contain spaces' {
         InModuleScope PurviewInternals {

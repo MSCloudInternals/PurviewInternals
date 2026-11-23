@@ -17,6 +17,27 @@ function Resolve-PurviewBrowserPath {
         throw 'The specified browser executable was not found. Check -BrowserPath.'
     }
 
+    if ($IsLinux) {
+        foreach ($candidate in @(
+            'microsoft-edge',
+            'microsoft-edge-stable',
+            'google-chrome',
+            'google-chrome-stable',
+            'brave-browser',
+            'brave',
+            'chromium',
+            'chromium-browser'
+        )) {
+            $command = Get-Command $candidate -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($command) {
+                return $command.Source
+            }
+        }
+
+        $ErrorActionPreference = 'Stop'
+        throw 'No supported Chromium-based browser was found on PATH. Install Microsoft Edge, Google Chrome, Brave, or Chromium, or specify -BrowserPath.'
+    }
+
     foreach ($candidate in @(
         'msedge.exe',
         'chrome.exe',
@@ -43,9 +64,52 @@ function Resolve-PurviewBrowserPath {
 function Get-PurviewBrowserDefaultProfilePath {
     [CmdletBinding()]
     [OutputType([string])]
-    param()
+    param([switch]$Create)
 
-    return Join-Path $env:LOCALAPPDATA 'PurviewInternals\BrowserProfile'
+    if (-not $IsLinux) {
+        return Join-Path $env:LOCALAPPDATA 'PurviewInternals\BrowserProfile'
+    }
+
+    $ErrorActionPreference = 'Stop'
+    if (-not [System.IO.Path]::IsPathFullyQualified($HOME)) {
+        throw 'Purview could not resolve an absolute home directory. Specify a dedicated -ProfilePath or use -PrivateSession.'
+    }
+
+    $configDirectory = Join-Path $HOME '.config'
+    $moduleDirectory = Join-Path $configDirectory 'PurviewInternals'
+    $userDataDirectory = Join-Path $moduleDirectory 'BrowserProfile'
+    $profileDirectory = Join-Path $userDataDirectory (Get-PurviewBrowserProfileDirectoryName)
+
+    foreach ($directory in @($configDirectory, $moduleDirectory, $userDataDirectory, $profileDirectory)) {
+        $item = Get-Item -LiteralPath $directory -Force -ErrorAction Ignore
+        # Chromium creates the named profile inside the dedicated user-data directory.
+        if ($Create -and -not $item -and $directory -ne $profileDirectory) {
+            try {
+                if ('System.IO.UnixFileMode' -as [type]) {
+                    $ownerOnly = [System.IO.UnixFileMode]'UserRead, UserWrite, UserExecute'
+                    $null = [System.IO.Directory]::CreateDirectory($directory, $ownerOnly)
+                }
+                else {
+                    $mkdir = Get-Command mkdir -CommandType Application -ErrorAction Stop | Select-Object -First 1
+                    $null = & $mkdir.Source -m 700 -- $directory 2>$null
+                }
+            }
+            catch {
+                throw 'Purview could not create its dedicated browser profile. Specify a dedicated -ProfilePath or use -PrivateSession.'
+            }
+
+            $item = Get-Item -LiteralPath $directory -Force -ErrorAction Ignore
+            if (-not $item) {
+                throw 'Purview could not create its dedicated browser profile. Specify a dedicated -ProfilePath or use -PrivateSession.'
+            }
+        }
+
+        if ($item -and (-not $item.PSIsContainer -or ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint))) {
+            throw 'Purview requires directories without symbolic links at its default browser profile path. Specify a dedicated -ProfilePath or use -PrivateSession.'
+        }
+    }
+
+    return $userDataDirectory
 }
 
 function Get-PurviewBrowserProfileDirectoryName {
@@ -665,6 +729,7 @@ function Invoke-PurviewBrowserAuthentication {
     $deadline = $startedAt + ($TimeoutSeconds * 1000)
     $pollInterval = 2000
     $resolvedBrowserPath = Resolve-PurviewBrowserPath -BrowserPath $BrowserPath
+    $useDefaultProfile = -not $PrivateSession -and -not $ProfilePath
     $requestedProfilePath = if (-not $PrivateSession) {
         if ($ProfilePath) {
             $ProfilePath
@@ -713,6 +778,9 @@ function Invoke-PurviewBrowserAuthentication {
 
             if ($attemptUsesPrivateSession) {
                 $attemptProfilePath = New-PurviewBrowserTemporaryProfile -Prefix $attempt.TemporaryProfilePrefix
+            }
+            elseif ($IsLinux -and $useDefaultProfile) {
+                $attemptProfilePath = Get-PurviewBrowserDefaultProfilePath -Create
             }
             elseif (-not (Test-Path -LiteralPath $attemptProfilePath)) {
                 $null = New-Item -Path $attemptProfilePath -ItemType Directory -Force

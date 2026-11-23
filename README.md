@@ -175,7 +175,11 @@ Admin writes use a fresh PowerShell web session to prevent inherited retries. Th
 
 Browser launch and profile operations are synchronous OS calls. Their elapsed time counts toward the deadline. If one returns after expiry, the module goes straight to cleanup. Browser cleanup has separate bounded waits. Portal connection validation follows browser sign-in. The module reports fixed phases, outcomes, and elapsed time. PowerShell error history and external traces can still retain details from underlying failures.
 
-Browser sign-in reuses the selected profile by default. `-ResetProfile` now stops before accessing any profile because the module lacks a persistent ownership record. For a fresh temporary profile, remove `-ResetProfile` and use `-PrivateSession`. For a fresh persistent profile, omit `-ResetProfile` and use `-ProfilePath` with a new absolute directory dedicated to PurviewInternals. Keep the old directory intact.
+On Linux, `Connect-PurviewPortal` looks on `PATH` for Microsoft Edge, Google Chrome, Brave, or Chromium. It uses `$HOME/.config/PurviewInternals/BrowserProfile` as a dedicated Chromium user-data directory and creates missing directories with owner-only permissions. The default Linux path rejects symbolic links below the home directory. On Windows, the default remains `%LOCALAPPDATA%\PurviewInternals\BrowserProfile`. Use `-BrowserPath` to select an executable and `-ProfilePath` to select a different dedicated directory. Use the same browser when reusing a profile.
+
+Run `Connect-PurviewPortal` again with the same browser and profile to reuse sign-in state that the browser still holds. The browser can prompt again. Broker SSO and strict verification of the Purview resource tenant remain separate work. If the sign-in page offers a passkey, select and approve it through the normal browser or OS prompt.
+
+`-ResetProfile` now stops before accessing any profile because the module lacks a persistent ownership record. For a fresh temporary profile, remove `-ResetProfile` and use `-PrivateSession`. For a fresh persistent profile, omit `-ResetProfile` and use `-ProfilePath` with a new absolute directory dedicated to PurviewInternals. Keep the old directory intact.
 
 Confirm the signed-in account and selected organization in the Purview portal before using a connection for a specific tenant. Use a separate candidate web session with its own cookie container when reconnecting. This lets a failed candidate leave the existing connection and cache in place.
 
