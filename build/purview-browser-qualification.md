@@ -13,10 +13,11 @@ $ProgressPreference = 'SilentlyContinue'
 $phase = 'Import'
 $status = $null
 $startup = $null
+$cleanupWarnings = @()
 try {
     Import-Module ./PurviewInternals/PurviewInternals.psd1 -ErrorAction Stop
     $phase = 'BrowserSignIn'
-    $null = Connect-PurviewPortal -SkipValidation -ErrorAction Stop 6>$null
+    $null = Connect-PurviewPortal -SkipValidation -ErrorAction Stop -WarningVariable cleanupWarnings 6>$null
     $status = Get-PurviewConnection -Status -ErrorAction Stop
     $outcome = if ($status.Connected) { 'Connected' } else { 'Disconnected' }
 }
@@ -44,8 +45,25 @@ catch {
         }
     }
 }
-[pscustomobject]@{ Phase = $phase; Outcome = $outcome; Startup = $startup; Status = $status } |
-    ConvertTo-Json -Depth 3
+$warningMessages = @($cleanupWarnings | ForEach-Object { $_.Message })
+$cleanup = 'NoneReported'
+$cleanupAction = $null
+if ($warningMessages -cmatch '^PurviewTemporaryProfileRetained:') {
+    $cleanup = 'TemporaryProfileRetained'
+    $cleanupAction = 'Close any dedicated window for this attempt before reconnecting. See the temporary-profile cleanup guidance.'
+}
+elseif ($warningMessages -cmatch '^PurviewTemporaryProfileCleanupIncomplete:') {
+    $cleanup = 'TemporaryProfileCleanupIncomplete'
+    $cleanupAction = 'See the temporary-profile cleanup guidance to identify the directory for this attempt.'
+}
+[pscustomobject]@{
+    Phase = $phase
+    Outcome = $outcome
+    Startup = $startup
+    Status = $status
+    Cleanup = $cleanup
+    CleanupAction = $cleanupAction
+} | ConvertTo-Json -Depth 3
 ```
 
 In the visible browser, complete the normal sign-in prompts for the approved account. If the Purview account menu and selected organization are both visible in that window, compare each with the approved values. Cancel on a mismatch or unexpected consent. If the browser closes before either check is possible, record that check as unknown. Share only the JSON report and a match, mismatch, or unknown outcome for each visible check.
@@ -57,6 +75,12 @@ On a handled failure, `Startup` reports the last stage entered, the attempt numb
 `-SkipValidation` leaves optional session validation out of this first sign-in check. Ordinary session setup can still occur. `Connected` describes local module state. `HasRetainedBrowserProfile` describes the sign-in profile's lifetime. Account and resource-tenant verification both remain `Unknown` in module output. A browser observation alone leaves the module's session binding unproven. Keep this run to sign-in and status. Device and audit reads wait for independent account and resource-tenant evidence tied to the module session.
 
 For a separate two-run profile reuse check, use the same dedicated profile from two fresh PowerShell sessions on the same desktop. Complete the first run and wait for it to finish before starting the second. Use the same approved account and resource tenant for both runs. The dedicated profile can use an approved account different from the everyday browser's account. Record only whether the second run reused browser sign-in or prompted again, the status JSON, and the match, mismatch, or unknown UI checks. Run the default Browser mode both times. PrivateSession gets a separate temporary profile and is outside this reuse check. A prompt-free second run demonstrates dedicated-profile reuse, while module identity verification still requires its own evidence.
+
+## Temporary-profile cleanup
+
+The module removes temporary profiles automatically only when setup ends before launch is attempted. A launcher can exit and its local endpoint can refuse connections while a child process still uses the profile. After a launch attempt, the module leaves the profile on disk. A temporary profile left on disk is ineligible for browser-profile reuse.
+
+The JSON reports `TemporaryProfileRetained` when launch was attempted with a temporary profile, and `TemporaryProfileCleanupIncomplete` when prelaunch removal failed. `NoneReported` means the command emitted neither cleanup notice. Close any dedicated window for that attempt before reconnecting. If you can identify the exact module-created directory for that attempt in the system temporary folder, remove only that directory after you verify the browser is no longer using it. Its name starts with `PurviewInternals-Browser-`. Leave unidentified directories in place.
 
 ## Passkey and profile-reuse qualification
 

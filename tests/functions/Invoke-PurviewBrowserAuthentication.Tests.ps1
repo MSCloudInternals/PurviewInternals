@@ -739,7 +739,7 @@ $module = Import-Module $Manifest -PassThru
 
             Mock Resolve-PurviewBrowserPath { 'C:\Program Files\Microsoft\Edge\Application\msedge.exe' }
             Mock Start-Sleep { }
-            Mock Stop-PurviewBrowserProcess { }
+            Mock Stop-PurviewBrowserProcess {}
 
             $script:portIndex = 0
             Mock Get-PurviewUnusedTcpPort {
@@ -808,12 +808,18 @@ $module = Import-Module $Manifest -PassThru
             }
 
             $savedTemp = $env:TEMP
+            $savedTmpDir = $env:TMPDIR
+            $savedTmp = $env:TMP
             try {
                 $env:TEMP = $null
-                $result = Invoke-PurviewBrowserAuthentication -ProfilePath $ConfiguredProfile -TimeoutSeconds 30 -ResetProfile:$false
+                $env:TMPDIR = Split-Path $ConfiguredProfile
+                $env:TMP = Split-Path $ConfiguredProfile
+                $result = Invoke-PurviewBrowserAuthentication -ProfilePath $ConfiguredProfile -TimeoutSeconds 30 -ResetProfile:$false -WarningAction SilentlyContinue
             }
             finally {
                 $env:TEMP = $savedTemp
+                $env:TMPDIR = $savedTmpDir
+                $env:TMP = $savedTmp
             }
 
             $result.SccAuthCookieValue | Should -Be 'scc-cookie'
@@ -827,13 +833,13 @@ $module = Import-Module $Manifest -PassThru
             $recoveryProfile = $recoveryArgument.Substring('--user-data-dir='.Length)
             $result.ProfilePath | Should -BeNullOrEmpty
             Split-Path -Leaf $recoveryProfile | Should -Match '^PurviewInternals-Browser-Retry-.+'
-            Test-Path -LiteralPath $recoveryProfile | Should -BeFalse
+            Test-Path -LiteralPath $recoveryProfile | Should -BeTrue
             Get-Content -LiteralPath $Marker | Should -Be 'persistent fixture'
             Should -Invoke Stop-PurviewBrowserProcess -Times 2 -Exactly
         }
     }
 
-    It 'uses the Unix TMPDIR and cleans up a private profile on <Outcome>' -Skip:(-not ($IsLinux -or $IsMacOS)) -ForEach @(
+    It 'uses the Unix TMPDIR and retains a launched private profile in Unix TMPDIR on <Outcome>' -Skip:(-not ($IsLinux -or $IsMacOS)) -ForEach @(
         @{ Outcome = 'success'; Fail = $false }
         @{ Outcome = 'failure'; Fail = $true }
     ) {
@@ -854,7 +860,7 @@ $module = Import-Module $Manifest -PassThru
                 Mock Resolve-PurviewBrowserPath { '/offline-fixture/chromium' }
                 Mock Get-PurviewUnusedTcpPort { 9222 }
                 Mock Start-Sleep { }
-                Mock Stop-PurviewBrowserProcess { }
+                Mock Stop-PurviewBrowserProcess {}
                 Mock Start-PurviewBrowserProcess {
                     $ArgumentList | Should -Contain '--incognito'
                     $ArgumentList | Should -Not -Contain '--inprivate'
@@ -878,11 +884,11 @@ $module = Import-Module $Manifest -PassThru
 
                 if ($Fail) {
                     Mock Get-PurviewBrowserCdpVersion { throw 'Synthetic DevTools startup failure.' }
-                    { Invoke-PurviewBrowserAuthentication -PrivateSession -TimeoutSeconds 30 } |
+                    { Invoke-PurviewBrowserAuthentication -PrivateSession -TimeoutSeconds 30 -WarningAction SilentlyContinue } |
                         Should -Throw '*failed at DevToolsStartup*'
                 }
                 else {
-                    $result = Invoke-PurviewBrowserAuthentication -PrivateSession -TimeoutSeconds 30
+                    $result = Invoke-PurviewBrowserAuthentication -PrivateSession -TimeoutSeconds 30 -WarningAction SilentlyContinue
                     $result.SccAuthCookieValue | Should -Be 'scc-cookie'
                     $result.ProfilePath | Should -BeNullOrEmpty
                 }
@@ -893,7 +899,7 @@ $module = Import-Module $Manifest -PassThru
                 if ([IO.File].GetMethod('GetUnixFileMode', [type[]]@([string]))) {
                     [int]$script:privateProfileMode | Should -Be 448
                 }
-                Test-Path -LiteralPath $script:launchedPrivateProfile | Should -BeFalse
+                Test-Path -LiteralPath $script:launchedPrivateProfile | Should -BeTrue
                 Should -Invoke Stop-PurviewBrowserProcess -Times 1 -Exactly
             }
         }
@@ -1294,6 +1300,190 @@ $module = Import-Module $Manifest -PassThru
             }
             finally {
                 $listener.Stop()
+            }
+        }
+    }
+
+    It 'preserves the primary outcome and orders cleanup for <Case>' -ForEach @(
+        @{ Case = 'private launcher exits'; Wait = 'Exited'; Warn = $true; Sequence = 'launch,close,wait' }
+        @{ Case = 'private shutdown wait throws'; Wait = 'Throws'; Warn = $true; Sequence = 'launch,close,wait' }
+        @{ Case = 'forced stop times out'; Wait = 'Pending'; Warn = $true; Sequence = 'launch,close,wait,force,wait' }
+        @{ Case = 'prelaunch private removal fails'; BeforeLaunch = $true; DenyRemoval = $true; Remove = 1; Warn = $true; Sequence = 'remove' }
+        @{ Case = 'persistent profile with confirmed process exit'; Wait = 'Exited'; Persistent = $true; Sequence = 'launch,close,wait' }
+        @{ Case = 'persistent profile with failed exit wait'; Wait = 'Throws'; Persistent = $true; Sequence = 'launch,close,wait' }
+        @{ Case = 'successful sign-in with failed exit wait'; Wait = 'Throws'; Completed = $true; Warn = $true; Sequence = 'launch,close,wait' }
+        @{ Case = 'private startup expires before launch'; BeforeLaunch = $true; Remove = 1; Sequence = 'remove' }
+        @{ Case = 'private launcher throws before returning a handle'; PartialLaunch = $true; Warn = $true; Sequence = 'launch' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{
+            Wait = $Wait; Persistent = [bool]$Persistent
+            Warn = [bool]$Warn; DenyRemoval = [bool]$DenyRemoval; Remove = [int]$Remove; Sequence = $Sequence
+            Completed = [bool]$Completed; BeforeLaunch = [bool]$BeforeLaunch; PartialLaunch = [bool]$PartialLaunch
+        } {
+            param($Wait, $Persistent, $Warn, $DenyRemoval, $Remove, $Sequence, $Completed, $BeforeLaunch, $PartialLaunch)
+            $script:fixtureTime = 1000L
+            $script:fixtureCleanupOrder = [System.Collections.Generic.List[string]]::new()
+            $script:fixtureWait = $Wait
+            $script:fixtureDenyRemoval = $DenyRemoval
+            $script:fixtureCompleted = $Completed
+            $script:fixtureBeforeLaunch = $BeforeLaunch
+            $script:fixturePartialLaunch = $PartialLaunch
+
+            Mock Resolve-PurviewBrowserPath { '/offline-fixture/browser' }
+            Mock New-PurviewBrowserTemporaryProfile { '/offline-fixture/private-profile-canary' }
+            Mock Test-Path { $true }
+            Mock Get-PurviewUnusedTcpPort {
+                if ($script:fixtureBeforeLaunch) { $script:fixtureTime = 31000L }
+                9222
+            }
+            Mock Get-PurviewBrowserMonotonicMilliseconds { $script:fixtureTime }
+            Mock Start-Sleep { $script:fixtureTime += $Milliseconds }
+            Mock Start-PurviewBrowserProcess {
+                $script:fixtureCleanupOrder.Add('launch')
+                if ($script:fixturePartialLaunch) { throw 'partial-launch-canary' }
+                [pscustomobject]@{ Id = 42; HasExited = $false }
+            }
+            Mock Get-PurviewBrowserCdpVersion { @{ webSocketDebuggerUrl = 'ws://offline-browser-canary' } }
+            Mock Get-PurviewBrowserPreferredTargetContext {
+                if (-not $script:fixtureCompleted) { throw [OperationCanceledException]::new('cancel-canary') }
+                @{ WebSocketUrl = 'ws://offline-page-canary'; EndpointClosed = $false }
+            }
+            Mock Get-PurviewBrowserCookieJar {
+                $WebSocketUrl | Should -Be 'ws://offline-page-canary'
+                [pscustomobject]@{ name = 'sccauth'; value = 'synthetic'; domain = 'purview.microsoft.com' }
+            }
+            Mock Invoke-PurviewBrowserDevToolsCommand {
+                $Method | Should -Be 'Browser.close'
+                $WebSocketUrl | Should -Be 'ws://offline-browser-canary'
+                $script:fixtureCleanupOrder.Add('close')
+            }
+            Mock Wait-PurviewBrowserProcessExit {
+                $script:fixtureCleanupOrder.Add('wait')
+                if ($script:fixtureWait -eq 'Throws') { throw 'wait-error-canary' }
+                return $script:fixtureWait -eq 'Exited'
+            }
+            Mock Stop-Process { $script:fixtureCleanupOrder.Add('force') }
+            Mock Invoke-PurviewBrowserCdpRead { throw 'Unexpected cleanup probe.' }
+            Mock Remove-Item {
+                $LiteralPath | Should -Be '/offline-fixture/private-profile-canary'
+                $script:fixtureCleanupOrder.Add('remove')
+                if ($script:fixtureDenyRemoval) { throw 'remove-error-canary' }
+            }
+            Mock Connect-PurviewAuthArtifactSet {
+                if (-not $script:fixtureCompleted) { throw 'Unexpected connection adoption.' }
+                [pscustomobject]@{ ConnectedFixture = $true }
+            }
+
+            $parameters = if ($Persistent) { @{ ProfilePath = '/offline-fixture/persistent-profile-canary' } }
+                else { @{ PrivateSession = $true } }
+            $emitted = [System.Collections.Generic.List[object]]::new()
+            $failure = try {
+                Connect-PurviewPortal @parameters -TimeoutSeconds 30 -SkipValidation -ErrorAction Stop -WarningAction Stop 3>&1 |
+                    ForEach-Object { $emitted.Add($_) }
+            }
+            catch { $_ }
+
+            $warnings = @($emitted | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
+            $results = @($emitted | Where-Object { $_ -isnot [System.Management.Automation.WarningRecord] })
+            if ($Completed) {
+                $failure | Should -BeNullOrEmpty
+                $results.Count | Should -Be 1
+                $results[0].ConnectedFixture | Should -BeTrue
+            }
+            else {
+                $expectedError = if ($BeforeLaunch) { 'PurviewBrowserSignInTimedOut' }
+                    elseif ($PartialLaunch) { 'PurviewBrowserSignInFailed' }
+                    else { 'PurviewBrowserSignInCancelled' }
+                $expectedStage = if ($BeforeLaunch) { 'ProfilePreparation' }
+                    elseif ($PartialLaunch) { 'BrowserLaunch' }
+                    else { 'InteractiveSignIn' }
+                $failure.FullyQualifiedErrorId | Should -BeLike "$expectedError*"
+                $failure.TargetObject.Stage | Should -Be $expectedStage
+                $failure.Exception.Message | Should -Not -Match 'canary'
+                $results | Should -BeNullOrEmpty
+            }
+            ($script:fixtureCleanupOrder -join ',') | Should -Be $Sequence
+            Should -Invoke Start-PurviewBrowserProcess -Times ([int](-not $BeforeLaunch)) -Exactly
+            Should -Invoke Remove-Item -Times $Remove -Exactly
+            Should -Invoke Invoke-PurviewBrowserCdpRead -Times 0 -Exactly
+            Should -Invoke Connect-PurviewAuthArtifactSet -Times ([int]$Completed) -Exactly
+            $warnings.Count | Should -Be ([int]$Warn)
+            if ($Warn) {
+                $warnings[0] | Should -BeOfType ([System.Management.Automation.WarningRecord])
+                $marker = if ($DenyRemoval) { 'PurviewTemporaryProfileCleanupIncomplete:' } else { 'PurviewTemporaryProfileRetained:' }
+                $warnings[0].Message.StartsWith($marker, [StringComparison]::Ordinal) | Should -BeTrue
+                $warnings[0].Message | Should -Match 'Get-Help Connect-PurviewPortal -Full'
+                $warnings[0].Message | Should -Not -Match 'canary|offline-fixture|ws://'
+                if (-not $DenyRemoval) { $warnings[0].Message | Should -Match 'Close any dedicated window' }
+            }
+        }
+    }
+
+    It 'retains the private profile after an exited launcher and a refused endpoint if a detached child is still alive' -Skip:(-not $IsLinux -or -not [IO.File]::Exists('/usr/bin/setsid')) {
+        $launcherScript = Join-Path $TestDrive 'inert detached launcher.sh'
+        $childIdPath = Join-Path $TestDrive 'inert-child.pid'
+        Set-Content -LiteralPath $launcherScript -Value @'
+#!/bin/sh
+/usr/bin/setsid /bin/sh -c 'printf "%s\n" "$$" > "$1"; exec /bin/sleep 20' inert-child "$1" </dev/null >/dev/null 2>&1 &
+'@
+
+        InModuleScope PurviewInternals -Parameters @{ LauncherScript = $launcherScript; ChildIdPath = $childIdPath } {
+            param($LauncherScript, $ChildIdPath)
+
+            $launcher = Start-PurviewBrowserProcess -BrowserPath '/bin/sh' -ArgumentList @($LauncherScript, $ChildIdPath)
+            $child = $null
+            try {
+                $launcher.WaitForExit(5000) | Should -BeTrue
+                for ($attempt = 0; $attempt -lt 50 -and -not (Test-Path -LiteralPath $ChildIdPath); $attempt++) {
+                    Start-Sleep -Milliseconds 20
+                }
+                $child = [System.Diagnostics.Process]::GetProcessById([int](Get-Content -LiteralPath $ChildIdPath))
+                $child.HasExited | Should -BeFalse
+                $script:fixtureLauncher = $launcher
+
+                Mock Resolve-PurviewBrowserPath { '/offline-fixture/browser' }
+                Mock New-PurviewBrowserTemporaryProfile { '/offline-fixture/private-profile-canary' }
+                Mock Get-PurviewUnusedTcpPort { 9222 }
+                Mock Start-PurviewBrowserProcess { $script:fixtureLauncher }
+                Mock Get-PurviewBrowserCdpVersion { @{ webSocketDebuggerUrl = 'ws://offline-fixture' } }
+                Mock Invoke-PurviewBrowserCdpRead {
+                    throw [System.Net.Sockets.SocketException]::new([int][System.Net.Sockets.SocketError]::ConnectionRefused)
+                }
+                Mock Invoke-PurviewBrowserDevToolsCommand {}
+                Mock Stop-Process { throw 'Unexpected process stop.' }
+                Mock Start-Sleep {}
+                Mock Test-Path { $true } -ParameterFilter { $LiteralPath -eq '/offline-fixture/private-profile-canary' }
+                Mock Remove-Item {}
+                Mock Connect-PurviewAuthArtifactSet { throw 'Unexpected connection adoption.' }
+
+                $cleanupWarnings = @()
+                $failure = try {
+                    $null = Connect-PurviewPortal -PrivateSession -SkipValidation -ErrorAction Stop -WarningAction SilentlyContinue -WarningVariable cleanupWarnings
+                }
+                catch { $_ }
+
+                $failure.FullyQualifiedErrorId | Should -BeLike 'PurviewBrowserEndpointUnavailable*'
+                @($cleanupWarnings).Count | Should -Be 1
+                $cleanupWarnings[0].Message | Should -Match '^PurviewTemporaryProfileRetained:'
+                $cleanupWarnings[0].Message | Should -Not -Match 'canary|offline-fixture|ws://'
+                $child.HasExited | Should -BeFalse
+                Should -Invoke Invoke-PurviewBrowserCdpRead -Times 1 -Exactly -ParameterFilter { $Path -eq 'list' }
+                Should -Invoke Invoke-PurviewBrowserCdpRead -Times 0 -Exactly -ParameterFilter { $Path -eq 'version' }
+                Should -Invoke Start-PurviewBrowserProcess -Times 1 -Exactly
+                Should -Invoke Stop-Process -Times 0 -Exactly
+                Should -Invoke Remove-Item -Times 0 -Exactly
+            }
+            finally {
+                if ($child) {
+                    try {
+                        if (-not $child.HasExited) {
+                            $child.Kill()
+                            $null = $child.WaitForExit(2000)
+                        }
+                    }
+                    finally { $child.Dispose() }
+                }
+                $launcher.Dispose()
             }
         }
     }

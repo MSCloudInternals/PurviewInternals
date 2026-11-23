@@ -61,6 +61,9 @@ Describe 'Parrot operator handoff' {
     It 'emits only the documented outcome for <Scenario>' -ForEach @(
         @{ Scenario = 'connected'; Outcome = 'Connected' }
         @{ Scenario = 'cancelled'; ErrorId = 'PurviewBrowserSignInCancelled'; Outcome = 'Cancelled' }
+        @{ Scenario = 'connected after temporary recovery'; Outcome = 'Connected'; CleanupMarker = 'PurviewTemporaryProfileRetained'; CleanupState = 'TemporaryProfileRetained'; Temporary = $true }
+        @{ Scenario = 'cancelled with a retained temporary profile'; ErrorId = 'PurviewBrowserSignInCancelled'; Outcome = 'Cancelled'; CleanupMarker = 'PurviewTemporaryProfileRetained'; CleanupState = 'TemporaryProfileRetained' }
+        @{ Scenario = 'prelaunch cleanup incomplete'; ErrorId = 'PurviewBrowserSignInTimedOut'; Outcome = 'TimedOut'; CleanupMarker = 'PurviewTemporaryProfileCleanupIncomplete'; CleanupState = 'TemporaryProfileCleanupIncomplete' }
         @{ Scenario = 'browser endpoint lost'; ErrorId = 'PurviewBrowserEndpointUnavailable'; Outcome = 'EndpointUnavailable' }
         @{ Scenario = 'older timeout record'; ErrorId = 'PurviewBrowserSignInTimedOut'; Outcome = 'TimedOut' }
         @{ Scenario = 'DevTools startup timeout'; ErrorId = 'PurviewBrowserSignInTimedOut'; Outcome = 'TimedOut'; Stage = 'DevToolsStartup'; ExpectStartup = $true }
@@ -70,19 +73,25 @@ Describe 'Parrot operator handoff' {
         @{ Scenario = 'unrecognized failure'; ErrorId = 'SyntheticCanaryException'; Outcome = 'Failed' }
     ) {
         $setup = {
-            param($Repository, $ErrorId, $Stage)
+            param($Repository, $ErrorId, $Stage, $CleanupMarker, $Temporary)
             Set-Location -LiteralPath $Repository
             $module = Import-Module ./PurviewInternals/PurviewInternals.psd1 -PassThru -ErrorAction Stop
             $global:fixtureConnects = 0
             $global:fixtureWireCalls = 0
             $global:fixtureErrorId = $ErrorId
             $global:fixtureStage = $Stage
+            $global:fixtureCleanupMarker = $CleanupMarker
+            $global:fixtureTemporary = $Temporary
             & $module {
                 function script:Invoke-PurviewBrowserAuthentication {
                     param($Username, $TimeoutSeconds, $BrowserPath, $ProfilePath, $ResetProfile, $PrivateSession, $UserAgent)
                     $global:fixtureConnects++
                     if ($Username -or $BrowserPath -or $ProfilePath -or $ResetProfile -or $PrivateSession) {
                         throw 'Unexpected explicit selector in the handoff.'
+                    }
+                    Write-Warning 'Unrelated notice: synthetic-warning-canary' -WarningAction SilentlyContinue
+                    if ($global:fixtureCleanupMarker) {
+                        Write-Warning ('{0}: synthetic-private-warning-canary' -f $global:fixtureCleanupMarker) -WarningAction SilentlyContinue
                     }
                     if ($global:fixtureErrorId) {
                         $target = 'synthetic-sensitive-target'
@@ -101,7 +110,7 @@ Describe 'Parrot operator handoff' {
                     }
                     [pscustomobject]@{
                         BrowserPath = Join-Path ([IO.Path]::GetPathRoot($PWD.Path)) 'synthetic-browser'
-                        ProfilePath = Join-Path ([IO.Path]::GetPathRoot($PWD.Path)) 'synthetic-profile'
+                        ProfilePath = if (-not $global:fixtureTemporary) { Join-Path ([IO.Path]::GetPathRoot($PWD.Path)) 'synthetic-profile' }
                         SccAuthCookieValue = 'synthetic-auth-canary'
                         Cookies = @(
                             [pscustomobject]@{ name = 'sccauth'; value = 'synthetic-auth-canary'; domain = 'purview.microsoft.com'; path = '/' }
@@ -117,7 +126,7 @@ Describe 'Parrot operator handoff' {
         $runner = [powershell]::Create()
         try {
             $handoff | Should -Not -BeNullOrEmpty
-            $null = $runner.AddScript($setup.ToString()).AddArgument($repository).AddArgument($ErrorId).AddArgument($Stage).Invoke()
+            $null = $runner.AddScript($setup.ToString()).AddArgument($repository).AddArgument($ErrorId).AddArgument($Stage).AddArgument($CleanupMarker).AddArgument([bool]$Temporary).Invoke()
             $runner.HadErrors | Should -BeFalse
             $runner.Commands.Clear()
             $null = $runner.AddScript($handoff)
@@ -130,6 +139,14 @@ Describe 'Parrot operator handoff' {
             $report = [string]$output[0] | ConvertFrom-Json
             $report.Phase | Should -Be 'BrowserSignIn'
             $report.Outcome | Should -Be $Outcome
+            $report.Cleanup | Should -Be $(if ($CleanupState) { $CleanupState } else { 'NoneReported' })
+            if ($CleanupState -eq 'TemporaryProfileRetained') {
+                $report.CleanupAction | Should -Match 'Close any dedicated window'
+            }
+            elseif ($CleanupState) {
+                $report.CleanupAction | Should -Match 'temporary-profile cleanup guidance'
+            }
+            else { $report.CleanupAction | Should -BeNullOrEmpty }
             if ($ExpectStartup) {
                 ($report.Startup.PSObject.Properties.Name -join ',') | Should -Be 'Attempt,Stage,ElapsedMilliseconds'
                 $report.Startup.Attempt | Should -Be 2
@@ -140,7 +157,7 @@ Describe 'Parrot operator handoff' {
             if ($ErrorId) { $report.Status | Should -BeNullOrEmpty }
             else {
                 $report.Status.Connected | Should -BeTrue
-                $report.Status.HasRetainedBrowserProfile | Should -BeTrue
+                $report.Status.HasRetainedBrowserProfile | Should -Be (-not $Temporary)
                 $report.Status.AccountVerification | Should -Be 'Unknown'
                 $report.Status.ResourceTenantVerification | Should -Be 'Unknown'
             }
