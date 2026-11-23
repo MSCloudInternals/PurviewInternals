@@ -968,13 +968,18 @@ function Invoke-PurviewBrowserAuthentication {
         $observedCookies = @()
         $targetContext = $null
         $firstEstsCookieObservedAt = $null
-        $phase = if ($attemptIndex -eq 0) { 'BrowserStartup' } else { 'BrowserRecovery' }
+        $diagnostic = [pscustomobject]@{
+            Attempt = $attemptIndex + 1
+            Stage = 'AttemptStart'
+            ElapsedMilliseconds = 0L
+        }
 
         try {
             if ((Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $deadline) -le 0) {
                 throw [TimeoutException]::new()
             }
 
+            $diagnostic.Stage = 'ProfilePreparation'
             if ($attemptUsesPrivateSession) {
                 $attemptProfilePath = New-PurviewBrowserTemporaryProfile -Prefix $attempt.TemporaryProfilePrefix
             }
@@ -994,15 +999,20 @@ function Invoke-PurviewBrowserAuthentication {
                 throw [TimeoutException]::new()
             }
 
-            $browserProcess = Start-PurviewBrowserProcess -BrowserPath $resolvedBrowserPath -ArgumentList $arguments
+            $diagnostic.Stage = 'BrowserLaunch'
+            $browserProcess = Start-PurviewBrowserProcess -BrowserPath $resolvedBrowserPath -ArgumentList $arguments -ErrorAction Stop
+            if (-not $browserProcess) {
+                throw [InvalidOperationException]::new('The browser launcher returned no process.')
+            }
             if ((Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $deadline) -le 0) {
                 throw [TimeoutException]::new()
             }
+            $diagnostic.Stage = 'DevToolsStartup'
             $versionInfo = Get-PurviewBrowserCdpVersion -Port $debugPort -DeadlineMilliseconds $deadline
             $browserWebSocketUrl = [string]$versionInfo.webSocketDebuggerUrl
-            $phase = 'InteractiveSignIn'
+            $diagnostic.Stage = 'InteractiveSignIn'
             $elapsed = (Get-PurviewBrowserMonotonicMilliseconds) - $startedAt
-            Write-Verbose "Purview browser sign-in is pending at $phase after $elapsed ms."
+            Write-Verbose "Purview browser sign-in is pending at $($diagnostic.Stage) after $elapsed ms."
 
             while ($true) {
                 $remaining = Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $deadline
@@ -1043,16 +1053,16 @@ function Invoke-PurviewBrowserAuthentication {
                 }
                 catch {
                     $elapsed = (Get-PurviewBrowserMonotonicMilliseconds) - $startedAt
-                    Write-Verbose "Purview browser sign-in polling is pending at $phase after $elapsed ms."
+                    Write-Verbose "Purview browser sign-in polling is pending at $($diagnostic.Stage) after $elapsed ms."
                 }
             }
 
             if ($targetContext -and $targetContext.EndpointClosed) {
                 $ErrorActionPreference = 'Stop'
-                $elapsed = (Get-PurviewBrowserMonotonicMilliseconds) - $startedAt
+                $diagnostic.ElapsedMilliseconds = [long]((Get-PurviewBrowserMonotonicMilliseconds) - $startedAt)
                 throw [System.Management.Automation.ErrorRecord]::new(
-                    [InvalidOperationException]::new("The browser sign-in endpoint became unavailable at $phase after $elapsed ms. Check the dedicated browser window and reconnect when ready."),
-                    'PurviewBrowserEndpointUnavailable', 'ResourceUnavailable', $null
+                    [InvalidOperationException]::new("The browser sign-in endpoint became unavailable after $($diagnostic.ElapsedMilliseconds) ms. Check the dedicated browser window and reconnect when ready."),
+                    'PurviewBrowserEndpointUnavailable', 'ResourceUnavailable', $diagnostic
                 )
             }
 
@@ -1075,28 +1085,29 @@ function Invoke-PurviewBrowserAuthentication {
             }
 
             $elapsed = (Get-PurviewBrowserMonotonicMilliseconds) - $startedAt
+            $diagnostic.ElapsedMilliseconds = [long]$elapsed
             if ($_.Exception.GetBaseException() -is [OperationCanceledException]) {
                 throw [System.Management.Automation.ErrorRecord]::new(
-                    [OperationCanceledException]::new("Purview browser sign-in was cancelled at $phase after $elapsed ms. Reconnect when ready."),
-                    'PurviewBrowserSignInCancelled', 'OperationStopped', $null
+                    [OperationCanceledException]::new("Purview browser sign-in was cancelled at $($diagnostic.Stage) after $elapsed ms. Reconnect when ready."),
+                    'PurviewBrowserSignInCancelled', 'OperationStopped', $diagnostic
                 )
             }
 
             if ($elapsed -ge ($TimeoutSeconds * 1000)) {
                 throw [System.Management.Automation.ErrorRecord]::new(
-                    [TimeoutException]::new("Purview browser sign-in timed out at $phase after $elapsed ms. Reconnect when ready."),
-                    'PurviewBrowserSignInTimedOut', 'OperationTimeout', $null
+                    [TimeoutException]::new("Purview browser sign-in timed out at $($diagnostic.Stage) after $elapsed ms. Reconnect when ready."),
+                    'PurviewBrowserSignInTimedOut', 'OperationTimeout', $diagnostic
                 )
             }
 
             if (($attemptIndex + 1) -lt $attemptConfigurations.Count) {
-                Write-Verbose "Purview browser sign-in failed at $phase after $elapsed ms. Temporary-profile recovery is pending."
+                Write-Verbose "Purview browser sign-in failed at $($diagnostic.Stage) after $elapsed ms. Temporary-profile recovery is pending."
                 continue
             }
 
             throw [System.Management.Automation.ErrorRecord]::new(
-                [InvalidOperationException]::new("Purview browser sign-in failed at $phase after $elapsed ms. Check the browser executable and profile, then reconnect."),
-                'PurviewBrowserSignInFailed', 'ConnectionError', $null
+                [InvalidOperationException]::new("Purview browser sign-in failed at $($diagnostic.Stage) after $elapsed ms. Check the browser executable and profile, then reconnect."),
+                'PurviewBrowserSignInFailed', 'ConnectionError', $diagnostic
             )
         }
         finally {
