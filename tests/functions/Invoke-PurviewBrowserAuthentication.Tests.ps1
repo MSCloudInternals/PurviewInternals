@@ -13,6 +13,148 @@ Describe 'Invoke-PurviewBrowserAuthentication helpers' {
         }
     }
 
+    It 'refuses ResetProfile before accessing <Case>' -ForEach @(
+        @{ Case = 'the default profile'; Path = ''; Private = $false; EntryPoint = 'Connect-PurviewPortal' }
+        @{ Case = 'a caller-owned Linux profile'; Path = '/offline-fixture/existing-profile'; Private = $false; EntryPoint = 'Connect-PurviewPortal' }
+        @{ Case = 'a browser-managed Windows path'; Path = 'C:\OfflineFixture\Edge\User Data'; Private = $false; EntryPoint = 'Connect-PurviewPortalByBrowser' }
+        @{ Case = 'a Linux symlink-shaped path'; Path = '/offline-fixture/profile-link'; Private = $false; EntryPoint = 'Connect-PurviewPortalByBrowser' }
+        @{ Case = 'a Windows junction-shaped path'; Path = '\\?\C:\OfflineFixture\profile-junction'; Private = $false; EntryPoint = 'Connect-PurviewPortalByBrowser' }
+        @{ Case = 'a path with parent traversal'; Path = '../OfflineFixture/profile'; Private = $false; EntryPoint = 'Connect-PurviewPortal' }
+        @{ Case = 'a drive-relative Windows path'; Path = 'C:OfflineFixture\profile'; Private = $false; EntryPoint = 'Connect-PurviewPortalByBrowser' }
+        @{ Case = 'a UNC path with private mode requested'; Path = '\\offline-fixture\browser\profile'; Private = $true; EntryPoint = 'Connect-PurviewPortal' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Path = $Path; Private = $Private; EntryPoint = $EntryPoint } {
+            param($Path, $Private, $EntryPoint)
+            $script:fixtureDefault = 'TestDrive:/synthetic-default-profile'
+            Mock Get-PurviewBrowserDefaultProfilePath { $script:fixtureDefault }
+            Mock Get-PurviewBrowserMonotonicMilliseconds { 1000 }
+            Mock Resolve-PurviewBrowserPath { 'synthetic browser' }
+            Mock Test-Path { $true }
+            Mock Remove-Item {}
+            Mock New-Item {}
+            Mock New-PurviewBrowserTemporaryProfile { 'TestDrive:/synthetic-temporary-profile' }
+            Mock Get-PurviewUnusedTcpPort { 9222 }
+            Mock Start-Sleep {}
+            Mock Start-PurviewBrowserProcess { throw 'Synthetic launch was intercepted.' }
+
+            $arguments = @{ ResetProfile = $true; PrivateSession = $Private; ErrorAction = 'SilentlyContinue' }
+            if ($Path) { $arguments.ProfilePath = $Path }
+            $failure = try {
+                & $EntryPoint @arguments
+            }
+            catch {
+                $_
+            }
+
+            if (-not $Private) {
+                $script:expectedPersistentTarget = if ($Path) { $Path } else { $script:fixtureDefault }
+                Should -Invoke Remove-Item -Times 0 -Exactly -ParameterFilter { $LiteralPath -eq $script:expectedPersistentTarget }
+            }
+            Should -Invoke Remove-Item -Times 0 -Exactly
+            Should -Invoke Test-Path -Times 0 -Exactly
+            Should -Invoke Get-PurviewBrowserDefaultProfilePath -Times 0 -Exactly
+            Should -Invoke Resolve-PurviewBrowserPath -Times 0 -Exactly
+            Should -Invoke New-Item -Times 0 -Exactly
+            Should -Invoke New-PurviewBrowserTemporaryProfile -Times 0 -Exactly
+            Should -Invoke Start-PurviewBrowserProcess -Times 0 -Exactly
+            $failure.FullyQualifiedErrorId.Split(',')[0] | Should -Be 'PurviewBrowserProfileResetUnsupported'
+            $failure.TargetObject | Should -BeNullOrEmpty
+            $failure.Exception.Message | Should -Match 'PrivateSession'
+            $failure.Exception.Message | Should -Match 'ProfilePath'
+        }
+    }
+
+    It 'stops <EntryPoint> with <Action> and no caller try in an isolated runspace' -ForEach @(
+        foreach ($command in 'Connect-PurviewPortal', 'Connect-PurviewPortalByBrowser') {
+            foreach ($mode in 'Default', 'Continue', 'Stop', 'SilentlyContinue', 'Ignore', 'Inquire') {
+                @{ EntryPoint = $command; Action = $mode }
+            }
+        }
+    ) {
+        $manifest = Join-Path (Get-Module PurviewInternals).ModuleBase 'PurviewInternals.psd1'
+        $runner = [powershell]::Create()
+        try {
+            $setup = {
+                param($Manifest)
+                $module = Import-Module $Manifest -PassThru -ErrorAction Stop
+                & $module {
+                    $script:resetFixtureCalls = [System.Collections.Generic.List[string]]::new()
+                    function script:Resolve-PurviewBrowserPath {
+                        $script:resetFixtureCalls.Add('resolve browser')
+                        'synthetic browser'
+                    }
+                    function script:Test-Path {
+                        $script:resetFixtureCalls.Add('access profile')
+                        $true
+                    }
+                    function script:New-Item { $script:resetFixtureCalls.Add('create profile') }
+                    function script:Remove-Item { $script:resetFixtureCalls.Add('delete profile') }
+                    function script:New-PurviewBrowserTemporaryProfile {
+                        $script:resetFixtureCalls.Add('create temporary profile')
+                        'TestDrive:/synthetic-recovery'
+                    }
+                    function script:Get-PurviewUnusedTcpPort { 9222 }
+                    function script:Start-Sleep {}
+                    function script:Start-PurviewBrowserProcess {
+                        $script:resetFixtureCalls.Add('launch browser')
+                        [pscustomobject]@{ HasExited = $false }
+                    }
+                    function script:Stop-PurviewBrowserProcess { $script:resetFixtureCalls.Add('stop browser') }
+                    function script:Get-PurviewBrowserCdpVersion { [pscustomobject]@{ webSocketDebuggerUrl = 'ws://synthetic' } }
+                    function script:Get-PurviewBrowserPreferredTargetContext {
+                        [pscustomobject]@{ WebSocketUrl = 'ws://synthetic'; EndpointClosed = $false }
+                    }
+                    function script:Get-PurviewBrowserCookieJar {
+                        [pscustomobject]@{ name = 'sccauth'; value = 'fixture'; domain = '.purview.microsoft.com' }
+                    }
+                    function script:Connect-PurviewAuthArtifactSet {
+                        $script:resetFixtureCalls.Add('publish connection')
+                        [pscustomobject]@{ Connected = $true }
+                    }
+                }
+            }
+            $null = $runner.AddScript($setup.ToString()).AddArgument($manifest)
+            $runner.Invoke() | Out-Null
+            $runner.HadErrors | Should -BeFalse
+            $runner.Commands.Clear()
+
+            $call = {
+                param($EntryPoint, $Action)
+                $parameters = @{ ResetProfile = $true; ProfilePath = 'TestDrive:/synthetic-profile' }
+                if ($Action -ne 'Default') { $parameters.ErrorAction = $Action }
+                & $EntryPoint @parameters
+            }
+            $null = $runner.AddScript($call.ToString()).AddArgument($EntryPoint).AddArgument($Action)
+            $output = @()
+            $invocationFailure = $null
+            try {
+                $output = @($runner.Invoke())
+            }
+            catch {
+                # This catch is in the test runspace, outside the caller being tested.
+                $invocationFailure = $_.Exception
+            }
+            $errors = @($runner.Streams.Error)
+            $runner.Commands.Clear()
+            $runner.Streams.Error.Clear()
+            $null = $runner.AddScript('& (Get-Module PurviewInternals) { $script:resetFixtureCalls.ToArray() }')
+            $effects = @($runner.Invoke())
+            $effects | Should -BeNullOrEmpty
+            $output | Should -BeNullOrEmpty
+            $errorIds = @($errors.FullyQualifiedErrorId)
+            while ($invocationFailure) {
+                if ($invocationFailure -is [System.Management.Automation.RuntimeException]) {
+                    $errorIds += $invocationFailure.ErrorRecord.FullyQualifiedErrorId
+                }
+                $invocationFailure = $invocationFailure.InnerException
+            }
+            ($errorIds -join ',') | Should -Match 'PurviewBrowserProfileResetUnsupported'
+        }
+        finally {
+            $runner.Dispose()
+        }
+    }
+
     It 'retries with a temporary private profile and preserves the explicit profile when TEMP is unset' {
         $configuredProfile = Join-Path $TestDrive 'configured profile'
         $null = New-Item -ItemType Directory -Path $configuredProfile
@@ -97,7 +239,7 @@ Describe 'Invoke-PurviewBrowserAuthentication helpers' {
             $savedTemp = $env:TEMP
             try {
                 $env:TEMP = $null
-                $result = Invoke-PurviewBrowserAuthentication -ProfilePath $ConfiguredProfile -TimeoutSeconds 30
+                $result = Invoke-PurviewBrowserAuthentication -ProfilePath $ConfiguredProfile -TimeoutSeconds 30 -ResetProfile:$false
             }
             finally {
                 $env:TEMP = $savedTemp

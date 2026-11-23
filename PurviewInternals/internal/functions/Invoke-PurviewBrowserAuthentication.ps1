@@ -633,6 +633,16 @@ function Invoke-PurviewBrowserAuthentication {
         [string]$UserAgent
     )
 
+    if ($ResetProfile) {
+        # A caller's error preference must never let this invocation continue into browser setup.
+        $ErrorActionPreference = 'Stop'
+        $errorRecord = [System.Management.Automation.ErrorRecord]::new(
+            [NotSupportedException]::new('Purview cannot verify ownership of persistent browser profiles. Remove -ResetProfile. Use -PrivateSession for a temporary profile or choose a new dedicated -ProfilePath.'),
+            'PurviewBrowserProfileResetUnsupported', 'InvalidArgument', $null
+        )
+        throw $errorRecord
+    }
+
     $startedAt = Get-PurviewBrowserMonotonicMilliseconds
     $deadline = $startedAt + ($TimeoutSeconds * 1000)
     $pollInterval = 2000
@@ -686,14 +696,8 @@ function Invoke-PurviewBrowserAuthentication {
             if ($attemptUsesPrivateSession) {
                 $attemptProfilePath = New-PurviewBrowserTemporaryProfile -Prefix $attempt.TemporaryProfilePrefix
             }
-            else {
-                if ($ResetProfile -and (Test-Path -LiteralPath $attemptProfilePath)) {
-                    Remove-Item -LiteralPath $attemptProfilePath -Recurse -Force
-                }
-
-                if (-not (Test-Path -LiteralPath $attemptProfilePath)) {
-                    $null = New-Item -Path $attemptProfilePath -ItemType Directory -Force
-                }
+            elseif (-not (Test-Path -LiteralPath $attemptProfilePath)) {
+                $null = New-Item -Path $attemptProfilePath -ItemType Directory -Force
             }
 
             if ((Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $deadline) -le 0) {
