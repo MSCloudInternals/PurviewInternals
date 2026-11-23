@@ -13,16 +13,18 @@ Describe 'Invoke-PurviewBrowserAuthentication helpers' {
         }
     }
 
-    It 'retries with a temporary private profile when the initial DevTools endpoint does not appear' {
-        InModuleScope PurviewInternals {
+    It 'retries with a temporary private profile and preserves the explicit profile when TEMP is unset' {
+        $configuredProfile = Join-Path $TestDrive 'configured profile'
+        $null = New-Item -ItemType Directory -Path $configuredProfile
+        $marker = Join-Path $configuredProfile 'marker'
+        Set-Content -LiteralPath $marker -Value 'persistent fixture'
+
+        InModuleScope PurviewInternals -Parameters @{ ConfiguredProfile = $configuredProfile; Marker = $marker } {
+            param($ConfiguredProfile, $Marker)
             $script:launchArgumentSets = @()
             $script:nextProcessId = 100
 
             Mock Resolve-PurviewBrowserPath { 'C:\Program Files\Microsoft\Edge\Application\msedge.exe' }
-            Mock Get-PurviewBrowserDefaultProfilePath { 'C:\PurviewBrowserProfile' }
-            Mock Test-Path { $false }
-            Mock New-Item { }
-            Mock Remove-Item { }
             Mock Start-Sleep { }
             Mock Stop-PurviewBrowserProcess { }
 
@@ -38,6 +40,12 @@ Describe 'Invoke-PurviewBrowserAuthentication helpers' {
 
             Mock Start-PurviewBrowserProcess {
                 $script:launchArgumentSets += ,@($ArgumentList)
+                if ($script:launchArgumentSets.Count -eq 2 -and ($IsLinux -or $IsMacOS) -and
+                    [IO.File].GetMethod('GetUnixFileMode', [type[]]@([string]))) {
+                    $profileArgument = $ArgumentList | Where-Object { $_ -like '--user-data-dir=*' }
+                    $recoveryProfile = $profileArgument.Substring('--user-data-dir='.Length)
+                    [int][IO.File]::GetUnixFileMode($recoveryProfile) | Should -Be 448 # Unix mode 0700
+                }
 
                 $process = [pscustomobject]@{
                     Id       = $script:nextProcessId
@@ -86,15 +94,96 @@ Describe 'Invoke-PurviewBrowserAuthentication helpers' {
                 )
             }
 
-            $result = Invoke-PurviewBrowserAuthentication -TimeoutSeconds 30
+            $savedTemp = $env:TEMP
+            try {
+                $env:TEMP = $null
+                $result = Invoke-PurviewBrowserAuthentication -ProfilePath $ConfiguredProfile -TimeoutSeconds 30
+            }
+            finally {
+                $env:TEMP = $savedTemp
+            }
 
             $result.SccAuthCookieValue | Should -Be 'scc-cookie'
             $result.Cookies.Count | Should -Be 1
             $result.Cookies[0].name | Should -Be 'sccauth'
             $script:launchArgumentSets.Count | Should -Be 2
-            ($script:launchArgumentSets[0] -join ' ') | Should -Match '--user-data-dir=C:\\PurviewBrowserProfile'
+            $script:launchArgumentSets[0] | Should -Contain "--user-data-dir=$ConfiguredProfile"
+            $script:launchArgumentSets[0] | Should -Not -Contain '--inprivate'
             $script:launchArgumentSets[1] | Should -Contain '--inprivate'
-            ($script:launchArgumentSets[1] -join ' ') | Should -Match 'PurviewInternals-Browser-Retry-'
+            $script:launchArgumentSets[1] | Should -Contain "--user-data-dir=$($result.ProfilePath)"
+            Split-Path -Leaf $result.ProfilePath | Should -Match '^PurviewInternals-Browser-Retry-.+'
+            Test-Path -LiteralPath $result.ProfilePath | Should -BeFalse
+            Get-Content -LiteralPath $Marker | Should -Be 'persistent fixture'
+            Should -Invoke Stop-PurviewBrowserProcess -Times 2 -Exactly
+        }
+    }
+
+    It 'uses the Unix TMPDIR and cleans up a private profile on <Outcome>' -Skip:(-not ($IsLinux -or $IsMacOS)) -ForEach @(
+        @{ Outcome = 'success'; Fail = $false }
+        @{ Outcome = 'failure'; Fail = $true }
+    ) {
+        $tempRoot = Join-Path $TestDrive "temporary root for private profile $Outcome"
+        $null = New-Item -ItemType Directory -Path $tempRoot
+        $savedTemp = $env:TEMP
+        $savedTmpDir = $env:TMPDIR
+
+        try {
+            $env:TEMP = $null
+            $env:TMPDIR = $tempRoot
+            InModuleScope PurviewInternals -Parameters @{ TempRoot = $tempRoot; Fail = $Fail } {
+                param($TempRoot, $Fail)
+                $script:launchedPrivateProfile = $null
+                $script:privateProfileExistedAtLaunch = $false
+                $script:privateProfileMode = $null
+
+                Mock Resolve-PurviewBrowserPath { 'fake browser executable' }
+                Mock Get-PurviewUnusedTcpPort { 9222 }
+                Mock Start-Sleep { }
+                Mock Stop-PurviewBrowserProcess { }
+                Mock Start-PurviewBrowserProcess {
+                    $ArgumentList | Should -Contain '--inprivate'
+                    $profileArgument = $ArgumentList | Where-Object { $_ -like '--user-data-dir=*' }
+                    $script:launchedPrivateProfile = $profileArgument.Substring('--user-data-dir='.Length)
+                    $script:privateProfileExistedAtLaunch = Test-Path -LiteralPath $script:launchedPrivateProfile -PathType Container
+                    if ([IO.File].GetMethod('GetUnixFileMode', [type[]]@([string]))) {
+                        $script:privateProfileMode = [IO.File]::GetUnixFileMode($script:launchedPrivateProfile)
+                    }
+                    [pscustomobject]@{ Id = 100; HasExited = $false }
+                }
+                Mock Get-PurviewBrowserCdpVersion {
+                    [pscustomobject]@{ webSocketDebuggerUrl = 'ws://purview-browser' }
+                }
+                Mock Get-PurviewBrowserPreferredTargetContext {
+                    [pscustomobject]@{ WebSocketUrl = 'ws://purview-browser' }
+                }
+                Mock Get-PurviewBrowserCookieJar {
+                    [pscustomobject]@{ name = 'sccauth'; value = 'scc-cookie'; domain = '.purview.microsoft.com' }
+                }
+
+                if ($Fail) {
+                    Mock Get-PurviewBrowserCdpVersion { throw 'Synthetic DevTools startup failure.' }
+                    { Invoke-PurviewBrowserAuthentication -PrivateSession -TimeoutSeconds 30 } |
+                        Should -Throw '*Synthetic DevTools startup failure*'
+                }
+                else {
+                    $result = Invoke-PurviewBrowserAuthentication -PrivateSession -TimeoutSeconds 30
+                    $result.SccAuthCookieValue | Should -Be 'scc-cookie'
+                    $result.ProfilePath | Should -Be $script:launchedPrivateProfile
+                }
+
+                $script:privateProfileExistedAtLaunch | Should -BeTrue
+                (Split-Path -Parent $script:launchedPrivateProfile) | Should -Be $TempRoot
+                (Split-Path -Leaf $script:launchedPrivateProfile) | Should -Match '^PurviewInternals-Browser-.+'
+                if ([IO.File].GetMethod('GetUnixFileMode', [type[]]@([string]))) {
+                    [int]$script:privateProfileMode | Should -Be 448
+                }
+                Test-Path -LiteralPath $script:launchedPrivateProfile | Should -BeFalse
+                Should -Invoke Stop-PurviewBrowserProcess -Times 1 -Exactly
+            }
+        }
+        finally {
+            $env:TMPDIR = $savedTmpDir
+            $env:TEMP = $savedTemp
         }
     }
 
@@ -142,6 +231,8 @@ Describe 'Invoke-PurviewBrowserAuthentication helpers' {
 
             $result = Invoke-PurviewBrowserAuthentication -TimeoutSeconds 30
             $result.SccAuthCookieValue | Should -Be 'scc-cookie'
+            Should -Invoke Start-PurviewBrowserProcess -Times 1 -Exactly
+            Should -Invoke Remove-Item -Times 0 -Exactly
         }
     }
 

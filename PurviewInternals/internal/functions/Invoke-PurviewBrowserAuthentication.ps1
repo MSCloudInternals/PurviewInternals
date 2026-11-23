@@ -504,6 +504,35 @@ function Stop-PurviewBrowserProcess {
     $null = Wait-PurviewBrowserProcessExit -Process $Process -TimeoutMilliseconds 1000
 }
 
+function New-PurviewBrowserTemporaryProfile {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Prefix
+    )
+
+    # Create the directory atomically with owner-only permissions on Unix, even under a shared temp root.
+    if ([System.IO.Directory].GetMethod('CreateTempSubdirectory', [type[]]@([string]))) {
+        return [System.IO.Directory]::CreateTempSubdirectory($Prefix).FullName
+    }
+
+    $temporaryRoot = [System.IO.Path]::GetTempPath()
+    if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
+        $profilePath = Join-Path $temporaryRoot ($Prefix + [guid]::NewGuid().ToString('N'))
+        $directory = New-Item -Path $profilePath -ItemType Directory -ErrorAction Stop
+        return $directory.FullName
+    }
+
+    # Older PowerShell runtimes on Unix can create the same private directory with mktemp.
+    $mktemp = Get-Command mktemp -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $template = Join-Path $temporaryRoot ($Prefix + 'XXXXXXXXXXXX')
+    $profilePath = & $mktemp.Source -d $template
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($profilePath)) {
+        throw 'Could not create an isolated temporary browser profile.'
+    }
+
+    return $profilePath
+}
+
 function Invoke-PurviewBrowserAuthentication {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '')]
     [CmdletBinding()]
@@ -525,14 +554,13 @@ function Invoke-PurviewBrowserAuthentication {
     )
 
     $resolvedBrowserPath = Resolve-PurviewBrowserPath -BrowserPath $BrowserPath
-    $requestedProfilePath = if ($PrivateSession) {
-        Join-Path $env:TEMP ("PurviewInternals-Browser-{0}" -f ([guid]::NewGuid().ToString()))
-    }
-    elseif ($ProfilePath) {
-        $ProfilePath
-    }
-    else {
-        Get-PurviewBrowserDefaultProfilePath
+    $requestedProfilePath = if (-not $PrivateSession) {
+        if ($ProfilePath) {
+            $ProfilePath
+        }
+        else {
+            Get-PurviewBrowserDefaultProfilePath
+        }
     }
     $startUri = if ($Username) {
         'https://purview.microsoft.com/?login_hint={0}' -f [uri]::EscapeDataString($Username)
@@ -543,19 +571,17 @@ function Invoke-PurviewBrowserAuthentication {
 
     $attemptConfigurations = @(
         [pscustomobject]@{
-            ProfilePath         = $requestedProfilePath
-            UsePrivateSession   = [bool]$PrivateSession
-            CleanupProfileOnExit = [bool]$PrivateSession
-            Description         = if ($PrivateSession) { 'temporary private browser session' } else { 'configured browser profile' }
+            ProfilePath            = $requestedProfilePath
+            TemporaryProfilePrefix = if ($PrivateSession) { 'PurviewInternals-Browser-' }
+            Description            = if ($PrivateSession) { 'temporary private browser session' } else { 'configured browser profile' }
         }
     )
 
     if (-not $PrivateSession) {
         $attemptConfigurations += [pscustomobject]@{
-            ProfilePath         = Join-Path $env:TEMP ("PurviewInternals-Browser-Retry-{0}" -f ([guid]::NewGuid().ToString()))
-            UsePrivateSession   = $true
-            CleanupProfileOnExit = $true
-            Description         = 'temporary recovery browser session'
+            ProfilePath            = $null
+            TemporaryProfilePrefix = 'PurviewInternals-Browser-Retry-'
+            Description            = 'temporary recovery browser session'
         }
     }
 
@@ -564,7 +590,7 @@ function Invoke-PurviewBrowserAuthentication {
     for ($attemptIndex = 0; $attemptIndex -lt $attemptConfigurations.Count; $attemptIndex++) {
         $attempt = $attemptConfigurations[$attemptIndex]
         $attemptProfilePath = [string]$attempt.ProfilePath
-        $attemptUsesPrivateSession = [bool]$attempt.UsePrivateSession
+        $attemptUsesPrivateSession = [bool]$attempt.TemporaryProfilePrefix
         $browserProcess = $null
         $browserWebSocketUrl = $null
         $selectedSccAuth = $null
@@ -574,12 +600,17 @@ function Invoke-PurviewBrowserAuthentication {
         $lastObservedTargetDescription = $null
 
         try {
-            if ($ResetProfile -and (Test-Path -LiteralPath $attemptProfilePath)) {
-                Remove-Item -LiteralPath $attemptProfilePath -Recurse -Force
+            if ($attemptUsesPrivateSession) {
+                $attemptProfilePath = New-PurviewBrowserTemporaryProfile -Prefix $attempt.TemporaryProfilePrefix
             }
+            else {
+                if ($ResetProfile -and (Test-Path -LiteralPath $attemptProfilePath)) {
+                    Remove-Item -LiteralPath $attemptProfilePath -Recurse -Force
+                }
 
-            if (-not (Test-Path -LiteralPath $attemptProfilePath)) {
-                $null = New-Item -Path $attemptProfilePath -ItemType Directory -Force
+                if (-not (Test-Path -LiteralPath $attemptProfilePath)) {
+                    $null = New-Item -Path $attemptProfilePath -ItemType Directory -Force
+                }
             }
 
             $debugPort = Get-PurviewUnusedTcpPort
@@ -666,7 +697,7 @@ function Invoke-PurviewBrowserAuthentication {
                 Stop-PurviewBrowserProcess -Process $browserProcess -BrowserWebSocketUrl $browserWebSocketUrl
             }
 
-            if ([bool]$attempt.CleanupProfileOnExit -and (Test-Path -LiteralPath $attemptProfilePath)) {
+            if ($attemptUsesPrivateSession -and $attemptProfilePath -and (Test-Path -LiteralPath $attemptProfilePath)) {
                 Start-Sleep -Milliseconds 500
                 Remove-Item -LiteralPath $attemptProfilePath -Recurse -Force -ErrorAction SilentlyContinue
             }
