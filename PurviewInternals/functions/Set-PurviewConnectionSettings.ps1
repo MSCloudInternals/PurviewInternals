@@ -67,6 +67,7 @@ function Set-PurviewConnectionSettings {
         }
     }
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
     $resolvedUserAgent = if (-not [string]::IsNullOrWhiteSpace($UserAgent)) { $UserAgent } else { Get-PurviewDefaultUserAgent }
     $resolvedClientVersion = if (-not [string]::IsNullOrWhiteSpace($ClientVersion)) { $ClientVersion } else { '1.0.2774.1' }
     $resolvedClientPackageVersion = '1.1.722.14'
@@ -87,6 +88,7 @@ function Set-PurviewConnectionSettings {
 
     $resolvedSession.UserAgent = $resolvedUserAgent
     Initialize-PurviewPortalCookieState -Session $resolvedSession
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
 
     $portalCookie = Find-PurviewSessionCookie -WebSession $resolvedSession -Name 'sccauth' -EnsurePurviewHost
     if (-not $portalCookie -or [string]::IsNullOrWhiteSpace([string]$portalCookie.Value)) {
@@ -120,6 +122,7 @@ function Set-PurviewConnectionSettings {
                     StatusCode = [int]$cachedRolesResponse.StatusCode
                 }) | Out-Null
 
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
             $validationStage = 'SpaAuthCode'
             $spaAuthCodeResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getSpaAuthCode' -RawResponse -SkipConnectionRefresh -Debug:$false -Verbose:$false
             $validationResults.Add([pscustomobject]@{
@@ -128,6 +131,7 @@ function Set-PurviewConnectionSettings {
                     StatusCode = [int]$spaAuthCodeResponse.StatusCode
                 }) | Out-Null
 
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
             $validationStage = $null
             try {
                 $tokenResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F' -SkipConnectionRefresh -Debug:$false -Verbose:$false
@@ -174,6 +178,7 @@ function Set-PurviewConnectionSettings {
             Validation                 = [object[]]$validationResults.ToArray()
         }
         $connection.PSObject.TypeNames.Insert(0, 'PurviewPortal.Connection')
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
 
         if ($resolvedTenantId) {
             $script:purviewPortalHeaders['tenantid'] = $resolvedTenantId
@@ -185,6 +190,7 @@ function Set-PurviewConnectionSettings {
         return $connection
     }
     catch {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
         $script:purviewPortalSession = $previousSession
         $script:purviewPortalHeaders = $previousHeaders
         $script:purviewPortalConnection = $previousConnection

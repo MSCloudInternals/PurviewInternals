@@ -3,6 +3,7 @@ Describe 'PurviewInternals module' {
         $expectedFunctions = @(
             'Connect-PurviewPortal',
             'Connect-PurviewPortalByBrowser',
+            'Disconnect-PurviewPortal',
             'Get-PurviewAIBaselineSummary',
             'Get-PurviewAccount',
             'Get-PurviewAccountFeature',

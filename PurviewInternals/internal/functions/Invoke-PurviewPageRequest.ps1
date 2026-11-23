@@ -25,6 +25,7 @@ function Invoke-PurviewPageRequest {
 
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:purviewPortalSession }
     if (-not $resolvedSession) {
+        $ErrorActionPreference = 'Stop'
         throw 'No Purview portal session is available. Run Connect-PurviewPortal first or provide -WebSession.'
     }
 

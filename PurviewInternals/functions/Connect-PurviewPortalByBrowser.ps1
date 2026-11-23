@@ -24,7 +24,9 @@ function Connect-PurviewPortalByBrowser {
         [switch]$SkipValidation
     )
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
     $DebugPreference = 'SilentlyContinue'
     $browserAuth = Invoke-PurviewBrowserAuthentication -Username $Username -TimeoutSeconds $TimeoutSeconds -BrowserPath $BrowserPath -ProfilePath $ProfilePath -ResetProfile:$ResetProfile -PrivateSession:$PrivateSession -UserAgent $UserAgent
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
     return Connect-PurviewAuthArtifactSet -EstsAuthCookieValue $browserAuth.EstsAuthCookieValue -SccAuthCookieValue $browserAuth.SccAuthCookieValue -Cookies $browserAuth.Cookies -BrowserPath $browserAuth.BrowserPath -BrowserProfilePath $browserAuth.ProfilePath -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $UserAgent -SkipValidation:$SkipValidation -FailureLabel 'Browser sign-in'
 }
