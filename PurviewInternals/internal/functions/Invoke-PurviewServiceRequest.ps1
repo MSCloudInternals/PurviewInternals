@@ -25,6 +25,7 @@ function Invoke-PurviewServiceRequest {
         [switch]$RawResponse
     )
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
     $requestUri = if ($PSCmdlet.ParameterSetName -eq 'Uri') {
         $Uri
     }
@@ -48,6 +49,7 @@ function Invoke-PurviewServiceRequest {
         $null
     }
 
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
     $accessToken = Get-PurviewAccessToken -Resource $Resource -ServiceType $ServiceType
     $mergedHeaders = @{
         Accept        = 'application/json, text/plain, */*'
@@ -92,30 +94,37 @@ function Invoke-PurviewServiceRequest {
         }
     }
 
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
     try {
         $response = Invoke-WebRequest @invokeParams
     }
     catch {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
         throw "Purview service request failed for $Method $requestUri. $($_.Exception.Message)"
     }
 
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
     if ($RawResponse) {
         return $response
     }
 
-    if (Test-PurviewUnexpectedHtmlResponse -Content $response.Content) {
+    $content = $response.Content
+    $contentType = [string]$response.Headers['Content-Type']
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+    if (Test-PurviewUnexpectedHtmlResponse -Content $content) {
         throw "Purview service request returned HTML instead of the expected payload for $Method $requestUri."
     }
 
-    $contentType = [string]$response.Headers['Content-Type']
-    if ($contentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($response.Content)) {
+    $result = $content
+    if ($contentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($content)) {
         try {
-            return $response.Content | ConvertFrom-Json -Depth 50
+            $result = $content | ConvertFrom-Json -Depth 50
         }
         catch {
-            return $response.Content
+            $result = $content
         }
     }
 
-    return $response.Content
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+    return $result
 }

@@ -24,6 +24,7 @@ function Invoke-PurviewBrowserContextRequest {
         [int]$TimeoutSeconds = 120
     )
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
     $resolvedBrowserPath = Resolve-PurviewBrowserPath -BrowserPath $BrowserPath
     $resolvedProfilePath = if (-not [string]::IsNullOrWhiteSpace($ProfilePath)) {
         $ProfilePath
@@ -42,7 +43,9 @@ function Invoke-PurviewBrowserContextRequest {
     $browserWebSocketUrl = $null
 
     try {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
         $browserProcess = Start-PurviewBrowserProcess -BrowserPath $resolvedBrowserPath -ArgumentList $arguments
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
         $versionInfo = Get-PurviewBrowserCdpVersion -Port $debugPort -TimeoutSeconds 20
         $browserWebSocketUrl = [string]$versionInfo.webSocketDebuggerUrl
         $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
@@ -50,6 +53,7 @@ function Invoke-PurviewBrowserContextRequest {
 
         do {
             Start-Sleep -Seconds 2
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
             $targetContext = Get-PurviewBrowserPreferredTargetContext -Port $debugPort -FallbackWebSocketUrl $browserWebSocketUrl
             if (
                 $targetContext -and
@@ -100,12 +104,14 @@ function Invoke-PurviewBrowserContextRequest {
 })()
 "@
 
-        $evaluation = Invoke-PurviewBrowserDevToolsCommand -WebSocketUrl $pageWebSocketUrl -Method 'Runtime.evaluate' -Params @{
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+        $evaluation = Invoke-PurviewBrowserDevToolsCommand -WebSocketUrl $pageWebSocketUrl -Method 'Runtime.evaluate' -DisconnectEpoch $disconnectEpoch -Params @{
             expression    = $expression
             awaitPromise  = $true
             returnByValue = $true
         }
 
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
         if ($evaluation.exceptionDetails) {
             throw "Browser request execution failed: $($evaluation.exceptionDetails.text)"
         }
@@ -115,12 +121,14 @@ function Invoke-PurviewBrowserContextRequest {
         }
 
         $result = [string]$evaluation.result.value | ConvertFrom-Json -Depth 20
-        return [pscustomobject]@{
+        $response = [pscustomobject]@{
             StatusCode  = [int]$result.statusCode
             Ok          = [bool]$result.ok
             ContentType = [string]$result.contentType
             Body        = [string]$result.body
         }
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+        return $response
     }
     finally {
         if ($browserProcess) {

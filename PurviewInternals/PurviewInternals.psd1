@@ -18,6 +18,7 @@
     FunctionsToExport = @(
         'Connect-PurviewPortal',
         'Connect-PurviewPortalByBrowser',
+        'Disconnect-PurviewPortal',
         'Get-PurviewAIBaselineSummary',
         'Get-PurviewAIRecommendation',
         'Get-PurviewAccount',

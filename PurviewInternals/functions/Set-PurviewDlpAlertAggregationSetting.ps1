@@ -10,7 +10,10 @@ function Set-PurviewDlpAlertAggregationSetting {
         [switch]$PassThru
     )
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $connectionRevision = $script:purviewConnectionRevision
     $currentSetting = Get-PurviewDlpAlertAggregationSetting -TenantId $TenantId
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     $desiredWindow = if ($Enabled) {
         if ($currentSetting.AggregationWindowMinutes) {
             [int]$currentSetting.AggregationWindowMinutes
@@ -40,10 +43,12 @@ function Set-PurviewDlpAlertAggregationSetting {
     }
 
     if ($PSCmdlet.ShouldProcess('DLP alert aggregation', 'Update Purview DLP alert aggregation by user setting')) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=UserbasedAggregation' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
     }
 
     if ($PassThru) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         return Get-PurviewDlpAlertAggregationSetting -TenantId $TenantId
     }
 }

@@ -8,6 +8,7 @@ function Get-PurviewAccessToken {
         [string]$ServiceType
     )
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
     if (-not $script:purviewAccessTokenCache) {
         $script:purviewAccessTokenCache = @{}
     }
@@ -15,6 +16,7 @@ function Get-PurviewAccessToken {
     $cacheKey = '{0}|{1}' -f $Resource, $ServiceType
     $cachedToken = $script:purviewAccessTokenCache[$cacheKey]
     if ($cachedToken -and $cachedToken.ExpiresOnUtc -is [datetime] -and $cachedToken.ExpiresOnUtc -gt (Get-Date).ToUniversalTime().AddMinutes(5)) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
         return $cachedToken
     }
 
@@ -23,7 +25,9 @@ function Get-PurviewAccessToken {
         $path += '&serviceType={0}' -f [uri]::EscapeDataString($ServiceType)
     }
 
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
     $response = Invoke-PurviewPortalRequest -Path $path
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
     $tokenMetadata = Get-PurviewJwtTokenDetail -AccessToken $response.Token
 
     $tokenRecord = [pscustomobject]@{
@@ -37,6 +41,7 @@ function Get-PurviewAccessToken {
         ExpiresOnUtc = $tokenMetadata.ExpiresOnUtc
     }
 
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
     $script:purviewAccessTokenCache[$cacheKey] = $tokenRecord
     return $tokenRecord
 }

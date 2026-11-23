@@ -13,7 +13,10 @@ function Set-PurviewDlpFileQuarantineSetting {
         [switch]$PassThru
     )
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $connectionRevision = $script:purviewConnectionRevision
     $currentSetting = Get-PurviewDlpFileQuarantineSetting -TenantId $TenantId
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     $desiredMessage = if ($PSBoundParameters.ContainsKey('Message')) { $Message } else { $currentSetting.Message }
 
     if ($currentSetting.Location -eq $Location -and [string]$currentSetting.Message -eq [string]$desiredMessage) {
@@ -30,10 +33,12 @@ function Set-PurviewDlpFileQuarantineSetting {
     }
 
     if ($PSCmdlet.ShouldProcess($Location, 'Update Purview DLP file quarantine setting')) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=FileQuarantine' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
     }
 
     if ($PassThru) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         return Get-PurviewDlpFileQuarantineSetting -TenantId $TenantId
     }
 }

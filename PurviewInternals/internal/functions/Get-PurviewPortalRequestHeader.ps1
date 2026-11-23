@@ -15,8 +15,10 @@ function Get-PurviewPortalRequestHeader {
         [Microsoft.PowerShell.Commands.WebRequestSession]$WebSession
     )
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:purviewPortalSession }
     if (-not $resolvedSession) {
+        $ErrorActionPreference = 'Stop'
         throw 'No Purview portal session is available. Run Connect-PurviewPortal first or provide -WebSession.'
     }
 
@@ -64,5 +66,6 @@ function Get-PurviewPortalRequestHeader {
         $headers['x-tid'] = $resolvedTenantId
     }
 
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
     return $headers
 }

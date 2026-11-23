@@ -20,6 +20,7 @@ function Invoke-PurviewRegisteredRoute {
         [switch]$RawResponse
     )
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
     $route = Get-PurviewRegisteredRoute -Name $Name
     if (-not $AllowUnstable -and -not $route.stable) {
         throw "Purview route '$Name' is not marked stable in the surface registry."
@@ -87,6 +88,7 @@ function Invoke-PurviewRegisteredRoute {
        $invokeParams.ServiceType = [string]$route.serviceType
     }
 
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
     switch ([string]$route.surface) {
        'Portal' {
            return Invoke-PurviewPortalRequest @invokeParams

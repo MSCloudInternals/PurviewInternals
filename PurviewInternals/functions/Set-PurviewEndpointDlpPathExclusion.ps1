@@ -25,8 +25,11 @@ function Set-PurviewEndpointDlpPathExclusion {
         $requestedPaths.Add($resolvedPath.Trim())
     }
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $connectionRevision = $script:purviewConnectionRevision
     $headers = Get-PurviewEndpointDlpPageHeader -TenantId $TenantId
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     $existingSettings = @($state.Record.EndpointDlpGlobalSettingsPsws | ForEach-Object {
             if ($_ -is [string]) {
                 ConvertFrom-PurviewJsonValue -Value $_
@@ -112,10 +115,12 @@ function Set-PurviewEndpointDlpPathExclusion {
     $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings)
 
     if ($PSCmdlet.ShouldProcess((@($requestedPaths) -join ', '), "Update Purview endpoint DLP $($platformMetadata.Platform) path exclusions")) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
     }
 
     if ($PassThru) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         return Get-PurviewEndpointDlpPathExclusion -Platform $Platform -TenantId $TenantId
     }
 }

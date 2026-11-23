@@ -23,8 +23,10 @@ function Invoke-PurviewPortalRequest {
         [switch]$RawResponse
     )
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:purviewPortalSession }
     if (-not $resolvedSession) {
+        $ErrorActionPreference = 'Stop'
         throw 'No Purview portal session is available. Run Connect-PurviewPortal first or provide -WebSession.'
     }
 
@@ -95,30 +97,37 @@ function Invoke-PurviewPortalRequest {
         }
     }
 
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
     try {
         $response = Invoke-WebRequest @invokeParams
     }
     catch {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
         throw "Purview portal request failed for $Method $requestUri. $($_.Exception.Message)"
     }
 
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
     if ($RawResponse) {
         return $response
     }
 
-    if (Test-PurviewUnexpectedHtmlResponse -Content $response.Content) {
+    $content = $response.Content
+    $contentType = [string]$response.Headers['Content-Type']
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+    if (Test-PurviewUnexpectedHtmlResponse -Content $content) {
         throw "Purview portal request returned HTML instead of the expected payload for $Method $requestUri."
     }
 
-    $contentType = [string]$response.Headers['Content-Type']
-    if ($contentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($response.Content)) {
+    $result = $content
+    if ($contentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($content)) {
         try {
-            return $response.Content | ConvertFrom-Json -Depth 50
+            $result = $content | ConvertFrom-Json -Depth 50
         }
         catch {
-            return $response.Content
+            $result = $content
         }
     }
 
-    return $response.Content
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+    return $result
 }

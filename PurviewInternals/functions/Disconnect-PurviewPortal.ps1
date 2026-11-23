@@ -1,0 +1,18 @@
+function Disconnect-PurviewPortal {
+    [CmdletBinding()]
+    [OutputType('PurviewPortal.DisconnectResult')]
+    param()
+
+    $wasConnected = $null -ne $script:purviewPortalSession
+    $script:purviewDisconnectEpoch = [object]::new()
+    $script:purviewConnectionRevision = $null
+    $script:purviewPortalSession = $null
+    $script:purviewPortalConnection = $null
+    $script:purviewPortalHeaders = @{}
+    $script:purviewAccessTokenCache = @{}
+
+    return [pscustomobject]@{
+        PSTypeName   = 'PurviewPortal.DisconnectResult'
+        WasConnected = $wasConnected
+    }
+}

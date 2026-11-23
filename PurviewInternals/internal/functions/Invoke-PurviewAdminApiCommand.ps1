@@ -22,8 +22,10 @@ function Invoke-PurviewAdminApiCommand {
         [switch]$RawResponse
     )
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:purviewPortalSession }
     if (-not $resolvedSession) {
+        $ErrorActionPreference = 'Stop'
         throw 'No Purview portal session is available. Run Connect-PurviewPortal first or provide -WebSession.'
     }
 
@@ -101,7 +103,10 @@ function Invoke-PurviewAdminApiCommand {
 
     $response = $null
     $failedStatusCode = $null
+    $dispatchStarted = $false
     try {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+        $dispatchStarted = $true
         $response = Invoke-WebRequest @invokeParams
         if (-not $isRead) {
             $statusCode = [int]$response.StatusCode
@@ -111,30 +116,37 @@ function Invoke-PurviewAdminApiCommand {
             }
         }
 
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
         if ($RawResponse) {
             return $response
         }
 
-        if (Test-PurviewUnexpectedHtmlResponse -Content $response.Content) {
+        $content = $response.Content
+        $contentType = [string]$response.Headers['Content-Type']
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+        if (Test-PurviewUnexpectedHtmlResponse -Content $content) {
             throw "Purview admin InvokeCommand returned HTML instead of the expected payload for $CmdletName."
         }
 
-        $contentType = [string]$response.Headers['Content-Type']
-        if ($contentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($response.Content)) {
+        $result = $content
+        if ($contentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($content)) {
             try {
-                return $response.Content | ConvertFrom-Json -Depth 50 -ErrorAction Stop
+                $result = $content | ConvertFrom-Json -Depth 50 -ErrorAction Stop
             }
             catch {
-                if ($isRead) {
-                    return $response.Content
+                if (-not $isRead) {
+                    throw
                 }
-                throw
             }
         }
 
-        return $response.Content
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+        return $result
     }
     catch {
+        if (-not $dispatchStarted -or $isRead -or $_.FullyQualifiedErrorId -like 'PurviewPortalDisconnected*') {
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch:$dispatchStarted
+        }
         if ($isRead) {
             if ($null -eq $response) {
                 throw "Purview admin InvokeCommand request failed for $CmdletName at $requestUri. $($_.Exception.Message)"

@@ -53,7 +53,9 @@ function Update-PurviewConnectionSettings {
         return $null
     }
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
     if (-not $script:purviewPortalSession) {
+        $ErrorActionPreference = 'Stop'
         throw 'Not connected to the Purview portal. Run Connect-PurviewPortal first.'
     }
 
@@ -62,6 +64,7 @@ function Update-PurviewConnectionSettings {
         throw 'The Purview portal session no longer contains the sccauth cookie. Reconnect with Connect-PurviewPortal.'
     }
 
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
     try {
         $homeResponse = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $script:purviewPortalSession -Headers @{ Referer = 'https://purview.microsoft.com/' } -ErrorAction Stop
     }
@@ -69,6 +72,7 @@ function Update-PurviewConnectionSettings {
         throw "Refreshing the Purview portal session failed. $($_.Exception.Message)"
     }
 
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
     $resolvedClientVersion = Resolve-ClientVersionFromContent -Content $homeResponse.Content
     if (-not $resolvedClientVersion -and $script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['ClientVersion']) {
         $resolvedClientVersion = [string]$script:purviewPortalConnection.ClientVersion
@@ -89,6 +93,7 @@ function Update-PurviewConnectionSettings {
     $resolvedUsername = if ($script:purviewPortalConnection) { [string]$script:purviewPortalConnection.Username } else { $null }
 
     if (-not $resolvedTenantId -or -not $resolvedUsername) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
         try {
             $tokenResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F' -SkipConnectionRefresh
             if ($tokenResponse -and $tokenResponse.Token) {
@@ -106,6 +111,8 @@ function Update-PurviewConnectionSettings {
         }
     }
 
+    $refreshedAt = Get-Date
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
     $script:purviewPortalHeaders['client-version'] = $resolvedClientVersion
     if ($resolvedTenantId) {
         $script:purviewPortalHeaders['tenantid'] = $resolvedTenantId
@@ -121,8 +128,8 @@ function Update-PurviewConnectionSettings {
             ClientPackageVersion          = $resolvedClientPackageVersion
             Source                        = 'Unknown'
             AuthFlow                      = 'Unknown'
-            ConnectedAt                   = Get-Date
-            RefreshedAt                   = Get-Date
+            ConnectedAt                   = $refreshedAt
+            RefreshedAt                   = $refreshedAt
             Validated                     = $false
             SupportsProxyTenantInjection  = (-not [string]::IsNullOrWhiteSpace($resolvedTenantId))
             Validation                    = @()
@@ -135,11 +142,11 @@ function Update-PurviewConnectionSettings {
             $script:purviewPortalConnection.ClientPackageVersion = $resolvedClientPackageVersion
         }
         else {
-            $script:purviewPortalConnection | Add-Member -NotePropertyName ClientPackageVersion -NotePropertyValue $resolvedClientPackageVersion
+            $script:purviewPortalConnection.PSObject.Properties.Add([System.Management.Automation.PSNoteProperty]::new('ClientPackageVersion', $resolvedClientPackageVersion))
         }
         $script:purviewPortalConnection.TenantId = $resolvedTenantId
         $script:purviewPortalConnection.Username = $resolvedUsername
-        $script:purviewPortalConnection.RefreshedAt = Get-Date
+        $script:purviewPortalConnection.RefreshedAt = $refreshedAt
         $script:purviewPortalConnection.SupportsProxyTenantInjection = (-not [string]::IsNullOrWhiteSpace($resolvedTenantId))
     }
 
