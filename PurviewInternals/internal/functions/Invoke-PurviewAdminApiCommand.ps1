@@ -73,6 +73,25 @@ function Invoke-PurviewAdminApiCommand {
 
     # The admin endpoint uses POST for reads as well as writes.
     $isRead = $CmdletName -like 'Get-*'
+    $writeSession = $null
+    if (-not $isRead) {
+        # PowerShell stores transport options on the session, including retries from earlier requests.
+        $writeSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+        $writeSession.Cookies = $resolvedSession.Cookies
+        $writeSession.UserAgent = $resolvedSession.UserAgent
+        $writeSession.Proxy = $resolvedSession.Proxy
+        $writeSession.Credentials = $resolvedSession.Credentials
+        $writeSession.UseDefaultCredentials = $resolvedSession.UseDefaultCredentials
+        $writeSession.Certificates = $resolvedSession.Certificates
+        foreach ($key in $resolvedSession.Headers.Keys) {
+            $writeSession.Headers[$key] = $resolvedSession.Headers[$key]
+        }
+        $writeSession.MaximumRetryCount = 0
+        $writeSession.MaximumRedirection = 0
+        $invokeParams.WebSession = $writeSession
+        $invokeParams.MaximumRedirection = 0
+        $invokeParams.MaximumRetryCount = 0
+    }
 
     $response = $null
     try {
@@ -109,14 +128,26 @@ function Invoke-PurviewAdminApiCommand {
         }
 
         # A transport or response failure cannot establish whether Purview ran the command.
-        $message = "Purview could not confirm the outcome of $CmdletName for tenant $resolvedTenantId. Check the affected object or job in Purview before retrying."
-        if ($headers['request-id']) {
+        $message = "Purview could not confirm the outcome of $CmdletName. Check the affected object or job in Purview before retrying."
+        if ($headers['request-id'] -match '^\|[a-f0-9]{32}\.[a-f0-9]{32}$') {
             $message += " Client request ID $($headers['request-id'])."
         }
-        $exception = [System.InvalidOperationException]::new($message, $_.Exception)
+        # Web and JSON exceptions can retain request headers, request bodies, or response content.
+        $statusCode = if ($_.Exception -is [Microsoft.PowerShell.Commands.HttpResponseException]) {
+            [int]$_.Exception.Response.StatusCode
+        }
+        if ($statusCode -ge 100 -and $statusCode -le 599) {
+            $message += " HTTP $statusCode."
+        }
+        $exception = [System.InvalidOperationException]::new($message)
         $errorRecord = [System.Management.Automation.ErrorRecord]::new(
             $exception, 'PurviewAdminCommandOutcomeUnknown', [System.Management.Automation.ErrorCategory]::InvalidResult, $CmdletName
         )
         $PSCmdlet.ThrowTerminatingError($errorRecord)
+    }
+    finally {
+        if ($writeSession) {
+            $writeSession.Dispose()
+        }
     }
 }
