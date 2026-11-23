@@ -102,9 +102,11 @@ function Set-PurviewConnectionSettings {
     $previousSession = $script:purviewPortalSession
     $previousHeaders = $script:purviewPortalHeaders
     $previousConnection = $script:purviewPortalConnection
+    $previousRetainedBrowserProfile = $script:purviewRetainedBrowserProfile
     $validationStage = $null
 
     try {
+        $script:purviewRetainedBrowserProfile = $null
         $script:purviewPortalSession = $resolvedSession
         $script:purviewPortalHeaders = @{}
         if ($TenantId) {
@@ -179,6 +181,7 @@ function Set-PurviewConnectionSettings {
             SupportsProxyTenantInjection = (-not [string]::IsNullOrWhiteSpace($resolvedTenantId))
             BrowserPath                = $BrowserPath
             BrowserProfilePath         = $BrowserProfilePath
+            HasRetainedBrowserProfile  = $false
             Validation                 = [object[]]$validationResults.ToArray()
         }
         $connection.PSObject.TypeNames.Insert(0, 'PurviewPortal.Connection')
@@ -189,6 +192,7 @@ function Set-PurviewConnectionSettings {
             $script:purviewPortalHeaders['x-tid'] = $resolvedTenantId
         }
         $script:purviewPortalHeaders['client-version'] = $resolvedClientVersion
+        $script:purviewRetainedBrowserProfile = $null
         $script:purviewPortalConnection = $connection
         $script:purviewAccessTokenCache = @{}
         $script:purviewConnectionRevision = [object]::new()
@@ -199,6 +203,7 @@ function Set-PurviewConnectionSettings {
         $script:purviewPortalSession = $previousSession
         $script:purviewPortalHeaders = $previousHeaders
         $script:purviewPortalConnection = $previousConnection
+        $script:purviewRetainedBrowserProfile = $previousRetainedBrowserProfile
         if ($validationStage) {
             throw [System.Management.Automation.ErrorRecord]::new(
                 [InvalidOperationException]::new("Purview connection validation failed at $validationStage. Reconnect and try again."),

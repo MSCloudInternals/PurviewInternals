@@ -8,6 +8,7 @@ function Disconnect-PurviewPortal {
     $script:purviewConnectionRevision = $null
     $script:purviewPortalSession = $null
     $script:purviewPortalConnection = $null
+    $script:purviewRetainedBrowserProfile = $null
     $script:purviewPortalHeaders = @{}
     $script:purviewAccessTokenCache = @{}
 

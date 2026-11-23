@@ -24,28 +24,40 @@ function Invoke-PurviewBrowserContextRequest {
         [int]$TimeoutSeconds = 120
     )
 
-    $disconnectEpoch = $script:purviewDisconnectEpoch
-    $resolvedBrowserPath = Resolve-PurviewBrowserPath -BrowserPath $BrowserPath
-    $resolvedProfilePath = if (-not [string]::IsNullOrWhiteSpace($ProfilePath)) {
-        $ProfilePath
-    }
-    else {
-        Get-PurviewBrowserDefaultProfilePath
+    $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch }
+    if ([string]::IsNullOrWhiteSpace($ProfilePath)) {
+        $profile = $script:purviewRetainedBrowserProfile
+        if ($profile -and $script:purviewPortalSession -and
+            [object]::ReferenceEquals($profile.Connection, $script:purviewPortalConnection) -and
+            [object]::ReferenceEquals($profile.WebSession, $script:purviewPortalSession) -and
+            (-not $BrowserPath -or [string]::Equals($BrowserPath, $profile.BrowserPath, [StringComparison]::Ordinal))) {
+            $ProfilePath = $profile.ProfilePath
+            $BrowserPath = $profile.BrowserPath
+            $connectionGuard.ConnectionRevision = $script:purviewConnectionRevision
+        }
     }
 
-    if (-not (Test-Path -LiteralPath $resolvedProfilePath -PathType Container)) {
-        throw "The browser profile path '$resolvedProfilePath' was not found."
+    $usesConnectionProfile = $connectionGuard.ContainsKey('ConnectionRevision')
+    if ([string]::IsNullOrWhiteSpace($ProfilePath) -or -not (Test-Path -LiteralPath $ProfilePath -PathType Container) -or
+        ($usesConnectionProfile -and -not (Test-Path -LiteralPath $BrowserPath -PathType Leaf))) {
+        $ErrorActionPreference = 'Stop'
+        throw [System.Management.Automation.ErrorRecord]::new(
+            [InvalidOperationException]::new('A retained Purview browser profile is unavailable. Reconnect with Connect-PurviewPortal using a dedicated absolute -ProfilePath and omit -PrivateSession.'),
+            'PurviewBrowserProfileUnavailable', 'ResourceUnavailable', $null
+        )
     }
 
+    Assert-PurviewConnectionNotDisconnected @connectionGuard
+    $resolvedBrowserPath = if ($usesConnectionProfile) { $BrowserPath } else { Resolve-PurviewBrowserPath -BrowserPath $BrowserPath }
     $debugPort = Get-PurviewUnusedTcpPort
-    $arguments = Get-PurviewBrowserLaunchArgumentList -UsePrivateSession:$false -DebugPort $debugPort -ProfileDirectory $resolvedProfilePath -StartUrl $StartUrl -UserAgent $UserAgent
+    $arguments = Get-PurviewBrowserLaunchArgumentList -UsePrivateSession:$false -DebugPort $debugPort -ProfileDirectory $ProfilePath -StartUrl $StartUrl -UserAgent $UserAgent
     $browserProcess = $null
     $browserWebSocketUrl = $null
 
     try {
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+        Assert-PurviewConnectionNotDisconnected @connectionGuard
         $browserProcess = Start-PurviewBrowserProcess -BrowserPath $resolvedBrowserPath -ArgumentList $arguments
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+        Assert-PurviewConnectionNotDisconnected @connectionGuard
         $versionInfo = Get-PurviewBrowserCdpVersion -Port $debugPort -TimeoutSeconds 20
         $browserWebSocketUrl = [string]$versionInfo.webSocketDebuggerUrl
         $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
@@ -53,7 +65,7 @@ function Invoke-PurviewBrowserContextRequest {
 
         do {
             Start-Sleep -Seconds 2
-            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+            Assert-PurviewConnectionNotDisconnected @connectionGuard
             $targetContext = Get-PurviewBrowserPreferredTargetContext -Port $debugPort -FallbackWebSocketUrl $browserWebSocketUrl
             if (
                 $targetContext -and
@@ -104,14 +116,14 @@ function Invoke-PurviewBrowserContextRequest {
 })()
 "@
 
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
-        $evaluation = Invoke-PurviewBrowserDevToolsCommand -WebSocketUrl $pageWebSocketUrl -Method 'Runtime.evaluate' -DisconnectEpoch $disconnectEpoch -Params @{
+        Assert-PurviewConnectionNotDisconnected @connectionGuard
+        $evaluation = Invoke-PurviewBrowserDevToolsCommand -WebSocketUrl $pageWebSocketUrl -Method 'Runtime.evaluate' -ConnectionGuard $connectionGuard -Params @{
             expression    = $expression
             awaitPromise  = $true
             returnByValue = $true
         }
 
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+        Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
         if ($evaluation.exceptionDetails) {
             throw "Browser request execution failed: $($evaluation.exceptionDetails.text)"
         }
@@ -127,7 +139,7 @@ function Invoke-PurviewBrowserContextRequest {
             ContentType = [string]$result.contentType
             Body        = [string]$result.body
         }
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+        Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
         return $response
     }
     finally {

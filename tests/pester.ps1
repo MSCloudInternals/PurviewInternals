@@ -34,6 +34,7 @@ if ($Focused) {
         (Join-Path $PSScriptRoot 'functions/Disconnect-PurviewPortal.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Invoke-PurviewConfirmation.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Invoke-PurviewBrowserAuthentication.Tests.ps1')
+        (Join-Path $PSScriptRoot 'functions/Connect-PurviewBrowserProfileLifetime.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Get-PurviewDevice.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Get-PurviewAuditSearchHistory.Tests.ps1')
     )
