@@ -9,12 +9,38 @@ function Resolve-PurviewBrowserPath {
             return (Resolve-Path -LiteralPath $BrowserPath).ProviderPath
         }
 
-        $command = Get-Command $BrowserPath -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($command) {
-            return $command.Source
+        if (-not [System.Management.Automation.WildcardPattern]::ContainsWildcardCharacters($BrowserPath)) {
+            $command = Get-Command $BrowserPath -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($command) {
+                return $command.Source
+            }
         }
 
+        $ErrorActionPreference = 'Stop'
         throw 'The specified browser executable was not found. Check -BrowserPath.'
+    }
+
+    if ($IsLinux) {
+        $statPath = Find-PurviewLinuxSystemUtility -Name 'stat'
+        $readlinkPath = Find-PurviewLinuxSystemUtility -Name 'readlink'
+        if ($statPath -and $readlinkPath) {
+            foreach ($candidate in @(
+                'microsoft-edge', 'microsoft-edge-stable', 'google-chrome', 'google-chrome-stable',
+                'brave-browser', 'brave', 'chromium', 'chromium-browser'
+            )) {
+                foreach ($directory in @('/usr/bin', '/bin', '/usr/local/bin', '/snap/bin')) {
+                    $path = "$directory/$candidate"
+                    if ((Test-Path -LiteralPath $path -PathType Leaf) -and
+                        (Test-PurviewLinuxSystemBrowserPath -Path $path -StatPath $statPath -ReadlinkPath $readlinkPath)) {
+                        # Keep the launcher name for packaged dispatchers such as Snap.
+                        return $path
+                    }
+                }
+            }
+        }
+
+        $ErrorActionPreference = 'Stop'
+        throw 'No trusted system Chromium launcher was found on Linux. Install Microsoft Edge, Google Chrome, Brave, or Chromium, or specify a trusted -BrowserPath.'
     }
 
     foreach ($candidate in @(
@@ -40,12 +66,158 @@ function Resolve-PurviewBrowserPath {
     throw 'No supported Chromium-based browser was found. Install Microsoft Edge, Google Chrome, Brave, or specify -BrowserPath.'
 }
 
+function Find-PurviewLinuxSystemUtility {
+    param([string]$Name)
+
+    foreach ($directory in @('/usr/bin', '/bin')) {
+        $path = "$directory/$Name"
+        if ([System.IO.File]::Exists($path)) {
+            return $path
+        }
+    }
+}
+
+function Get-PurviewLinuxPathMetadata {
+    param([string]$Path, [string]$StatPath, [switch]$FollowLink)
+
+    $arguments = @('-c', '%f %u', '--', $Path)
+    if ($FollowLink) { $arguments = @('-L') + $arguments }
+    try {
+        $result = @(& $StatPath @arguments 2>$null)
+        if ($LASTEXITCODE -eq 0 -and $result.Count -eq 1 -and $result[0] -match '^([0-9a-f]{1,8}) ([0-9]{1,10})$') {
+            return @{
+                Mode = [Convert]::ToInt32($Matches[1], 16)
+                Owner = [uint32]$Matches[2]
+            }
+        }
+    }
+    catch {
+        # Missing or unreadable metadata cannot establish trust.
+        return
+    }
+}
+
+function Get-PurviewLinuxSymlinkTarget {
+    param([string]$Path, [string]$ReadlinkPath)
+
+    try {
+        $result = @(& $ReadlinkPath -- $Path 2>$null)
+        if ($LASTEXITCODE -eq 0 -and $result.Count -eq 1 -and $result[0]) {
+            return $result[0]
+        }
+    }
+    catch {
+        return
+    }
+}
+
+function Test-PurviewLinuxSystemBrowserPath {
+    param([string]$Path, [string]$StatPath, [string]$ReadlinkPath)
+
+    $root = Get-PurviewLinuxPathMetadata -Path '/' -StatPath $StatPath
+    if (-not $root -or $root.Owner -ne 0 -or ($root.Mode -band 0xf012) -ne 0x4000) {
+        return $false
+    }
+
+    $directory = '/'
+    $remaining = @($Path -split '/' | Where-Object { $_ })
+    $links = 0
+    while ($remaining.Count -gt 0) {
+        $component, $remaining = $remaining
+        if ($component -eq '.') { continue }
+        if ($component -eq '..') {
+            if ($directory -ne '/') { $directory = [System.IO.Path]::GetDirectoryName($directory) }
+            continue
+        }
+
+        $location = [System.IO.Path]::Combine($directory, $component)
+        $metadata = Get-PurviewLinuxPathMetadata -Path $location -StatPath $StatPath
+        if (-not $metadata -or $metadata.Owner -ne 0) { return $false }
+        $kind = $metadata.Mode -band 0xf000
+        if ($kind -eq 0xa000) {
+            $links++
+            if ($links -gt 40) { return $false }
+            $target = Get-PurviewLinuxSymlinkTarget -Path $location -ReadlinkPath $ReadlinkPath
+            if (-not $target) { return $false }
+            if ($target.StartsWith('/')) { $directory = '/' }
+            $remaining = @($target -split '/' | Where-Object { $_ }) + @($remaining | Where-Object { $_ })
+            continue
+        }
+
+        # Mode 0022 gives other users write access. Mode 0111 contains the execute bits.
+        if ($metadata.Mode -band 0x12) { return $false }
+        if (-not $remaining.Count) {
+            return ($kind -eq 0x8000 -and ($metadata.Mode -band 0x49) -ne 0)
+        }
+        if ($kind -ne 0x4000) { return $false }
+        $directory = $location
+    }
+
+    return $false
+}
+
 function Get-PurviewBrowserDefaultProfilePath {
     [CmdletBinding()]
     [OutputType([string])]
-    param()
+    param([switch]$Create)
 
-    return Join-Path $env:LOCALAPPDATA 'PurviewInternals\BrowserProfile'
+    if (-not $IsLinux) {
+        return Join-Path $env:LOCALAPPDATA 'PurviewInternals\BrowserProfile'
+    }
+
+    $ErrorActionPreference = 'Stop'
+    try {
+        $idPath = Find-PurviewLinuxSystemUtility -Name 'id'
+        $statPath = Find-PurviewLinuxSystemUtility -Name 'stat'
+        if (-not $idPath -or -not $statPath -or -not [System.IO.Path]::IsPathFullyQualified($HOME)) {
+            throw [InvalidOperationException]::new()
+        }
+        $identity = @(& $idPath -u 2>$null)
+        if ($LASTEXITCODE -ne 0 -or $identity.Count -ne 1 -or $identity[0] -notmatch '^[0-9]{1,10}$') {
+            throw [InvalidOperationException]::new()
+        }
+        $owner = [uint32]$identity[0]
+
+        $configDirectory = Join-Path $HOME '.config'
+        $moduleDirectory = Join-Path $configDirectory 'PurviewInternals'
+        $userDataDirectory = Join-Path $moduleDirectory 'BrowserProfile'
+        $profileDirectory = Join-Path $userDataDirectory (Get-PurviewBrowserProfileDirectoryName)
+
+        foreach ($directory in @($HOME, $configDirectory, $moduleDirectory, $userDataDirectory, $profileDirectory)) {
+            $isHome = $directory -eq $HOME
+            $item = Get-Item -LiteralPath $directory -Force -ErrorAction Ignore
+            # Chromium creates the named profile inside the dedicated user-data directory.
+            if ($Create -and -not $item -and -not $isHome -and $directory -ne $profileDirectory) {
+                if ('System.IO.UnixFileMode' -as [type]) {
+                    $ownerOnly = [System.IO.UnixFileMode]'UserRead, UserWrite, UserExecute'
+                    $null = [System.IO.Directory]::CreateDirectory($directory, $ownerOnly)
+                }
+                else {
+                    $mkdir = Find-PurviewLinuxSystemUtility -Name 'mkdir'
+                    $null = & $mkdir -m 700 -- $directory 2>$null
+                }
+                $item = Get-Item -LiteralPath $directory -Force -ErrorAction Ignore
+                if (-not $item) { throw [InvalidOperationException]::new() }
+            }
+
+            if (-not $item -and -not $isHome) { continue }
+            $metadata = Get-PurviewLinuxPathMetadata -Path $directory -StatPath $statPath -FollowLink:$isHome
+            # Mode 0077 must be clear at the user-data boundary. Ancestors must block other users' writes.
+            $disallowed = if ($directory -eq $userDataDirectory) { 0x3f } else { 0x12 }
+            if (-not $metadata -or $metadata.Owner -ne $owner -or
+                ($metadata.Mode -band 0xf000) -ne 0x4000 -or ($metadata.Mode -band $disallowed)) {
+                throw [InvalidOperationException]::new()
+            }
+        }
+
+        return $userDataDirectory
+    }
+    catch {
+        throw [System.Management.Automation.ErrorRecord]::new(
+            [System.Security.SecurityException]::new('Purview cannot verify a private, user-owned default Linux browser profile and directories without symbolic links. Use -PrivateSession or specify a new dedicated -ProfilePath.'),
+            'PurviewBrowserDefaultProfileUnsafe', 'SecurityError', $null
+        )
+    }
 }
 
 function Get-PurviewBrowserProfileDirectoryName {
@@ -665,6 +837,7 @@ function Invoke-PurviewBrowserAuthentication {
     $deadline = $startedAt + ($TimeoutSeconds * 1000)
     $pollInterval = 2000
     $resolvedBrowserPath = Resolve-PurviewBrowserPath -BrowserPath $BrowserPath
+    $useDefaultProfile = -not $PrivateSession -and -not $ProfilePath
     $requestedProfilePath = if (-not $PrivateSession) {
         if ($ProfilePath) {
             $ProfilePath
@@ -713,6 +886,9 @@ function Invoke-PurviewBrowserAuthentication {
 
             if ($attemptUsesPrivateSession) {
                 $attemptProfilePath = New-PurviewBrowserTemporaryProfile -Prefix $attempt.TemporaryProfilePrefix
+            }
+            elseif ($IsLinux -and $useDefaultProfile) {
+                $attemptProfilePath = Get-PurviewBrowserDefaultProfilePath -Create
             }
             elseif (-not (Test-Path -LiteralPath $attemptProfilePath)) {
                 $null = New-Item -Path $attemptProfilePath -ItemType Directory -Force
@@ -792,6 +968,11 @@ function Invoke-PurviewBrowserAuthentication {
             throw
         }
         catch {
+            if ($_.FullyQualifiedErrorId -like 'PurviewBrowserDefaultProfileUnsafe*') {
+                $ErrorActionPreference = 'Stop'
+                throw
+            }
+
             $elapsed = (Get-PurviewBrowserMonotonicMilliseconds) - $startedAt
             if ($_.Exception.GetBaseException() -is [OperationCanceledException]) {
                 throw [System.Management.Automation.ErrorRecord]::new(
