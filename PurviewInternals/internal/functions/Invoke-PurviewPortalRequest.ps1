@@ -18,6 +18,9 @@ function Invoke-PurviewPortalRequest {
 
         [Microsoft.PowerShell.Commands.WebRequestSession]$WebSession,
 
+        [AllowEmptyString()]
+        [string]$ValidationTenantId,
+
         [switch]$SkipConnectionRefresh,
 
         [switch]$RawResponse
@@ -56,6 +59,18 @@ function Invoke-PurviewPortalRequest {
     if ($Headers) {
         foreach ($entry in @($Headers.GetEnumerator())) {
             $mergedHeaders[$entry.Key] = $entry.Value
+        }
+    }
+
+    if ($PSBoundParameters.ContainsKey('ValidationTenantId')) {
+        # An empty candidate selector deliberately suppresses the previous connection's routing defaults.
+        foreach ($headerName in @('tenantid', 'x-tid')) {
+            if ([string]::IsNullOrWhiteSpace($ValidationTenantId)) {
+                $mergedHeaders.Remove($headerName)
+            }
+            else {
+                $mergedHeaders[$headerName] = $ValidationTenantId
+            }
         }
     }
 
