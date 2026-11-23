@@ -10,7 +10,10 @@ function Set-PurviewEndpointDlpJustInTimeProtectionSetting {
         [switch]$PassThru
     )
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $connectionRevision = $script:purviewConnectionRevision
     $currentSetting = Get-PurviewEndpointDlpJustInTimeProtectionSetting -TenantId $TenantId
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     if ($currentSetting.Enabled -eq $Enabled) {
         if ($PassThru) {
             return $currentSetting
@@ -39,7 +42,9 @@ function Set-PurviewEndpointDlpJustInTimeProtectionSetting {
         }
 
         if ($PSCmdlet.ShouldProcess('endpoint DLP just-in-time protection', 'Enable Purview endpoint DLP just-in-time protection')) {
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
             $null = Invoke-PurviewAdminApiCommand -CmdletName 'New-JitConfiguration' -RefererPath $refererPath -ClientPage $clientPage -TenantId $TenantId -Parameters $parameters -AdditionalHeaders $additionalHeaders
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
         }
     }
     else {
@@ -59,11 +64,16 @@ function Set-PurviewEndpointDlpJustInTimeProtectionSetting {
         }
 
         if ($PSCmdlet.ShouldProcess('endpoint DLP just-in-time protection', 'Disable Purview endpoint DLP just-in-time protection')) {
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
             $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-JitConfiguration' -RefererPath $refererPath -ClientPage $clientPage -TenantId $TenantId -Parameters $parameters -AdditionalHeaders $additionalHeaders
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
         }
     }
 
     if ($PassThru) {
-        return Get-PurviewEndpointDlpJustInTimeProtectionSetting -TenantId $TenantId
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+        $setting = @(Get-PurviewEndpointDlpJustInTimeProtectionSetting -TenantId $TenantId)
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+        return $setting
     }
 }

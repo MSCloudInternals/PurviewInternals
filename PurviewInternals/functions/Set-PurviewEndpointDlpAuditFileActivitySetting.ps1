@@ -10,8 +10,11 @@ function Set-PurviewEndpointDlpAuditFileActivitySetting {
         [switch]$PassThru
     )
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $connectionRevision = $script:purviewConnectionRevision
     $headers = Get-PurviewEndpointDlpPageHeader -TenantId $TenantId
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     $existingSettings = @($state.EndpointDlpSettings)
     $updatedSettings = @()
     $settingName = 'AuditFileActivity'
@@ -50,7 +53,10 @@ function Set-PurviewEndpointDlpAuditFileActivitySetting {
 
     if ($currentValue -eq $desiredValue) {
         if ($PassThru) {
-            return Get-PurviewEndpointDlpAuditFileActivitySetting -TenantId $TenantId
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+            $setting = @(Get-PurviewEndpointDlpAuditFileActivitySetting -TenantId $TenantId)
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+            return $setting
         }
 
         return
@@ -59,10 +65,15 @@ function Set-PurviewEndpointDlpAuditFileActivitySetting {
     $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings)
 
     if ($PSCmdlet.ShouldProcess($Enabled, 'Update Purview endpoint DLP audit file activity setting')) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
     }
 
     if ($PassThru) {
-        return Get-PurviewEndpointDlpAuditFileActivitySetting -TenantId $TenantId
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+        $setting = @(Get-PurviewEndpointDlpAuditFileActivitySetting -TenantId $TenantId)
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+        return $setting
     }
 }

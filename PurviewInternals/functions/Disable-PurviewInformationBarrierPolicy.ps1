@@ -11,7 +11,11 @@ function Disable-PurviewInformationBarrierPolicy {
         [switch]$PassThru
     )
 
-    $policy = Find-PurviewInformationBarrierRecord -Records @(Get-PurviewInformationBarrierPolicy -TenantId $TenantId) -Identity $Identity -IdentityProperties @('PolicyId', 'Guid', 'ExoPolicyId', 'Identity') -RecordType 'policy'
+    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $connectionRevision = $script:purviewConnectionRevision
+    $records = @(Get-PurviewInformationBarrierPolicy -TenantId $TenantId)
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+    $policy = Find-PurviewInformationBarrierRecord -Records $records -Identity $Identity -IdentityProperties @('PolicyId', 'Guid', 'ExoPolicyId', 'Identity') -RecordType 'policy'
     $policyIdentity = if (-not [string]::IsNullOrWhiteSpace([string]$policy.Guid)) {
         [string]$policy.Guid
     }
@@ -31,6 +35,7 @@ function Disable-PurviewInformationBarrierPolicy {
     }
 
     if ($PSCmdlet.ShouldProcess($policy.DisplayName, 'Disable Purview Information Barriers policy')) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $response = Invoke-PurviewAdminApiCommand -CmdletName 'Set-InformationBarrierPolicy' -RefererPath '/informationbarrier/policies' -ClientPage 'informationbarrierpoliciespurview@mip' -TenantId $TenantId -Parameters @{
             Identity = $policyIdentity
             State    = 'Inactive'
@@ -40,6 +45,7 @@ function Disable-PurviewInformationBarrierPolicy {
             'x-servicetype'      = 'Ucc'
         }
 
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
         $errorMessage = Get-PurviewAdminApiErrorMessage -Response $response
         if (-not [string]::IsNullOrWhiteSpace($errorMessage)) {
             throw "Disabling Information Barriers policy '$($policy.DisplayName)' failed. $errorMessage"
@@ -47,6 +53,9 @@ function Disable-PurviewInformationBarrierPolicy {
     }
 
     if ($PassThru) {
-        return Find-PurviewInformationBarrierRecord -Records @(Get-PurviewInformationBarrierPolicy -TenantId $TenantId) -Identity $policyIdentity -IdentityProperties @('PolicyId', 'Guid', 'ExoPolicyId', 'Identity') -RecordType 'policy'
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+        $records = @(Get-PurviewInformationBarrierPolicy -TenantId $TenantId)
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+        return Find-PurviewInformationBarrierRecord -Records $records -Identity $policyIdentity -IdentityProperties @('PolicyId', 'Guid', 'ExoPolicyId', 'Identity') -RecordType 'policy'
     }
 }

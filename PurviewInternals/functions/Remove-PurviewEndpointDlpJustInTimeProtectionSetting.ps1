@@ -7,7 +7,10 @@ function Remove-PurviewEndpointDlpJustInTimeProtectionSetting {
         [switch]$PassThru
     )
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $connectionRevision = $script:purviewConnectionRevision
     $currentSetting = Get-PurviewEndpointDlpJustInTimeProtectionSetting -TenantId $TenantId
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     if ($currentSetting.Status -eq 'NotConfigured' -or $currentSetting.Status -eq 'PendingDeletion') {
         if ($PassThru) {
             return $currentSetting
@@ -27,10 +30,15 @@ function Remove-PurviewEndpointDlpJustInTimeProtectionSetting {
     }
 
     if ($PSCmdlet.ShouldProcess('endpoint DLP just-in-time protection', 'Remove Purview endpoint DLP just-in-time protection')) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $null = Invoke-PurviewAdminApiCommand -CmdletName 'Remove-JitConfiguration' -RefererPath '/settings/application-settings/datalossprevention?settingid=JustInTimeProtectionSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters @{ Identity = $identity } -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
     }
 
     if ($PassThru) {
-        return Get-PurviewEndpointDlpJustInTimeProtectionSetting -TenantId $TenantId
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+        $setting = @(Get-PurviewEndpointDlpJustInTimeProtectionSetting -TenantId $TenantId)
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+        return $setting
     }
 }

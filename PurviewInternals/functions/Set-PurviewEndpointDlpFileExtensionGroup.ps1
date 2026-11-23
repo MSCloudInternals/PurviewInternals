@@ -13,8 +13,11 @@ function Set-PurviewEndpointDlpFileExtensionGroup {
         [switch]$PassThru
     )
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $connectionRevision = $script:purviewConnectionRevision
     $headers = Get-PurviewEndpointDlpPageHeader -TenantId $TenantId
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     $normalizedExtensions = @($Extension | ForEach-Object { ConvertTo-PurviewFileExtensionValue -InputObject $_ })
     $existingGroups = @($state.FileExtensionGroups)
     $matchingGroups = @($existingGroups | Where-Object { $_.groupName -eq $Name })
@@ -42,7 +45,10 @@ function Set-PurviewEndpointDlpFileExtensionGroup {
     $updatedJson = ($updatedGroup | ConvertTo-Json -Depth 25 -Compress)
     if ($currentJson -eq $updatedJson) {
         if ($PassThru) {
-            return Get-PurviewEndpointDlpFileExtensionGroup -Name $Name -TenantId $TenantId
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+            $setting = @(Get-PurviewEndpointDlpFileExtensionGroup -Name $Name -TenantId $TenantId)
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+            return $setting
         }
 
         return
@@ -67,10 +73,15 @@ function Set-PurviewEndpointDlpFileExtensionGroup {
     $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -FileExtensionGroups @($updatedGroups)
 
     if ($PSCmdlet.ShouldProcess($Name, 'Update Purview endpoint DLP file extension group')) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
     }
 
     if ($PassThru) {
-        return Get-PurviewEndpointDlpFileExtensionGroup -Name $Name -TenantId $TenantId
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+        $setting = @(Get-PurviewEndpointDlpFileExtensionGroup -Name $Name -TenantId $TenantId)
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+        return $setting
     }
 }

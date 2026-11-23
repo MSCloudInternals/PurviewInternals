@@ -10,7 +10,10 @@ function Set-PurviewEndpointDlpOnDemandDiagnosticsSetting {
         [switch]$PassThru
     )
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $connectionRevision = $script:purviewConnectionRevision
     $currentSetting = Get-PurviewEndpointDlpOnDemandDiagnosticsSetting -TenantId $TenantId
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     if ($currentSetting.Enabled -eq $Enabled) {
         if ($PassThru) {
             return $currentSetting
@@ -27,7 +30,9 @@ function Set-PurviewEndpointDlpOnDemandDiagnosticsSetting {
 
     $response = $null
     if ($PSCmdlet.ShouldProcess('On-demand diagnostics collection', 'Update Purview endpoint DLP on-demand diagnostics collection setting')) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $response = Invoke-PurviewPageRequest -Method Post -Path '/apiproxy/edlp/dlpInternalApi/api/cloud/dlp/logCollectionsSetting' -Headers $headers -Body $body
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
     }
 
     if ($PassThru) {
@@ -44,6 +49,9 @@ function Set-PurviewEndpointDlpOnDemandDiagnosticsSetting {
             }
         }
 
-        return Get-PurviewEndpointDlpOnDemandDiagnosticsSetting -TenantId $TenantId
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+        $setting = @(Get-PurviewEndpointDlpOnDemandDiagnosticsSetting -TenantId $TenantId)
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+        return $setting
     }
 }
