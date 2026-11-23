@@ -535,6 +535,41 @@ $module = Import-Module $Manifest -PassThru
         }
     }
 
+    It 'uses the expected private window argument for <Launcher>' -ForEach @(
+        @{ Launcher = 'Linux Chromium'; Path = '/usr/bin/chromium'; Flag = '--incognito' }
+        @{ Launcher = 'Linux Chrome'; Path = '/usr/bin/google-chrome-stable'; Flag = '--incognito' }
+        @{ Launcher = 'Linux Brave'; Path = '/usr/bin/brave-browser'; Flag = '--incognito' }
+        @{ Launcher = 'Linux Edge'; Path = '/usr/bin/microsoft-edge-stable'; Flag = '--inprivate' }
+        @{ Launcher = 'Windows Chrome'; Path = 'C:\Program Files\Google\Chrome\Application\chrome.exe'; Flag = '--incognito' }
+        @{ Launcher = 'Windows Edge'; Path = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'; Flag = '--inprivate' }
+        @{ Launcher = 'macOS Chrome'; Path = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'; Flag = '--incognito' }
+        @{ Launcher = 'macOS Chromium'; Path = '/Applications/Chromium.app/Contents/MacOS/Chromium'; Flag = '--incognito' }
+        @{ Launcher = 'macOS Brave'; Path = '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser'; Flag = '--incognito' }
+        @{ Launcher = 'macOS Edge'; Path = '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'; Flag = '--inprivate' }
+        @{ Launcher = 'custom wrapper'; Path = '/offline-fixture/chrome-wrapper'; Flag = '--inprivate' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ BrowserPath = $Path; Flag = $Flag } {
+            param($BrowserPath, $Flag)
+            $parameters = @{
+                BrowserPath = $BrowserPath
+                DebugPort = 9222
+                ProfileDirectory = 'offline fixture profile'
+                StartUrl = 'https://example.invalid/'
+            }
+
+            $privateArguments = Get-PurviewBrowserLaunchArgumentList @parameters -UsePrivateSession $true
+            $privateFlags = @($privateArguments | Where-Object { $_ -in '--incognito', '--inprivate' })
+            $privateFlags.Count | Should -Be 1
+            $privateFlags[0] | Should -Be $Flag
+            $privateArguments | Should -Contain '--user-data-dir=offline fixture profile'
+            $privateArguments | Should -Contain '--new-window'
+
+            $normalArguments = Get-PurviewBrowserLaunchArgumentList @parameters -UsePrivateSession $false
+            ($normalArguments | Where-Object { $_ -in '--incognito', '--inprivate' }) | Should -BeNullOrEmpty
+            $normalArguments | Should -Contain '--user-data-dir=offline fixture profile'
+        }
+    }
+
     It 'quotes browser arguments that contain spaces' {
         InModuleScope PurviewInternals {
             $result = Format-PurviewBrowserProcessArgumentList -Arguments @(
@@ -816,12 +851,13 @@ $module = Import-Module $Manifest -PassThru
                 $script:privateProfileExistedAtLaunch = $false
                 $script:privateProfileMode = $null
 
-                Mock Resolve-PurviewBrowserPath { 'fake browser executable' }
+                Mock Resolve-PurviewBrowserPath { '/offline-fixture/chromium' }
                 Mock Get-PurviewUnusedTcpPort { 9222 }
                 Mock Start-Sleep { }
                 Mock Stop-PurviewBrowserProcess { }
                 Mock Start-PurviewBrowserProcess {
-                    $ArgumentList | Should -Contain '--inprivate'
+                    $ArgumentList | Should -Contain '--incognito'
+                    $ArgumentList | Should -Not -Contain '--inprivate'
                     $profileArgument = $ArgumentList | Where-Object { $_ -like '--user-data-dir=*' }
                     $script:launchedPrivateProfile = $profileArgument.Substring('--user-data-dir='.Length)
                     $script:privateProfileExistedAtLaunch = Test-Path -LiteralPath $script:launchedPrivateProfile -PathType Container
