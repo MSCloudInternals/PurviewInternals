@@ -370,7 +370,7 @@ Get-PurviewAIBaselineSummary
 
 ## Device inventory and audit history paging
 
-`Get-PurviewDevice` now starts at zero-based page 0. Use `-PageIndex 1` to request the previous default page. The default is one page. `-MaxPages` increases the number of pages scanned before applying the local filters. The lab follow-up covers the exact device object envelope and terminal-page behavior.
+`Get-PurviewDevice` requests page index 1 by default, matching the initial device inventory request observed in the Purview portal. The cmdlet accepts an explicit `-PageIndex 0`. `-MaxPages` increases the scan from the one-page default before applying the local filters. Subsequent indices, the response envelope, and terminal-page behavior need qualification.
 
 `Get-PurviewAuditSearchResult` and `Get-PurviewAuditSearchSummary` each return one page. Pass the previous page's `ContinuationToken` to request the next page for the same tenant. The summary uses the search history creation time and search user when available.
 

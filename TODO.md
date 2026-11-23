@@ -34,7 +34,8 @@ This file tracks the remaining follow-up work that benefits from live tenant int
 ## Non-interactive follow-up
 
 - [x] Stop automatic browser replay of admin writes after a transport failure. An unknown outcome requires checking the affected object or job before retrying.
-- [ ] Qualify device pagination from the first and next native inventory requests. Record the page index values, response container and collection key, whether machine IDs are present, and the terminal-page shape if available. The offline scanner accepts arrays and a conventional `value` envelope and bounds the scan by `-MaxPages`.
-- [ ] Qualify audit history continuation from two native history pages. Check whether the UI sends the returned token unchanged in `x-ms-continuationtoken` and confirm the job timestamp and user field names. Record token equality only.
+- [x] Verify the initial native device page index. Both the legacy and Endpoint DLP inventory requests from the first Devices view used `pageIndex=1`.
+- [ ] Qualify the next native device page, response container and collection key, and terminal-page shape. The observed UI exposed no next-page control, and the browser tool exposed request URLs only. The offline scanner accepts arrays and a conventional `value` envelope and bounds the scan by `-MaxPages`.
+- [ ] Qualify audit history continuation. The populated history view issued an initial `AuditLogSearch` request with `pageSize=150` and exposed no next-page control. Check the wire field names and whether a second native read carries the returned token unchanged in `x-ms-continuationtoken`. Record token equality only.
 - [ ] Tighten copied-profile capture ergonomics so future live runs are less sensitive to stale Edge helper tabs and profile lock artifacts.
 - [ ] Revisit module versioning / release notes when the Settings write scope is finalized.

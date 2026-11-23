@@ -4,25 +4,25 @@ Describe 'Get-PurviewDevice paging' {
         Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals { throw 'Unexpected device page request.' }
     }
 
-    It 'requests only page 0 by default and maps a singleton array' {
+    It 'matches the portal with one request at page index 1 by default' {
         Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals {
             @([pscustomobject]@{
-                ComputerDnsName = 'device-zero'
+                ComputerDnsName = 'device-first'
                 LastSeen = '2026-05-30T03:24:22Z'
                 IsDlpEnabled = $false
             })
-        } -ParameterFilter { $Method -eq 'Get' -and $Path -eq '/mtp/ndr/dlpmachines?lookingBackInDays=30&pageSize=50&pageIndex=0' }
+        } -ParameterFilter { $Method -eq 'Get' -and $Path -eq '/mtp/ndr/dlpmachines?lookingBackInDays=30&pageSize=50&pageIndex=1' }
 
         $devices = @(Get-PurviewDevice)
         $devices | Should -HaveCount 1
-        $devices[0].Name | Should -Be 'device-zero'
+        $devices[0].Name | Should -Be 'device-first'
         $devices[0].LastSeen | Should -BeOfType ([datetime])
         $devices[0].IsDlpEnabled | Should -BeOfType ([bool])
         $devices[0].IsDlpEnabled | Should -BeFalse
         Should -Invoke Invoke-PurviewProxyRequest -ModuleName PurviewInternals -Exactly -Times 1
     }
 
-    It 'walks past a short filtered-out page and reads devices from a value envelope' {
+    It 'starts at explicit index 0 and filters later pages including a value envelope' {
         Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals {
             @([pscustomobject]@{ ComputerDnsName = 'device-other' })
         } -ParameterFilter { $Path -like '*pageSize=2&pageIndex=0' }
@@ -33,7 +33,7 @@ Describe 'Get-PurviewDevice paging' {
             [pscustomobject]@{ value = @() }
         } -ParameterFilter { $Path -like '*pageSize=2&pageIndex=2' }
 
-        $devices = @(Get-PurviewDevice -PageSize 2 -MaxPages 4 -ActiveOnly -Name '*match')
+        $devices = @(Get-PurviewDevice -PageIndex 0 -PageSize 2 -MaxPages 4 -ActiveOnly -Name '*match')
         $devices | Should -HaveCount 1
         $devices[0].Name | Should -Be 'device-match'
         $devices[0].Raw.ComputerDnsName | Should -Be 'device-match'
@@ -42,14 +42,14 @@ Describe 'Get-PurviewDevice paging' {
 
     It 'preserves an explicit starting index and obeys the page cap' {
         Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals {
-            [pscustomobject]@{ SenseMachineId = 'machine-1' }
-        } -ParameterFilter { $Path -like '*pageIndex=1' }
+            [pscustomobject]@{ SenseMachineId = 'machine-4' }
+        } -ParameterFilter { $Path -like '*pageIndex=4' }
         Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals {
-            [pscustomobject]@{ SenseMachineId = 'machine-2' }
-        } -ParameterFilter { $Path -like '*pageIndex=2' }
+            [pscustomobject]@{ SenseMachineId = 'machine-5' }
+        } -ParameterFilter { $Path -like '*pageIndex=5' }
 
-        $devices = @(Get-PurviewDevice -PageIndex 1 -MaxPages 2)
-        $devices.SenseMachineId | Should -Be @('machine-1', 'machine-2')
+        $devices = @(Get-PurviewDevice -PageIndex 4 -MaxPages 2)
+        $devices.SenseMachineId | Should -Be @('machine-4', 'machine-5')
         Should -Invoke Invoke-PurviewProxyRequest -ModuleName PurviewInternals -Exactly -Times 2
     }
 
@@ -57,15 +57,15 @@ Describe 'Get-PurviewDevice paging' {
         Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals {
             [pscustomobject]@{ SenseMachineId = 'machine-a' }
             [pscustomobject]@{ SenseMachineId = 'machine-b' }
-        } -ParameterFilter { $Path -like '*pageIndex=0' }
+        } -ParameterFilter { $Path -like '*pageIndex=1' }
         Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals {
             [pscustomobject]@{ SenseMachineId = 'machine-b' }
             [pscustomobject]@{ SenseMachineId = 'machine-a' }
-        } -ParameterFilter { $Path -like '*pageIndex=1' }
+        } -ParameterFilter { $Path -like '*pageIndex=2' }
 
         $devices = @(Get-PurviewDevice -MaxPages 5 -WarningVariable inventoryWarnings -WarningAction SilentlyContinue)
         $devices | Should -HaveCount 2
-        ($inventoryWarnings -join ' ') | Should -Match 'repeated a page at index 1'
+        ($inventoryWarnings -join ' ') | Should -Match 'repeated a page at index 2'
         Should -Invoke Invoke-PurviewProxyRequest -ModuleName PurviewInternals -Exactly -Times 2
     }
 
@@ -77,7 +77,7 @@ Describe 'Get-PurviewDevice paging' {
 
     It 'reports an unknown envelope without printing its content' {
         Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals { [pscustomobject]@{ unexpected = 'synthetic-content' } }
-        $failure = { Get-PurviewDevice } | Should -Throw '*unrecognized response on page 0*' -PassThru
+        $failure = { Get-PurviewDevice } | Should -Throw '*unrecognized response on page 1*' -PassThru
         $failure.Exception.Message | Should -Not -Match 'synthetic-content'
     }
 

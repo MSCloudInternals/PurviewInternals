@@ -4783,7 +4783,7 @@ Describe 'initial Purview cmdlets' {
                     }
                 )
             } -ParameterFilter {
-                $Path -eq '/mtp/ndr/dlpmachines?lookingBackInDays=30&pageSize=50&pageIndex=0' -and
+                $Path -eq '/mtp/ndr/dlpmachines?lookingBackInDays=30&pageSize=50&pageIndex=1' -and
                 $Headers['x-clientpage'] -eq 'Devices@wicd-cloud'
             }
 

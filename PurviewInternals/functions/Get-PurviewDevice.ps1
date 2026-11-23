@@ -4,7 +4,7 @@ function Get-PurviewDevice {
     Gets device inventory from one or more Purview pages.
 
     .PARAMETER PageIndex
-    The zero-based starting page. The default is now 0 for the first page. Use 1 to request the previous default page.
+    The starting page index. The default is 1, matching the first request observed in the Purview Devices view. The cmdlet also accepts an explicit index of 0.
 
     .PARAMETER PageSize
     The requested number of devices per page, before local filtering. The default is 50.
@@ -14,7 +14,7 @@ function Get-PurviewDevice {
 
     .EXAMPLE
     Get-PurviewDevice -ActiveOnly -MaxPages 5
-    Applies the filter across up to five pages, starting at page 0.
+    Applies the filter across up to five pages, starting at index 1.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
@@ -37,7 +37,7 @@ function Get-PurviewDevice {
         [int]$PageSize = 50,
 
         [ValidateRange(0, 2147483647)]
-        [int]$PageIndex = 0,
+        [int]$PageIndex = 1,
 
         [switch]$ActiveOnly,
 
