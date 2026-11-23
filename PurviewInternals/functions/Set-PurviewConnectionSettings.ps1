@@ -75,8 +75,37 @@ function Set-PurviewConnectionSettings {
     $resolvedClientVersion = if (-not [string]::IsNullOrWhiteSpace($ClientVersion)) { $ClientVersion } else { '1.0.2774.1' }
     $resolvedClientPackageVersion = '1.1.722.14'
     $resolvedSession = $null
+    $reusePreparedSession = $false
 
     if ($PSCmdlet.ParameterSetName -eq 'WebSession') {
+        $activeSession = $script:purviewPortalSession
+        if ($null -ne $activeSession -and (
+                [object]::ReferenceEquals($WebSession, $activeSession) -or
+                ($null -ne $WebSession.Cookies -and [object]::ReferenceEquals($WebSession.Cookies, $activeSession.Cookies))
+            )) {
+            # Preserve local-only reconnect when both canonical portal cookies are already available.
+            if ($SkipValidation -and $WebSession.Cookies) {
+                $portalCookies = $WebSession.Cookies.GetCookies('https://purview.microsoft.com/')
+                $candidatePortalCookie = $portalCookies['sccauth']
+                $candidateXsrfCookie = $portalCookies['XSRF-TOKEN']
+                $reusePreparedSession = (
+                    $null -ne $candidatePortalCookie -and $null -ne $candidateXsrfCookie -and
+                    $candidatePortalCookie.Domain -match '(^|\.)purview\.microsoft\.com$' -and $candidatePortalCookie.Path -eq '/' -and
+                    $candidateXsrfCookie.Domain -match '(^|\.)purview\.microsoft\.com$' -and $candidateXsrfCookie.Path -eq '/' -and
+                    -not [string]::IsNullOrWhiteSpace($candidatePortalCookie.Value) -and
+                    -not [string]::IsNullOrWhiteSpace($candidateXsrfCookie.Value)
+                )
+            }
+
+            if (-not $reusePreparedSession) {
+                $ErrorActionPreference = 'Stop'
+                throw [System.Management.Automation.ErrorRecord]::new(
+                    [InvalidOperationException]::new('The supplied web session shares state with the active Purview connection and requires priming or validation. Supply a session with its own cookie container or disconnect before reconnecting with this session.'),
+                    'PurviewReconnectSessionAliased', 'InvalidOperation', $null
+                )
+            }
+        }
+
         $resolvedSession = $WebSession
     }
     else {
@@ -89,13 +118,15 @@ function Set-PurviewConnectionSettings {
         $resolvedSession.Cookies.Add((New-Object System.Net.Cookie('sccauth', $resolvedSccAuth, '/', 'purview.microsoft.com')))
     }
 
-    $resolvedSession.UserAgent = $resolvedUserAgent
-    Initialize-PurviewPortalCookieState -Session $resolvedSession -Epoch $disconnectEpoch
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+    if (-not $reusePreparedSession) {
+        $resolvedSession.UserAgent = $resolvedUserAgent
+        Initialize-PurviewPortalCookieState -Session $resolvedSession -Epoch $disconnectEpoch
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
 
-    $portalCookie = Find-PurviewSessionCookie -WebSession $resolvedSession -Name 'sccauth' -EnsurePurviewHost
-    if (-not $portalCookie -or [string]::IsNullOrWhiteSpace([string]$portalCookie.Value)) {
-        throw 'The web session is missing the required purview.microsoft.com sccauth cookie.'
+        $portalCookie = Find-PurviewSessionCookie -WebSession $resolvedSession -Name 'sccauth' -EnsurePurviewHost
+        if (-not $portalCookie -or [string]::IsNullOrWhiteSpace([string]$portalCookie.Value)) {
+            throw 'The web session is missing the required purview.microsoft.com sccauth cookie.'
+        }
     }
 
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
@@ -187,6 +218,9 @@ function Set-PurviewConnectionSettings {
         $connection.PSObject.TypeNames.Insert(0, 'PurviewPortal.Connection')
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
 
+        if ($reusePreparedSession) {
+            $resolvedSession.UserAgent = $resolvedUserAgent
+        }
         if ($resolvedTenantId) {
             $script:purviewPortalHeaders['tenantid'] = $resolvedTenantId
             $script:purviewPortalHeaders['x-tid'] = $resolvedTenantId
