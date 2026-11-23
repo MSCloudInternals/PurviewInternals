@@ -301,3 +301,145 @@ Describe 'A public Purview write with an unknown outcome' {
         }
     }
 }
+
+Describe 'Purview admin write diagnostics with the native web cmdlet' {
+    It 'handles <Status> with wire debug set to <WireDebug>' -ForEach @(
+        @{ Status = 307; WireDebug = $false }
+        @{ Status = 429; WireDebug = $false }
+        @{ Status = 500; WireDebug = $false }
+        @{ Status = 307; WireDebug = $true }
+        @{ Status = 429; WireDebug = $true }
+        @{ Status = 500; WireDebug = $true }
+        @{ Status = 0; WireDebug = $true }
+    ) {
+        $invoke = {
+            param($ManifestPath, $LoopbackUri, $EnableDebug)
+
+            $module = Import-Module $ManifestPath -PassThru -ErrorAction Stop
+            & $module {
+                param($Uri, $WireDebug)
+
+                $script:SyntheticLoopbackUri = $Uri
+                function script:Invoke-WebRequest {
+                    [CmdletBinding()]
+                    param($Uri, $Method, $WebSession, $Headers, $Body, $ContentType,
+                        $MaximumRedirection, $MaximumRetryCount, $SkipHttpErrorCheck)
+                    $PSBoundParameters.Uri = $script:SyntheticLoopbackUri
+                    Microsoft.PowerShell.Utility\Invoke-WebRequest @PSBoundParameters -NoProxy -ConnectionTimeoutSeconds 5 -OperationTimeoutSeconds 5
+                }
+
+                $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                $session.Cookies.Add([uri]'https://purview.microsoft.com/', [System.Net.Cookie]::new('XSRF-TOKEN', 'synthetic-purview-xsrf-canary'))
+                $session.Cookies.Add($Uri, [System.Net.Cookie]::new('sccauth', 'synthetic-purview-cookie-canary'))
+                $parameters = @{
+                    CmdletName  = 'Set-PolicyConfig'
+                    RefererPath = '/settings'
+                    ClientPage  = 'settings'
+                    TenantId    = 'synthetic-tenant'
+                    WebSession  = $session
+                    Parameters  = @{ Value = 'synthetic-purview-write-canary' }
+                    Debug       = $WireDebug
+                }
+                $DebugPreference = if ($WireDebug) { 'Continue' } else { 'SilentlyContinue' }
+                Write-Debug 'synthetic-purview-debug-control'
+                $before = @($global:Error)
+                $failure = $null
+                $response = $null
+                try {
+                    $response = Invoke-PurviewAdminApiCommand @parameters
+                }
+                catch {
+                    $failure = $_
+                }
+                finally {
+                    $session.Dispose()
+                }
+
+                $newHistory = @($global:Error | Where-Object { $before -notcontains $_ })
+                $canaryPattern = 'synthetic-purview-(?:xsrf|cookie|write|response)-canary'
+                $historyText = $newHistory | ForEach-Object { Get-Error -InputObject $_ } | Out-String
+                [pscustomobject]@{
+                    ReturnedResult = $null -ne $response
+                    ErrorId        = $failure.FullyQualifiedErrorId
+                    Message        = $failure.Exception.Message
+                    EmittedCanary  = [bool]($failure -and (Get-Error -InputObject $failure | Out-String) -match $canaryPattern)
+                    HistoryCanary  = $historyText -match $canaryPattern
+                    RequestInHistory = [bool]($newHistory | Where-Object {
+                        $_.TargetObject -is [System.Net.Http.HttpRequestMessage] -or
+                        $_.Exception -is [Microsoft.PowerShell.Commands.HttpResponseException]
+                    })
+                }
+            } $LoopbackUri $EnableDebug
+        }
+
+        $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+        $runner = [powershell]::Create()
+        $client = $null
+        $reader = $null
+        try {
+            $listener.Start()
+            $uri = [uri]('http://127.0.0.1:{0}/invoke' -f ([System.Net.IPEndPoint]$listener.LocalEndpoint).Port)
+            $manifest = Join-Path (Get-Module PurviewInternals).ModuleBase 'PurviewInternals.psd1'
+            $null = $runner.AddScript($invoke.ToString()).AddArgument($manifest).AddArgument($uri).AddArgument($WireDebug)
+            $operation = $runner.BeginInvoke()
+            $client = $listener.AcceptTcpClientAsync().WaitAsync([timespan]::FromSeconds(8)).GetAwaiter().GetResult()
+            $stream = $client.GetStream()
+            $stream.ReadTimeout = 5000
+            $reader = [System.IO.StreamReader]::new($stream, [System.Text.Encoding]::ASCII, $false, 1024, $true)
+            $reader.ReadLine() | Should -Be 'POST /invoke HTTP/1.1'
+            $requestHeaders = @{}
+            while ($line = $reader.ReadLine()) {
+                $name, $value = $line -split ':', 2
+                $requestHeaders[$name] = $value.Trim()
+            }
+            $requestHeaders['x-xsrf-token'] | Should -BeExactly 'synthetic-purview-xsrf-canary'
+            $requestHeaders['Cookie'] | Should -Match 'sccauth=synthetic-purview-cookie-canary'
+            $length = [int]$requestHeaders['Content-Length']
+            $length | Should -BeGreaterThan 0
+            $length | Should -BeLessThan 2048
+            $body = [char[]]::new($length)
+            $reader.ReadBlock($body, 0, $length) | Should -Be $length
+            ($body -join '') | Should -Match 'synthetic-purview-write-canary'
+
+            $responseBody = 'synthetic-purview-response-canary'
+            # Status 0 simulates a transport failure by dropping the advertised response body.
+            $responseCode = if ($Status) { $Status } else { 200 }
+            $responseHeaders = @(
+                "HTTP/1.1 $responseCode Synthetic"
+                'Content-Type: text/plain'
+                "Content-Length: $($responseBody.Length)"
+                'Connection: close'
+                if ($Status -eq 307) { 'Location: /replay' }
+            )
+            $lineEnd = [string][char]13 + [char]10
+            $wireResponse = ($responseHeaders -join $lineEnd) + $lineEnd + $lineEnd
+            if ($Status) { $wireResponse += $responseBody }
+            $bytes = [System.Text.Encoding]::ASCII.GetBytes($wireResponse)
+            $stream.Write($bytes, 0, $bytes.Length)
+            $client.Dispose()
+
+            $operation.AsyncWaitHandle.WaitOne([timespan]::FromSeconds(8)) | Should -BeTrue
+            $results = $runner.EndInvoke($operation)
+            $listener.Pending() | Should -BeFalse
+            $results | Should -HaveCount 1
+            $result = $results[0]
+            $result.ReturnedResult | Should -BeFalse
+            $result.ErrorId | Should -BeExactly 'PurviewAdminCommandOutcomeUnknown'
+            $result.EmittedCanary | Should -BeFalse
+            if ($Status) {
+                $result.Message | Should -Match "HTTP $Status\."
+                $result.HistoryCanary | Should -BeFalse
+                $result.RequestInHistory | Should -BeFalse
+            }
+            $debugText = $runner.Streams.Debug.Message -join ' '
+            ($debugText -match 'synthetic-purview-debug-control') | Should -Be $WireDebug
+            $debugText | Should -Not -Match 'synthetic-purview-(?:xsrf|cookie|write|response)-canary'
+        }
+        finally {
+            if ($reader) { $reader.Dispose() }
+            if ($client) { $client.Dispose() }
+            $listener.Stop()
+            $runner.Dispose()
+        }
+    }
+}

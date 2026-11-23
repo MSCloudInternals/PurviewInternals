@@ -93,7 +93,9 @@ function Invoke-PurviewAdminApiCommand {
         $invokeParams.MaximumRetryCount = 0
         # The web cmdlet's debug stream can contain request headers and body data.
         $invokeParams.Debug = $false
-        # Handle HTTP statuses here so PowerShell does not add response bodies to its error history.
+        # Handle HTTP statuses here, including the response after the cmdlet's nonterminating
+        # redirect-limit error. That error carries the original request as its target.
+        $invokeParams.ErrorAction = 'Ignore'
         $invokeParams.SkipHttpErrorCheck = $true
     }
 
