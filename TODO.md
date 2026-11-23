@@ -34,7 +34,7 @@ This file tracks the remaining follow-up work that benefits from live tenant int
 ## Non-interactive follow-up
 
 - [x] Stop automatic browser replay of admin writes after a transport failure. An unknown outcome requires checking the affected object or job before retrying.
-- [ ] Define the device inventory paging contract. `Get-PurviewDevice` applies filters to one returned page. The module registry uses `pageIndex=1`, while the reviewed nodoc spec calls the index zero-based and allows array or object responses. Verify the first-page and empty-page contracts before changing defaults. Cover empty pages so a null payload emits zero devices. Verify boolean and timestamp types against retained fixtures.
-- [ ] Add audit search history continuation and verify output types. The module always sends an empty continuation header and reports tokens it cannot accept. Cover empty and populated pages and use the history job fields `createdTimeUtc` and `searchUser` when summarizing this schema.
+- [ ] Qualify device pagination from the first and next native inventory requests. Record the page index values, response container and collection key, whether machine IDs are present, and the terminal-page shape if available. The offline scanner accepts arrays and a conventional `value` envelope and bounds the scan by `-MaxPages`.
+- [ ] Qualify audit history continuation from two native history pages. Check whether the UI sends the returned token unchanged in `x-ms-continuationtoken` and confirm the job timestamp and user field names. Record token equality only.
 - [ ] Tighten copied-profile capture ergonomics so future live runs are less sensitive to stale Edge helper tabs and profile lock artifacts.
 - [ ] Revisit module versioning / release notes when the Settings write scope is finalized.

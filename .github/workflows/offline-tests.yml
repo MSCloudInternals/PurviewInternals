@@ -24,5 +24,5 @@ jobs:
       - name: Install Pester
         run: Install-Module -Name Pester -RequiredVersion 5.7.1 -Repository PSGallery -Scope CurrentUser -Force -ErrorAction Stop
 
-      - name: Test module exports and admin command reliability
+      - name: Test module exports, admin writes, and pagination
         run: ./tests/pester.ps1 -Focused -Output Normal

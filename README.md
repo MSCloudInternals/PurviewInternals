@@ -188,7 +188,10 @@ Get-PurviewAdminAuditLogConfig
 Get-PurviewAlertPolicy
 Get-PurviewAuditEventAggregate
 Get-PurviewAuditOverview
-Get-PurviewAuditSearchResult
+$auditPage = Get-PurviewAuditSearchResult
+if ($auditPage.HasMorePages) {
+    Get-PurviewAuditSearchResult -ContinuationToken $auditPage.ContinuationToken
+}
 Get-PurviewAuditSearchSummary
 Get-PurviewAccount
 Get-PurviewAccountFeature
@@ -223,7 +226,7 @@ Get-PurviewDataConnectorStatus -TenantName 'Contoso'
 Get-PurviewDevice
 Get-PurviewDeviceFilter
 Get-PurviewDeviceHealth
-Get-PurviewDevice -ActiveOnly -OsPlatform Windows11
+Get-PurviewDevice -ActiveOnly -OsPlatform Windows11 -MaxPages 5
 Get-PurviewDevicePackage
 Get-PurviewDevicePackage -PackageType Offboarding
 Get-PurviewDlpAlertAggregationSetting
@@ -365,9 +368,15 @@ Get-PurviewAIBaselineSummary
 - `Get-PurviewAppRetentionPolicy` remains preview because `AppRetentionCompliancePolicy` still returned live `NoContent` even after the tenant contained a visible label-publishing policy
 - historical write evidence includes disposable adaptive-scope operations and selected Endpoint DLP group flows. See [TODO.md](TODO.md) for Endpoint DLP request parity and remaining validation.
 
+## Device inventory and audit history paging
+
+`Get-PurviewDevice` now starts at zero-based page 0. Use `-PageIndex 1` to request the previous default page. The default is one page. `-MaxPages` increases the number of pages scanned before applying the local filters. The lab follow-up covers the exact device object envelope and terminal-page behavior.
+
+`Get-PurviewAuditSearchResult` and `Get-PurviewAuditSearchSummary` each return one page. Pass the previous page's `ContinuationToken` to request the next page for the same tenant. The summary uses the search history creation time and search user when available.
+
 ## Tests
 
-Run the same offline import, export, and admin command checks as CI with Pester 5.7.1 installed.
+Run the same offline import, export, admin command, and pagination checks as CI with Pester 5.7.1 installed.
 
 ```powershell
 pwsh -NoProfile -File ./tests/pester.ps1 -Focused -Output Normal
