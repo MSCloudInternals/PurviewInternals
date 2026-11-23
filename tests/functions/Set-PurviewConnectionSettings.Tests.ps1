@@ -30,6 +30,222 @@ Describe 'Set-PurviewConnectionSettings' {
         }
     }
 
+    It 'isolates persisted routing for <Scenario>' -ForEach @(
+        @{ Scenario = 'an omitted tenant' }
+        @{ Scenario = 'an explicit tenant with cookie priming'; SelectTenant = $true; Prime = $true }
+        @{ Scenario = 'an omitted tenant with shared headers'; ShareHeaders = $true }
+        @{ Scenario = 'a failed candidate after priming with shared headers'; FailValidation = $true; ShareHeaders = $true; Prime = $true }
+        @{ Scenario = 'a shared-header candidate that fails before validation'; FailBeforeValidation = $true; ShareHeaders = $true; Prime = $true }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{
+            SelectTenant = [bool]$SelectTenant; FailValidation = [bool]$FailValidation
+            ShareHeaders = [bool]$ShareHeaders; Prime = [bool]$Prime; FailBeforeValidation = [bool]$FailBeforeValidation
+        } {
+            param($SelectTenant, $FailValidation, $ShareHeaders, $Prime, $FailBeforeValidation)
+            $failed = $FailValidation -or $FailBeforeValidation
+
+            $oldTenant = '11111111-1111-1111-1111-111111111111'
+            $candidateTenant = '22222222-2222-2222-2222-222222222222'
+            $previousSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $script:fixtureCandidate = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            foreach ($session in @($previousSession, $script:fixtureCandidate)) {
+                if ($session -eq $previousSession -or -not $FailBeforeValidation) {
+                    $session.Cookies.Add([Net.Cookie]::new('sccauth', 'synthetic-cookie', '/', 'purview.microsoft.com'))
+                }
+                if ($session -eq $previousSession -or -not $Prime) {
+                    $session.Cookies.Add([Net.Cookie]::new('XSRF-TOKEN', 'synthetic-xsrf', '/', 'purview.microsoft.com'))
+                }
+            }
+            $script:fixtureValidationRequests = [System.Collections.Generic.List[object]]::new()
+            $script:fixtureFailValidation = $FailValidation
+            Mock Invoke-WebRequest {
+                $path = ([uri]$Uri).AbsolutePath
+                # PowerShell applies -Headers to the existing session dictionary.
+                foreach ($header in $Headers.GetEnumerator()) {
+                    $WebSession.Headers[$header.Key] = [string]$header.Value
+                }
+                $script:fixtureValidationRequests.Add([pscustomobject]@{
+                    Path = $path
+                    Headers = [Collections.Generic.Dictionary[string,string]]::new($WebSession.Headers, [StringComparer]::OrdinalIgnoreCase)
+                    UsedCandidate = [object]::ReferenceEquals($WebSession, $script:fixtureCandidate)
+                    UsedOriginalBag = [object]::ReferenceEquals($WebSession.Headers, $script:fixtureOriginalBag)
+                })
+                if ($script:fixtureFailValidation -and $path -eq '/api/Auth/getSpaAuthCode') {
+                    throw 'Synthetic candidate failure.'
+                }
+                if ($path -eq '/') {
+                    $WebSession.Cookies.Add([Net.Cookie]::new('XSRF-TOKEN', 'synthetic-primed', '/', 'purview.microsoft.com'))
+                }
+                [pscustomobject]@{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{}' }
+            }
+
+            $previousConnection = Connect-PurviewPortal -WebSession $previousSession -TenantId $oldTenant -SkipValidation -ErrorAction Stop
+            $previousBag = $previousSession.Headers
+            $previousBag['TeNaNtId'] = $oldTenant
+            $previousBag['X-TID'] = $oldTenant
+            $previousBag['x-custom-fixture'] = 'synthetic-active-preference'
+            if ($ShareHeaders) { $script:fixtureCandidate.Headers = $previousBag }
+            else {
+                $script:fixtureCandidate.Headers['TeNaNtId'] = $oldTenant
+                $script:fixtureCandidate.Headers['X-TID'] = $oldTenant
+                $script:fixtureCandidate.Headers['x-custom-fixture'] = 'synthetic-candidate-preference'
+            }
+            $script:fixtureOriginalBag = $script:fixtureCandidate.Headers
+            $originalKeys = $script:fixtureOriginalBag.Keys -join ','
+            $previousHeaders = $script:purviewPortalHeaders
+            $previousRevision = $script:purviewConnectionRevision
+            $previousProfile = @{ Connection = $previousConnection; WebSession = $previousSession }
+            $previousCache = @{ Marker = 'synthetic-cache' }
+            $script:purviewRetainedBrowserProfile = $previousProfile
+            $script:purviewAccessTokenCache = $previousCache
+
+            $parameters = @{ WebSession = $script:fixtureCandidate; ErrorAction = 'Stop' }
+            if ($SelectTenant) { $parameters.TenantId = $candidateTenant }
+            if ($failed) {
+                if ($FailBeforeValidation) {
+                    { Connect-PurviewPortal @parameters } | Should -Throw '*missing the required*'
+                }
+                else {
+                    { Connect-PurviewPortal @parameters } | Should -Throw -ErrorId 'PurviewConnectionValidationFailed*'
+                }
+                [object]::ReferenceEquals($script:purviewPortalSession, $previousSession) | Should -BeTrue
+                [object]::ReferenceEquals((Get-PurviewConnection), $previousConnection) | Should -BeTrue
+                [object]::ReferenceEquals($script:purviewPortalHeaders, $previousHeaders) | Should -BeTrue
+                [object]::ReferenceEquals($script:purviewRetainedBrowserProfile, $previousProfile) | Should -BeTrue
+                [object]::ReferenceEquals($script:purviewAccessTokenCache, $previousCache) | Should -BeTrue
+                [object]::ReferenceEquals($script:purviewConnectionRevision, $previousRevision) | Should -BeTrue
+                $script:purviewPortalHeaders['tenantid'] | Should -Be $oldTenant
+                $script:purviewPortalHeaders['x-tid'] | Should -Be $oldTenant
+            }
+            else {
+                $connection = Connect-PurviewPortal @parameters
+                [object]::ReferenceEquals($script:purviewPortalSession, $script:fixtureCandidate) | Should -BeTrue
+                [object]::ReferenceEquals((Get-PurviewConnection), $connection) | Should -BeTrue
+                if ($SelectTenant) { $connection.TenantId | Should -Be $candidateTenant }
+                else { $connection.TenantId | Should -BeNullOrEmpty }
+                $connection.Username | Should -BeNullOrEmpty
+                (Get-PurviewConnection -Status).AccountVerification | Should -Be 'Unknown'
+                (Get-PurviewConnection -Status).ResourceTenantVerification | Should -Be 'Unknown'
+            }
+
+            $expectedPaths = @()
+            if ($Prime) { $expectedPaths += '/' }
+            if (-not $FailBeforeValidation) { $expectedPaths += '/api/v2/auth/GetCachedRoles', '/api/Auth/getSpaAuthCode' }
+            if (-not $failed) { $expectedPaths += '/api/Auth/getToken' }
+            ($script:fixtureValidationRequests.Path -join ',') | Should -Be ($expectedPaths -join ',')
+            foreach ($probe in $script:fixtureValidationRequests) {
+                $probe.UsedCandidate | Should -BeTrue
+                foreach ($headerName in @('tenantid', 'x-tid')) {
+                    $probe.Headers.ContainsKey($headerName) | Should -Be $SelectTenant
+                    if ($SelectTenant) { $probe.Headers[$headerName] | Should -Be $candidateTenant }
+                }
+                $probe.UsedOriginalBag | Should -BeFalse
+                $probe.Headers['x-custom-fixture'] | Should -Be $script:fixtureOriginalBag['x-custom-fixture']
+            }
+
+            [object]::ReferenceEquals($previousSession.Headers, $previousBag) | Should -BeTrue
+            ($script:fixtureOriginalBag.Keys -join ',') | Should -BeExactly $originalKeys
+            foreach ($headerName in @('tenantid', 'x-tid')) {
+                $previousBag[$headerName] | Should -Be $oldTenant
+                $script:fixtureOriginalBag[$headerName] | Should -Be $oldTenant
+            }
+            $previousBag['x-custom-fixture'] | Should -Be 'synthetic-active-preference'
+            [object]::ReferenceEquals($script:fixtureCandidate.Headers, $script:fixtureOriginalBag) | Should -Be $failed
+
+            $null = Invoke-PurviewPortalRequest -Path '/api/fixture' -SkipConnectionRefresh -ErrorAction Stop
+            $activeRead = $script:fixtureValidationRequests[-1]
+            $activeRead.Path | Should -Be '/api/fixture'
+            $activeRead.UsedCandidate | Should -Be (-not $failed)
+            foreach ($headerName in @('tenantid', 'x-tid')) {
+                $activeRead.Headers.ContainsKey($headerName) | Should -Be ($failed -or $SelectTenant)
+                if ($failed) { $activeRead.Headers[$headerName] | Should -Be $oldTenant }
+                elseif ($SelectTenant) { $activeRead.Headers[$headerName] | Should -Be $candidateTenant }
+            }
+        }
+    }
+
+    It 'preserves distinct custom header values through real request construction for <Scenario>' -ForEach @(
+        @{ Scenario = 'a fresh SkipValidation connection' }
+        @{ Scenario = 'candidate validation'; ValidateCandidate = $true }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ ValidateCandidate = [bool]$ValidateCandidate } {
+            param($ValidateCandidate)
+
+            $cmdletType = [Microsoft.PowerShell.Commands.InvokeWebRequestCommand]
+            $flags = [Reflection.BindingFlags]'Instance,NonPublic'
+            $script:fixturePrepareSession = $cmdletType.GetMethod('PrepareSession', $flags, $null, [type[]]@(), $null)
+            $script:fixtureGetRequest = $cmdletType.GetMethod('GetRequest', $flags, $null, [type[]]@([uri], [bool]), $null)
+            $script:fixtureRequestHasRedirectParameter = $null -ne $script:fixtureGetRequest
+            if (-not $script:fixtureGetRequest) {
+                $script:fixtureGetRequest = $cmdletType.GetMethod('GetRequest', $flags, $null, [type[]]@([uri]), $null)
+            }
+            if (-not $script:fixturePrepareSession -or -not $script:fixtureGetRequest) {
+                Set-ItResult -Skipped -Because 'this PowerShell build lacks the known construct-only request methods'
+                return
+            }
+
+            $script:fixtureConstructedRequests = [Collections.Generic.List[object]]::new()
+            Mock Invoke-WebRequest {
+                # Stop at HttpRequestMessage construction. The cmdlet pipeline and transport never run.
+                $cmdlet = [Microsoft.PowerShell.Commands.InvokeWebRequestCommand]::new()
+                $cmdlet.WebSession = $WebSession
+                $cmdlet.Headers = $Headers
+                $script:fixturePrepareSession.Invoke($cmdlet, @()) | Out-Null
+                $arguments = @([uri]$Uri)
+                if ($script:fixtureRequestHasRedirectParameter) { $arguments += $false }
+                $request = $script:fixtureGetRequest.Invoke($cmdlet, $arguments)
+                try {
+                    $script:fixtureConstructedRequests.Add([pscustomobject]@{
+                        Path = $request.RequestUri.AbsolutePath
+                        Values = [string[]]@($request.Headers.GetValues('x-case-fixture'))
+                        HasTenant = $request.Headers.Contains('tenantid') -or $request.Headers.Contains('x-tid')
+                    })
+                }
+                finally { $request.Dispose() }
+
+                [pscustomobject]@{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{}' }
+            }
+
+            $previous = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $candidate = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            foreach ($session in @($previous, $candidate)) {
+                $session.Cookies.Add([Net.Cookie]::new('sccauth', 'synthetic-auth', '/', 'purview.microsoft.com'))
+                $session.Cookies.Add([Net.Cookie]::new('XSRF-TOKEN', 'synthetic-xsrf', '/', 'purview.microsoft.com'))
+            }
+            $originalHeaders = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+            $originalHeaders['X-Case-Fixture'] = 'synthetic-upper'
+            $originalHeaders['x-case-fixture'] = 'synthetic-lower'
+            $originalHeaders['TeNaNtId'] = 'synthetic-stale'
+            $originalHeaders['tenantid'] = 'synthetic-other-stale'
+            $originalHeaders['X-Tid'] = 'synthetic-stale'
+            $originalHeaders['x-tid'] = 'synthetic-other-stale'
+            $candidate.Headers = $originalHeaders
+
+            if ($ValidateCandidate) {
+                $null = Connect-PurviewPortal -WebSession $previous -TenantId 'synthetic-previous' -SkipValidation -ErrorAction Stop
+                $null = Connect-PurviewPortal -WebSession $candidate -ErrorAction Stop
+                ($script:fixtureConstructedRequests.Path -join ',') |
+                    Should -Be '/api/v2/auth/GetCachedRoles,/api/Auth/getSpaAuthCode,/api/Auth/getToken'
+            }
+            else {
+                $null = Connect-PurviewPortal -WebSession $candidate -SkipValidation -ErrorAction Stop
+                $script:fixtureConstructedRequests.Count | Should -Be 0
+                $null = Invoke-PurviewPortalRequest -Path '/api/fixture' -SkipConnectionRefresh -ErrorAction Stop
+                ($script:fixtureConstructedRequests.Path -join ',') | Should -Be '/api/fixture'
+            }
+
+            foreach ($request in $script:fixtureConstructedRequests) {
+                $request.Values | Should -HaveCount 2
+                $request.Values | Should -Contain 'synthetic-upper'
+                $request.Values | Should -Contain 'synthetic-lower'
+                $request.HasTenant | Should -BeFalse
+            }
+            [object]::ReferenceEquals($candidate.Headers.Comparer, $originalHeaders.Comparer) | Should -BeTrue
+            [object]::ReferenceEquals($candidate.Headers, $originalHeaders) | Should -BeFalse
+            $originalHeaders.Count | Should -Be 6
+        }
+    }
+
     It 'reports only the failed validation stage and restores active state on failed reconnect' {
         InModuleScope PurviewInternals {
             $previousSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()

@@ -118,25 +118,51 @@ function Set-PurviewConnectionSettings {
         $resolvedSession.Cookies.Add((New-Object System.Net.Cookie('sccauth', $resolvedSccAuth, '/', 'purview.microsoft.com')))
     }
 
-    if (-not $reusePreparedSession) {
-        $resolvedSession.UserAgent = $resolvedUserAgent
-        Initialize-PurviewPortalCookieState -Session $resolvedSession -Epoch $disconnectEpoch
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
-
-        $portalCookie = Find-PurviewSessionCookie -WebSession $resolvedSession -Name 'sccauth' -EnsurePurviewHost
-        if (-not $portalCookie -or [string]::IsNullOrWhiteSpace([string]$portalCookie.Value)) {
-            throw 'The web session is missing the required purview.microsoft.com sccauth cookie.'
+    # PowerShell merges request headers into WebRequestSession.Headers. Detach first
+    # because even an independent session can share the active header dictionary.
+    $originalSessionHeaders = $resolvedSession.Headers
+    $headerComparer = if ($null -ne $originalSessionHeaders) {
+        $originalSessionHeaders.Comparer
+    }
+    else {
+        [StringComparer]::OrdinalIgnoreCase
+    }
+    $candidateSessionHeaders = [System.Collections.Generic.Dictionary[string,string]]::new($headerComparer)
+    if ($null -ne $originalSessionHeaders) {
+        foreach ($header in $originalSessionHeaders.GetEnumerator()) {
+            if ($header.Key -notin @('tenantid', 'x-tid')) {
+                $candidateSessionHeaders[$header.Key] = $header.Value
+            }
         }
     }
+    if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
+        $candidateSessionHeaders['tenantid'] = $TenantId
+        $candidateSessionHeaders['x-tid'] = $TenantId
+    }
 
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
-    $previousSession = $script:purviewPortalSession
-    $previousHeaders = $script:purviewPortalHeaders
-    $previousConnection = $script:purviewPortalConnection
-    $previousRetainedBrowserProfile = $script:purviewRetainedBrowserProfile
+    $connectionStaged = $false
+    $connectionCommitted = $false
     $validationStage = $null
 
     try {
+        if (-not $reusePreparedSession) {
+            $resolvedSession.Headers = $candidateSessionHeaders
+            $resolvedSession.UserAgent = $resolvedUserAgent
+            Initialize-PurviewPortalCookieState -Session $resolvedSession -Epoch $disconnectEpoch
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+
+            $portalCookie = Find-PurviewSessionCookie -WebSession $resolvedSession -Name 'sccauth' -EnsurePurviewHost
+            if (-not $portalCookie -or [string]::IsNullOrWhiteSpace([string]$portalCookie.Value)) {
+                throw 'The web session is missing the required purview.microsoft.com sccauth cookie.'
+            }
+        }
+
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+        $previousSession = $script:purviewPortalSession
+        $previousHeaders = $script:purviewPortalHeaders
+        $previousConnection = $script:purviewPortalConnection
+        $previousRetainedBrowserProfile = $script:purviewRetainedBrowserProfile
+        $connectionStaged = $true
         $script:purviewRetainedBrowserProfile = $null
         $script:purviewPortalSession = $resolvedSession
         $script:purviewPortalHeaders = @{}
@@ -151,8 +177,15 @@ function Set-PurviewConnectionSettings {
         $resolvedUsername = $null
 
         if (-not $SkipValidation) {
+            $validationRequest = @{
+                WebSession = $resolvedSession
+                ValidationTenantId = $TenantId
+                SkipConnectionRefresh = $true
+                Debug = $false
+                Verbose = $false
+            }
             $validationStage = 'CachedRoles'
-            $cachedRolesResponse = Invoke-PurviewPortalRequest -Path '/api/v2/auth/GetCachedRoles?refreshCache=false' -RawResponse -SkipConnectionRefresh -Debug:$false -Verbose:$false
+            $cachedRolesResponse = Invoke-PurviewPortalRequest -Path '/api/v2/auth/GetCachedRoles?refreshCache=false' -RawResponse @validationRequest
             $validationResults.Add([pscustomobject]@{
                     Name       = 'GetCachedRoles'
                     Path       = '/api/v2/auth/GetCachedRoles?refreshCache=false'
@@ -161,7 +194,7 @@ function Set-PurviewConnectionSettings {
 
             Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
             $validationStage = 'SpaAuthCode'
-            $spaAuthCodeResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getSpaAuthCode' -RawResponse -SkipConnectionRefresh -Debug:$false -Verbose:$false
+            $spaAuthCodeResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getSpaAuthCode' -RawResponse @validationRequest
             $validationResults.Add([pscustomobject]@{
                     Name       = 'GetSpaAuthCode'
                     Path       = '/api/Auth/getSpaAuthCode'
@@ -171,7 +204,7 @@ function Set-PurviewConnectionSettings {
             Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
             $validationStage = $null
             try {
-                $tokenResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F' -SkipConnectionRefresh -Debug:$false -Verbose:$false
+                $tokenResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F' @validationRequest
                 if ($tokenResponse -and $tokenResponse.Token) {
                     $tokenMetadata = Get-PurviewJwtTokenDetail -AccessToken $tokenResponse.Token
                     if (-not $resolvedTenantId) {
@@ -219,6 +252,7 @@ function Set-PurviewConnectionSettings {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
 
         if ($reusePreparedSession) {
+            $resolvedSession.Headers = $candidateSessionHeaders
             $resolvedSession.UserAgent = $resolvedUserAgent
         }
         if ($resolvedTenantId) {
@@ -230,14 +264,17 @@ function Set-PurviewConnectionSettings {
         $script:purviewPortalConnection = $connection
         $script:purviewAccessTokenCache = @{}
         $script:purviewConnectionRevision = [object]::new()
+        $connectionCommitted = $true
         return $connection
     }
     catch {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
-        $script:purviewPortalSession = $previousSession
-        $script:purviewPortalHeaders = $previousHeaders
-        $script:purviewPortalConnection = $previousConnection
-        $script:purviewRetainedBrowserProfile = $previousRetainedBrowserProfile
+        if ($connectionStaged) {
+            $script:purviewPortalSession = $previousSession
+            $script:purviewPortalHeaders = $previousHeaders
+            $script:purviewPortalConnection = $previousConnection
+            $script:purviewRetainedBrowserProfile = $previousRetainedBrowserProfile
+        }
         if ($validationStage) {
             throw [System.Management.Automation.ErrorRecord]::new(
                 [InvalidOperationException]::new("Purview connection validation failed at $validationStage. Reconnect and try again."),
@@ -245,5 +282,10 @@ function Set-PurviewConnectionSettings {
             )
         }
         throw
+    }
+    finally {
+        if (-not $connectionCommitted -and [object]::ReferenceEquals($resolvedSession.Headers, $candidateSessionHeaders)) {
+            $resolvedSession.Headers = $originalSessionHeaders
+        }
     }
 }
