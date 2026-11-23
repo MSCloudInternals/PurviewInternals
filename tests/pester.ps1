@@ -3,7 +3,9 @@ param(
     [Alias('Show')]
     $Output = 'None',
 
-    [switch]$PassThru
+    [switch]$PassThru,
+
+    [switch]$Focused
 )
 
 Write-Host 'Starting Tests'
@@ -12,25 +14,39 @@ Write-Host 'Importing Module'
 $global:testroot = $PSScriptRoot
 $repositoryRoot = Join-Path $PSScriptRoot '..'
 $moduleRoot = Join-Path $repositoryRoot 'PurviewInternals'
-$testResultsPath = Join-Path $repositoryRoot 'TestResults'
 
 Remove-Module PurviewInternals -ErrorAction Ignore
-Import-Module (Join-Path $moduleRoot 'PurviewInternals.psd1') -Force
-Import-Module Pester
+Import-Module (Join-Path $moduleRoot 'PurviewInternals.psd1') -Force -ErrorAction Stop
 
-$null = New-Item -Path $testResultsPath -ItemType Directory -Force
+if ($Focused) {
+    Import-Module Pester -RequiredVersion 5.7.1 -ErrorAction Stop
+}
+else {
+    Import-Module Pester -ErrorAction Stop
+}
 
 $config = [PesterConfiguration]::Default
-$config.TestResult.Enabled = $true
-$config.TestResult.OutputPath = Join-Path $testResultsPath 'TEST-PurviewInternals.xml'
-$config.Run.Path = $PSScriptRoot
+if ($Focused) {
+    $config.Run.Path = @(
+        (Join-Path $PSScriptRoot 'general/Module.Tests.ps1')
+        (Join-Path $PSScriptRoot 'functions/Invoke-PurviewAdminApiCommand.Tests.ps1')
+    )
+}
+else {
+    $testResultsPath = Join-Path $repositoryRoot 'TestResults'
+    $null = New-Item -Path $testResultsPath -ItemType Directory -Force
+    $config.TestResult.Enabled = $true
+    $config.TestResult.OutputPath = Join-Path $testResultsPath 'TEST-PurviewInternals.xml'
+    $config.Run.Path = $PSScriptRoot
+}
+
 $config.Run.PassThru = $true
 $config.Output.Verbosity = $Output
 
 $results = Invoke-Pester -Configuration $config
 
-if ($results.FailedCount -gt 0) {
-    throw "$($results.FailedCount) / $($results.TotalCount) tests failed!"
+if ($results.Result -ne 'Passed' -or $results.TotalCount -eq 0) {
+    throw "Pester returned $($results.Result) with $($results.FailedCount) failures across $($results.TotalCount) tests."
 }
 
 if ($PassThru) {

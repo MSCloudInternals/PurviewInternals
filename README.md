@@ -367,6 +367,12 @@ Get-PurviewAIBaselineSummary
 
 ## Tests
 
+Run the same offline import, export, and admin command checks as CI with Pester 5.7.1 installed.
+
+```powershell
+pwsh -NoProfile -File ./tests/pester.ps1 -Focused -Output Normal
+```
+
 Run the local Pester harness:
 
 ```powershell
