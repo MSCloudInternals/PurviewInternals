@@ -15,15 +15,13 @@ function Get-PurviewPortalContextHeaders {
         [ValidateSet('visible', 'hidden')]
         [string]$TabVisibility = 'visible',
 
-        [string]$RequestId = ([guid]::NewGuid().ToString()),
-
-        [switch]$SkipConnectionContext
+        [string]$RequestId = ([guid]::NewGuid().ToString())
     )
 
     $resolvedClientVersion = if (-not [string]::IsNullOrWhiteSpace($ClientVersion)) {
         $ClientVersion
     }
-    elseif (-not $SkipConnectionContext -and $script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['ClientVersion']) {
+    elseif ($script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['ClientVersion']) {
         [string]$script:purviewPortalConnection.ClientVersion
     }
     else {
@@ -33,7 +31,7 @@ function Get-PurviewPortalContextHeaders {
     $resolvedTenantId = if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
         $TenantId
     }
-    elseif (-not $SkipConnectionContext -and $script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['TenantId']) {
+    elseif ($script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['TenantId']) {
         [string]$script:purviewPortalConnection.TenantId
     }
     else {

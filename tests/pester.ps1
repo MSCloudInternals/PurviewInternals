@@ -30,7 +30,7 @@ if ($Focused) {
     $config.Run.Path = @(
         (Join-Path $PSScriptRoot 'general/Module.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Invoke-PurviewAdminApiCommand.Tests.ps1')
-        (Join-Path $PSScriptRoot 'functions/Connect-PurviewPortalIdentity.Tests.ps1')
+        (Join-Path $PSScriptRoot 'functions/Set-PurviewConnectionSettings.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Invoke-PurviewBrowserAuthentication.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Get-PurviewDevice.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Get-PurviewAuditSearchHistory.Tests.ps1')

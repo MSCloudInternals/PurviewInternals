@@ -171,18 +171,15 @@ Use the emitted outcome error for incident triage. The write helper handles ordi
 
 Admin writes use a fresh PowerShell web session to prevent inherited retries. The module carries forward cookies, headers, the proxy object, credentials, certificates, and the user agent. PowerShell keeps some custom session settings internal, including proxy bypass, TLS protocol, and connection timeout. Those settings can differ on the fresh session.
 
-For a connection that must use a specific account and tenant, supply both `-ExpectedUsername` and `-ExpectedTenantId`. The connection is published only if the existing Purview identity probe returns matching account and tenant metadata. `-Username` remains a browser sign-in hint and `-TenantId` remains a routing hint. The expectations work with browser sign-in, a caller-prepared `-WebSession`, and the existing manual connection path. Omit `-SkipValidation` when supplying expectations. Use a separate candidate session when verifying a caller-prepared `-WebSession` while another connection is active.
+The browser connection reports fixed phases and outcomes. When the launched process has exited and its previously reached DevTools endpoint refuses connections, sign-in ends with `PurviewBrowserSignInCancelled`. An empty poll remains pending. PowerShell error history and external traces can still retain details from underlying failures.
 
-If the identity is unavailable or mismatched, reconnect with the intended account and tenant. The emitted connection errors use fixed messages. PowerShell error history and external traces can still retain details from underlying failures. Identity checks apply when establishing the connection.
+Confirm the signed-in account and selected organization in the Purview portal before using a connection for a specific tenant. Use a separate candidate web session with its own cookie container when reconnecting. This lets a failed candidate leave the existing connection and cache in place.
 
 ```powershell
 Import-Module .\PurviewInternals\PurviewInternals.psd1 -Force
 
 # Preferred interactive flow
 Connect-PurviewPortal
-
-# Require the selected account and tenant to match
-Connect-PurviewPortal -ExpectedUsername '<account-upn>' -ExpectedTenantId '<tenant-guid>'
 
 # Manual cookie bootstrap
 Set-PurviewConnectionSettings -SccAuth '<sccauth>' -SkipValidation

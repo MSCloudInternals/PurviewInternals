@@ -196,6 +196,21 @@ function Wait-PurviewBrowserProcessExit {
     return $false
 }
 
+function Invoke-PurviewBrowserCdpRead {
+    param(
+        [int]$Port,
+        [ValidateSet('version', 'list')]
+        [string]$Path
+    )
+
+    $timeouts = @{ TimeoutSec = 2 }
+    if ($PSVersionTable.PSVersion -ge [version]'7.4') {
+        $timeouts.OperationTimeoutSeconds = 2
+    }
+
+    return Invoke-RestMethod -Uri "http://127.0.0.1:$Port/json/$Path" -Method Get -Debug:$false -Verbose:$false -ErrorAction Stop @timeouts
+}
+
 function Get-PurviewBrowserCdpVersion {
     [CmdletBinding()]
     param(
@@ -206,11 +221,10 @@ function Get-PurviewBrowserCdpVersion {
     )
 
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-    $versionUri = "http://127.0.0.1:$Port/json/version"
 
     do {
         try {
-            return Invoke-RestMethod -Uri $versionUri -Method Get -Debug:$false -Verbose:$false -ErrorAction Stop
+            return Invoke-PurviewBrowserCdpRead -Port $Port -Path version
         }
         catch {
             Start-Sleep -Milliseconds 500
@@ -228,7 +242,7 @@ function Get-PurviewBrowserCdpVersion {
             [int]$Port
         )
 
-        return @(Invoke-RestMethod -Uri "http://127.0.0.1:$Port/json/list" -Debug:$false -Verbose:$false -Method Get -ErrorAction Stop)
+        return @(Invoke-PurviewBrowserCdpRead -Port $Port -Path list)
     }
 
     function Get-PurviewBrowserPreferredTargetContext {
@@ -245,11 +259,14 @@ function Get-PurviewBrowserCdpVersion {
             $targets = @(Get-PurviewBrowserTargetList -Port $Port)
         }
         catch {
+            $cause = $_.Exception.GetBaseException()
             return [pscustomobject]@{
-                Url          = $null
-                Title        = $null
-                Type         = $null
-                WebSocketUrl = $FallbackWebSocketUrl
+                Url            = $null
+                Title          = $null
+                Type           = $null
+                WebSocketUrl   = $FallbackWebSocketUrl
+                EndpointClosed = $cause -is [System.Net.Sockets.SocketException] -and
+                    $cause.SocketErrorCode -eq [System.Net.Sockets.SocketError]::ConnectionRefused
             }
         }
 
@@ -264,18 +281,20 @@ function Get-PurviewBrowserCdpVersion {
 
         if (-not $preferredTarget) {
             return [pscustomobject]@{
-                Url          = $null
-                Title        = $null
-                Type         = $null
-                WebSocketUrl = $FallbackWebSocketUrl
+                Url            = $null
+                Title          = $null
+                Type           = $null
+                WebSocketUrl   = $FallbackWebSocketUrl
+                EndpointClosed = $false
             }
         }
 
         return [pscustomobject]@{
-            Url          = [string]$preferredTarget.url
-            Title        = [string]$preferredTarget.title
-            Type         = [string]$preferredTarget.type
-            WebSocketUrl = [string]$preferredTarget.webSocketDebuggerUrl
+            Url            = [string]$preferredTarget.url
+            Title          = [string]$preferredTarget.title
+            Type           = [string]$preferredTarget.type
+            WebSocketUrl   = [string]$preferredTarget.webSocketDebuggerUrl
+            EndpointClosed = $false
         }
     }
 
@@ -288,11 +307,15 @@ function Invoke-PurviewBrowserDevToolsCommand {
         [Parameter(Mandatory)]
         [string]$Method,
 
-        [hashtable]$Params
+        [hashtable]$Params,
+
+        [ValidateRange(1, 60000)]
+        [int]$TimeoutMilliseconds = 5000
     )
 
     $socket = [System.Net.WebSockets.ClientWebSocket]::new()
-    $cancellationToken = [System.Threading.CancellationToken]::None
+    $deadline = [System.Threading.CancellationTokenSource]::new($TimeoutMilliseconds)
+    $cancellationToken = $deadline.Token
     try {
         $socket.ConnectAsync([uri]$WebSocketUrl, $cancellationToken).GetAwaiter().GetResult()
         $payload = @{
@@ -319,16 +342,20 @@ function Invoke-PurviewBrowserDevToolsCommand {
 
         $message = $builder.ToString() | ConvertFrom-Json -Depth 20
         if ($message.error) {
-            throw "Chrome DevTools method '$Method' failed: $($message.error.message)"
+            throw 'The browser DevTools command failed.'
         }
 
         return $message.result
     }
-    finally {
-        if ($socket.State -eq [System.Net.WebSockets.WebSocketState]::Open) {
-            $socket.CloseAsync([System.Net.WebSockets.WebSocketCloseStatus]::NormalClosure, 'done', $cancellationToken).GetAwaiter().GetResult()
+    catch {
+        if ($deadline.IsCancellationRequested) {
+            throw [TimeoutException]::new('The browser DevTools command timed out.')
         }
+        throw
+    }
+    finally {
         $socket.Dispose()
+        $deadline.Dispose()
     }
 }
 
@@ -413,6 +440,7 @@ function Get-PurviewBrowserCookieValue {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
         [object[]]$Cookies,
 
         [Parameter(Mandatory)]
@@ -439,28 +467,22 @@ function Stop-PurviewBrowserProcess {
 
         [string]$BrowserWebSocketUrl,
 
+        [ValidateRange(1, 60000)]
         [int]$CloseTimeoutMilliseconds = 5000
     )
 
     if ($BrowserWebSocketUrl) {
-        $browserCloseSucceeded = $false
+        $closeTimer = [System.Diagnostics.Stopwatch]::StartNew()
         try {
-            $null = Invoke-PurviewBrowserDevToolsCommand -WebSocketUrl $BrowserWebSocketUrl -Method 'Browser.close'
-            $browserCloseSucceeded = $true
+            $null = Invoke-PurviewBrowserDevToolsCommand -WebSocketUrl $BrowserWebSocketUrl -Method 'Browser.close' -TimeoutMilliseconds $CloseTimeoutMilliseconds
         }
         catch {
             Write-Verbose 'Graceful browser shutdown did not complete.'
         }
 
-        if (
-            -not $Process.HasExited -and
-            (Wait-PurviewBrowserProcessExit -Process $Process -TimeoutMilliseconds $CloseTimeoutMilliseconds)
-        ) {
-            return
-        }
-
-        if ($browserCloseSucceeded) {
-            Start-Sleep -Milliseconds 500
+        $remaining = $CloseTimeoutMilliseconds - [int]$closeTimer.ElapsedMilliseconds
+        if ($remaining -gt 0 -and -not $Process.HasExited -and
+            (Wait-PurviewBrowserProcessExit -Process $Process -TimeoutMilliseconds $remaining)) {
             return
         }
     }
@@ -609,6 +631,13 @@ function Invoke-PurviewBrowserAuthentication {
 
                 try {
                     $targetContext = Get-PurviewBrowserPreferredTargetContext -Port $debugPort -FallbackWebSocketUrl $browserWebSocketUrl
+                    if ($browserProcess.HasExited -and $targetContext.EndpointClosed) {
+                        throw [System.Management.Automation.ErrorRecord]::new(
+                            [OperationCanceledException]::new('The browser closed before Purview sign-in completed. Reconnect when ready.'),
+                            'PurviewBrowserSignInCancelled', 'OperationStopped', $null
+                        )
+                    }
+
                     $browserWebSocketUrl = [string]$targetContext.WebSocketUrl
                     $observedCookies = @(Get-PurviewBrowserCookieJar -WebSocketUrl $browserWebSocketUrl)
                     $selectedSccAuth = Get-PurviewBrowserCookieValue -Cookies $observedCookies -Name 'sccauth' -DomainLike 'purview.microsoft.com'
@@ -619,11 +648,8 @@ function Invoke-PurviewBrowserAuthentication {
                     }
                 }
                 catch {
-                    if ($browserProcess.HasExited) {
-                        throw [System.Management.Automation.ErrorRecord]::new(
-                            [OperationCanceledException]::new('The browser window closed before Purview sign-in completed. Reconnect when ready.'),
-                            'PurviewBrowserSignInCancelled', 'OperationStopped', $null
-                        )
+                    if ($_.FullyQualifiedErrorId.Split(',')[0] -eq 'PurviewBrowserSignInCancelled') {
+                        throw
                     }
 
                     Write-Verbose 'Purview browser sign-in polling did not complete.'

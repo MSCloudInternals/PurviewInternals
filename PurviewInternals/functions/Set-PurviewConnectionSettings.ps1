@@ -24,20 +24,8 @@ function Set-PurviewConnectionSettings {
 
         [string]$BrowserProfilePath,
 
-        [switch]$SkipValidation,
-
-        [string]$ExpectedUsername,
-
-        [guid]$ExpectedTenantId
+        [switch]$SkipValidation
     )
-
-    $identityParameters = Get-PurviewConnectionIdentityParameters -BoundParameters $PSBoundParameters
-    $verifyIdentity = $identityParameters.Count -gt 0
-    if ($verifyIdentity -and $WebSession -and [object]::ReferenceEquals($WebSession, $script:purviewPortalSession)) {
-        throw 'Use a separate WebSession to verify a new connection while preserving the active session.'
-    }
-
-    $DebugPreference = 'SilentlyContinue'
 
     function ConvertTo-PlainTextValue {
         param(
@@ -105,116 +93,107 @@ function Set-PurviewConnectionSettings {
         throw 'The web session is missing the required purview.microsoft.com sccauth cookie.'
     }
 
-    $connectionHeaders = @{ 'client-version' = $resolvedClientVersion }
-    if ($TenantId) {
-        $connectionHeaders['tenantid'] = $TenantId
-        $connectionHeaders['x-tid'] = $TenantId
-    }
+    $previousSession = $script:purviewPortalSession
+    $previousHeaders = $script:purviewPortalHeaders
+    $previousConnection = $script:purviewPortalConnection
+    $validationStage = $null
 
-    $validationResults = [System.Collections.Generic.List[object]]::new()
-    $resolvedTenantId = $TenantId
-    $resolvedUsername = $null
-    $authenticatedTenant = $null
-    if (-not $SkipValidation) {
-        $probeParameters = @{
-            WebSession            = $resolvedSession
-            Headers               = $connectionHeaders
-            SkipConnectionRefresh = $true
-            SkipConnectionContext = $true
+    try {
+        $script:purviewPortalSession = $resolvedSession
+        $script:purviewPortalHeaders = @{}
+        if ($TenantId) {
+            $script:purviewPortalHeaders['tenantid'] = $TenantId
+            $script:purviewPortalHeaders['x-tid'] = $TenantId
         }
-        $validationStage = 'CachedRoles'
-        try {
-            $cachedRolesResponse = Invoke-PurviewPortalRequest -Path '/api/v2/auth/GetCachedRoles?refreshCache=false' -RawResponse @probeParameters
+        $script:purviewPortalHeaders['client-version'] = $resolvedClientVersion
+
+        $validationResults = [System.Collections.Generic.List[object]]::new()
+        $resolvedTenantId = $TenantId
+        $resolvedUsername = $null
+
+        if (-not $SkipValidation) {
+            $validationStage = 'CachedRoles'
+            $cachedRolesResponse = Invoke-PurviewPortalRequest -Path '/api/v2/auth/GetCachedRoles?refreshCache=false' -RawResponse -SkipConnectionRefresh -Debug:$false -Verbose:$false
             $validationResults.Add([pscustomobject]@{
                     Name       = 'GetCachedRoles'
                     Path       = '/api/v2/auth/GetCachedRoles?refreshCache=false'
                     StatusCode = [int]$cachedRolesResponse.StatusCode
-                })
+                }) | Out-Null
 
             $validationStage = 'SpaAuthCode'
-            $spaAuthCodeResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getSpaAuthCode' -RawResponse @probeParameters
+            $spaAuthCodeResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getSpaAuthCode' -RawResponse -SkipConnectionRefresh -Debug:$false -Verbose:$false
             $validationResults.Add([pscustomobject]@{
                     Name       = 'GetSpaAuthCode'
                     Path       = '/api/Auth/getSpaAuthCode'
                     StatusCode = [int]$spaAuthCodeResponse.StatusCode
-                })
+                }) | Out-Null
+
+            $validationStage = $null
+            try {
+                $tokenResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F' -SkipConnectionRefresh -Debug:$false -Verbose:$false
+                if ($tokenResponse -and $tokenResponse.Token) {
+                    $tokenMetadata = Get-PurviewJwtTokenDetail -AccessToken $tokenResponse.Token
+                    if (-not $resolvedTenantId) {
+                        $resolvedTenantId = $tokenMetadata.TenantId
+                    }
+                    if (-not $resolvedUsername) {
+                        $resolvedUsername = $tokenMetadata.Username
+                    }
+                }
+
+                $validationResults.Add([pscustomobject]@{
+                        Name       = 'GetToken'
+                        Path       = '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F'
+                        StatusCode = 200
+                    }) | Out-Null
+            }
+            catch {
+                $validationResults.Add([pscustomobject]@{
+                        Name       = 'GetToken'
+                        Path       = '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F'
+                        StatusCode = $null
+                        Error      = 'The optional portal metadata probe did not complete.'
+                    }) | Out-Null
+            }
         }
-        catch {
+
+        $connection = [pscustomobject]@{
+            PortalHost                 = 'purview.microsoft.com'
+            TenantId                   = $resolvedTenantId
+            Username                   = $resolvedUsername
+            ClientVersion              = $resolvedClientVersion
+            ClientPackageVersion       = $resolvedClientPackageVersion
+            Source                     = $AuthSource
+            AuthFlow                   = if (-not [string]::IsNullOrWhiteSpace($AuthFlow)) { $AuthFlow } else { $AuthSource }
+            ConnectedAt                = Get-Date
+            RefreshedAt                = Get-Date
+            Validated                  = (-not $SkipValidation)
+            SupportsProxyTenantInjection = (-not [string]::IsNullOrWhiteSpace($resolvedTenantId))
+            BrowserPath                = $BrowserPath
+            BrowserProfilePath         = $BrowserProfilePath
+            Validation                 = [object[]]$validationResults.ToArray()
+        }
+        $connection.PSObject.TypeNames.Insert(0, 'PurviewPortal.Connection')
+
+        if ($resolvedTenantId) {
+            $script:purviewPortalHeaders['tenantid'] = $resolvedTenantId
+            $script:purviewPortalHeaders['x-tid'] = $resolvedTenantId
+        }
+        $script:purviewPortalHeaders['client-version'] = $resolvedClientVersion
+        $script:purviewPortalConnection = $connection
+        $script:purviewAccessTokenCache = @{}
+        return $connection
+    }
+    catch {
+        $script:purviewPortalSession = $previousSession
+        $script:purviewPortalHeaders = $previousHeaders
+        $script:purviewPortalConnection = $previousConnection
+        if ($validationStage) {
             throw [System.Management.Automation.ErrorRecord]::new(
                 [InvalidOperationException]::new("Purview connection validation failed at $validationStage. Reconnect and try again."),
                 'PurviewConnectionValidationFailed', 'ConnectionError', $null
             )
         }
-
-        $identityProbeResult = [ordered]@{
-            Name       = 'GetToken'
-            Path       = '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F'
-            StatusCode = $null
-        }
-        try {
-            $tokenResponse = Invoke-PurviewPortalRequest -Path $identityProbeResult.Path @probeParameters
-            if ($tokenResponse -and $tokenResponse.Token) {
-                $tokenMetadata = Get-PurviewJwtTokenDetail -AccessToken $tokenResponse.Token
-                $authenticatedTenant = $tokenMetadata.TenantId
-                $resolvedUsername = $tokenMetadata.Username
-            }
-            $identityProbeResult.StatusCode = 200
-        }
-        catch {
-            $identityProbeResult['Error'] = 'The portal identity probe did not complete.'
-        }
-
-        $validationResults.Add([pscustomobject]$identityProbeResult)
+        throw
     }
-
-    if ($verifyIdentity) {
-        $authenticatedTenantId = [guid]::Empty
-        if ([string]::IsNullOrWhiteSpace([string]$resolvedUsername) -or
-            -not [guid]::TryParse([string]$authenticatedTenant, [ref]$authenticatedTenantId) -or
-            $authenticatedTenantId -eq [guid]::Empty) {
-            throw [System.Management.Automation.ErrorRecord]::new(
-                [InvalidOperationException]::new('Purview could not verify the signed-in account and tenant. Reconnect and confirm the selected account and tenant.'),
-                'PurviewConnectionIdentityUnavailable', 'AuthenticationError', $null
-            )
-        }
-        if (-not [string]::Equals([string]$resolvedUsername, $ExpectedUsername, [StringComparison]::OrdinalIgnoreCase) -or
-            $authenticatedTenantId -ne $ExpectedTenantId) {
-            throw [System.Management.Automation.ErrorRecord]::new(
-                [InvalidOperationException]::new('The signed-in Purview account or tenant does not match the expected identity. Reconnect with the intended account and tenant.'),
-                'PurviewConnectionIdentityMismatch', 'AuthenticationError', $null
-            )
-        }
-        $resolvedTenantId = $authenticatedTenantId.ToString()
-    }
-    elseif (-not $resolvedTenantId) {
-        $resolvedTenantId = $authenticatedTenant
-    }
-
-    $connection = [pscustomobject]@{
-        PortalHost                 = 'purview.microsoft.com'
-        TenantId                   = $resolvedTenantId
-        Username                   = $resolvedUsername
-        ClientVersion              = $resolvedClientVersion
-        ClientPackageVersion       = $resolvedClientPackageVersion
-        Source                     = $AuthSource
-        AuthFlow                   = if (-not [string]::IsNullOrWhiteSpace($AuthFlow)) { $AuthFlow } else { $AuthSource }
-        ConnectedAt                = Get-Date
-        RefreshedAt                = Get-Date
-        Validated                  = (-not $SkipValidation)
-        SupportsProxyTenantInjection = (-not [string]::IsNullOrWhiteSpace($resolvedTenantId))
-        BrowserPath                = $BrowserPath
-        BrowserProfilePath         = $BrowserProfilePath
-        Validation                 = [object[]]$validationResults.ToArray()
-    }
-    $connection.PSObject.TypeNames.Insert(0, 'PurviewPortal.Connection')
-
-    if ($resolvedTenantId) {
-        $connectionHeaders['tenantid'] = $resolvedTenantId
-        $connectionHeaders['x-tid'] = $resolvedTenantId
-    }
-    $script:purviewPortalSession = $resolvedSession
-    $script:purviewPortalHeaders = $connectionHeaders
-    $script:purviewPortalConnection = $connection
-    $script:purviewAccessTokenCache = @{}
-    return $connection
 }

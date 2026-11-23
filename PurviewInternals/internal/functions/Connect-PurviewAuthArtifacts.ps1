@@ -19,8 +19,6 @@ function Connect-PurviewAuthArtifactSet {
 
         [switch]$SkipValidation,
 
-        [hashtable]$IdentityParameters = @{},
-
         [string]$FailureLabel = 'Authentication'
     )
 
@@ -42,7 +40,7 @@ function Connect-PurviewAuthArtifactSet {
         }
 
         if ($portalCookie) {
-            return Set-PurviewConnectionSettings -WebSession $session -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource 'BrowserCookies' -AuthFlow 'BrowserSignIn' @IdentityParameters
+            return Set-PurviewConnectionSettings -WebSession $session -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource 'BrowserCookies' -AuthFlow 'BrowserSignIn'
         }
 
         if ($EstsAuthCookieValue -and -not $session.Cookies.GetCookies('https://login.microsoftonline.com/')['ESTSAUTHPERSISTENT']) {
@@ -58,11 +56,11 @@ function Connect-PurviewAuthArtifactSet {
             }
         }
 
-        return Set-PurviewConnectionSettings -WebSession $session -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource 'BrowserEstsCookie' -AuthFlow 'BrowserSignIn' @IdentityParameters
+        return Set-PurviewConnectionSettings -WebSession $session -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource 'BrowserEstsCookie' -AuthFlow 'BrowserSignIn'
     }
 
     if ($SccAuthCookieValue) {
-        return Set-PurviewConnectionSettings -SccAuth $SccAuthCookieValue -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $UserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource 'BrowserCookies' -AuthFlow 'BrowserSignIn' @IdentityParameters
+        return Set-PurviewConnectionSettings -SccAuth $SccAuthCookieValue -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $UserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource 'BrowserCookies' -AuthFlow 'BrowserSignIn'
     }
 
     $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
@@ -78,5 +76,5 @@ function Connect-PurviewAuthArtifactSet {
         }
     }
 
-    return Set-PurviewConnectionSettings -WebSession $session -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource 'BrowserEstsCookie' -AuthFlow 'BrowserSignIn' @IdentityParameters
+    return Set-PurviewConnectionSettings -WebSession $session -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource 'BrowserEstsCookie' -AuthFlow 'BrowserSignIn'
 }
