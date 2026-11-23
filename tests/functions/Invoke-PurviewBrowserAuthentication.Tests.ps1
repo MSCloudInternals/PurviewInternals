@@ -429,6 +429,112 @@ Describe 'Browser executable and dedicated profile defaults' {
 }
 
 Describe 'Invoke-PurviewBrowserAuthentication helpers' {
+    It 'keeps Linux launcher stdout and stderr out of the operator console' -Skip:(-not $IsLinux) {
+        $manifest = Join-Path (Get-Module PurviewInternals).ModuleBase 'PurviewInternals.psd1'
+        $launcher = Join-Path $TestDrive 'synthetic launcher.sh'
+        Set-Content -LiteralPath $launcher -Value @'
+#!/bin/sh
+[ "$1" = "synthetic argument with spaces" ] || exit 37
+printf '%s\n' 'synthetic-browser-stdout-canary'
+printf '%s\n' 'synthetic-browser-stderr-canary' >&2
+head -c 262144 /dev/zero
+head -c 262144 /dev/zero >&2
+'@
+        $exercise = Join-Path $TestDrive 'exercise.ps1'
+        Set-Content -LiteralPath $exercise -Value @'
+param($Manifest, $Launcher)
+$ErrorActionPreference = 'Stop'
+$module = Import-Module $Manifest -PassThru
+& $module {
+    param($Launcher)
+    $process = Start-PurviewBrowserProcess -BrowserPath '/bin/sh' -ArgumentList @($Launcher, 'synthetic argument with spaces')
+    try {
+        if (-not $process.WaitForExit(10000)) {
+            $process.Kill()
+            throw 'Synthetic launcher did not exit.'
+        }
+        if ($process.ExitCode -ne 0) { throw 'Synthetic launcher did not receive its arguments.' }
+        'synthetic launcher completed'
+    }
+    finally { Stop-PurviewBrowserProcess -Process $process }
+} $Launcher
+'@
+
+        $output = @(& (Join-Path $PSHOME 'pwsh') -NoProfile -NonInteractive -File $exercise -Manifest $manifest -Launcher $launcher 2>&1)
+        $LASTEXITCODE | Should -Be 0
+        ($output -join "`n") | Should -Be 'synthetic launcher completed'
+    }
+
+    It 'releases Linux launcher descriptors in production cleanup without GC' -Skip:(-not $IsLinux) {
+        $manifest = Join-Path (Get-Module PurviewInternals).ModuleBase 'PurviewInternals.psd1'
+        $exercise = Join-Path $TestDrive 'check-descriptors.ps1'
+        Set-Content -LiteralPath $exercise -Value @'
+param($Manifest)
+$ErrorActionPreference = 'Stop'
+$module = Import-Module $Manifest -PassThru
+& $module {
+    function Invoke-InertLauncher {
+        $process = Start-PurviewBrowserProcess -BrowserPath '/bin/true' -ArgumentList @('synthetic')
+        try {
+            if (-not $process.WaitForExit(10000)) { throw 'Synthetic launcher did not exit.' }
+        }
+        finally {
+            Stop-PurviewBrowserProcess -Process $process
+        }
+    }
+
+    foreach ($index in 1..6) { Invoke-InertLauncher }
+    if (-not [GC]::TryStartNoGCRegion(128MB)) { throw 'The descriptor fixture requires a no-GC observation window.' }
+    try {
+        $before = @([IO.Directory]::EnumerateFileSystemEntries('/proc/self/fd')).Count
+        foreach ($index in 1..30) { Invoke-InertLauncher }
+        $after = @([IO.Directory]::EnumerateFileSystemEntries('/proc/self/fd')).Count
+        [pscustomobject]@{ Before = $before; After = $after; Starts = 30 } | ConvertTo-Json -Compress
+    }
+    finally { [GC]::EndNoGCRegion() }
+}
+'@
+        $output = @(& (Join-Path $PSHOME 'pwsh') -NoProfile -NonInteractive -File $exercise -Manifest $manifest 2>&1)
+        $LASTEXITCODE | Should -Be 0
+        $output.Count | Should -Be 1
+        $receipt = [string]$output[0] | ConvertFrom-Json
+        $receipt.Starts | Should -Be 30
+        ($receipt.After - $receipt.Before) | Should -BeLessOrEqual 2
+    }
+
+    It 'cleans up a Linux launcher after partial drain initialization' -Skip:(-not $IsLinux) {
+        InModuleScope PurviewInternals {
+            $script:fixturePartialLauncherId = $null
+            Mock Start-PurviewBrowserOutputDrain {
+                $script:fixturePartialLauncherId = $Process.Id
+                $null = $Process.StandardOutput.BaseStream.CopyToAsync([IO.Stream]::Null, $CancellationToken)
+                throw 'Synthetic drain initialization failure.'
+            }
+            try {
+                { Start-PurviewBrowserProcess -BrowserPath '/bin/sleep' -ArgumentList @('30') -ErrorAction Stop } |
+                    Should -Throw '*Synthetic drain initialization failure*'
+                $script:fixturePartialLauncherId | Should -BeGreaterThan 0
+                Get-Process -Id $script:fixturePartialLauncherId -ErrorAction Ignore | Should -BeNullOrEmpty
+            }
+            finally {
+                if ($script:fixturePartialLauncherId) {
+                    Stop-Process -Id $script:fixturePartialLauncherId -ErrorAction Ignore
+                }
+            }
+        }
+    }
+
+    It 'preserves the original Linux start error when no process was created' -Skip:(-not $IsLinux) {
+        InModuleScope PurviewInternals -Parameters @{ MissingLauncher = (Join-Path $TestDrive 'missing synthetic launcher') } {
+            param($MissingLauncher)
+
+            Mock Start-PurviewBrowserOutputDrain { throw 'Unexpected output drain.' }
+            { Start-PurviewBrowserProcess -BrowserPath $MissingLauncher -ArgumentList @('synthetic') -ErrorAction Stop } |
+                Should -Throw '*missing synthetic launcher*'
+            Should -Invoke Start-PurviewBrowserOutputDrain -Exactly -Times 0
+        }
+    }
+
     It 'quotes browser arguments that contain spaces' {
         InModuleScope PurviewInternals {
             $result = Format-PurviewBrowserProcessArgumentList -Arguments @(

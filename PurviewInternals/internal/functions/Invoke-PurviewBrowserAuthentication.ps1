@@ -322,6 +322,47 @@ function Get-PurviewBrowserLaunchArgumentList {
     return [string[]]($arguments + @($StartUrl))
 }
 
+function Start-PurviewBrowserOutputDrain {
+    param(
+        [System.Diagnostics.Process]$Process,
+        [System.Threading.CancellationToken]$CancellationToken
+    )
+
+    # Drain both pipes without retaining browser diagnostics.
+    $null = $Process.StandardOutput.BaseStream.CopyToAsync([System.IO.Stream]::Null, $CancellationToken)
+    $null = $Process.StandardError.BaseStream.CopyToAsync([System.IO.Stream]::Null, $CancellationToken)
+}
+
+function Close-PurviewBrowserProcessResources {
+    param([System.Diagnostics.Process]$Process)
+
+    $cancellation = $Process.PSObject.Properties['PurviewOutputDrainCancellation'].Value
+    try {
+        if ($cancellation) { $cancellation.Cancel() }
+    }
+    catch {
+        Write-Verbose 'Browser output drain cancellation did not complete.'
+    }
+    finally {
+        try {
+            foreach ($reader in @('StandardOutput', 'StandardError')) {
+                if ($Process.StartInfo."Redirect$reader") {
+                    try { $Process.$reader.Dispose() }
+                    catch { Write-Verbose 'A browser output reader could not be closed.' }
+                }
+            }
+        }
+        finally {
+            try {
+                if ($cancellation) { $cancellation.Dispose() }
+            }
+            finally {
+                $Process.Dispose()
+            }
+        }
+    }
+}
+
 function Start-PurviewBrowserProcess {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper that launches the browser process for authentication.')]
     [CmdletBinding()]
@@ -333,6 +374,49 @@ function Start-PurviewBrowserProcess {
         [Parameter(Mandatory)]
         [string[]]$ArgumentList
     )
+
+    if ($IsLinux) {
+        $startInfo = [System.Diagnostics.ProcessStartInfo]::new($BrowserPath)
+        $startInfo.UseShellExecute = $false
+        $startInfo.WorkingDirectory = $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+        foreach ($argument in $ArgumentList) {
+            if (-not [string]::IsNullOrWhiteSpace($argument)) {
+                $startInfo.ArgumentList.Add($argument)
+            }
+        }
+
+        $ErrorActionPreference = 'Stop'
+        $process = [System.Diagnostics.Process]::new()
+        $handedOff = $false
+        try {
+            $process.StartInfo = $startInfo
+            $cancellation = [System.Threading.CancellationTokenSource]::new()
+            $process.PSObject.Properties.Add([System.Management.Automation.PSNoteProperty]::new('PurviewOutputDrainCancellation', $cancellation))
+            if (-not $process.Start()) { throw 'The browser process did not start.' }
+            Start-PurviewBrowserOutputDrain -Process $process -CancellationToken $cancellation.Token
+            $handedOff = $true
+            return $process
+        }
+        finally {
+            if (-not $handedOff) {
+                $started = $false
+                try { $started = $process.Id -gt 0 }
+                catch {
+                    # A Process without an associated child has no Id.
+                }
+
+                try {
+                    if ($started) { Stop-PurviewBrowserProcess -Process $process }
+                    else { Close-PurviewBrowserProcessResources -Process $process }
+                }
+                catch {
+                    Write-Verbose 'Incomplete browser startup cleanup did not complete.'
+                }
+            }
+        }
+    }
 
     $formattedArgumentList = Format-PurviewBrowserProcessArgumentList -Arguments $ArgumentList
     return Start-Process -FilePath $BrowserPath -ArgumentList $formattedArgumentList -PassThru
@@ -737,40 +821,47 @@ function Stop-PurviewBrowserProcess {
         [int]$CloseTimeoutMilliseconds = 5000
     )
 
-    if ($BrowserWebSocketUrl) {
-        $closeTimer = [System.Diagnostics.Stopwatch]::StartNew()
-        try {
-            $null = Invoke-PurviewBrowserDevToolsCommand -WebSocketUrl $BrowserWebSocketUrl -Method 'Browser.close' -TimeoutMilliseconds $CloseTimeoutMilliseconds
-        }
-        catch {
-            Write-Verbose 'Graceful browser shutdown did not complete.'
+    try {
+        if ($BrowserWebSocketUrl) {
+            $closeTimer = [System.Diagnostics.Stopwatch]::StartNew()
+            try {
+                $null = Invoke-PurviewBrowserDevToolsCommand -WebSocketUrl $BrowserWebSocketUrl -Method 'Browser.close' -TimeoutMilliseconds $CloseTimeoutMilliseconds
+            }
+            catch {
+                Write-Verbose 'Graceful browser shutdown did not complete.'
+            }
+
+            $remaining = $CloseTimeoutMilliseconds - [int]$closeTimer.ElapsedMilliseconds
+            if ($remaining -gt 0 -and -not $Process.HasExited -and
+                (Wait-PurviewBrowserProcessExit -Process $Process -TimeoutMilliseconds $remaining)) {
+                return
+            }
         }
 
-        $remaining = $CloseTimeoutMilliseconds - [int]$closeTimer.ElapsedMilliseconds
-        if ($remaining -gt 0 -and -not $Process.HasExited -and
-            (Wait-PurviewBrowserProcessExit -Process $Process -TimeoutMilliseconds $remaining)) {
+        if ($Process.PSObject.Methods.Name -contains 'Refresh') {
+            $Process.Refresh()
+        }
+
+        if ($Process.HasExited) {
             return
         }
-    }
 
-    if ($Process.PSObject.Methods.Name -contains 'Refresh') {
-        $Process.Refresh()
-    }
+        if ($Process.PSObject.Methods.Name -contains 'Refresh') {
+            $Process.Refresh()
+        }
 
-    if ($Process.HasExited) {
-        return
-    }
+        if ($Process.HasExited) {
+            return
+        }
 
-    if ($Process.PSObject.Methods.Name -contains 'Refresh') {
-        $Process.Refresh()
+        Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue
+        $null = Wait-PurviewBrowserProcessExit -Process $Process -TimeoutMilliseconds 1000
     }
-
-    if ($Process.HasExited) {
-        return
+    finally {
+        if ($Process -is [System.Diagnostics.Process]) {
+            Close-PurviewBrowserProcessResources -Process $Process
+        }
     }
-
-    Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue
-    $null = Wait-PurviewBrowserProcessExit -Process $Process -TimeoutMilliseconds 1000
 }
 
 function New-PurviewBrowserTemporaryProfile {
