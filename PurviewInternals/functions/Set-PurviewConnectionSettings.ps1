@@ -47,7 +47,9 @@ function Set-PurviewConnectionSettings {
 
     function Initialize-PurviewPortalCookieState {
         param(
-            [Microsoft.PowerShell.Commands.WebRequestSession]$Session
+            [Microsoft.PowerShell.Commands.WebRequestSession]$Session,
+
+            [object]$Epoch
         )
 
         if (-not $Session) {
@@ -59,6 +61,7 @@ function Set-PurviewConnectionSettings {
             return
         }
 
+        Assert-PurviewConnectionNotDisconnected -Epoch $Epoch
         try {
             $null = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $Session -Headers @{ Referer = 'https://purview.microsoft.com/' } -Debug:$false -Verbose:$false -ErrorAction Stop
         }
@@ -87,7 +90,7 @@ function Set-PurviewConnectionSettings {
     }
 
     $resolvedSession.UserAgent = $resolvedUserAgent
-    Initialize-PurviewPortalCookieState -Session $resolvedSession
+    Initialize-PurviewPortalCookieState -Session $resolvedSession -Epoch $disconnectEpoch
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
 
     $portalCookie = Find-PurviewSessionCookie -WebSession $resolvedSession -Name 'sccauth' -EnsurePurviewHost
@@ -95,6 +98,7 @@ function Set-PurviewConnectionSettings {
         throw 'The web session is missing the required purview.microsoft.com sccauth cookie.'
     }
 
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
     $previousSession = $script:purviewPortalSession
     $previousHeaders = $script:purviewPortalHeaders
     $previousConnection = $script:purviewPortalConnection

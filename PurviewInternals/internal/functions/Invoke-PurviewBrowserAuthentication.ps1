@@ -372,7 +372,9 @@ function Invoke-PurviewBrowserDevToolsCommand {
         [ValidateRange(1, 60000)]
         [int]$TimeoutMilliseconds = 5000,
 
-        [long]$DeadlineMilliseconds
+        [long]$DeadlineMilliseconds,
+
+        [object]$DisconnectEpoch
     )
 
     if ($DeadlineMilliseconds) {
@@ -382,9 +384,15 @@ function Invoke-PurviewBrowserDevToolsCommand {
         }
     }
 
+    $guardDispatch = $PSBoundParameters.ContainsKey('DisconnectEpoch')
+    if ($guardDispatch) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $DisconnectEpoch
+    }
+
     $socket = [System.Net.WebSockets.ClientWebSocket]::new()
     $deadline = [System.Threading.CancellationTokenSource]::new($TimeoutMilliseconds)
     $cancellationToken = $deadline.Token
+    $dispatchStarted = $false
     try {
         $socket.ConnectAsync([uri]$WebSocketUrl, $cancellationToken).GetAwaiter().GetResult()
         $payload = @{
@@ -397,6 +405,10 @@ function Invoke-PurviewBrowserDevToolsCommand {
 
         $buffer = [System.Text.Encoding]::UTF8.GetBytes(($payload | ConvertTo-Json -Depth 10 -Compress))
         $segment = [ArraySegment[byte]]::new($buffer)
+        if ($guardDispatch) {
+            Assert-PurviewConnectionNotDisconnected -Epoch $DisconnectEpoch
+        }
+        $dispatchStarted = $true
         $socket.SendAsync($segment, [System.Net.WebSockets.WebSocketMessageType]::Text, $true, $cancellationToken).GetAwaiter().GetResult()
 
         $receiveBuffer = New-Object byte[] 16384
@@ -409,6 +421,9 @@ function Invoke-PurviewBrowserDevToolsCommand {
             }
         } while (-not $result.EndOfMessage)
 
+        if ($guardDispatch) {
+            Assert-PurviewConnectionNotDisconnected -Epoch $DisconnectEpoch -AfterDispatch
+        }
         $message = $builder.ToString() | ConvertFrom-Json -Depth 20
         if ($message.error) {
             throw 'The browser DevTools command failed.'
@@ -417,6 +432,9 @@ function Invoke-PurviewBrowserDevToolsCommand {
         return $message.result
     }
     catch {
+        if ($guardDispatch) {
+            Assert-PurviewConnectionNotDisconnected -Epoch $DisconnectEpoch -AfterDispatch:$dispatchStarted
+        }
         if ($deadline.IsCancellationRequested) {
             throw [TimeoutException]::new('The browser DevTools command timed out.')
         }

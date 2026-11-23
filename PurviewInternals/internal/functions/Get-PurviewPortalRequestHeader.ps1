@@ -15,6 +15,7 @@ function Get-PurviewPortalRequestHeader {
         [Microsoft.PowerShell.Commands.WebRequestSession]$WebSession
     )
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:purviewPortalSession }
     if (-not $resolvedSession) {
         $ErrorActionPreference = 'Stop'
@@ -65,5 +66,6 @@ function Get-PurviewPortalRequestHeader {
         $headers['x-tid'] = $resolvedTenantId
     }
 
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
     return $headers
 }

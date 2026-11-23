@@ -64,6 +64,7 @@ function Update-PurviewConnectionSettings {
         throw 'The Purview portal session no longer contains the sccauth cookie. Reconnect with Connect-PurviewPortal.'
     }
 
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
     try {
         $homeResponse = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $script:purviewPortalSession -Headers @{ Referer = 'https://purview.microsoft.com/' } -ErrorAction Stop
     }
@@ -92,6 +93,7 @@ function Update-PurviewConnectionSettings {
     $resolvedUsername = if ($script:purviewPortalConnection) { [string]$script:purviewPortalConnection.Username } else { $null }
 
     if (-not $resolvedTenantId -or -not $resolvedUsername) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
         try {
             $tokenResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F' -SkipConnectionRefresh
             if ($tokenResponse -and $tokenResponse.Token) {

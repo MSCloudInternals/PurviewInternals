@@ -49,6 +49,7 @@ function Connect-PurviewAuthArtifactSet {
             $session.Cookies.Add((New-Object System.Net.Cookie('ESTSAUTHPERSISTENT', $EstsAuthCookieValue, '/', 'login.microsoftonline.com')))
         }
 
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
         try {
             $null = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $session -MaximumRedirection 20 -Headers @{ Referer = 'https://purview.microsoft.com/' } -Debug:$false -Verbose:$false -ErrorAction Stop
         }
@@ -72,6 +73,7 @@ function Connect-PurviewAuthArtifactSet {
     $session.UserAgent = $resolvedUserAgent
     $session.Cookies.Add((New-Object System.Net.Cookie('ESTSAUTHPERSISTENT', $EstsAuthCookieValue, '/', 'login.microsoftonline.com')))
 
+    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
     try {
         $null = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $session -MaximumRedirection 20 -Headers @{ Referer = 'https://purview.microsoft.com/' } -Debug:$false -Verbose:$false -ErrorAction Stop
     }

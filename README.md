@@ -181,7 +181,7 @@ Confirm the signed-in account and selected organization in the Purview portal be
 
 Run `Disconnect-PurviewPortal` to clear this PowerShell session's active module connection, request headers and cached access tokens. It returns only `WasConnected`, which is true if the module held a portal session. Repeating the command reports false. `Get-PurviewConnection` then returns no connection. Reconnect before running commands that use the active session.
 
-The command releases the module's reference to a caller-supplied `WebRequestSession`. You can still use that object or explicitly reconnect with it. Browser profiles and browser or Entra sign-in stay available. Requests already sent can complete. A disconnect prevents pending connection setup, refresh, or token acquisition from restoring cleared module state.
+The command releases the module's reference to a caller-supplied `WebRequestSession`. You can still use that object or explicitly reconnect with it. Browser profiles and browser or Entra sign-in stay available. A disconnect stops prepared requests at the module’s dispatch boundary and discards responses from the disconnected connection. Requests already handed to the transport can complete. Check the outcome before retrying an attempted write. Pending connection setup, refresh, or token acquisition cannot restore cleared module state.
 
 ```powershell
 Import-Module .\PurviewInternals\PurviewInternals.psd1 -Force
