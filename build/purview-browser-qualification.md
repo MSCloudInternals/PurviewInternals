@@ -76,6 +76,20 @@ On a handled failure, `Startup` reports the last stage entered, the attempt numb
 
 For a separate two-run profile reuse check, use the same dedicated profile from two fresh PowerShell sessions on the same desktop. Complete the first run and wait for it to finish before starting the second. Use the same approved account and resource tenant for both runs. The dedicated profile can use an approved account different from the everyday browser's account. Record only whether the second run reused browser sign-in or prompted again, the status JSON, and the match, mismatch, or unknown UI checks. Run the default Browser mode both times. PrivateSession gets a separate temporary profile and is outside this reuse check. A prompt-free second run demonstrates dedicated-profile reuse, while module identity verification still requires its own evidence.
 
+### Recorded Parrot warm-profile run
+
+On 2026-11-23 at 21:54:41 UTC, a fresh PowerShell process on Parrot KDE Plasma/Wayland connected using the same dedicated Edge profile that the operator confirmed preparing by signing in. It ran the status-only Browser handoff with an explicit dedicated profile and `-SkipValidation` from source `c7d38bf2966b4ac5530164dc5de2580a593760ca`. The desktop service took 6.32 seconds from start to writing status.
+
+| Status | Observed value |
+| --- | --- |
+| `Outcome` | `Connected` |
+| `Connected` | `true` |
+| `HasRetainedBrowserProfile` | `true` |
+| `AccountVerification` | `Unknown` |
+| `ResourceTenantVerification` | `Unknown` |
+
+No operator action was requested for the warm run. The tooling could not see the dedicated Edge prompt. The record qualifies profile reuse on Parrot. Any separately observed account or organization belongs in the operator observations, and device and audit reads still require module-session identity evidence.
+
 ## Temporary-profile cleanup
 
 The module removes temporary profiles automatically only when setup ends before launch is attempted. A launcher can exit and its local endpoint can refuse connections while a child process still uses the profile. After a launch attempt, the module leaves the profile on disk. A temporary profile left on disk can contain sensitive local browser state. The module never offers it for browser-profile reuse.
