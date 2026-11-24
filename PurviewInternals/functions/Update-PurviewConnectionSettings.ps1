@@ -53,29 +53,34 @@ function Update-PurviewConnectionSettings {
         return $null
     }
 
-    $disconnectEpoch = $script:purviewDisconnectEpoch
-    if (-not $script:purviewPortalSession) {
+    $connectionGuard = @{
+        Epoch = $script:purviewDisconnectEpoch
+        ConnectionRevision = $script:purviewConnectionRevision
+    }
+    $session = $script:purviewPortalSession
+    if (-not $session) {
         $ErrorActionPreference = 'Stop'
         throw 'Not connected to the Purview portal. Run Connect-PurviewPortal first.'
     }
 
-    $portalCookie = Find-PurviewSessionCookie -WebSession $script:purviewPortalSession -Name 'sccauth' -EnsurePurviewHost
+    $portalCookie = Find-PurviewSessionCookie -WebSession $session -Name 'sccauth' -EnsurePurviewHost
     if (-not $portalCookie -or [string]::IsNullOrWhiteSpace([string]$portalCookie.Value)) {
         throw 'The Purview portal session no longer contains the sccauth cookie. Reconnect with Connect-PurviewPortal.'
     }
 
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+    Assert-PurviewConnectionNotDisconnected @connectionGuard
     try {
-        $homeResponse = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $script:purviewPortalSession -Headers @{ Referer = 'https://purview.microsoft.com/' } -ErrorAction Stop -Debug:$false -Verbose:$false
+        $homeResponse = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $session -Headers @{ Referer = 'https://purview.microsoft.com/' } -ErrorAction Stop -Debug:$false -Verbose:$false
     }
     catch {
+        Assert-PurviewConnectionNotDisconnected @connectionGuard
         throw [System.Management.Automation.ErrorRecord]::new(
             [InvalidOperationException]::new('Refreshing the Purview portal session failed. Reconnect with Connect-PurviewPortal.'),
             'PurviewConnectionRefreshFailed', 'ConnectionError', $null
         )
     }
 
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+    Assert-PurviewConnectionNotDisconnected @connectionGuard
     $resolvedClientVersion = Resolve-ClientVersionFromContent -Content $homeResponse.Content
     if (-not $resolvedClientVersion -and $script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['ClientVersion']) {
         $resolvedClientVersion = [string]$script:purviewPortalConnection.ClientVersion
@@ -96,9 +101,9 @@ function Update-PurviewConnectionSettings {
     $resolvedUsername = if ($script:purviewPortalConnection) { [string]$script:purviewPortalConnection.Username } else { $null }
 
     if (-not $resolvedTenantId -or -not $resolvedUsername) {
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+        Assert-PurviewConnectionNotDisconnected @connectionGuard
         try {
-            $tokenResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F' -SkipConnectionRefresh -Debug:$false -Verbose:$false
+            $tokenResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F' -WebSession $session -ConnectionGuard $connectionGuard -SkipConnectionRefresh -Debug:$false -Verbose:$false
             if ($tokenResponse -and $tokenResponse.Token) {
                 $tokenMetadata = Get-PurviewJwtTokenDetail -AccessToken $tokenResponse.Token
                 if (-not $resolvedTenantId) {
@@ -110,12 +115,13 @@ function Update-PurviewConnectionSettings {
             }
         }
         catch {
+            Assert-PurviewConnectionNotDisconnected @connectionGuard
             Write-Verbose 'The optional Purview connection metadata refresh failed.'
         }
     }
 
     $refreshedAt = Get-Date
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+    Assert-PurviewConnectionNotDisconnected @connectionGuard
     $script:purviewPortalHeaders['client-version'] = $resolvedClientVersion
     if ($resolvedTenantId) {
         $script:purviewPortalHeaders['tenantid'] = $resolvedTenantId

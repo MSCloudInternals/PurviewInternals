@@ -25,15 +25,24 @@ function Invoke-PurviewProxyRequest {
         [switch]$RawResponse
     )
 
-    $disconnectEpoch = $script:purviewDisconnectEpoch
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:purviewPortalSession }
     if (-not $resolvedSession) {
         $ErrorActionPreference = 'Stop'
         throw 'No Purview portal session is available. Run Connect-PurviewPortal first or provide -WebSession.'
     }
 
-    if (-not $SkipConnectionRefresh -and $resolvedSession -eq $script:purviewPortalSession -and (Test-PurviewConnectionRefreshRequired -WebSession $resolvedSession)) {
-        $null = Update-PurviewConnectionSettings
+    $usesActiveSession = [object]::ReferenceEquals($resolvedSession, $script:purviewPortalSession)
+    $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch }
+    if ($usesActiveSession) {
+        $connectionGuard.ConnectionRevision = $script:purviewConnectionRevision
+    }
+
+    if ($usesActiveSession -and -not $SkipConnectionRefresh) {
+        $refreshRequired = Test-PurviewConnectionRefreshRequired -WebSession $resolvedSession
+        Assert-PurviewConnectionNotDisconnected @connectionGuard
+        if ($refreshRequired) {
+            $null = Update-PurviewConnectionSettings
+        }
     }
 
     $resolvedPath = if ($PSCmdlet.ParameterSetName -eq 'Uri') {
@@ -165,7 +174,7 @@ function Invoke-PurviewProxyRequest {
     $response = $null
     $dispatchStarted = $false
     try {
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+        Assert-PurviewConnectionNotDisconnected @connectionGuard
         $dispatchStarted = $true
         $response = Invoke-WebRequest @invokeParams
         if ($hasAuditContinuation -and ([int]$response.StatusCode -lt 200 -or [int]$response.StatusCode -ge 300)) {
@@ -173,7 +182,7 @@ function Invoke-PurviewProxyRequest {
         }
     }
     catch {
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch:$dispatchStarted
+        Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch:$dispatchStarted
         if ($hasAuditContinuation) {
             $message = 'Purview audit continuation failed. Run Connect-PurviewPortal to reconnect and retry from the first page.'
             $statusCode = [int]$response.StatusCode
@@ -190,14 +199,14 @@ function Invoke-PurviewProxyRequest {
         }
     }
 
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+    Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
     if ($RawResponse) {
         return $response
     }
 
     $content = $response.Content
     $contentType = [string]$response.Headers['Content-Type']
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+    Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
     if (Test-PurviewUnexpectedHtmlResponse -Content $content) {
         throw "Purview apiproxy request returned HTML instead of the expected payload for $Method $requestUri."
     }
@@ -212,6 +221,6 @@ function Invoke-PurviewProxyRequest {
         }
     }
 
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+    Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
     return $result
 }
