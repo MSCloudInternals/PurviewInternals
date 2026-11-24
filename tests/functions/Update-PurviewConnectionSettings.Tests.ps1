@@ -255,3 +255,143 @@ Describe 'Purview refresh during reconnect' {
         }
     }
 }
+
+Describe 'Refresh request connection binding' {
+    It 'handles <Boundary> through <Surface> with ErrorAction <Action>' -ForEach @(
+        @{ Boundary = 'Predicate'; Surface = 'Portal'; Action = 'Ignore'; NeedsRefresh = $true; ExpectedSends = @() }
+        @{ Boundary = 'Predicate'; Surface = 'Proxy'; Action = 'SilentlyContinue'; NeedsRefresh = $false; ExpectedSends = @() }
+        @{ Boundary = 'Predicate'; Surface = 'Page'; Action = 'Ignore'; NeedsRefresh = $true; ExpectedSends = @() }
+        @{ Boundary = 'Predicate'; Surface = 'Header'; Action = 'Ignore'; NeedsRefresh = $false; ExpectedSends = @() }
+        @{ Boundary = 'BrokerPreparation'; Surface = 'Refresh'; Action = 'Ignore'; ExpectedSends = @('home') }
+        @{ Boundary = 'BrokerResponse'; Surface = 'Refresh'; Action = 'SilentlyContinue'; ExpectedSends = @('home', 'broker') }
+        @{ Boundary = 'BrokerFailure'; Surface = 'Refresh'; Action = 'Ignore'; ExpectedSends = @('home', 'broker') }
+        @{ Boundary = 'Independent'; Surface = 'Portal'; Action = 'Stop'; ExpectedSends = @('independent') }
+    ) {
+        $manifest = Join-Path (Get-Module PurviewInternals).ModuleBase 'PurviewInternals.psd1'
+        $runner = [PowerShell]::Create()
+        try {
+            $null = $runner.AddScript({
+                param($ModuleManifest, $FixtureBoundary, $FixtureNeedsRefresh)
+
+                $global:purviewBindingFixture = Import-Module $ModuleManifest -PassThru
+                & $global:purviewBindingFixture {
+                    param($FixtureBoundary, $FixtureNeedsRefresh)
+
+                    $script:boundary = $FixtureBoundary
+                    $script:needsRefresh = $FixtureNeedsRefresh
+                    $script:wireCalls = [System.Collections.Generic.List[string]]::new()
+                    $script:predicateCalls = 0
+                    $script:brokerReads = 0
+                    $first = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                    $script:fixtureReplacement = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                    $script:fixtureIndependent = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                    foreach ($session in @($first, $script:fixtureReplacement, $script:fixtureIndependent)) {
+                        $session.Cookies.Add([System.Net.Cookie]::new('sccauth', 'fixture-auth', '/', 'purview.microsoft.com'))
+                        $session.Cookies.Add([System.Net.Cookie]::new('XSRF-TOKEN', 'fixture-xsrf', '/', 'purview.microsoft.com'))
+                    }
+                    $null = Connect-PurviewPortal -WebSession $first -TenantId 'fixture-original' -SkipValidation
+
+                    function script:Set-PurviewBindingFixtureReplacement {
+                        $null = Connect-PurviewPortal -WebSession $script:fixtureReplacement -TenantId 'fixture-replacement' -ClientVersion '1.0.2222.0' -SkipValidation
+                    }
+                    function script:Test-PurviewConnectionRefreshRequired {
+                        param($WebSession)
+                        $script:predicateCalls++
+                        if ($script:boundary -eq 'Predicate') { Set-PurviewBindingFixtureReplacement }
+                        return [bool]$script:needsRefresh
+                    }
+                    function script:Get-PurviewPortalContextHeaders {
+                        param($Mode, $TenantId)
+                        if ($script:boundary -in @('BrokerPreparation', 'Independent')) {
+                            Set-PurviewBindingFixtureReplacement
+                        }
+                        @{}
+                    }
+                    function script:Get-PurviewJwtTokenDetail {
+                        param($AccessToken)
+                        $script:brokerReads++
+                        throw 'Unexpected fixture metadata decoding.'
+                    }
+                    function script:Invoke-WebRequest {
+                        [CmdletBinding()]
+                        param($Uri, $Method, $WebSession, $Headers)
+
+                        if ($Uri -eq 'https://purview.microsoft.com/') {
+                            $script:wireCalls.Add('home')
+                            return [pscustomobject]@{ Content = '{"client-version":"1.0.9999.1"}' }
+                        }
+                        if ($Uri -like 'https://purview.microsoft.com/api/Auth/getToken?*') {
+                            $script:wireCalls.Add('broker')
+                            if ($script:boundary -in @('BrokerResponse', 'BrokerFailure')) {
+                                Set-PurviewBindingFixtureReplacement
+                            }
+                            if ($script:boundary -eq 'BrokerFailure') { throw 'Fixture broker failure.' }
+                            return [pscustomobject]@{ Content = '{"Token":"synthetic-metadata"}'; Headers = @{ 'Content-Type' = 'application/json' } }
+                        }
+                        if ([object]::ReferenceEquals($WebSession, $script:fixtureIndependent)) {
+                            $script:wireCalls.Add('independent')
+                            return [pscustomobject]@{ Content = '{"ok":true}'; Headers = @{ 'Content-Type' = 'application/json' } }
+                        }
+                        $script:wireCalls.Add('original')
+                        throw 'Unexpected original request dispatch.'
+                    }
+                } $FixtureBoundary $FixtureNeedsRefresh
+            }).AddArgument($manifest).AddArgument($Boundary).AddArgument([bool]$NeedsRefresh)
+            $null = $runner.Invoke()
+            $runner.Streams.Error | Should -HaveCount 0
+
+            $runner.Commands.Clear()
+            $null = $runner.AddScript({
+                param($FixtureSurface, $FixtureBoundary, $FixtureAction)
+                & $global:purviewBindingFixture {
+                    param($FixtureSurface, $FixtureBoundary, $FixtureAction)
+                    switch ($FixtureSurface) {
+                        'Portal' {
+                            $arguments = @{ Path = '/fixture'; ErrorAction = $FixtureAction }
+                            if ($FixtureBoundary -eq 'Independent') { $arguments.WebSession = $script:fixtureIndependent }
+                            Invoke-PurviewPortalRequest @arguments
+                        }
+                        'Proxy' { Invoke-PurviewProxyRequest -Path '/fixture' -ErrorAction $FixtureAction }
+                        'Page' { Invoke-PurviewPageRequest -Path '/fixture' -ErrorAction $FixtureAction }
+                        'Header' { Get-PurviewPortalRequestHeader -ErrorAction $FixtureAction }
+                        'Refresh' { Update-PurviewConnectionSettings -ErrorAction $FixtureAction }
+                    }
+                } $FixtureSurface $FixtureBoundary $FixtureAction
+            }).AddArgument($Surface).AddArgument($Boundary).AddArgument($Action)
+
+            $fixtureOutput = @()
+            $fixtureFailure = $null
+            try { $fixtureOutput = @($runner.Invoke()) }
+            catch [System.Management.Automation.MethodInvocationException] {
+                $fixtureFailure = $_.Exception.InnerException.ErrorRecord
+            }
+
+            $runner.Commands.Clear()
+            $null = $runner.AddScript({
+                & $global:purviewBindingFixture {
+                    [pscustomobject]@{
+                        WireCalls = $script:wireCalls.ToArray()
+                        PredicateCalls = $script:predicateCalls
+                        BrokerReads = $script:brokerReads
+                        ClientVersion = $script:purviewPortalConnection.ClientVersion
+                    }
+                }
+            })
+            $receipt = @($runner.Invoke())[0]
+            ($receipt.WireCalls -join ',') | Should -BeExactly ($ExpectedSends -join ',')
+            $receipt.PredicateCalls | Should -Be ([int]($Boundary -eq 'Predicate'))
+            $receipt.BrokerReads | Should -Be 0
+            $receipt.ClientVersion | Should -BeExactly '1.0.2222.0'
+
+            if ($Boundary -eq 'Independent') {
+                $fixtureFailure | Should -BeNullOrEmpty
+                $fixtureOutput[0].ok | Should -BeTrue
+            }
+            else {
+                $fixtureFailure.FullyQualifiedErrorId | Should -BeLike 'PurviewPortalConnectionChanged*'
+                $fixtureOutput | Should -BeNullOrEmpty
+            }
+        }
+        finally { $runner.Dispose() }
+    }
+}

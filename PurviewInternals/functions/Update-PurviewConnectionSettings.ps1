@@ -103,7 +103,7 @@ function Update-PurviewConnectionSettings {
     if (-not $resolvedTenantId -or -not $resolvedUsername) {
         Assert-PurviewConnectionNotDisconnected @connectionGuard
         try {
-            $tokenResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F' -WebSession $session -SkipConnectionRefresh -Debug:$false -Verbose:$false
+            $tokenResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F' -WebSession $session -ConnectionGuard $connectionGuard -SkipConnectionRefresh -Debug:$false -Verbose:$false
             if ($tokenResponse -and $tokenResponse.Token) {
                 $tokenMetadata = Get-PurviewJwtTokenDetail -AccessToken $tokenResponse.Token
                 if (-not $resolvedTenantId) {

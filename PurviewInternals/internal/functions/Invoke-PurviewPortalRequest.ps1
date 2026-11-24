@@ -21,20 +21,34 @@ function Invoke-PurviewPortalRequest {
         [AllowEmptyString()]
         [string]$ValidationTenantId,
 
+        [hashtable]$ConnectionGuard,
+
         [switch]$SkipConnectionRefresh,
 
         [switch]$RawResponse
     )
 
-    $disconnectEpoch = $script:purviewDisconnectEpoch
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:purviewPortalSession }
     if (-not $resolvedSession) {
         $ErrorActionPreference = 'Stop'
         throw 'No Purview portal session is available. Run Connect-PurviewPortal first or provide -WebSession.'
     }
 
-    if (-not $SkipConnectionRefresh -and $resolvedSession -eq $script:purviewPortalSession -and (Test-PurviewConnectionRefreshRequired -WebSession $resolvedSession)) {
-        $null = Update-PurviewConnectionSettings
+    $usesActiveSession = [object]::ReferenceEquals($resolvedSession, $script:purviewPortalSession)
+    if (-not $ConnectionGuard) {
+        $ConnectionGuard = @{ Epoch = $script:purviewDisconnectEpoch }
+        if ($usesActiveSession) {
+            $ConnectionGuard.ConnectionRevision = $script:purviewConnectionRevision
+        }
+    }
+    Assert-PurviewConnectionNotDisconnected @connectionGuard
+
+    if ($usesActiveSession -and -not $SkipConnectionRefresh) {
+        $refreshRequired = Test-PurviewConnectionRefreshRequired -WebSession $resolvedSession
+        Assert-PurviewConnectionNotDisconnected @connectionGuard
+        if ($refreshRequired) {
+            $null = Update-PurviewConnectionSettings
+        }
     }
 
     $requestUri = if ($PSCmdlet.ParameterSetName -eq 'Uri') {
@@ -112,23 +126,23 @@ function Invoke-PurviewPortalRequest {
         }
     }
 
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+    Assert-PurviewConnectionNotDisconnected @connectionGuard
     try {
         $response = Invoke-WebRequest @invokeParams
     }
     catch {
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+        Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
         throw "Purview portal request failed for $Method $requestUri. $($_.Exception.Message)"
     }
 
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+    Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
     if ($RawResponse) {
         return $response
     }
 
     $content = $response.Content
     $contentType = [string]$response.Headers['Content-Type']
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+    Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
     if (Test-PurviewUnexpectedHtmlResponse -Content $content) {
         throw "Purview portal request returned HTML instead of the expected payload for $Method $requestUri."
     }
@@ -143,6 +157,6 @@ function Invoke-PurviewPortalRequest {
         }
     }
 
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+    Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
     return $result
 }
