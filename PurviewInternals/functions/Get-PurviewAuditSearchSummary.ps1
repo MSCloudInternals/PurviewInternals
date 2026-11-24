@@ -29,9 +29,20 @@ function Get-PurviewAuditSearchSummary {
 
     process {
         if ($PSCmdlet.ParameterSetName -eq 'CapturedPage') {
+            $records = $InputObject.Records
             $count = $InputObject.RecordCount
-            if ($InputObject.Records -isnot [System.Collections.IList] -or
-                ($count -isnot [int] -and $count -isnot [long]) -or $count -ne $InputObject.Records.Count) {
+            $validPage = $records -is [System.Collections.IList] -and
+                ($count -is [int] -or $count -is [long]) -and $count -eq $records.Count
+            if ($validPage) {
+                foreach ($record in $records) {
+                    if ($record -isnot [System.Management.Automation.PSCustomObject]) {
+                        $validPage = $false
+                        break
+                    }
+                }
+            }
+
+            if (-not $validPage) {
                 $ErrorActionPreference = 'Stop'
                 throw [System.Management.Automation.ErrorRecord]::new(
                     [ArgumentException]::new('Supply a page returned by Get-PurviewAuditSearchResult.'),
