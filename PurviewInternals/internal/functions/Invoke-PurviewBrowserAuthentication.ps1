@@ -959,13 +959,12 @@ function Invoke-PurviewBrowserAuthentication {
                 if ($profileProvider.Name -ne 'FileSystem' -or [string]::IsNullOrEmpty($profileDirectory)) {
                     throw [ArgumentException]::new()
                 }
+                # FileSystem accepts either separator. The native browser expects a platform path.
+                $separator = [System.IO.Path]::DirectorySeparatorChar
+                $profileDirectory = $profileDirectory.Replace([char]'\', $separator).Replace([char]'/', $separator)
                 if (-not [System.IO.Path]::IsPathFullyQualified($profileDirectory)) {
-                    # Provider-qualified input can leave a relative suffix with PowerShell separators.
                     $fileSystemLocation = $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath
-                    $profileDirectory = [System.IO.Path]::GetFullPath(
-                        $profileDirectory.Replace([char]'\', [System.IO.Path]::DirectorySeparatorChar),
-                        $fileSystemLocation
-                    )
+                    $profileDirectory = [System.IO.Path]::GetFullPath($profileDirectory, $fileSystemLocation)
                 }
                 $profileDirectory
             }

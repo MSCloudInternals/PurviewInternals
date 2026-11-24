@@ -5,6 +5,8 @@ Describe 'Purview retained browser profile lifetime' {
         @{ Mode = 'filesystem drive profile'; Retained = $true; Attempts = 1; FileSystemDrive = $true }
         @{ Mode = 'provider-qualified relative profile'; Retained = $true; Attempts = 1; Relative = $true; ProfilePrefix = 'FileSystem::./' }
         @{ Mode = 'module-qualified relative profile'; Retained = $true; Attempts = 1; Relative = $true; ProfilePrefix = 'Microsoft.PowerShell.Core\FileSystem::./' }
+        @{ Mode = 'provider-qualified absolute profile with mixed separators'; Retained = $true; Attempts = 1; MixedAbsolute = $true; ProfilePrefix = 'FileSystem::' }
+        @{ Mode = 'module-qualified absolute profile with mixed separators'; Retained = $true; Attempts = 1; MixedAbsolute = $true; ProfilePrefix = 'Microsoft.PowerShell.Core\FileSystem::' }
         @{ Mode = 'qualified relative profile from Variable drive'; Retained = $true; Attempts = 1; Relative = $true; FromVariableDrive = $true; ProfilePrefix = 'FileSystem::.\' }
         @{ Mode = 'temporary recovery'; Recovery = $true; Attempts = 2 }
         @{ Mode = 'PrivateSession'; Private = $true; Attempts = 1 }
@@ -16,6 +18,12 @@ Describe 'Purview retained browser profile lifetime' {
         $marker = (New-Item -Path (Join-Path $profile 'caller-marker') -ItemType File).FullName
         $profileInput = if ($FileSystemDrive) {
             Join-Path $fixturePath 'caller profile'
+        }
+        elseif ($MixedAbsolute) {
+            $slashRoot = $root.Replace([char]'\', [char]'/')
+            $qualifiedPath = "$ProfilePrefix$slashRoot\$profileName"
+            (Get-Item -LiteralPath $qualifiedPath).FullName | Should -BeExactly $profile
+            $qualifiedPath
         }
         elseif ($ProfilePrefix) { "$ProfilePrefix$profileName" }
         elseif ($Relative) { "./$profileName" }
