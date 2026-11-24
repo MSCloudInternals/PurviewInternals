@@ -43,7 +43,34 @@ Describe 'Purview audit search history paging' {
         $second.ResultIndexOffset | Should -Be 1
         $second.Records[0].jobId | Should -Be 'job-2'
         $second.AuditSearchRequestMetadata.state | Should -Be 'synthetic'
+
+        $summary = Get-PurviewAuditSearchSummary -InputObject $second
+        [object]::ReferenceEquals($summary.Raw, $second) | Should -BeTrue
+        $summary.AuditSearchRequestMetadata.state | Should -BeExactly 'synthetic'
+        $summaries = @($first, $second | Get-PurviewAuditSearchSummary)
+        $summaries | Should -HaveCount 2
+        $summaries[0].PageNumber | Should -Be 0
+        $summaries[0].ContinuationToken | Should -BeExactly 'Ab+/%2b=='
+        $summaries[1].PageNumber | Should -Be 1
+        $summaries[1].ContinuationToken | Should -BeNullOrEmpty
+        [object]::ReferenceEquals($summaries[0].Raw, $first) | Should -BeTrue
+        [object]::ReferenceEquals($summaries[1].Raw, $second) | Should -BeTrue
         Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 2
+    }
+
+    It 'rejects inconsistent local input and disallows mixing it with a request selector' {
+        $invalid = [pscustomobject]@{ RecordCount = 2; Records = @() }
+        $emptyPage = [pscustomobject]@{ RecordCount = 0; Records = @() }
+
+        { Get-PurviewAuditSearchSummary -InputObject $invalid } | Should -Throw '*page returned by Get-PurviewAuditSearchResult*'
+        { $invalid | Get-PurviewAuditSearchSummary } | Should -Throw '*page returned by Get-PurviewAuditSearchResult*'
+        { Get-PurviewAuditSearchSummary -InputObject $emptyPage -TenantId 'synthetic-tenant' } | Should -Throw
+
+        $summary = $emptyPage | Get-PurviewAuditSearchSummary
+        $summary.RecordCount | Should -Be 0
+        $summary.UniqueUserCount | Should -Be 0
+        Should -Invoke Get-PurviewAuditPageHeader -ModuleName PurviewInternals -Exactly -Times 0
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 0
     }
 
     It 'summarizes the requested history page using createdTimeUtc and searchUser' {
