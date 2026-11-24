@@ -340,6 +340,7 @@ Get-PurviewEntraRole
 Get-PurviewEntraRole -AssignedOnly
 Get-PurviewEDiscoveryRoleMapping
 Get-PurviewEDiscoveryCase
+Get-PurviewEDiscoveryCase -Name 'Matter*' -Status Active | Select-Object id, displayName, status, caseType
 Get-PurviewRoleDefinition -Permission 'microsoft.compliance/ComplianceCase*'
 Get-PurviewRoleGroup
 Get-PurviewRoleGroup -Name 'Organization*' -Detailed
@@ -367,7 +368,7 @@ Get-PurviewAIBaselineSummary
 - only routes with live/browser-capture or strong reference-repo evidence are marked stable in the registry
 - the DLP and Compliance Manager cmdlets in this module are only promoted to stable after direct Playwright-backed capture from `purview.microsoft.com`
 - the Insider Risk settings cmdlets are promoted only after direct Playwright-backed capture from `settings/application-settings/insiderriskmgmt`, including the required `settings_appview@scc-runtime` header profile and live tenant-status, MCAS, and extensible-indicator probes
-- the Communication Compliance and eDiscovery cmdlets in this module are promoted after authenticated Playwright-backed fetch/replay from their settings pages; the Communication Compliance settings slice now includes the live `/settings/application-settings/cc` page profile, notice-template list, privacy/cross-policy/preservation settings, and capability probe, while `Get-PurviewEDiscoveryCase` still reflects a live empty-case tenant capture
+- the Communication Compliance and eDiscovery cmdlets in this module are promoted after authenticated Playwright-backed fetch/replay from their settings pages; the Communication Compliance settings slice now includes the live `/settings/application-settings/cc` page profile, notice-template list, privacy/cross-policy/preservation settings, and capability probe, while the registered `Get-PurviewEDiscoveryCase` list route was qualified against an empty tenant capture. Its `-Name`, `-Status`, and `-Id` filters use the returned case metadata locally
 - the role-group cmdlets are promoted only after direct Playwright-backed capture from `settings/purviewpermissions`, including replay validation for the `purviewpermissions@permission` page header profile and the live `ComplianceAuthServer` role-group list, detail, assignment, and permission probes
 - the Microsoft Entra role cmdlet is promoted only after direct Playwright-backed capture from `settings/purviewaadpermissions`, including replay validation for the `purviewaadpermissions@scc` page header profile and the populated `POST /api/m365/platform/permissions/GetAll` response
 - the data connector cmdlet is promoted only after direct Playwright-backed capture from `settings/dataconnector_allconnectors`, including the `dataconnector_allconnectors@datagovernance` page header profile and the live connector catalog route that requires `x-servicetype: Ingestion`
