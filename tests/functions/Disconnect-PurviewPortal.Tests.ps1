@@ -115,11 +115,11 @@ Describe 'Disconnect-PurviewPortal' {
                 $WebSession.Cookies.Add([System.Net.Cookie]::new('sccauth', 'late fixture', '/', 'purview.microsoft.com'))
                 [pscustomobject]@{ StatusCode = 200 }
             }
-            Mock Set-PurviewConnectionSettings { throw 'Unexpected synthetic connection adoption.' }
+            Mock Set-PurviewConnectionSettingsCore { throw 'Unexpected synthetic connection adoption.' }
 
             { Connect-PurviewPortal -SkipValidation } | Should -Throw '*disconnected during the operation*'
             Get-PurviewConnection | Should -BeNullOrEmpty
-            Should -Invoke Set-PurviewConnectionSettings -Times 0 -Exactly
+            Should -Invoke Set-PurviewConnectionSettingsCore -Times 0 -Exactly
         }
     }
 

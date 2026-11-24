@@ -30,6 +30,25 @@ Describe 'Set-PurviewConnectionSettings' {
         }
     }
 
+    It 'captures each connection once in the public OutVariable' {
+        InModuleScope PurviewInternals {
+            Mock Invoke-WebRequest { throw 'Unexpected wire request.' }
+            $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $session.Cookies.Add([Net.Cookie]::new('sccauth', 'synthetic-cookie', '/', 'purview.microsoft.com'))
+            $session.Cookies.Add([Net.Cookie]::new('XSRF-TOKEN', 'synthetic-xsrf', '/', 'purview.microsoft.com'))
+
+            $first = Set-PurviewConnectionSettings -WebSession $session -SkipValidation -OutVariable connections
+            $connections.Count | Should -Be 1
+            [object]::ReferenceEquals($connections[0], $first) | Should -BeTrue
+
+            $second = Set-PurviewConnectionSettings -WebSession $session -SkipValidation -OutVariable +connections
+            $connections.Count | Should -Be 2
+            [object]::ReferenceEquals($connections[0], $first) | Should -BeTrue
+            [object]::ReferenceEquals($connections[1], $second) | Should -BeTrue
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+        }
+    }
+
     It 'isolates persisted routing for <Scenario>' -ForEach @(
         @{ Scenario = 'an omitted tenant' }
         @{ Scenario = 'an explicit tenant with cookie priming'; SelectTenant = $true; Prime = $true }
@@ -418,6 +437,8 @@ Describe 'Set-PurviewConnectionSettings' {
 
 Describe 'Purview connection setup superseded by reconnect' {
     It 'preserves the newer connection after <Stage> (failed: <FailTransport>, reused session: <ReuseCandidate>)' -ForEach @(
+        @{ Stage = 'Browser'; FailTransport = $false; ReuseCandidate = $false; ExpectedSends = '' }
+        @{ Stage = 'ArtifactBootstrap'; FailTransport = $false; ReuseCandidate = $false; ExpectedSends = 'ArtifactBootstrap' }
         @{ Stage = 'Preparation'; FailTransport = $false; ReuseCandidate = $true; ExpectedSends = '' }
         @{ Stage = 'Priming'; FailTransport = $false; ReuseCandidate = $false; ExpectedSends = 'Priming' }
         @{ Stage = 'CachedRoles'; FailTransport = $false; ReuseCandidate = $false; ExpectedSends = 'CachedRoles' }
@@ -487,12 +508,30 @@ Describe 'Purview connection setup superseded by reconnect' {
                         $script:fixtureWinnerCache = $script:purviewAccessTokenCache
                     }
 
+                    function script:Invoke-PurviewBrowserAuthentication {
+                        if ($script:fixtureStage -eq 'ArtifactBootstrap') {
+                            return [pscustomobject]@{ EstsAuthCookieValue = 'synthetic-bootstrap' }
+                        }
+                        if ($script:fixtureStage -ne 'Browser') { throw 'Unexpected browser fixture.' }
+
+                        Complete-FixtureReconnect
+                        return [pscustomobject]@{
+                            SccAuthCookieValue = 'synthetic-auth'
+                            Cookies = @(
+                                @{ name = 'sccauth'; value = 'synthetic-auth'; domain = 'purview.microsoft.com'; path = '/' }
+                                @{ name = 'XSRF-TOKEN'; value = 'synthetic-xsrf'; domain = 'purview.microsoft.com'; path = '/' }
+                            )
+                        }
+                    }
+
                     function script:Invoke-WebRequest {
                         [CmdletBinding()]
-                        param($Uri, $Method, $WebSession, $Headers)
+                        param($Uri, $Method, $WebSession, $Headers, $MaximumRedirection)
 
                         $stage = switch -Wildcard ([string]$Uri) {
-                            'https://purview.microsoft.com/' { 'Priming' }
+                            'https://purview.microsoft.com/' {
+                                if ($MaximumRedirection -eq 20) { 'ArtifactBootstrap' } else { 'Priming' }
+                            }
                             'https://purview.microsoft.com/api/v2/auth/GetCachedRoles*' { 'CachedRoles' }
                             'https://purview.microsoft.com/api/Auth/getSpaAuthCode' { 'SpaAuthCode' }
                             'https://purview.microsoft.com/api/Auth/getToken*' { 'Metadata' }
@@ -501,6 +540,10 @@ Describe 'Purview connection setup superseded by reconnect' {
                         $script:fixtureWire.Add($stage)
                         if ($stage -eq $script:fixtureStage) {
                             Complete-FixtureReconnect
+                            if ($stage -eq 'ArtifactBootstrap') {
+                                $WebSession.Cookies.Add([System.Net.Cookie]::new('sccauth', 'synthetic-auth', '/', 'purview.microsoft.com'))
+                                $WebSession.Cookies.Add([System.Net.Cookie]::new('XSRF-TOKEN', 'synthetic-xsrf', '/', 'purview.microsoft.com'))
+                            }
                             if ($script:fixtureFailTransport) { throw 'Synthetic superseded transport failure.' }
                         }
                         return [pscustomobject]@{ StatusCode = 200; Content = '{}'; Headers = @{ 'Content-Type' = 'application/json' } }
@@ -513,7 +556,13 @@ Describe 'Purview connection setup superseded by reconnect' {
                 } $FixtureStage $FailTransport $ReuseCandidate
 
                 & $global:purviewSetupFixture {
-                    Connect-PurviewPortal -WebSession $script:fixtureCandidate -TenantId 'fixture-older' -UserAgent 'fixture-older-agent' -ErrorAction Ignore
+                    $older = @{ TenantId = 'fixture-older'; UserAgent = 'fixture-older-agent'; ErrorAction = 'Ignore' }
+                    if ($script:fixtureStage -in @('Browser', 'ArtifactBootstrap')) {
+                        Connect-PurviewPortal @older -SkipValidation
+                    }
+                    else {
+                        Connect-PurviewPortal @older -WebSession $script:fixtureCandidate
+                    }
                     $global:olderConnectContinued = $true
                 }
             }).AddArgument($manifest).AddArgument($Stage).AddArgument($FailTransport).AddArgument($ReuseCandidate)

@@ -27,6 +27,56 @@ function Set-PurviewConnectionSettings {
         [switch]$SkipValidation
     )
 
+    $settings = @{
+        TenantId           = $TenantId
+        ClientVersion      = $ClientVersion
+        UserAgent          = $UserAgent
+        AuthSource         = $AuthSource
+        AuthFlow           = $AuthFlow
+        BrowserPath        = $BrowserPath
+        BrowserProfilePath = $BrowserProfilePath
+        SkipValidation     = $SkipValidation
+    }
+    if ($PSCmdlet.ParameterSetName -eq 'WebSession') {
+        $settings.WebSession = $WebSession
+    }
+    else {
+        $settings.SccAuth = $SccAuth
+    }
+
+    Set-PurviewConnectionSettingsCore @settings
+}
+
+function Set-PurviewConnectionSettingsCore {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Updates only the in-memory session state for the current PowerShell session')]
+    [CmdletBinding(DefaultParameterSetName = 'Manual')]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory, ParameterSetName = 'Manual')]
+        $SccAuth,
+
+        [Parameter(Mandatory, ParameterSetName = 'WebSession')]
+        [Microsoft.PowerShell.Commands.WebRequestSession]$WebSession,
+
+        [string]$TenantId,
+
+        [string]$ClientVersion,
+
+        [string]$UserAgent,
+
+        [string]$AuthSource = 'PortalCookies',
+
+        [string]$AuthFlow,
+
+        [string]$BrowserPath,
+
+        [string]$BrowserProfilePath,
+
+        [switch]$SkipValidation,
+
+        [hashtable]$ConnectionGuard
+    )
+
     function ConvertTo-PlainTextValue {
         param(
             $Value
@@ -71,9 +121,11 @@ function Set-PurviewConnectionSettings {
         }
     }
 
-    $connectionGuard = @{
-        Epoch = $script:purviewDisconnectEpoch
-        ConnectionRevision = $script:purviewConnectionRevision
+    if (-not $ConnectionGuard) {
+        $ConnectionGuard = @{
+            Epoch = $script:purviewDisconnectEpoch
+            ConnectionRevision = $script:purviewConnectionRevision
+        }
     }
     $resolvedUserAgent = if (-not [string]::IsNullOrWhiteSpace($UserAgent)) { $UserAgent } else { Get-PurviewDefaultUserAgent }
     $resolvedClientVersion = if (-not [string]::IsNullOrWhiteSpace($ClientVersion)) { $ClientVersion } else { '1.0.2774.1' }
