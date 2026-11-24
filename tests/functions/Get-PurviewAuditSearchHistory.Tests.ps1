@@ -242,6 +242,22 @@ Describe 'Purview audit search history paging' {
         $summary.UniqueUserCount | Should -Be 0
     }
 
+    It 'rejects <Shape> instead of reporting an empty history page' -ForEach @(
+        @{ Shape = 'an absent response'; ResponseJson = 'null' }
+        @{ Shape = 'a text response'; ResponseJson = '"fixture-canary"' }
+        @{ Shape = 'an object without pageResult'; ResponseJson = '{"message":"fixture-canary"}' }
+        @{ Shape = 'an error envelope'; ResponseJson = '{"pageResult":null,"error":{"message":"fixture-canary"}}' }
+        @{ Shape = 'a scalar pageResult'; ResponseJson = '{"pageResult":"fixture-canary"}' }
+        @{ Shape = 'a scalar row'; ResponseJson = '{"pageResult":["fixture-canary"]}' }
+        @{ Shape = 'a non-string continuation'; ResponseJson = '{"pageResult":[],"continuationToken":{"value":"fixture-canary"}}' }
+    ) {
+        $fixtureResponse = ConvertFrom-Json $ResponseJson
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { $fixtureResponse }
+
+        { Get-PurviewAuditSearchResult -ErrorAction Stop } |
+            Should -Throw -ErrorId 'PurviewAuditSearchResponseInvalid*' -ExpectedMessage 'Purview did not return a usable audit history page. Retry the audit history read.'
+    }
+
     It 'leaves the ordinary first page on the shared proxy session' {
         InModuleScope PurviewInternals {
             $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
