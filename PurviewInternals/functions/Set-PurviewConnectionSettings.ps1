@@ -49,7 +49,7 @@ function Set-PurviewConnectionSettings {
         param(
             [Microsoft.PowerShell.Commands.WebRequestSession]$Session,
 
-            [object]$Epoch
+            [hashtable]$ConnectionGuard
         )
 
         if (-not $Session) {
@@ -61,16 +61,20 @@ function Set-PurviewConnectionSettings {
             return
         }
 
-        Assert-PurviewConnectionNotDisconnected -Epoch $Epoch
+        Assert-PurviewConnectionNotDisconnected @ConnectionGuard
         try {
             $null = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $Session -Headers @{ Referer = 'https://purview.microsoft.com/' } -Debug:$false -Verbose:$false -ErrorAction Stop
         }
         catch {
+            Assert-PurviewConnectionNotDisconnected @ConnectionGuard
             Write-Verbose 'Purview portal session priming did not complete.'
         }
     }
 
-    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $connectionGuard = @{
+        Epoch = $script:purviewDisconnectEpoch
+        ConnectionRevision = $script:purviewConnectionRevision
+    }
     $resolvedUserAgent = if (-not [string]::IsNullOrWhiteSpace($UserAgent)) { $UserAgent } else { Get-PurviewDefaultUserAgent }
     $resolvedClientVersion = if (-not [string]::IsNullOrWhiteSpace($ClientVersion)) { $ClientVersion } else { '1.0.2774.1' }
     $resolvedClientPackageVersion = '1.1.722.14'
@@ -145,11 +149,12 @@ function Set-PurviewConnectionSettings {
     $validationStage = $null
 
     try {
+        Assert-PurviewConnectionNotDisconnected @connectionGuard
         if (-not $reusePreparedSession) {
             $resolvedSession.Headers = $candidateSessionHeaders
             $resolvedSession.UserAgent = $resolvedUserAgent
-            Initialize-PurviewPortalCookieState -Session $resolvedSession -Epoch $disconnectEpoch
-            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+            Initialize-PurviewPortalCookieState -Session $resolvedSession -ConnectionGuard $connectionGuard
+            Assert-PurviewConnectionNotDisconnected @connectionGuard
 
             $portalCookie = Find-PurviewSessionCookie -WebSession $resolvedSession -Name 'sccauth' -EnsurePurviewHost
             if (-not $portalCookie -or [string]::IsNullOrWhiteSpace([string]$portalCookie.Value)) {
@@ -157,7 +162,7 @@ function Set-PurviewConnectionSettings {
             }
         }
 
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+        Assert-PurviewConnectionNotDisconnected @connectionGuard
         $previousSession = $script:purviewPortalSession
         $previousHeaders = $script:purviewPortalHeaders
         $previousConnection = $script:purviewPortalConnection
@@ -179,6 +184,7 @@ function Set-PurviewConnectionSettings {
         if (-not $SkipValidation) {
             $validationRequest = @{
                 WebSession = $resolvedSession
+                ConnectionGuard = $connectionGuard
                 ValidationTenantId = $TenantId
                 SkipConnectionRefresh = $true
                 Debug = $false
@@ -192,7 +198,7 @@ function Set-PurviewConnectionSettings {
                     StatusCode = [int]$cachedRolesResponse.StatusCode
                 }) | Out-Null
 
-            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+            Assert-PurviewConnectionNotDisconnected @connectionGuard
             $validationStage = 'SpaAuthCode'
             $spaAuthCodeResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getSpaAuthCode' -RawResponse @validationRequest
             $validationResults.Add([pscustomobject]@{
@@ -201,7 +207,7 @@ function Set-PurviewConnectionSettings {
                     StatusCode = [int]$spaAuthCodeResponse.StatusCode
                 }) | Out-Null
 
-            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+            Assert-PurviewConnectionNotDisconnected @connectionGuard
             $validationStage = $null
             try {
                 $tokenResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F' @validationRequest
@@ -222,6 +228,7 @@ function Set-PurviewConnectionSettings {
                     }) | Out-Null
             }
             catch {
+                Assert-PurviewConnectionNotDisconnected @connectionGuard
                 $validationResults.Add([pscustomobject]@{
                         Name       = 'GetToken'
                         Path       = '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F'
@@ -249,7 +256,7 @@ function Set-PurviewConnectionSettings {
             Validation                 = [object[]]$validationResults.ToArray()
         }
         $connection.PSObject.TypeNames.Insert(0, 'PurviewPortal.Connection')
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+        Assert-PurviewConnectionNotDisconnected @connectionGuard
 
         if ($reusePreparedSession) {
             $resolvedSession.Headers = $candidateSessionHeaders
@@ -268,7 +275,13 @@ function Set-PurviewConnectionSettings {
         return $connection
     }
     catch {
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+        try {
+            Assert-PurviewConnectionNotDisconnected @connectionGuard
+        }
+        catch {
+            $ErrorActionPreference = 'Stop'
+            throw $_
+        }
         if ($connectionStaged) {
             $script:purviewPortalSession = $previousSession
             $script:purviewPortalHeaders = $previousHeaders
