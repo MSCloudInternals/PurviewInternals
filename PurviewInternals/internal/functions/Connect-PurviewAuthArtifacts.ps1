@@ -19,10 +19,14 @@ function Connect-PurviewAuthArtifactSet {
 
         [switch]$SkipValidation,
 
-        [string]$FailureLabel = 'Authentication'
+        [string]$FailureLabel = 'Authentication',
+
+        [hashtable]$ConnectionGuard = @{
+            Epoch = $script:purviewDisconnectEpoch
+            ConnectionRevision = $script:purviewConnectionRevision
+        }
     )
 
-    $disconnectEpoch = $script:purviewDisconnectEpoch
     if (-not $SccAuthCookieValue -and -not $EstsAuthCookieValue) {
         throw "$FailureLabel failed - no supported authentication cookies were returned."
     }
@@ -41,49 +45,49 @@ function Connect-PurviewAuthArtifactSet {
         }
 
         if ($portalCookie) {
-            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
-            return Set-PurviewConnectionSettings -WebSession $session -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource 'BrowserCookies' -AuthFlow 'BrowserSignIn'
+            Assert-PurviewConnectionNotDisconnected @ConnectionGuard
+            return Set-PurviewConnectionSettingsCore -ConnectionGuard $ConnectionGuard -WebSession $session -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource 'BrowserCookies' -AuthFlow 'BrowserSignIn'
         }
 
         if ($EstsAuthCookieValue -and -not $session.Cookies.GetCookies('https://login.microsoftonline.com/')['ESTSAUTHPERSISTENT']) {
             $session.Cookies.Add((New-Object System.Net.Cookie('ESTSAUTHPERSISTENT', $EstsAuthCookieValue, '/', 'login.microsoftonline.com')))
         }
 
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+        Assert-PurviewConnectionNotDisconnected @ConnectionGuard
         try {
             $null = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $session -MaximumRedirection 20 -Headers @{ Referer = 'https://purview.microsoft.com/' } -Debug:$false -Verbose:$false -ErrorAction Stop
         }
         catch {
-            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+            Assert-PurviewConnectionNotDisconnected @ConnectionGuard
             if (-not $session.Cookies.GetCookies('https://purview.microsoft.com/')['sccauth']) {
                 throw "$FailureLabel failed - Purview bootstrap from the browser cookie jar did not produce an sccauth portal cookie."
             }
         }
 
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
-        return Set-PurviewConnectionSettings -WebSession $session -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource 'BrowserEstsCookie' -AuthFlow 'BrowserSignIn'
+        Assert-PurviewConnectionNotDisconnected @ConnectionGuard
+        return Set-PurviewConnectionSettingsCore -ConnectionGuard $ConnectionGuard -WebSession $session -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource 'BrowserEstsCookie' -AuthFlow 'BrowserSignIn'
     }
 
     if ($SccAuthCookieValue) {
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
-        return Set-PurviewConnectionSettings -SccAuth $SccAuthCookieValue -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $UserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource 'BrowserCookies' -AuthFlow 'BrowserSignIn'
+        Assert-PurviewConnectionNotDisconnected @ConnectionGuard
+        return Set-PurviewConnectionSettingsCore -ConnectionGuard $ConnectionGuard -SccAuth $SccAuthCookieValue -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $UserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource 'BrowserCookies' -AuthFlow 'BrowserSignIn'
     }
 
     $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
     $session.UserAgent = $resolvedUserAgent
     $session.Cookies.Add((New-Object System.Net.Cookie('ESTSAUTHPERSISTENT', $EstsAuthCookieValue, '/', 'login.microsoftonline.com')))
 
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+    Assert-PurviewConnectionNotDisconnected @ConnectionGuard
     try {
         $null = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $session -MaximumRedirection 20 -Headers @{ Referer = 'https://purview.microsoft.com/' } -Debug:$false -Verbose:$false -ErrorAction Stop
     }
     catch {
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+        Assert-PurviewConnectionNotDisconnected @ConnectionGuard
         if (-not $session.Cookies.GetCookies('https://purview.microsoft.com/')['sccauth']) {
             throw "$FailureLabel failed - Purview bootstrap from the ESTS cookie did not produce an sccauth portal cookie."
         }
     }
 
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
-    return Set-PurviewConnectionSettings -WebSession $session -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource 'BrowserEstsCookie' -AuthFlow 'BrowserSignIn'
+    Assert-PurviewConnectionNotDisconnected @ConnectionGuard
+    return Set-PurviewConnectionSettingsCore -ConnectionGuard $ConnectionGuard -WebSession $session -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource 'BrowserEstsCookie' -AuthFlow 'BrowserSignIn'
 }

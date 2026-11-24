@@ -100,12 +100,22 @@ function Connect-PurviewPortalByBrowser {
         [switch]$SkipValidation
     )
 
-    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $connectionGuard = @{
+        Epoch = $script:purviewDisconnectEpoch
+        ConnectionRevision = $script:purviewConnectionRevision
+    }
     $DebugPreference = 'SilentlyContinue'
     $browserAuth = Invoke-PurviewBrowserAuthentication -Username $Username -TimeoutSeconds $TimeoutSeconds -BrowserPath $BrowserPath -ProfilePath $ProfilePath -ResetProfile:$ResetProfile -PrivateSession:$PrivateSession -UserAgent $UserAgent
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
-    $connection = Connect-PurviewAuthArtifactSet -EstsAuthCookieValue $browserAuth.EstsAuthCookieValue -SccAuthCookieValue $browserAuth.SccAuthCookieValue -Cookies $browserAuth.Cookies -BrowserPath $browserAuth.BrowserPath -BrowserProfilePath $browserAuth.ProfilePath -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $UserAgent -SkipValidation:$SkipValidation -FailureLabel 'Browser sign-in'
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+    try {
+        Assert-PurviewConnectionNotDisconnected @connectionGuard
+        $connection = Connect-PurviewAuthArtifactSet -EstsAuthCookieValue $browserAuth.EstsAuthCookieValue -SccAuthCookieValue $browserAuth.SccAuthCookieValue -Cookies $browserAuth.Cookies -BrowserPath $browserAuth.BrowserPath -BrowserProfilePath $browserAuth.ProfilePath -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $UserAgent -SkipValidation:$SkipValidation -FailureLabel 'Browser sign-in' -ConnectionGuard $connectionGuard
+        # The successful setter advances the revision. A disconnect still invalidates its result.
+        Assert-PurviewConnectionNotDisconnected -Epoch $connectionGuard.Epoch
+    }
+    catch [OperationCanceledException] {
+        $ErrorActionPreference = 'Stop'
+        throw $_
+    }
 
     if ($connection -and [object]::ReferenceEquals($connection, $script:purviewPortalConnection) -and
         $browserAuth.BrowserPath -and [System.IO.Path]::IsPathFullyQualified($browserAuth.BrowserPath) -and

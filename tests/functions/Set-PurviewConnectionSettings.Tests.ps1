@@ -30,6 +30,25 @@ Describe 'Set-PurviewConnectionSettings' {
         }
     }
 
+    It 'captures each connection once in the public OutVariable' {
+        InModuleScope PurviewInternals {
+            Mock Invoke-WebRequest { throw 'Unexpected wire request.' }
+            $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $session.Cookies.Add([Net.Cookie]::new('sccauth', 'synthetic-cookie', '/', 'purview.microsoft.com'))
+            $session.Cookies.Add([Net.Cookie]::new('XSRF-TOKEN', 'synthetic-xsrf', '/', 'purview.microsoft.com'))
+
+            $first = Set-PurviewConnectionSettings -WebSession $session -SkipValidation -OutVariable connections
+            $connections.Count | Should -Be 1
+            [object]::ReferenceEquals($connections[0], $first) | Should -BeTrue
+
+            $second = Set-PurviewConnectionSettings -WebSession $session -SkipValidation -OutVariable +connections
+            $connections.Count | Should -Be 2
+            [object]::ReferenceEquals($connections[0], $first) | Should -BeTrue
+            [object]::ReferenceEquals($connections[1], $second) | Should -BeTrue
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+        }
+    }
+
     It 'isolates persisted routing for <Scenario>' -ForEach @(
         @{ Scenario = 'an omitted tenant' }
         @{ Scenario = 'an explicit tenant with cookie priming'; SelectTenant = $true; Prime = $true }
@@ -413,5 +432,182 @@ Describe 'Set-PurviewConnectionSettings' {
             [object]::ReferenceEquals($script:purviewPortalSession, $localCandidate) | Should -BeTrue
             Should -Invoke Invoke-WebRequest -Times 0 -Exactly
         }
+    }
+}
+
+Describe 'Purview connection setup superseded by reconnect' {
+    It 'preserves the newer connection after <Stage> (failed: <FailTransport>, reused session: <ReuseCandidate>)' -ForEach @(
+        @{ Stage = 'Browser'; FailTransport = $false; ReuseCandidate = $false; ExpectedSends = '' }
+        @{ Stage = 'ArtifactBootstrap'; FailTransport = $false; ReuseCandidate = $false; ExpectedSends = 'ArtifactBootstrap' }
+        @{ Stage = 'Preparation'; FailTransport = $false; ReuseCandidate = $true; ExpectedSends = '' }
+        @{ Stage = 'Priming'; FailTransport = $false; ReuseCandidate = $false; ExpectedSends = 'Priming' }
+        @{ Stage = 'CachedRoles'; FailTransport = $false; ReuseCandidate = $false; ExpectedSends = 'CachedRoles' }
+        @{ Stage = 'CachedRoles'; FailTransport = $true; ReuseCandidate = $false; ExpectedSends = 'CachedRoles' }
+        @{ Stage = 'CachedRoles'; FailTransport = $false; ReuseCandidate = $true; ExpectedSends = 'CachedRoles' }
+        @{ Stage = 'Metadata'; FailTransport = $false; ReuseCandidate = $false; ExpectedSends = 'CachedRoles,SpaAuthCode,Metadata' }
+    ) {
+        $manifest = Join-Path (Get-Module PurviewInternals).ModuleBase 'PurviewInternals.psd1'
+        $runner = [PowerShell]::Create()
+        try {
+            $null = $runner.AddScript({
+                param($ModuleManifest, $FixtureStage, $FailTransport, $ReuseCandidate)
+
+                class PurviewReconnectHeaderComparer : System.Collections.Generic.IEqualityComparer[string] {
+                    static [Action]$OnHash
+
+                    [bool] Equals([string]$Left, [string]$Right) {
+                        return [StringComparer]::Ordinal.Equals($Left, $Right)
+                    }
+
+                    [int] GetHashCode([string]$Key) {
+                        $callback = [PurviewReconnectHeaderComparer]::OnHash
+                        if ($callback) {
+                            [PurviewReconnectHeaderComparer]::OnHash = $null
+                            $callback.Invoke()
+                        }
+                        return [StringComparer]::Ordinal.GetHashCode($Key)
+                    }
+                }
+
+                $global:purviewSetupFixture = Import-Module $ModuleManifest -PassThru -ErrorAction Stop
+                $global:olderConnectContinued = $false
+                & $global:purviewSetupFixture {
+                    param($FixtureStage, $FailTransport, $ReuseCandidate)
+
+                    $script:fixtureStage = $FixtureStage
+                    $script:fixtureFailTransport = $FailTransport
+                    $script:fixtureWire = [System.Collections.Generic.List[string]]::new()
+                    $initial = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                    $script:fixtureCandidate = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                    $script:fixtureReplacement = if ($ReuseCandidate) {
+                        $script:fixtureCandidate
+                    }
+                    else {
+                        [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                    }
+                    foreach ($session in @($initial, $script:fixtureCandidate, $script:fixtureReplacement)) {
+                        if ($session.Cookies.GetCookies('https://purview.microsoft.com/').Count) { continue }
+                        $session.Cookies.Add([System.Net.Cookie]::new('sccauth', 'synthetic-auth', '/', 'purview.microsoft.com'))
+                        if ($FixtureStage -ne 'Priming' -or -not [object]::ReferenceEquals($session, $script:fixtureCandidate)) {
+                            $session.Cookies.Add([System.Net.Cookie]::new('XSRF-TOKEN', 'synthetic-xsrf', '/', 'purview.microsoft.com'))
+                        }
+                    }
+                    if ($FixtureStage -eq 'Preparation') {
+                        $script:fixtureCandidate.Headers = [System.Collections.Generic.Dictionary[string,string]]::new(
+                            [PurviewReconnectHeaderComparer]::new()
+                        )
+                    }
+                    $script:fixtureCandidate.Headers['x-fixture'] = 'original candidate header'
+                    $script:fixtureCandidateHeaders = $script:fixtureCandidate.Headers
+
+                    function script:Complete-FixtureReconnect {
+                        $script:fixtureWinner = Connect-PurviewPortal -WebSession $script:fixtureReplacement -TenantId 'fixture-newer' -UserAgent 'fixture-newer-agent' -SkipValidation
+                        $script:fixtureWinnerHeaders = $script:purviewPortalHeaders
+                        $script:fixtureWinnerSessionHeaders = $script:fixtureReplacement.Headers
+                        $script:fixtureWinnerRevision = $script:purviewConnectionRevision
+                        $script:fixtureWinnerCache = $script:purviewAccessTokenCache
+                    }
+
+                    function script:Invoke-PurviewBrowserAuthentication {
+                        if ($script:fixtureStage -eq 'ArtifactBootstrap') {
+                            return [pscustomobject]@{ EstsAuthCookieValue = 'synthetic-bootstrap' }
+                        }
+                        if ($script:fixtureStage -ne 'Browser') { throw 'Unexpected browser fixture.' }
+
+                        Complete-FixtureReconnect
+                        return [pscustomobject]@{
+                            SccAuthCookieValue = 'synthetic-auth'
+                            Cookies = @(
+                                @{ name = 'sccauth'; value = 'synthetic-auth'; domain = 'purview.microsoft.com'; path = '/' }
+                                @{ name = 'XSRF-TOKEN'; value = 'synthetic-xsrf'; domain = 'purview.microsoft.com'; path = '/' }
+                            )
+                        }
+                    }
+
+                    function script:Invoke-WebRequest {
+                        [CmdletBinding()]
+                        param($Uri, $Method, $WebSession, $Headers, $MaximumRedirection)
+
+                        $stage = switch -Wildcard ([string]$Uri) {
+                            'https://purview.microsoft.com/' {
+                                if ($MaximumRedirection -eq 20) { 'ArtifactBootstrap' } else { 'Priming' }
+                            }
+                            'https://purview.microsoft.com/api/v2/auth/GetCachedRoles*' { 'CachedRoles' }
+                            'https://purview.microsoft.com/api/Auth/getSpaAuthCode' { 'SpaAuthCode' }
+                            'https://purview.microsoft.com/api/Auth/getToken*' { 'Metadata' }
+                            default { throw 'Unexpected fixture transport.' }
+                        }
+                        $script:fixtureWire.Add($stage)
+                        if ($stage -eq $script:fixtureStage) {
+                            Complete-FixtureReconnect
+                            if ($stage -eq 'ArtifactBootstrap') {
+                                $WebSession.Cookies.Add([System.Net.Cookie]::new('sccauth', 'synthetic-auth', '/', 'purview.microsoft.com'))
+                                $WebSession.Cookies.Add([System.Net.Cookie]::new('XSRF-TOKEN', 'synthetic-xsrf', '/', 'purview.microsoft.com'))
+                            }
+                            if ($script:fixtureFailTransport) { throw 'Synthetic superseded transport failure.' }
+                        }
+                        return [pscustomobject]@{ StatusCode = 200; Content = '{}'; Headers = @{ 'Content-Type' = 'application/json' } }
+                    }
+
+                    $null = Connect-PurviewPortal -WebSession $initial -TenantId 'fixture-initial' -SkipValidation
+                    if ($FixtureStage -eq 'Preparation') {
+                        [PurviewReconnectHeaderComparer]::OnHash = { Complete-FixtureReconnect }
+                    }
+                } $FixtureStage $FailTransport $ReuseCandidate
+
+                & $global:purviewSetupFixture {
+                    $older = @{ TenantId = 'fixture-older'; UserAgent = 'fixture-older-agent'; ErrorAction = 'Ignore' }
+                    if ($script:fixtureStage -in @('Browser', 'ArtifactBootstrap')) {
+                        Connect-PurviewPortal @older -SkipValidation
+                    }
+                    else {
+                        Connect-PurviewPortal @older -WebSession $script:fixtureCandidate
+                    }
+                    $global:olderConnectContinued = $true
+                }
+            }).AddArgument($manifest).AddArgument($Stage).AddArgument($FailTransport).AddArgument($ReuseCandidate)
+
+            $fixtureOutput = @()
+            $fixtureError = $null
+            try { $fixtureOutput = @($runner.Invoke()) }
+            catch [System.Management.Automation.MethodInvocationException] {
+                $fixtureError = $_.Exception.InnerException.ErrorRecord
+            }
+
+            $runner.Commands.Clear()
+            $null = $runner.AddScript({
+                & $global:purviewSetupFixture {
+                    [pscustomobject]@{
+                        Traffic = $script:fixtureWire -join ','
+                        ConnectionPreserved = [object]::ReferenceEquals($script:purviewPortalConnection, $script:fixtureWinner)
+                        SessionPreserved = [object]::ReferenceEquals($script:purviewPortalSession, $script:fixtureReplacement)
+                        HeadersPreserved = [object]::ReferenceEquals($script:purviewPortalHeaders, $script:fixtureWinnerHeaders)
+                        SessionHeadersPreserved = [object]::ReferenceEquals($script:fixtureReplacement.Headers, $script:fixtureWinnerSessionHeaders)
+                        CandidateHeadersRestored = [object]::ReferenceEquals($script:fixtureCandidate.Headers, $script:fixtureCandidateHeaders)
+                        RevisionPreserved = [object]::ReferenceEquals($script:purviewConnectionRevision, $script:fixtureWinnerRevision)
+                        CachePreserved = [object]::ReferenceEquals($script:purviewAccessTokenCache, $script:fixtureWinnerCache)
+                        CurrentSelector = $script:purviewPortalConnection.TenantId
+                        CurrentUserAgent = $script:fixtureReplacement.UserAgent
+                        Continued = $global:olderConnectContinued
+                    }
+                }
+            })
+            $receipt = @($runner.Invoke())[0]
+            $receipt.ConnectionPreserved | Should -BeTrue
+            $receipt.SessionPreserved | Should -BeTrue
+            $receipt.HeadersPreserved | Should -BeTrue
+            $receipt.SessionHeadersPreserved | Should -BeTrue
+            $receipt.CandidateHeadersRestored | Should -Be (-not $ReuseCandidate)
+            $receipt.RevisionPreserved | Should -BeTrue
+            $receipt.CachePreserved | Should -BeTrue
+            $receipt.CurrentSelector | Should -BeExactly 'fixture-newer'
+            $receipt.CurrentUserAgent | Should -BeExactly 'fixture-newer-agent'
+            $receipt.Traffic | Should -BeExactly $ExpectedSends
+            $receipt.Continued | Should -BeFalse
+            $fixtureOutput | Should -BeNullOrEmpty
+            $fixtureError.FullyQualifiedErrorId | Should -BeLike 'PurviewPortalConnectionChanged*'
+            $fixtureError.Exception.Message | Should -Not -Match 'Synthetic superseded transport failure'
+        }
+        finally { $runner.Dispose() }
     }
 }
