@@ -950,7 +950,24 @@ function Invoke-PurviewBrowserAuthentication {
     $useDefaultProfile = -not $PrivateSession -and -not $ProfilePath
     $requestedProfilePath = if (-not $PrivateSession) {
         if ($ProfilePath) {
-            $ProfilePath
+            try {
+                $profileProvider = $null
+                $profileDrive = $null
+                $profileDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+                    $ProfilePath, [ref]$profileProvider, [ref]$profileDrive
+                )
+                if ($profileProvider.Name -ne 'FileSystem' -or -not [System.IO.Path]::IsPathFullyQualified($profileDirectory)) {
+                    throw [ArgumentException]::new()
+                }
+                $profileDirectory
+            }
+            catch {
+                $ErrorActionPreference = 'Stop'
+                throw [System.Management.Automation.ErrorRecord]::new(
+                    [ArgumentException]::new('Use -ProfilePath with a dedicated filesystem directory.'),
+                    'PurviewBrowserProfilePathInvalid', 'InvalidArgument', $null
+                )
+            }
         }
         else {
             Get-PurviewBrowserDefaultProfilePath

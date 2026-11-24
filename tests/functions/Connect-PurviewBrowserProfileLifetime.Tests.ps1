@@ -1,18 +1,28 @@
 Describe 'Purview retained browser profile lifetime' {
     It 'publishes the correct capability after <Mode>' -ForEach @(
         @{ Mode = 'ordinary Browser'; Retained = $true; Attempts = 1 }
+        @{ Mode = 'relative Browser profile'; Retained = $true; Attempts = 1; Relative = $true }
+        @{ Mode = 'filesystem drive profile'; Retained = $true; Attempts = 1; FileSystemDrive = $true }
         @{ Mode = 'temporary recovery'; Recovery = $true; Attempts = 2 }
         @{ Mode = 'PrivateSession'; Private = $true; Attempts = 1 }
     ) {
-        $root = (New-Item -Path (Join-Path TestDrive: ([guid]::NewGuid().ToString())) -ItemType Directory).FullName
+        $fixturePath = Join-Path TestDrive: ([guid]::NewGuid().ToString())
+        $root = (New-Item -Path $fixturePath -ItemType Directory).FullName
         $profile = (New-Item -Path (Join-Path $root 'caller profile') -ItemType Directory).FullName
         $marker = (New-Item -Path (Join-Path $profile 'caller-marker') -ItemType File).FullName
+        $profileInput = if ($FileSystemDrive) {
+            Join-Path $fixturePath 'caller profile'
+        }
+        elseif ($Relative) { './caller profile' }
+        else { $profile }
+
         InModuleScope PurviewInternals -Parameters @{
             FixtureRoot = $root; Profile = $profile; Marker = $marker
+            ProfileInput = $profileInput; Relative = [bool]$Relative
             Retained = [bool]$Retained; Private = [bool]$Private
             Recovery = [bool]$Recovery; Attempts = $Attempts
         } {
-            param($FixtureRoot, $Profile, $Marker, $Retained, $Private, $Recovery, $Attempts)
+            param($FixtureRoot, $Profile, $Marker, $ProfileInput, $Relative, $Retained, $Private, $Recovery, $Attempts)
             $null = Disconnect-PurviewPortal
             $script:fixturePersistentProfile = $Profile
             $script:fixtureTemporaryProfile = Join-Path $FixtureRoot 'temporary'
@@ -49,9 +59,16 @@ Describe 'Purview retained browser profile lifetime' {
             }
             Mock Invoke-WebRequest { throw 'Unexpected wire request.' }
 
-            $connection = Connect-PurviewPortal -ProfilePath $Profile -PrivateSession:$Private -SkipValidation -ErrorAction Stop
+            if ($Relative) { Push-Location -LiteralPath $FixtureRoot }
+            try {
+                $connection = Connect-PurviewPortal -ProfilePath $ProfileInput -PrivateSession:$Private -SkipValidation -ErrorAction Stop
+            }
+            finally {
+                if ($Relative) { Pop-Location }
+            }
             $script:fixtureLaunches.Count | Should -Be $Attempts
             $connection.HasRetainedBrowserProfile | Should -Be $Retained
+            if ($Retained) { $script:fixtureLaunches[0] | Should -BeExactly $Profile }
             $connection.Source | Should -Be 'BrowserCookies'
             $script:purviewPortalSession | Should -Not -BeNullOrEmpty
             (Get-PurviewConnection).HasRetainedBrowserProfile | Should -Be $Retained
@@ -200,6 +217,62 @@ Describe 'Purview retained browser profile lifetime' {
                 $failure = $failure.InnerException
             }
             ($ids -join ' ') | Should -Match 'PurviewBrowserProfileUnavailable'
+        }
+        finally { $runner.Dispose() }
+    }
+}
+
+Describe 'Explicit browser profile path validation' {
+    It 'stops <EntryPoint> before launch or recovery with <Action>' -ForEach @(
+        @{ EntryPoint = 'Connect-PurviewPortal'; Action = 'Ignore' }
+        @{ EntryPoint = 'Connect-PurviewPortalByBrowser'; Action = 'SilentlyContinue' }
+    ) {
+        $manifest = Join-Path (Get-Module PurviewInternals).ModuleBase 'PurviewInternals.psd1'
+        $runner = [PowerShell]::Create()
+        try {
+            $null = $runner.AddScript({
+                param($ModuleManifest, $EntryPoint, $Action)
+                $global:purviewNonFileProfileFixture = 'synthetic variable'
+                $global:purviewProfileEffects = 0
+                $global:purviewProfileContinued = $false
+                $module = Import-Module $ModuleManifest -PassThru -ErrorAction Stop
+                & $module {
+                    function script:Resolve-PurviewBrowserPath { 'synthetic-browser' }
+                    function script:Start-PurviewBrowserProcess {
+                        $global:purviewProfileEffects++
+                        throw 'Unexpected fixture launch.'
+                    }
+                    function script:New-PurviewBrowserTemporaryProfile {
+                        $global:purviewProfileEffects++
+                        throw 'Unexpected fixture recovery.'
+                    }
+                    function script:Invoke-WebRequest { throw 'Unexpected fixture network request.' }
+                }
+                & $EntryPoint -ProfilePath 'Variable:purviewNonFileProfileFixture' -SkipValidation -ErrorAction $Action
+                $global:purviewProfileContinued = $true
+            }).AddArgument($manifest).AddArgument($EntryPoint).AddArgument($Action)
+
+            $fixtureResult = @()
+            $fixtureFailure = $null
+            try { $fixtureResult = @($runner.Invoke()) }
+            catch [System.Management.Automation.MethodInvocationException] {
+                $fixtureFailure = $_.Exception.InnerException.ErrorRecord
+            }
+            $runner.Commands.Clear()
+            $null = $runner.AddScript({
+                [pscustomobject]@{
+                    Effects = $global:purviewProfileEffects
+                    Continued = $global:purviewProfileContinued
+                    Connected = (Get-PurviewConnection -Status).Connected
+                }
+            })
+            $receipt = @($runner.Invoke())[0]
+            $receipt.Effects | Should -Be 0
+            $receipt.Continued | Should -BeFalse
+            $receipt.Connected | Should -BeFalse
+            $fixtureResult | Should -BeNullOrEmpty
+            $fixtureFailure.FullyQualifiedErrorId | Should -BeLike 'PurviewBrowserProfilePathInvalid*'
+            $fixtureFailure.Exception.Message | Should -Not -Match 'purviewNonFileProfileFixture'
         }
         finally { $runner.Dispose() }
     }

@@ -17,9 +17,10 @@ function Connect-PurviewPortalByBrowser {
     have automatic discovery. Use an explicit executable path on macOS.
 
     .PARAMETER ProfilePath
-    Selects a dedicated persistent browser profile directory. Reuse the same
-    directory with the same browser for warm sign-in. For a persistent profile
-    on macOS, supply this directory with BrowserPath.
+    Selects a dedicated persistent browser profile directory. PowerShell resolves
+    relative paths and filesystem drives to an absolute directory before launch.
+    Reuse the same directory with the same browser for warm sign-in. For a
+    persistent profile on macOS, supply this directory with BrowserPath.
 
     .PARAMETER PrivateSession
     Uses a temporary browser profile and takes precedence over ProfilePath.
