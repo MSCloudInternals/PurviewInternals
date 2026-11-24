@@ -220,7 +220,7 @@ $auditPage = Get-PurviewAuditSearchResult
 if ($auditPage.HasMorePages) {
     Get-PurviewAuditSearchResult -ContinuationToken $auditPage.ContinuationToken
 }
-Get-PurviewAuditSearchSummary
+$auditPage | Get-PurviewAuditSearchSummary
 Get-PurviewAccount
 Get-PurviewAccountFeature
 Get-PurviewAccountPermission -AllowedOnly
@@ -401,7 +401,7 @@ Get-PurviewAIBaselineSummary
 
 `Get-PurviewDevice` requests page index 1 by default, matching the initial device inventory request observed in the Purview portal. The cmdlet accepts an explicit `-PageIndex 0`. `-MaxPages` increases the scan from the one-page default before applying the local filters. Subsequent indices, the response envelope, and terminal-page behavior need qualification.
 
-`Get-PurviewAuditSearchResult`, `Get-PurviewAuditSearchSummary`, and `Get-PurviewAuditEventAggregate` each read one history page. Pass the preceding result's `ContinuationToken` to read the next page for the same tenant. The summary uses the search history creation time and search user when available. `Get-PurviewAuditEventAggregate -By User -ContinuationToken $auditPage.ContinuationToken` groups that next page's search jobs by search user. Aggregate counts and percentages describe the selected page.
+By default, `Get-PurviewAuditSearchResult`, `Get-PurviewAuditSearchSummary`, and `Get-PurviewAuditEventAggregate` each read one history page. Pass the preceding result's `ContinuationToken` to read the next page for the same tenant. The summary uses the search history creation time and search user when available. To summarize a page already in memory, pipe it to `Get-PurviewAuditSearchSummary` or pass it with `-InputObject`. Both forms work locally. `Get-PurviewAuditEventAggregate -By User -ContinuationToken $auditPage.ContinuationToken` groups that next page's search jobs by search user. Aggregate counts and percentages describe the selected page.
 
 Token-bearing requests go only to the Purview audit history endpoint. If a request fails or the portal redirects, use `Connect-PurviewPortal` to reconnect and retry from the first page.
 

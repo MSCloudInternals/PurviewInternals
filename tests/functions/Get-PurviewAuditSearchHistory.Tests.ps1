@@ -43,7 +43,93 @@ Describe 'Purview audit search history paging' {
         $second.ResultIndexOffset | Should -Be 1
         $second.Records[0].jobId | Should -Be 'job-2'
         $second.AuditSearchRequestMetadata.state | Should -Be 'synthetic'
+
+        $summary = Get-PurviewAuditSearchSummary -InputObject $second
+        [object]::ReferenceEquals($summary.Raw, $second) | Should -BeTrue
+        $summary.AuditSearchRequestMetadata.state | Should -BeExactly 'synthetic'
+        $summaries = @($first, $second | Get-PurviewAuditSearchSummary)
+        $summaries | Should -HaveCount 2
+        $summaries[0].PageNumber | Should -Be 0
+        $summaries[0].ContinuationToken | Should -BeExactly 'Ab+/%2b=='
+        $summaries[1].PageNumber | Should -Be 1
+        $summaries[1].ContinuationToken | Should -BeNullOrEmpty
+        [object]::ReferenceEquals($summaries[0].Raw, $first) | Should -BeTrue
+        [object]::ReferenceEquals($summaries[1].Raw, $second) | Should -BeTrue
         Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 2
+    }
+
+    It 'rejects inconsistent local input and disallows mixing it with a request selector' {
+        $invalid = [pscustomobject]@{ RecordCount = 2; Records = @() }
+        $emptyPage = [pscustomobject]@{ RecordCount = 0; Records = @() }
+
+        { Get-PurviewAuditSearchSummary -InputObject $invalid } | Should -Throw '*page returned by Get-PurviewAuditSearchResult*'
+        { $invalid | Get-PurviewAuditSearchSummary } | Should -Throw '*page returned by Get-PurviewAuditSearchResult*'
+        { Get-PurviewAuditSearchSummary -InputObject $emptyPage -TenantId 'synthetic-tenant' } | Should -Throw
+
+        $summary = $emptyPage | Get-PurviewAuditSearchSummary
+        $summary.RecordCount | Should -Be 0
+        $summary.UniqueUserCount | Should -Be 0
+        Should -Invoke Get-PurviewAuditPageHeader -ModuleName PurviewInternals -Exactly -Times 0
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It 'terminates on a <Shape> captured row under Ignore without a caller try block' -ForEach @(
+        @{ Shape = 'null'; Row = 'null'; FromPipeline = $false }
+        @{ Shape = 'scalar'; Row = 'false'; FromPipeline = $true }
+        @{ Shape = 'nested list'; Row = '[{}]'; FromPipeline = $true }
+    ) {
+        $manifest = Join-Path (Get-Module PurviewInternals).ModuleBase 'PurviewInternals.psd1'
+        $runner = [PowerShell]::Create()
+        try {
+            $null = $runner.AddScript({
+                param($Manifest, $Row, $FromPipeline)
+                $global:auditSummaryFixtureReads = 0
+                $global:auditSummaryFixtureContinued = $false
+                $module = Import-Module $Manifest -PassThru -ErrorAction Stop
+                & $module {
+                    function script:Get-PurviewAuditPageHeader {
+                        $global:auditSummaryFixtureReads++
+                        throw 'Unexpected audit fixture header preparation.'
+                    }
+                    function script:Invoke-PurviewRegisteredRoute {
+                        $global:auditSummaryFixtureReads++
+                        throw 'Unexpected audit fixture request.'
+                    }
+                }
+
+                $json = '{"RecordCount":1,"Records":[' + $Row + '],"AuditSearchRequestMetadata":"synthetic-captured-page-canary"}'
+                $page = ConvertFrom-Json $json
+                if ($FromPipeline) {
+                    $empty = [pscustomobject]@{ RecordCount = 0; Records = @() }
+                    $page, $empty | Get-PurviewAuditSearchSummary -ErrorAction Ignore
+                }
+                else {
+                    Get-PurviewAuditSearchSummary -InputObject $page -ErrorAction Ignore
+                }
+                $global:auditSummaryFixtureContinued = $true
+            }).AddArgument($manifest).AddArgument($Row).AddArgument($FromPipeline)
+
+            $output = @()
+            $failure = $null
+            try { $output = @($runner.Invoke()) }
+            catch [System.Management.Automation.MethodInvocationException] {
+                $failure = $_.Exception.InnerException.ErrorRecord
+            }
+
+            $state = $runner.Runspace.SessionStateProxy
+            $state.GetVariable('auditSummaryFixtureReads') | Should -Be 0
+            $output | Should -BeNullOrEmpty
+            $state.GetVariable('auditSummaryFixtureContinued') | Should -BeFalse
+            ($failure.FullyQualifiedErrorId -split ',', 2)[0] | Should -BeExactly 'PurviewAuditSearchPageInvalid'
+            $failure.CategoryInfo.Category | Should -Be ([System.Management.Automation.ErrorCategory]::InvalidArgument)
+            $failure.Exception | Should -BeOfType ([ArgumentException])
+            $failure.Exception.Message | Should -BeExactly 'Supply a page returned by Get-PurviewAuditSearchResult.'
+            $failure.TargetObject | Should -BeNullOrEmpty
+            (@($failure; $runner.Streams.Error) | Out-String) | Should -Not -Match 'synthetic-captured-page-canary'
+        }
+        finally {
+            $runner.Dispose()
+        }
     }
 
     It 'summarizes the requested history page using createdTimeUtc and searchUser' {

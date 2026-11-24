@@ -81,8 +81,8 @@ try {
             @{ Name = 'unvalidated'; Username = $expectedAccount; TenantId = $script:fixtureTenant; Reads = 0 }
             @{ Name = 'wrong-account'; Username = 'other@example.test'; TenantId = $script:fixtureTenant; Reads = 0 }
             @{ Name = 'wrong-tenant'; Username = $expectedAccount; TenantId = 'other-synthetic-tenant'; Reads = 0 }
-            @{ Name = 'one-page'; Username = $expectedAccount; TenantId = $script:fixtureTenant; Reads = 3 }
-            @{ Name = 'continuation'; Username = $expectedAccount; TenantId = $script:fixtureTenant; Reads = 4 }
+            @{ Name = 'one-page'; Username = $expectedAccount; TenantId = $script:fixtureTenant; Reads = 2 }
+            @{ Name = 'continuation'; Username = $expectedAccount; TenantId = $script:fixtureTenant; Reads = 3 }
         )
         foreach ($scenario in $scenarios) {
             $script:fixtureReads = [System.Collections.Generic.List[string]]::new()
@@ -117,12 +117,13 @@ try {
             if ($identityMatches) {
                 $devices = @(Get-PurviewDevice -TenantId $script:fixtureTenant)
                 $history = Get-PurviewAuditSearchResult -TenantId $script:fixtureTenant
-                $summary = Get-PurviewAuditSearchSummary -TenantId $script:fixtureTenant
+                $summary = $history | Get-PurviewAuditSearchSummary
                 if (
                     $devices.Count -ne 2 -or
                     $history.Records -isnot [array] -or
                     $history.RecordCount -ne 1 -or
-                    $summary.UniqueUserCount -ne 1
+                    $summary.UniqueUserCount -ne 1 -or
+                    -not [object]::ReferenceEquals($summary.Raw, $history)
                 ) {
                     throw 'Unexpected synthetic qualification shape or count.'
                 }
