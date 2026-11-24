@@ -1,4 +1,12 @@
 function Get-PurviewDeviceHealth {
+    <#
+    .SYNOPSIS
+    Gets device health counts for the standard Purview report windows.
+
+    .DESCRIPTION
+    Returns the count for each window and its original response. If a response
+    lacks a valid count, the command stops and identifies the affected window.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(
@@ -6,25 +14,40 @@ function Get-PurviewDeviceHealth {
     )
 
     $headers = Get-PurviewDeviceHealthPageHeader -TenantId $TenantId
-
-    $updatedLast1Day = Invoke-PurviewRegisteredRoute -Name 'GetPurviewDeviceUpdatedCountLast1Day' -Headers $headers -TenantId $TenantId
-    $last1Day = Invoke-PurviewRegisteredRoute -Name 'GetPurviewDeviceCountLast1Day' -Headers $headers -TenantId $TenantId
-    $last3Day = Invoke-PurviewRegisteredRoute -Name 'GetPurviewDeviceCountLast3Day' -Headers $headers -TenantId $TenantId
-    $last7Day = Invoke-PurviewRegisteredRoute -Name 'GetPurviewDeviceCountLast7Day' -Headers $headers -TenantId $TenantId
-    $last30Day = Invoke-PurviewRegisteredRoute -Name 'GetPurviewDeviceCountLast30Day' -Headers $headers -TenantId $TenantId
-
-    return [pscustomobject][ordered]@{
-        UpdatedLast1DayCount = [int]$updatedLast1Day.Count
-        Last1DayCount        = [int]$last1Day.Count
-        Last3DayCount        = [int]$last3Day.Count
-        Last7DayCount        = [int]$last7Day.Count
-        Last30DayCount       = [int]$last30Day.Count
-        Raw                  = [pscustomobject]@{
-            UpdatedLast1Day = $updatedLast1Day
-            Last1Day        = $last1Day
-            Last3Day        = $last3Day
-            Last7Day        = $last7Day
-            Last30Day       = $last30Day
-        }
+    $routes = [ordered]@{
+        UpdatedLast1Day = 'GetPurviewDeviceUpdatedCountLast1Day'
+        Last1Day        = 'GetPurviewDeviceCountLast1Day'
+        Last3Day        = 'GetPurviewDeviceCountLast3Day'
+        Last7Day        = 'GetPurviewDeviceCountLast7Day'
+        Last30Day       = 'GetPurviewDeviceCountLast30Day'
     }
+
+    $counts = [ordered]@{}
+    $raw = [ordered]@{}
+    foreach ($window in $routes.Keys) {
+        $response = Invoke-PurviewRegisteredRoute -Name $routes[$window] -Headers $headers -TenantId $TenantId
+        $countValue = $null
+        if ($null -ne $response) {
+            # JSON object fields are note properties. PowerShell also exposes a synthetic Count on scalars.
+            $countProperty = $response.PSObject.Properties['Count']
+            if ($countProperty -is [System.Management.Automation.PSNoteProperty]) {
+                $countValue = $countProperty.Value
+            }
+        }
+
+        $count = 0
+        if (($countValue -isnot [string] -and $countValue -isnot [ValueType]) -or
+            -not [int]::TryParse([string]$countValue, [ref]$count) -or $count -lt 0) {
+            throw [System.Management.Automation.ErrorRecord]::new(
+                [System.IO.InvalidDataException]::new("Purview device health returned an invalid count for '$window'. Re-run Get-PurviewDeviceHealth to refresh the report."),
+                'PurviewDeviceHealthInvalidCount', 'InvalidData', $null
+            )
+        }
+
+        $counts["${window}Count"] = $count
+        $raw[$window] = $response
+    }
+
+    $counts.Raw = [pscustomobject]$raw
+    return [pscustomobject]$counts
 }
