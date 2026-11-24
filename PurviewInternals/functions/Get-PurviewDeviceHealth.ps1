@@ -22,6 +22,7 @@ function Get-PurviewDeviceHealth {
         Last30Day       = 'GetPurviewDeviceCountLast30Day'
     }
 
+    $numericTypes = @('SByte', 'Byte', 'Int16', 'UInt16', 'Int32', 'UInt32', 'Int64', 'UInt64', 'Single', 'Double', 'Decimal')
     $counts = [ordered]@{}
     $raw = [ordered]@{}
     foreach ($window in $routes.Keys) {
@@ -36,8 +37,23 @@ function Get-PurviewDeviceHealth {
         }
 
         $count = 0
-        if (($countValue -isnot [string] -and $countValue -isnot [ValueType]) -or
-            -not [int]::TryParse([string]$countValue, [ref]$count) -or $count -lt 0) {
+        $validCount = $false
+        if ($countValue -is [string]) {
+            $validCount = $countValue -notmatch '\p{Cc}' -and [int]::TryParse($countValue, [ref]$count) -and $count -ge 0
+        }
+        elseif ($null -ne $countValue -and [Type]::GetTypeCode($countValue.GetType()) -in $numericTypes) {
+            # Keep decimal precision. The other numeric types are exact as doubles within the accepted integer range.
+            $number = if ($countValue -is [decimal]) { $countValue } else { [double]$countValue }
+            $whole = if ($number -is [decimal]) { [decimal]::Truncate($number) } else { [math]::Truncate($number) }
+            $validCount = [double]::IsFinite([double]$number) -and $number -ge 0 -and
+                $number -le [int]::MaxValue -and $number -eq $whole
+            if ($validCount) {
+                $count = [int]$number
+            }
+        }
+
+        if (-not $validCount) {
+            $ErrorActionPreference = 'Stop'
             throw [System.Management.Automation.ErrorRecord]::new(
                 [System.IO.InvalidDataException]::new("Purview device health returned an invalid count for '$window'. Re-run Get-PurviewDeviceHealth to refresh the report."),
                 'PurviewDeviceHealthInvalidCount', 'InvalidData', $null
