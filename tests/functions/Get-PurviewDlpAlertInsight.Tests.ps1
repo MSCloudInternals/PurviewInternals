@@ -60,6 +60,7 @@ Describe 'Get-PurviewDlpAlertInsight report counts' {
         @{ Scenario = 'a numeric failure status with blank ErrorData'; Mode = 'NumericStatus'; EmptyReport = $false }
         @{ Scenario = 'a named HTTP failure status with blank ErrorData'; Mode = 'NamedStatus'; EmptyReport = $false }
         @{ Scenario = 'a thrown helper failure'; Mode = 'HelperThrow'; EmptyReport = $false }
+        @{ Scenario = 'an unrelated cancellation exception'; Mode = 'OtherCancellation'; EmptyReport = $false }
         @{ Scenario = 'a nonterminating helper failure'; Mode = 'HelperError'; EmptyReport = $false }
         @{ Scenario = 'an unrelated response object'; Mode = 'InvalidEnvelope'; EmptyReport = $false }
         @{ Scenario = 'a non-object result value'; Mode = 'InvalidResult'; EmptyReport = $false }
@@ -102,6 +103,9 @@ Describe 'Get-PurviewDlpAlertInsight report counts' {
                             }
                             'HelperThrow' {
                                 throw 'synthetic-insight-failure-canary'
+                            }
+                            'OtherCancellation' {
+                                throw [OperationCanceledException]::new('synthetic-insight-failure-canary')
                             }
                             'HelperError' {
                                 Write-Error 'synthetic-insight-failure-canary'
@@ -149,6 +153,85 @@ Describe 'Get-PurviewDlpAlertInsight report counts' {
                 (@($failure; $runner.Streams.Error) | Out-String) |
                     Should -Not -Match 'synthetic-insight-failure-canary'
             }
+        }
+        finally {
+            $runner.Dispose()
+        }
+    }
+
+    It 'preserves the attempted-read error after <Change> under Ignore' -ForEach @(
+        @{ Change = 'disconnect'; ErrorId = 'PurviewPortalDisconnected'; ActiveTenant = $null }
+        @{ Change = 'replacement'; ErrorId = 'PurviewPortalConnectionChanged'; ActiveTenant = 'synthetic-replacement' }
+    ) {
+        $manifest = Join-Path (Get-Module PurviewInternals).ModuleBase 'PurviewInternals.psd1'
+        $runner = [PowerShell]::Create()
+        try {
+            $null = $runner.AddScript({
+                param($Manifest, $Change)
+                $global:alertInsightFixtureReads = 0
+                $global:alertInsightFixtureReadUsedOriginal = $false
+                $global:alertInsightFixtureContinued = $false
+                $module = Import-Module $Manifest -PassThru -ErrorAction Stop
+                & $module {
+                    param($Change)
+                    $script:alertInsightFixtureChange = $Change
+                    $script:alertInsightFixtureOriginal = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                    $script:alertInsightFixtureReplacement = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                    foreach ($session in @($script:alertInsightFixtureOriginal, $script:alertInsightFixtureReplacement)) {
+                        $session.Cookies.Add([System.Net.Cookie]::new('sccauth', 'synthetic-session', '/', 'purview.microsoft.com'))
+                        $session.Cookies.Add([System.Net.Cookie]::new('XSRF-TOKEN', 'synthetic-xsrf', '/', 'purview.microsoft.com'))
+                    }
+
+                    function script:Test-PurviewConnectionRefreshRequired { $false }
+                    function script:Invoke-WebRequest {
+                        [CmdletBinding()]
+                        param($Uri, $Method, $WebSession, $Headers)
+                        $global:alertInsightFixtureReads++
+                        if ($global:alertInsightFixtureReads -ne 1 -or $Method -ne 'GET' -or
+                            ([uri]$Uri).AbsolutePath -ne '/apiproxy/di/find/DlpAlertAgentPolicyInsights') {
+                            throw 'Unexpected fixture read.'
+                        }
+                        $global:alertInsightFixtureReadUsedOriginal = [object]::ReferenceEquals($WebSession, $script:alertInsightFixtureOriginal)
+                        if ($script:alertInsightFixtureChange -eq 'disconnect') {
+                            $null = Disconnect-PurviewPortal
+                        }
+                        else {
+                            $null = Connect-PurviewPortal -WebSession $script:alertInsightFixtureReplacement -TenantId 'synthetic-replacement' -SkipValidation
+                        }
+                        [pscustomobject]@{
+                            StatusCode = 200
+                            Headers = @{ 'Content-Type' = 'application/json' }
+                            Content = '{"ResultCode":200,"ResultData":[],"Fixture":"synthetic-insight-response-canary"}'
+                        }
+                    }
+
+                    $null = Connect-PurviewPortal -WebSession $script:alertInsightFixtureOriginal -TenantId 'synthetic-original' -SkipValidation -ErrorAction Stop
+                } $Change
+                Get-PurviewDlpAlertInsight -ErrorAction Ignore
+                $global:alertInsightFixtureContinued = $true
+            }).AddArgument($manifest).AddArgument($Change)
+
+            $output = @()
+            $failure = $null
+            try { $output = @($runner.Invoke()) }
+            catch [System.Management.Automation.MethodInvocationException] {
+                $failure = $_.Exception.InnerException.ErrorRecord
+            }
+
+            $state = $runner.Runspace.SessionStateProxy
+            $state.GetVariable('alertInsightFixtureReads') | Should -Be 1
+            $state.GetVariable('alertInsightFixtureReadUsedOriginal') | Should -BeTrue
+            $state.GetVariable('alertInsightFixtureContinued') | Should -BeFalse
+            $output | Should -BeNullOrEmpty
+            ($failure.FullyQualifiedErrorId -split ',', 2)[0] | Should -BeExactly $ErrorId
+            $failure.Exception | Should -BeOfType ([OperationCanceledException])
+            $failure.Exception.Message | Should -Match 'A request was already attempted\. Check the outcome before retrying\.'
+            $failure.TargetObject | Should -BeNullOrEmpty
+            (@($failure; $runner.Streams.Error) | Out-String) | Should -Not -Match 'synthetic-insight-response-canary'
+
+            $runner.Commands.Clear()
+            $null = $runner.AddScript('(Get-PurviewConnection).TenantId')
+            @($runner.Invoke())[0] | Should -Be $ActiveTenant
         }
         finally {
             $runner.Dispose()

@@ -14,6 +14,12 @@ function Get-PurviewDlpAlertInsight {
         $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpAlertAgentPolicyInsight' -TenantId $TenantId -Headers $headers -ErrorAction Stop
     }
     catch {
+        $errorId = ($_.FullyQualifiedErrorId -split ',', 2)[0]
+        if ($_.Exception -is [OperationCanceledException] -and
+            $errorId -cin @('PurviewPortalDisconnected', 'PurviewPortalConnectionChanged')) {
+            $ErrorActionPreference = 'Stop'
+            throw $_
+        }
         $response = $null
     }
 
