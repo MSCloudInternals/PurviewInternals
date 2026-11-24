@@ -55,27 +55,73 @@ Describe 'Get-PurviewDlpAlertInsight report counts' {
         $empty.Policies | Should -HaveCount 0
     }
 
-    It 'stops on an explicit service error even when Ignore is supplied without a caller try block' {
+    It 'distinguishes <Scenario> with Ignore and no caller try block' -ForEach @(
+        @{ Scenario = 'a service error message'; Mode = 'ServiceError'; EmptyReport = $false }
+        @{ Scenario = 'a numeric failure status with blank ErrorData'; Mode = 'NumericStatus'; EmptyReport = $false }
+        @{ Scenario = 'a named HTTP failure status with blank ErrorData'; Mode = 'NamedStatus'; EmptyReport = $false }
+        @{ Scenario = 'a thrown helper failure'; Mode = 'HelperThrow'; EmptyReport = $false }
+        @{ Scenario = 'a nonterminating helper failure'; Mode = 'HelperError'; EmptyReport = $false }
+        @{ Scenario = 'an unrelated response object'; Mode = 'InvalidEnvelope'; EmptyReport = $false }
+        @{ Scenario = 'a non-object result value'; Mode = 'InvalidResult'; EmptyReport = $false }
+        @{ Scenario = 'genuine empty success'; Mode = 'EmptySuccess'; EmptyReport = $true }
+        @{ Scenario = 'legacy empty success without a status'; Mode = 'LegacySuccess'; EmptyReport = $true }
+    ) {
         $manifest = Join-Path (Get-Module PurviewInternals).ModuleBase 'PurviewInternals.psd1'
         $runner = [PowerShell]::Create()
         try {
             $null = $runner.AddScript({
-                param($Manifest)
+                param($Manifest, $Mode)
+                $global:alertInsightFixtureContinued = $false
                 $module = Import-Module $Manifest -PassThru -ErrorAction Stop
                 & $module {
-                    function script:Get-PurviewHomePageHeader { @{} }
+                    param($Mode)
+                    $script:alertInsightFixtureMode = $Mode
+
+                    function script:Get-PurviewHomePageHeader {
+                        [CmdletBinding()]
+                        param($TenantId)
+                        @{}
+                    }
+
                     function script:Invoke-PurviewRegisteredRoute {
+                        [CmdletBinding()]
                         param($Name, $TenantId, $Headers)
                         if ($Name -ne 'GetDlpAlertAgentPolicyInsight') { throw 'Unexpected fixture route.' }
-                        [pscustomobject]@{
-                            ResultCode = 500
-                            ErrorData = [pscustomobject]@{ ErrorMessage = 'synthetic-insight-service-error' }
-                            ResultData = @()
+                        $response = [pscustomobject]@{ ResultData = @() }
+                        switch ($script:alertInsightFixtureMode) {
+                            'ServiceError' {
+                                $response | Add-Member NoteProperty ErrorData @{ ErrorMessage = 'synthetic-insight-failure-canary' }
+                            }
+                            'NumericStatus' {
+                                $response | Add-Member NoteProperty ResultCode 403
+                                $response | Add-Member NoteProperty ErrorData @{ ErrorMessage = ''; Extra = 'synthetic-insight-failure-canary' }
+                            }
+                            'NamedStatus' {
+                                $response | Add-Member NoteProperty ResultCode 'InternalServerError'
+                                $response | Add-Member NoteProperty ErrorData @{ ErrorMessage = '' }
+                            }
+                            'HelperThrow' {
+                                throw 'synthetic-insight-failure-canary'
+                            }
+                            'HelperError' {
+                                Write-Error 'synthetic-insight-failure-canary'
+                            }
+                            'InvalidEnvelope' {
+                                return [pscustomobject]@{ Unexpected = 'synthetic-insight-failure-canary' }
+                            }
+                            'InvalidResult' {
+                                $response.ResultData = 'synthetic-insight-failure-canary'
+                            }
+                            'EmptySuccess' {
+                                $response | Add-Member NoteProperty ResultCode 200
+                            }
                         }
+                        return $response
                     }
-                }
+                } $Mode
                 Get-PurviewDlpAlertInsight -ErrorAction Ignore
-            }).AddArgument($manifest)
+                $global:alertInsightFixtureContinued = $true
+            }).AddArgument($manifest).AddArgument($Mode)
 
             $output = @()
             $failure = $null
@@ -84,11 +130,25 @@ Describe 'Get-PurviewDlpAlertInsight report counts' {
                 $failure = $_.Exception.InnerException.ErrorRecord
             }
 
-            $output | Should -BeNullOrEmpty
-            $failure.FullyQualifiedErrorId | Should -BeLike 'PurviewDlpAlertInsightUnavailable*'
-            $failure.TargetObject | Should -BeNullOrEmpty
-            (@($failure; $runner.Streams.Error; $runner.Runspace.SessionStateProxy.GetVariable('Error')) | Out-String) |
-                Should -Not -Match 'synthetic-insight-service-error'
+            $continued = $runner.Runspace.SessionStateProxy.GetVariable('alertInsightFixtureContinued')
+            if ($EmptyReport) {
+                $failure | Should -BeNullOrEmpty
+                $continued | Should -BeTrue
+                $output | Should -HaveCount 1
+                $output[0].PolicyCount | Should -Be 0
+                $output[0].RuleCount | Should -Be 0
+                $output[0].TotalAlertsGenerated | Should -Be 0
+                $output[0].Policies | Should -HaveCount 0
+            }
+            else {
+                $output | Should -BeNullOrEmpty
+                $continued | Should -BeFalse
+                $failure.FullyQualifiedErrorId | Should -BeLike 'PurviewDlpAlertInsightUnavailable*'
+                $failure.TargetObject | Should -BeNullOrEmpty
+                $failure.Exception.InnerException | Should -BeNullOrEmpty
+                (@($failure; $runner.Streams.Error) | Out-String) |
+                    Should -Not -Match 'synthetic-insight-failure-canary'
+            }
         }
         finally {
             $runner.Dispose()
