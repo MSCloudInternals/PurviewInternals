@@ -956,8 +956,16 @@ function Invoke-PurviewBrowserAuthentication {
                 $profileDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
                     $ProfilePath, [ref]$profileProvider, [ref]$profileDrive
                 )
-                if ($profileProvider.Name -ne 'FileSystem' -or -not [System.IO.Path]::IsPathFullyQualified($profileDirectory)) {
+                if ($profileProvider.Name -ne 'FileSystem' -or [string]::IsNullOrEmpty($profileDirectory)) {
                     throw [ArgumentException]::new()
+                }
+                if (-not [System.IO.Path]::IsPathFullyQualified($profileDirectory)) {
+                    # Provider-qualified input can leave a relative suffix with PowerShell separators.
+                    $fileSystemLocation = $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath
+                    $profileDirectory = [System.IO.Path]::GetFullPath(
+                        $profileDirectory.Replace([char]'\', [System.IO.Path]::DirectorySeparatorChar),
+                        $fileSystemLocation
+                    )
                 }
                 $profileDirectory
             }
