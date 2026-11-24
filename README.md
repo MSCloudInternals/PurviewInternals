@@ -400,7 +400,7 @@ Get-PurviewAIBaselineSummary
 
 `Get-PurviewDevice` requests page index 1 by default, matching the initial device inventory request observed in the Purview portal. The cmdlet accepts an explicit `-PageIndex 0`. `-MaxPages` increases the scan from the one-page default before applying the local filters. Subsequent indices, the response envelope, and terminal-page behavior need qualification.
 
-`Get-PurviewAuditSearchResult` and `Get-PurviewAuditSearchSummary` each return one page. Pass the previous page's `ContinuationToken` to request the next page for the same tenant. The summary uses the search history creation time and search user when available. `Get-PurviewAuditEventAggregate -By User` groups search jobs on the first history page by search user. Counts and percentages describe only that page.
+`Get-PurviewAuditSearchResult`, `Get-PurviewAuditSearchSummary`, and `Get-PurviewAuditEventAggregate` each read one history page. Pass the preceding result's `ContinuationToken` to read the next page for the same tenant. The summary uses the search history creation time and search user when available. `Get-PurviewAuditEventAggregate -By User -ContinuationToken $auditPage.ContinuationToken` groups that next page's search jobs by search user. Aggregate counts and percentages describe the selected page.
 
 Token-bearing requests go only to the Purview audit history endpoint. If a request fails or the portal redirects, use `Connect-PurviewPortal` to reconnect and retry from the first page.
 

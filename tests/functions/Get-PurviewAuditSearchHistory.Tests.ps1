@@ -103,6 +103,42 @@ Describe 'Purview audit search history paging' {
         Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 1
     }
 
+    It 'aggregates only the selected continuation page with the original opaque token' {
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{
+                pageResult = @([pscustomobject]@{ searchUser = 'first-page@example.test' })
+                continuationToken = 'Ab+/%2b=='
+            }
+        } -ParameterFilter {
+            $Name -eq 'GetAuditLogSearch' -and $TenantId -eq 'synthetic-tenant' -and
+            $Headers['x-ms-continuationtoken'] -ceq ''
+        }
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{
+                totalCount = 120
+                continuationToken = 'later-page'
+                pageResult = @(
+                    [pscustomobject]@{ searchUser = 'shared@example.test' }
+                    [pscustomobject]@{ searchUser = 'shared@example.test' }
+                    [pscustomobject]@{ searchUser = 'other@example.test' }
+                )
+            }
+        } -ParameterFilter {
+            $Name -eq 'GetAuditLogSearch' -and $TenantId -eq 'synthetic-tenant' -and
+            $Headers['x-ms-continuationtoken'] -ceq 'Ab+/%2b=='
+        }
+
+        $first = Get-PurviewAuditSearchResult -TenantId 'synthetic-tenant'
+        $groups = @(Get-PurviewAuditEventAggregate -By User -Top 1 -TenantId 'synthetic-tenant' -ContinuationToken $first.ContinuationToken)
+
+        $groups | Should -HaveCount 1
+        $groups[0].Value | Should -BeExactly 'shared@example.test'
+        $groups[0].Count | Should -Be 2
+        $groups[0].Percentage | Should -Be 66.67
+        $groups[0].Raw | Should -HaveCount 2
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 2
+    }
+
     It 'returns typed empty records and zero summary counts for a null page' {
         Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
             [pscustomobject]@{ pageResult = $null; continuationToken = $null; totalCount = 0 }
