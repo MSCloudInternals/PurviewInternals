@@ -111,3 +111,19 @@ Run the warm profile check with the same approved account and selected tenant. F
 Warm reuse qualifies the dedicated browser profile. A broker option requires a documented client registration, authorized Purview resource, and supported handoff to the module's transport. WAM is a Windows broker for an application using MSAL. Module account and resource-tenant verification require separate evidence tied to the exact module session. A supplied `-TenantId` serves as a routing selector. [MSAL system browser guidance](https://learn.microsoft.com/en-us/entra/msal/dotnet/acquiring-tokens/using-web-browsers), [MSAL with WAM](https://learn.microsoft.com/en-us/entra/msal/dotnet/acquiring-tokens/desktop-mobile/wam)
 
 For the offline read fixture, run `pwsh -NoProfile -NonInteractive -File ./build/test-purview-read-qualification.ps1` in a separate process. The fixture uses synthetic identities and stubbed reads. Its output describes device paging and audit history shape without certifying live account or tenant identity.
+
+## Release candidate checks starting from PR #35
+
+The earlier Parrot receipt covers warm reuse on Edge at the revision listed above. Rerun the dedicated-profile check across two fresh PowerShell processes for the release candidate. Confirm that both runs use the approved account and resource tenant, and record whether the second run prompted. Current module status reports both identity checks as `Unknown`. Establish the source described in [session identity criteria](../TODO.md#purview-portal-session-identity) before treating this session as verified.
+
+After a successful verified connection, attempt one reconnect that fails during validation. Compare the active connection, session and retained-profile state before and after the failure. In the same PowerShell process, repeat one approved read to establish that the preserved session is still usable. The offline reconnect fixture covers session and retained-profile visibility during a candidate probe, successful replacement, transport failure and a sign-in page returned with HTTP 200. The fixture establishes local behavior under those inputs.
+
+Use only existing lab data in the verified session. Check that the active connection and its web session are still the same before and after each read. If automatic refresh or a reconnect replaces them, re-establish identity on the replacement before proceeding. Record sanitized shape metadata and outcomes for these checks.
+
+| Read | Evidence to record | Evidence available at PR #35 |
+| --- | --- | --- |
+| `Get-PurviewDeviceHealth` | Check all five count windows. Record the response field name, count value type and whether each count is zero or populated. | The portal report routes were previously observed. The current cmdlet's live count shapes remain unverified. |
+| `Get-PurviewAuditSearchResult` and `Get-PurviewAuditSearchSummary` | Capture the first page in memory and summarize that same object. If it has a continuation, request exactly one more page with the opaque token from the first page. Record page indices, row counts, field names and whether continuation occurred. An empty first page or a first page without a token leaves continuation unobserved. | Synthetic coverage for the page and the continuation round trip. |
+| `Get-PurviewEDiscoveryCase` | Record whether case listing is empty or populated and which case fields are present. With an existing case, compare a local filter using a returned ID against that case. | Earlier portal capture of an empty list. A populated live case and its filter result remain unverified. |
+
+Keep account identifiers, tenant identifiers, record contents and continuation values out of the shared receipt. PrivateSession, native passkeys, Windows and macOS profile reuse, Manual cookie input, prepared WebSession input and broker SSO have no release-candidate live result. Record the browser, OS, sign-in mode and exact source revision for each observed run.

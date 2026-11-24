@@ -196,7 +196,6 @@ function Set-PurviewConnectionSettingsCore {
         $candidateSessionHeaders['x-tid'] = $TenantId
     }
 
-    $connectionStaged = $false
     $connectionCommitted = $false
     $validationStage = $null
 
@@ -214,21 +213,6 @@ function Set-PurviewConnectionSettingsCore {
             }
         }
 
-        Assert-PurviewConnectionNotDisconnected @connectionGuard
-        $previousSession = $script:purviewPortalSession
-        $previousHeaders = $script:purviewPortalHeaders
-        $previousConnection = $script:purviewPortalConnection
-        $previousRetainedBrowserProfile = $script:purviewRetainedBrowserProfile
-        $connectionStaged = $true
-        $script:purviewRetainedBrowserProfile = $null
-        $script:purviewPortalSession = $resolvedSession
-        $script:purviewPortalHeaders = @{}
-        if ($TenantId) {
-            $script:purviewPortalHeaders['tenantid'] = $TenantId
-            $script:purviewPortalHeaders['x-tid'] = $TenantId
-        }
-        $script:purviewPortalHeaders['client-version'] = $resolvedClientVersion
-
         $validationResults = [System.Collections.Generic.List[object]]::new()
         $resolvedTenantId = $TenantId
         $resolvedUsername = $null
@@ -237,10 +221,17 @@ function Set-PurviewConnectionSettingsCore {
             $validationRequest = @{
                 WebSession = $resolvedSession
                 ConnectionGuard = $connectionGuard
-                ValidationTenantId = $TenantId
+                ValidationHeaders = @{
+                    'client-version'    = $resolvedClientVersion
+                    'x-clientpkgversion' = $resolvedClientPackageVersion
+                }
                 SkipConnectionRefresh = $true
                 Debug = $false
                 Verbose = $false
+            }
+            if ($TenantId) {
+                $validationRequest.ValidationHeaders['tenantid'] = $TenantId
+                $validationRequest.ValidationHeaders['x-tid'] = $TenantId
             }
             $validationStage = 'CachedRoles'
             $cachedRolesResponse = Invoke-PurviewPortalRequest -Path '/api/v2/auth/GetCachedRoles?refreshCache=false' -RawResponse @validationRequest
@@ -314,11 +305,13 @@ function Set-PurviewConnectionSettingsCore {
             $resolvedSession.Headers = $candidateSessionHeaders
             $resolvedSession.UserAgent = $resolvedUserAgent
         }
+        $portalHeaders = @{ 'client-version' = $resolvedClientVersion }
         if ($resolvedTenantId) {
-            $script:purviewPortalHeaders['tenantid'] = $resolvedTenantId
-            $script:purviewPortalHeaders['x-tid'] = $resolvedTenantId
+            $portalHeaders['tenantid'] = $resolvedTenantId
+            $portalHeaders['x-tid'] = $resolvedTenantId
         }
-        $script:purviewPortalHeaders['client-version'] = $resolvedClientVersion
+        $script:purviewPortalSession = $resolvedSession
+        $script:purviewPortalHeaders = $portalHeaders
         $script:purviewRetainedBrowserProfile = $null
         $script:purviewPortalConnection = $connection
         $script:purviewAccessTokenCache = @{}
@@ -333,12 +326,6 @@ function Set-PurviewConnectionSettingsCore {
         catch {
             $ErrorActionPreference = 'Stop'
             throw $_
-        }
-        if ($connectionStaged) {
-            $script:purviewPortalSession = $previousSession
-            $script:purviewPortalHeaders = $previousHeaders
-            $script:purviewPortalConnection = $previousConnection
-            $script:purviewRetainedBrowserProfile = $previousRetainedBrowserProfile
         }
         if ($validationStage) {
             throw [System.Management.Automation.ErrorRecord]::new(
