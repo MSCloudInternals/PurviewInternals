@@ -85,4 +85,74 @@ Describe 'Get-PurviewDevice paging' {
         { Get-PurviewDevice -PageIndex ([int]::MaxValue) -MaxPages 2 } | Should -Throw '*exceeds the maximum page index*'
         Should -Invoke Invoke-PurviewProxyRequest -ModuleName PurviewInternals -Exactly -Times 0
     }
+
+    It 'retrieves through short pages and filters only after the terminal page' {
+        Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals {
+            [pscustomobject]@{ value = @([pscustomobject]@{ SenseMachineId = 'a'; HasDlpACBandwidthExceeded = $false }) }
+        } -ParameterFilter { $Path -like '*pageIndex=0' }
+        Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals {
+            [pscustomobject]@{ SenseMachineId = 'b'; HasDlpACBandwidthExceeded = $true; DefenderMoCampVersion = '1.2.3' }
+        } -ParameterFilter { $Path -like '*pageIndex=1' }
+        Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals {
+            [pscustomobject]@{ value = @() }
+        } -ParameterFilter { $Path -like '*pageIndex=2' }
+
+        $devices = @(Get-PurviewDevice -All -PageIndex 0 -PageSize 50 -BandwidthExceededOnly)
+        $devices | Should -HaveCount 1
+        $devices[0].SenseMachineId | Should -Be 'b'
+        $devices[0].HasDlpACBandwidthExceeded | Should -BeTrue
+        $devices[0].DefenderMoCampVersion | Should -Be '1.2.3'
+        Should -Invoke Invoke-PurviewProxyRequest -ModuleName PurviewInternals -Exactly -Times 3
+    }
+
+    It 'preserves an unknown bandwidth flag as null' {
+        Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals {
+            [pscustomobject]@{ SenseMachineId = 'a' }
+        }
+        $device = Get-PurviewDevice
+        $device.HasDlpACBandwidthExceeded | Should -BeNullOrEmpty
+        $device.DefenderMoCampVersion | Should -BeNullOrEmpty
+    }
+
+    It 'rejects conflicting paging options before requesting a page' {
+        { Get-PurviewDevice -All -MaxPages 2 } | Should -Throw '*cannot be combined*'
+        Should -Invoke Invoke-PurviewProxyRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It 'rejects duplicate or missing machine IDs without outputting partial results' -ForEach @(
+        @{ Scenario = 'duplicate'; SecondPage = [pscustomobject]@{ SenseMachineId = 'a' }; Message = '*repeated machine*' }
+        @{ Scenario = 'missing'; SecondPage = [pscustomobject]@{ ComputerDnsName = 'missing-id' }; Message = '*no SenseMachineId*' }
+    ) {
+        Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals {
+            [pscustomobject]@{ SenseMachineId = 'a' }
+        } -ParameterFilter { $Path -like '*pageIndex=1' }
+        Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals { $SecondPage } -ParameterFilter { $Path -like '*pageIndex=2' }
+
+        $partial = @()
+        { Get-PurviewDevice -All | ForEach-Object { $partial += $_ } } | Should -Throw $Message
+        $partial | Should -HaveCount 0
+    }
+
+    It 'rejects overflow on an all-page scan without outputting partial results' {
+        Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals {
+            [pscustomobject]@{ SenseMachineId = 'a' }
+        }
+        $partial = @()
+        { Get-PurviewDevice -All -PageIndex ([int]::MaxValue) | ForEach-Object { $partial += $_ } } |
+            Should -Throw '*exceeded the supported PageIndex range*'
+        $partial | Should -HaveCount 0
+    }
+
+    It 'propagates a later device-page failure without outputting partial results' {
+        Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals {
+            [pscustomobject]@{ SenseMachineId = 'a' }
+        } -ParameterFilter { $Path -like '*pageIndex=1' }
+        Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals {
+            throw 'The next device page failed.'
+        } -ParameterFilter { $Path -like '*pageIndex=2' }
+
+        $partial = @()
+        { Get-PurviewDevice -All | ForEach-Object { $partial += $_ } } | Should -Throw '*next device page failed*'
+        $partial | Should -HaveCount 0
+    }
 }

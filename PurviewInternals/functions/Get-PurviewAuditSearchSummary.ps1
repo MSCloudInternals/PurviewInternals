@@ -6,6 +6,10 @@ function Get-PurviewAuditSearchSummary {
     .PARAMETER ContinuationToken
     The opaque token returned by the preceding page. Omit it to summarize the first page.
 
+    .PARAMETER All
+    Retrieves and summarizes all remaining pages. Page metadata describes the
+    last page; results may change between requests.
+
     .PARAMETER InputObject
     A page returned by Get-PurviewAuditSearchResult. Each input page is summarized
     locally, with no further Purview request.
@@ -22,6 +26,9 @@ function Get-PurviewAuditSearchSummary {
 
         [Parameter(ParameterSetName = 'Request', Position = 1)]
         [string]$ContinuationToken,
+
+        [Parameter(ParameterSetName = 'Request')]
+        [switch]$All,
 
         [Parameter(Mandatory, ValueFromPipeline, ParameterSetName = 'CapturedPage')]
         [object]$InputObject

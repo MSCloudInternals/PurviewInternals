@@ -12,6 +12,13 @@ function Get-PurviewDevice {
     .PARAMETER MaxPages
     The maximum number of pages to request, starting at PageIndex. The default is 1. An empty page or a repeated set of machine IDs ends the scan early.
 
+    .PARAMETER All
+    Retrieves pages until an empty response. Cannot be combined with MaxPages.
+    A missing or repeated machine identifier is an error because results may be incomplete.
+
+    .PARAMETER BandwidthExceededOnly
+    Filters to devices with an explicitly true HasDlpACBandwidthExceeded flag.
+
     .EXAMPLE
     Get-PurviewDevice -ActiveOnly -MaxPages 5
     Applies the filter across up to five pages, starting at index 1.
@@ -46,18 +53,28 @@ function Get-PurviewDevice {
         [string]$TenantId,
 
         [ValidateRange(1, 2147483647)]
-        [int]$MaxPages = 1
+        [int]$MaxPages = 1,
+
+        [switch]$All,
+
+        [switch]$BandwidthExceededOnly
     )
 
-    if ([long]$PageIndex + $MaxPages - 1 -gt [int]::MaxValue) {
+    if ($All -and $PSBoundParameters.ContainsKey('MaxPages')) {
+        throw 'All cannot be combined with MaxPages.'
+    }
+    if (-not $All -and [long]$PageIndex + $MaxPages - 1 -gt [int]::MaxValue) {
         throw 'The requested device page range exceeds the maximum page index.'
     }
 
     $route = Get-PurviewRegisteredRoute -Name 'GetPurviewDevice'
     $headers = Get-PurviewDevicePageHeader -TenantId $TenantId
     $seenPages = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-    $devices = for ($offset = 0; $offset -lt $MaxPages; $offset++) {
-        $index = $PageIndex + $offset
+    $seenMachineIds = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $devices = [System.Collections.Generic.List[object]]::new()
+    $index = $PageIndex
+    $pagesRead = 0
+    do {
         $query = 'lookingBackInDays={0}&pageSize={1}&pageIndex={2}' -f $LookingBackInDays, $PageSize, $index
         $response = Invoke-PurviewProxyRequest -Path ('{0}?{1}' -f ([string]$route.path), $query) -Method ([string]$route.method) -Headers $headers -TenantId $TenantId
         $page = if ($null -ne $response -and $response.PSObject.Properties['value']) { $response.value } else { $response }
@@ -73,7 +90,17 @@ function Get-PurviewDevice {
             throw "Purview device inventory returned an unrecognized response on page $index."
         }
 
-        if ($MaxPages -gt 1) {
+        if ($All) {
+            foreach ($device in $page) {
+                if ([string]::IsNullOrWhiteSpace([string]$device.SenseMachineId)) {
+                    throw 'Cannot safely retrieve all device pages: a device has no SenseMachineId.'
+                }
+                if (-not $seenMachineIds.Add([string]$device.SenseMachineId)) {
+                    throw 'Device pagination returned a repeated machine. The inventory may have changed or the server ignored PageIndex; retry the query.'
+                }
+            }
+        }
+        elseif ($MaxPages -gt 1) {
             $machineIds = @($page.SenseMachineId | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Sort-Object)
             if ($machineIds.Count -eq $page.Count) {
                 $pageKey = ConvertTo-Json -InputObject $machineIds -Compress
@@ -84,8 +111,18 @@ function Get-PurviewDevice {
             }
         }
 
-        $page
-    }
+        foreach ($device in $page) {
+            $devices.Add($device)
+        }
+        $pagesRead++
+        if (-not $All -and $pagesRead -ge $MaxPages) {
+            break
+        }
+        if ($index -eq [int]::MaxValue) {
+            throw 'Device pagination exceeded the supported PageIndex range.'
+        }
+        $index++
+    } while ($true)
 
     $output = foreach ($device in $devices) {
         [pscustomobject][ordered]@{
@@ -100,6 +137,7 @@ function Get-PurviewDevice {
             PolicyStatus                        = $device.PolicyStatus
             DlpPolicyLastModifiedTimeUtc        = if ($device.DlpPolicyLastModifiedTimeUTC) { [datetime]$device.DlpPolicyLastModifiedTimeUTC } else { $null }
             IsDlpEnabled                        = [bool]$device.IsDlpEnabled
+            HasDlpACBandwidthExceeded           = if ($null -ne $device.HasDlpACBandwidthExceeded) { [bool]$device.HasDlpACBandwidthExceeded } else { $null }
             HasValidUpn                         = [bool]$device.HasDlpValidUpn
             HasAccessibilityAccessApproved      = [bool]$device.IsDlpAccessibilityAccessApproved
             HasFullDiskAccessApproved           = [bool]$device.IsDlpFullDiskAccessApproved
@@ -108,6 +146,7 @@ function Get-PurviewDevice {
             IsDefenderRealTimeProtectionEnabled = [bool]$device.IsDefenderRealTimeProtectionEnabled
             IsDefenderBehaviorMonitoringEnabled = [bool]$device.IsDefenderBehaviorMonitoringEnabled
             DefenderEngineVersion               = $device.DefenderEngineVersion
+            DefenderMoCampVersion               = $device.DefenderMoCampVersion
             DefenderPackageVersionForMac        = $device.DefenderPackageVersionForMac
             DefenderVersionStatus               = $device.DefenderVersionStatus
             OsProcessor                         = $device.OsProcessor
@@ -149,6 +188,10 @@ function Get-PurviewDevice {
 
     if ($DlpEnabledOnly) {
         $output = @($output | Where-Object IsDlpEnabled)
+    }
+
+    if ($BandwidthExceededOnly) {
+        $output = @($output | Where-Object { $_.HasDlpACBandwidthExceeded -eq $true })
     }
 
     return @($output)

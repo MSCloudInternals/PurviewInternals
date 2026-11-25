@@ -4,7 +4,7 @@ function Get-PurviewAuditEventAggregate {
     Groups search jobs from one page of Purview audit search history.
 
     .DESCRIPTION
-    Reads search jobs from history. Counts and percentages describe that page.
+    Reads search jobs from history. Counts and percentages describe the retrieved pages.
 
     .PARAMETER By
     Groups by Operation, Workload, or User. User uses the search user when present.
@@ -14,6 +14,9 @@ function Get-PurviewAuditEventAggregate {
     .PARAMETER ContinuationToken
     The opaque token returned by the preceding history page for the same tenant.
     Omit it to aggregate the first page.
+
+    .PARAMETER All
+    Retrieves all remaining pages before calculating groups and percentages.
     #>
     [CmdletBinding()]
     [OutputType([object[]])]
@@ -26,10 +29,12 @@ function Get-PurviewAuditEventAggregate {
 
         [string]$TenantId,
 
-        [string]$ContinuationToken = ''
+        [string]$ContinuationToken = '',
+
+        [switch]$All
     )
 
-    $searchResult = Get-PurviewAuditSearchResult -TenantId $TenantId -ContinuationToken $ContinuationToken
+    $searchResult = Get-PurviewAuditSearchResult -TenantId $TenantId -ContinuationToken $ContinuationToken -All:$All
     $records = if ($searchResult.PSObject.Properties['Records']) { @($searchResult.Records) } else { @() }
 
     $projectedRecords = foreach ($record in $records) {

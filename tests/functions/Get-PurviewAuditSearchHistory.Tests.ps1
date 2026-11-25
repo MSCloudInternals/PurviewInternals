@@ -58,6 +58,91 @@ Describe 'Purview audit search history paging' {
         Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 2
     }
 
+    It 'combines remaining pages while retaining final metadata and raw pages' {
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{
+                pageResult = @([pscustomobject]@{ SearchUser = 'first' })
+                continuationToken = 'next'
+                pageNumber = 1
+            }
+        } -ParameterFilter { $Headers['x-ms-continuationtoken'] -ceq 'resume' }
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{
+                pageResult = @([pscustomobject]@{ SearchUser = 'second' })
+                continuationToken = $null
+                pageNumber = 2
+                currentPageResultCount = 1
+            }
+        } -ParameterFilter { $Headers['x-ms-continuationtoken'] -ceq 'next' }
+
+        $result = Get-PurviewAuditSearchResult -ContinuationToken 'resume' -All
+        $result.RecordCount | Should -Be 2
+        $result.Records.SearchUser | Should -Be @('first', 'second')
+        $result.PageNumber | Should -Be 2
+        $result.CurrentPageResultCount | Should -Be 1
+        $result.HasMorePages | Should -BeFalse
+        $result.Raw | Should -HaveCount 2
+        ($result | Get-PurviewAuditSearchSummary).UniqueUserCount | Should -Be 2
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 2
+    }
+
+    It 'propagates all-page selection to summary, aggregate, and overview' {
+        Mock Get-PurviewAuditSearchResult -ModuleName PurviewInternals {
+            [pscustomobject]@{ RecordCount = 2; Records = @([pscustomobject]@{ SearchUser = 'first' }, [pscustomobject]@{ SearchUser = 'second' }) }
+        } -ParameterFilter { $All }
+        Mock Get-PurviewAdminAuditLogConfig -ModuleName PurviewInternals { [pscustomobject]@{ UnifiedAuditLogIngestionEnabled = $true } }
+        Mock Get-PurviewAuditStatus -ModuleName PurviewInternals { $true }
+
+        (Get-PurviewAuditSearchSummary -All).UniqueUserCount | Should -Be 2
+        @(Get-PurviewAuditEventAggregate -All -By User) | Should -HaveCount 2
+        (Get-PurviewAuditOverview -All).SearchSummary.UniqueUserCount | Should -Be 2
+        Should -Invoke Get-PurviewAuditSearchResult -ModuleName PurviewInternals -Exactly -Times 3 -ParameterFilter { $All }
+    }
+
+    It 'continues after an empty page and keeps Raw an array for one page' {
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{ pageResult = @(); continuationToken = 'next' }
+        } -ParameterFilter { $Headers['x-ms-continuationtoken'] -ceq '' }
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{ pageResult = @([pscustomobject]@{ SearchUser = 'last' }); continuationToken = $null }
+        } -ParameterFilter { $Headers['x-ms-continuationtoken'] -ceq 'next' }
+
+        $result = Get-PurviewAuditSearchResult -All
+        $result.RecordCount | Should -Be 1
+        $result.Raw | Should -HaveCount 2
+        $single = Get-PurviewAuditSearchResult -All -ContinuationToken 'next'
+        ,$single.Raw | Should -BeOfType ([object[]])
+        $single.Raw | Should -HaveCount 1
+    }
+
+    It 'rejects a repeated continuation token without emitting partial results' {
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{ pageResult = @([pscustomobject]@{ SearchUser = 'first' }); continuationToken = 'resume' }
+        }
+        $partial = @()
+        { Get-PurviewAuditSearchResult -All -ContinuationToken 'resume' | ForEach-Object { $partial += $_ } } |
+            Should -Throw '*repeated continuation token*'
+        $partial | Should -HaveCount 0
+    }
+
+    It 'rejects a malformed all-page response without emitting partial results' {
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { [pscustomobject]@{ unexpected = 'value' } }
+        { Get-PurviewAuditSearchResult -All } | Should -Throw '*expected pageResult envelope*'
+    }
+
+    It 'propagates a later audit-page failure without outputting partial results' {
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{ pageResult = @([pscustomobject]@{ SearchUser = 'first' }); continuationToken = 'next' }
+        } -ParameterFilter { $Headers['x-ms-continuationtoken'] -ceq '' }
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            throw 'The next audit page failed.'
+        } -ParameterFilter { $Headers['x-ms-continuationtoken'] -ceq 'next' }
+
+        $partial = @()
+        { Get-PurviewAuditSearchResult -All | ForEach-Object { $partial += $_ } } | Should -Throw '*next audit page failed*'
+        $partial | Should -HaveCount 0
+    }
+
     It 'rejects inconsistent local input and disallows mixing it with a request selector' {
         $invalid = [pscustomobject]@{ RecordCount = 2; Records = @() }
         $emptyPage = [pscustomobject]@{ RecordCount = 0; Records = @() }
