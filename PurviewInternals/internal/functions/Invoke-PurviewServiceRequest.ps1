@@ -103,9 +103,13 @@ function Invoke-PurviewServiceRequest {
     }
     catch {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
-        $statusCode = $_.Exception.Response.StatusCode
+        $statusCode = if ($_.Exception.PSObject.Properties['Response'] -and
+            $null -ne $_.Exception.Response -and $_.Exception.Response.PSObject.Properties['StatusCode']) {
+            $_.Exception.Response.StatusCode
+        }
         $message = "Purview service request failed for $Method."
-        if ($null -ne $statusCode -and [int]$statusCode -ge 100 -and [int]$statusCode -le 599) {
+        if (($statusCode -is [int] -or $statusCode -is [System.Net.HttpStatusCode]) -and
+            [int]$statusCode -ge 100 -and [int]$statusCode -le 599) {
             $message += " HTTP $([int]$statusCode)."
         }
         throw $message

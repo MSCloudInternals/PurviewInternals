@@ -62,4 +62,20 @@ Describe 'Invoke-PurviewServiceRequest' {
             $failure.Exception.Message | Should -Not -Match 'synthetic-service-token'
         }
     }
+
+    It 'reports an HTTP status without including upstream error details' {
+        InModuleScope PurviewInternals {
+            Mock Get-PurviewAccessToken { [pscustomobject]@{ AccessToken = 'synthetic-service-token' } }
+            Mock Invoke-WebRequest {
+                $exception = [System.Exception]::new('synthetic-service-token')
+                $exception | Add-Member -NotePropertyName Response -NotePropertyValue ([pscustomobject]@{
+                    StatusCode = [System.Net.HttpStatusCode]::Forbidden
+                })
+                throw $exception
+            }
+
+            $failure = { Invoke-PurviewServiceRequest -Path '/account' } | Should -Throw '*HTTP 403*' -PassThru
+            $failure.Exception.Message | Should -Not -Match 'synthetic-service-token'
+        }
+    }
 }
