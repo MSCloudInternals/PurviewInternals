@@ -4,6 +4,14 @@ PowerShell tooling for interacting with the Microsoft Purview portal.
 
 This private preview includes Purview connection state, request helpers, discovery metadata, read cmdlets, and scoped write cmdlets.
 
+## Read-only MCP server
+
+A local stdio MCP server exposes 15 fixed reads for Purview policy and
+classification summaries, eDiscovery case metadata, and audit status. It uses
+the existing PowerShell module, requires an operator-supplied portal cookie,
+and exposes no mutations, arbitrary requests, tokens, or evidence exports.
+See [MCP setup, tools, and limitations](mcp/README.md).
+
 ## Current scope
 
 - `purview.microsoft.com` connection state built around the Purview `sccauth` cookie
