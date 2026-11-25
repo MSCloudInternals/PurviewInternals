@@ -8,10 +8,12 @@ function Get-PurviewAuditEventAggregate {
         [ValidateRange(1, 500)]
         [int]$Top = 10,
 
-        [string]$TenantId
+        [string]$TenantId,
+
+        [switch]$All
     )
 
-    $searchResult = Get-PurviewAuditSearchResult -TenantId $TenantId
+    $searchResult = Get-PurviewAuditSearchResult -TenantId $TenantId -All:$All
     $records = if ($searchResult.PSObject.Properties['Records']) { @($searchResult.Records) } else { @() }
 
     $projectedRecords = foreach ($record in $records) {

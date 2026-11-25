@@ -362,11 +362,76 @@ Get-PurviewAIBaselineSummary
 
 ## Tests
 
+The harness requires Pester 5.x (the existing tests use its mock-assertion
+compatibility commands). It selects that major version explicitly even when
+Pester 6 is also installed.
+
 Run the local Pester harness:
 
 ```powershell
 pwsh -File .\tests\pester.ps1
 ```
+
+## Complete inventories and audit results
+
+Existing commands still retrieve one page by default. Use `-All` to avoid
+manually assembling device inventories or calculating audit summaries from
+only the first page:
+
+```powershell
+Get-PurviewDevice -All -ActiveOnly -DlpEnabledOnly
+Get-PurviewDevice -All -Name '*finance*' -PageSize 50
+Get-PurviewDevice -All -BandwidthExceededOnly
+
+$page = Get-PurviewAuditSearchResult
+Get-PurviewAuditSearchResult -ContinuationToken $page.ContinuationToken
+Get-PurviewAuditSearchResult -All
+Get-PurviewAuditSearchSummary -All
+Get-PurviewAuditEventAggregate -All -By User -Top 20
+Get-PurviewAuditOverview -All
+```
+
+Device paging starts at `-PageIndex` (1 by default) and stops at a short or empty
+server page. Local filters apply to the complete retrieved inventory, so a page
+with no matches does not end retrieval. Duplicate machine identifiers or missing
+identifiers cause an explicit error rather than an incomplete inventory.
+
+Audit paging follows the opaque continuation header, including through empty
+pages. `-ContinuationToken` can be combined with `-All` to retrieve the remaining
+pages. `Records` and `RecordCount` describe the combined results; page-specific
+metadata describes the last response, and `Raw` is an array of all responses
+with `-All` (the original response object otherwise). These commands page the
+existing audit result endpoint; they do not create or run a new audit search.
+Repeated tokens and request failures terminate with an error without emitting
+partial results. Retrieval is not a point-in-time snapshot; retry if the device
+inventory changes during paging.
+
+Device records also expose the live-observed `HasDlpACBandwidthExceeded` signal
+and `DefenderMoCampVersion` directly rather than requiring inspection of `Raw`.
+An absent bandwidth flag remains `$null` (unknown), not `$false`;
+`-BandwidthExceededOnly` selects only explicitly reported `$true` flags.
+
+### October 2026 nodoc review
+
+The M365 Admin Center inventory documents Purview AI findings, AI baseline,
+DLP policies, sensitive information types, and portal bootstrap routes. Their
+Purview equivalents are already implemented here. M365 support, billing,
+integrated-app, and user-management APIs belong to the M365 Admin Center module,
+not this module's Purview authentication and route registry.
+
+The updated Purview inventory also describes endpoint DLP machine status history
+and retained response-shape evidence. Status-history reporting is a useful
+follow-up candidate, but the documented 30-day request returned HTTP 400 during
+authenticated validation and has not been exposed as a working command.
+
+Read-only live validation on October 31 used the app browser's SSO session:
+device `pageSize=1` requests returned five distinct records followed by an empty
+sixth page, and the default-size request returned the same inventory count.
+The audit endpoint returned HTTP 200 with an empty `pageResult` array and no
+continuation token. Nonempty audit continuation, error handling, and aggregation
+are covered by synthetic regression tests rather than claimed as live-populated
+validation. Browser validation replays the module's route/header shapes; it does
+not establish that standalone Edge authentication succeeds in every environment.
 
 ## Maintainer discovery workflow
 

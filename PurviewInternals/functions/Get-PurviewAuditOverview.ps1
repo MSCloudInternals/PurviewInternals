@@ -2,12 +2,14 @@ function Get-PurviewAuditOverview {
     [CmdletBinding()]
     [OutputType([object])]
     param(
-        [string]$TenantId
+        [string]$TenantId,
+
+        [switch]$All
     )
 
     $config = Get-PurviewAdminAuditLogConfig -TenantId $TenantId
     $auditEnabled = Get-PurviewAuditStatus -TenantId $TenantId
-    $searchResult = Get-PurviewAuditSearchResult -TenantId $TenantId
+    $searchResult = Get-PurviewAuditSearchResult -TenantId $TenantId -All:$All
     $searchSummary = ConvertTo-PurviewAuditSearchSummary -SearchResult $searchResult
 
     return [pscustomobject]@{

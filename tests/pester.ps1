@@ -16,7 +16,7 @@ $testResultsPath = Join-Path $repositoryRoot 'TestResults'
 
 Remove-Module PurviewInternals -ErrorAction Ignore
 Import-Module (Join-Path $moduleRoot 'PurviewInternals.psd1') -Force
-Import-Module Pester
+Import-Module Pester -MinimumVersion 5.0 -MaximumVersion 5.999 -ErrorAction Stop
 
 $null = New-Item -Path $testResultsPath -ItemType Directory -Force
 
