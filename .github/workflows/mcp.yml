@@ -1,0 +1,42 @@
+name: Read-only MCP
+
+on:
+  pull_request:
+    paths:
+      - 'mcp/**'
+      - 'PurviewInternals/**'
+      - 'build/metadata/purview-surface-registry.json'
+      - '.github/workflows/mcp.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'mcp/**'
+      - 'PurviewInternals/**'
+      - 'build/metadata/purview-surface-registry.json'
+      - '.github/workflows/mcp.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: mcp/package-lock.json
+      - run: pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
+      - run: npm ci --ignore-scripts --no-fund --no-audit
+      - run: npm test
