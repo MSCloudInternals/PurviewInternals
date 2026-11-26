@@ -114,7 +114,7 @@ For the offline read fixture, run `pwsh -NoProfile -NonInteractive -File ./build
 
 ## Release candidate checks starting from PR #35
 
-The earlier Parrot receipt covers warm reuse on Edge at the revision listed above. Rerun the dedicated-profile check across two fresh PowerShell processes for the release candidate. Confirm that both runs use the approved account and resource tenant, and record whether the second run prompted. Current module status reports both identity checks as `Unknown`. Establish the source described in [session identity criteria](../TODO.md#purview-portal-session-identity) before treating this session as verified.
+Run the dedicated-profile check across two fresh PowerShell processes and record whether the second run prompted. In the PowerShell process used for workload reads, connect with normal validation and run `Get-PurviewConnection -VerifyIdentity`. Record both verdicts. This check establishes the account and tenant evidence for the active portal route. [Session identity criteria](../TODO.md#purview-portal-session-identity)
 
 After a successful verified connection, attempt one reconnect that fails during validation. Compare the active connection, session and retained-profile state before and after the failure. In the same PowerShell process, repeat one approved read to establish that the preserved session is still usable. The offline reconnect fixture covers session and retained-profile visibility during a candidate probe, successful replacement, transport failure and a sign-in page returned with HTTP 200. The fixture establishes local behavior under those inputs.
 
@@ -126,4 +126,22 @@ Use only existing lab data in the verified session. Check that the active connec
 | `Get-PurviewAuditSearchResult` and `Get-PurviewAuditSearchSummary` | Capture the first page in memory and summarize that same object. If it has a continuation, request exactly one more page with the opaque token from the first page. Record page indices, row counts, field names and whether continuation occurred. An empty first page or a first page without a token leaves continuation unobserved. | Prior browser capture of an empty page. The candidate distinguishes a malformed response from an explicit empty page. Populated pages and continuation have synthetic coverage. |
 | `Get-PurviewEDiscoveryCase` | Record whether case listing is empty or populated and which case fields are present. With an existing case, compare a local filter using a returned ID against that case. | Earlier portal capture of an empty list. A populated live case and its filter result remain unverified. |
 
-Keep account identifiers, tenant identifiers, record contents and continuation values out of the shared receipt. PrivateSession, native passkeys, Windows and macOS profile reuse, Manual cookie input, prepared WebSession input and broker SSO have no release-candidate live result. Record the browser, OS, sign-in mode and exact source revision for each observed run.
+Keep account identifiers, tenant identifiers, record contents and continuation values out of the shared receipt. Record the browser, OS, sign-in mode and exact source revision for each observed run.
+
+### November 25, 2026 lab results
+
+The dedicated Parrot Edge profile was reused from two fresh PowerShell processes at `5738f4a833a09821a69f20b4348e922b9df3b08a`. Both connected and retained the same dedicated profile without operator input. The two runs took 6.53 and 6.68 seconds, with status-only setup.
+
+On `f1d4ef4b70e87342748aabd8c8a66a11b742ef08`, normal browser setup and `Get-PurviewConnection -VerifyIdentity` returned `Verified` for both fields. Graph `/me` corroborated the Compliance Manager principal, and Graph `/organization` corroborated the active portal tenant route. Both Graph reads used a token issued by the same portal web session. The separate MTP `OrgId` differed from the route's Entra tenant ID, and the Information Protection response supplied no recognized tenant ID. The identity check uses neither field.
+
+An independent prepared reconnect candidate lacked the required portal cookie and was rejected during setup. The original session, connection revision, retained profile and verification status persisted. The module then read the following results on that same connection.
+
+| Read | Observed result | Coverage still open |
+| --- | --- | --- |
+| Device health | All five windows returned populated `Count` values of type `Int64`. | Other accepted count types and zero-count windows have no live result from this run. |
+| Audit history | Page 0 returned an array with one row. The summary used that exact page object. A separate page-size-one request returned HTTP 200, one row, and no continuation in the body or headers. The service reported zero for both total records and total pages in that response. | A second live page and continuation token round trip remain unobserved. The offline fixtures cover continuation. |
+| eDiscovery | The cmdlet returned two case objects. Filtering by one returned ID selected that case. A second verified session on the same source revision returned a JSON object with a two-element `value` array. | Other envelope and filter shapes remain unverified here. |
+
+The reconnect fixture covers a rejection during validation. The live run exercised rejection during setup and subsequent service reads. PrivateSession, native passkeys, Windows and macOS profile reuse, Manual cookie input, a successful prepared WebSession sign-in, broker SSO and cross-tenant identity verification remain unqualified in the lab.
+
+The M365Internals port at `0d65c2e1a05230b83a159c9dbcd708e9a85cc80f` adapts candidate-session isolation and native profile-path resolution to the admin portal. The Purview principal and organization probes use Purview-specific routes. Admin portal identity and live sign-in need their own qualification.
