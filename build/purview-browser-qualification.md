@@ -146,4 +146,6 @@ The reconnect fixture covers a rejection during validation. The live run exercis
 
 On `320a4d43d4be241fad5ad69a8f3796411a5cc09c`, `Get-PurviewAuditSearchResult -PageSize 1` returned page 0 with one row and no continuation. The same-page summary matched, both identity verdicts stayed verified, and the connection revision and web session stayed the same. The offline fixture verifies that an explicit page size and an opaque continuation reach the same route unchanged. Live continuation still requires a lab response that supplies a token.
 
+A read-only fallback check at `cd9bb3cc018b8e9db6eec6469e9d35a37da6015d` again returned one portal row with no continuation. The documented Microsoft Graph audit-query list returned HTTP 403 using the token from the same verified portal session. No permissions were added and no search jobs were created. [Graph audit query list](https://learn.microsoft.com/en-us/graph/api/security-auditcoreroot-list-auditlogqueries?view=graph-rest-1.0)
+
 The M365Internals port at `c4fd120cb3ddc0ecb636f776c5eade0b45f8ec59` adapts candidate-session isolation, native profile-path resolution and same-session identity verification to the admin portal. Offline tests cover the admin portal verifier. Live admin portal identity and sign-in need their own qualification.
