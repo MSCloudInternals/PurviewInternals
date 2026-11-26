@@ -6,23 +6,54 @@ function Get-PurviewConnection {
     .PARAMETER Status
     Returns local connection and retained-profile flags alongside account and resource
     tenant verification status. This view makes no requests or filesystem checks.
+
+    .PARAMETER VerifyIdentity
+    Checks identity on the current portal session and returns the status view.
+    Compares the Compliance Manager principal with Graph /me and the active portal
+    tenant route with Graph /organization. Both Graph calls use a token issued by
+    the current portal session. This check uses no separate Graph connection.
+    Results describe the active route. A workload-specific tenant override needs
+    separate verification. Verification expires when the session is refreshed, replaced or its sign-in cookie changes.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
-    param([switch]$Status)
+    param(
+        [switch]$Status,
 
-    if ($Status) {
+        [switch]$VerifyIdentity
+    )
+
+    if ($Status -or $VerifyIdentity) {
         $connection = $script:purviewPortalConnection
         $session = $script:purviewPortalSession
         $profile = $script:purviewRetainedBrowserProfile
         $connected = $null -ne $connection -and $null -ne $session
+        if ($VerifyIdentity -and $connected) {
+            $guard = @{
+                Epoch = $script:purviewDisconnectEpoch
+                ConnectionRevision = $script:purviewConnectionRevision
+            }
+            $script:purviewConnectionIdentity = $null
+            $evidence = Get-PurviewSessionIdentityEvidence -WebSession $session -Connection $connection -ConnectionGuard $guard
+            Assert-PurviewConnectionNotDisconnected @guard
+            $script:purviewConnectionIdentity = $evidence
+        }
+        $identity = $script:purviewConnectionIdentity
+        $identityCurrent = $connected -and $null -ne $identity -and
+            [object]::ReferenceEquals($identity.Connection, $connection) -and
+            [object]::ReferenceEquals($identity.Session, $session) -and
+            [object]::ReferenceEquals($identity.Revision, $script:purviewConnectionRevision) -and
+            $identity.RefreshedAt -eq $connection.RefreshedAt -and
+            $identity.TenantId -eq $connection.TenantId -and
+            $null -ne $identity.CookieFingerprint -and
+            $identity.CookieFingerprint -ceq (Get-PurviewIdentityCookieFingerprint -WebSession $session)
         return [pscustomobject][ordered]@{
             Connected                 = $connected
             HasRetainedBrowserProfile = $connected -and $null -ne $profile -and
                 [object]::ReferenceEquals($profile.Connection, $connection) -and
                 [object]::ReferenceEquals($profile.WebSession, $session)
-            AccountVerification       = 'Unknown'
-            ResourceTenantVerification = 'Unknown'
+            AccountVerification       = if ($identityCurrent) { $identity.AccountVerification } else { 'Unknown' }
+            ResourceTenantVerification = if ($identityCurrent) { $identity.ResourceTenantVerification } else { 'Unknown' }
         }
     }
 

@@ -28,6 +28,11 @@ function Invoke-PurviewRegisteredRoute {
 
     $resolvedPath = [string]$route.path
     $resolvedPlaceholders = @{}
+    if ($route.PSObject.Properties['defaultPlaceholderValues'] -and $route.defaultPlaceholderValues) {
+        foreach ($property in $route.defaultPlaceholderValues.PSObject.Properties) {
+            $resolvedPlaceholders[$property.Name] = [string]$property.Value
+        }
+    }
     $resolvedTenantId = $TenantId
     if ([string]::IsNullOrWhiteSpace($resolvedTenantId)) {
         $connection = Get-PurviewConnection

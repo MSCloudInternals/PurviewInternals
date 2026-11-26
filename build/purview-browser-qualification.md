@@ -111,3 +111,43 @@ Run the warm profile check with the same approved account and selected tenant. F
 Warm reuse qualifies the dedicated browser profile. A broker option requires a documented client registration, authorized Purview resource, and supported handoff to the module's transport. WAM is a Windows broker for an application using MSAL. Module account and resource-tenant verification require separate evidence tied to the exact module session. A supplied `-TenantId` serves as a routing selector. [MSAL system browser guidance](https://learn.microsoft.com/en-us/entra/msal/dotnet/acquiring-tokens/using-web-browsers), [MSAL with WAM](https://learn.microsoft.com/en-us/entra/msal/dotnet/acquiring-tokens/desktop-mobile/wam)
 
 For the offline read fixture, run `pwsh -NoProfile -NonInteractive -File ./build/test-purview-read-qualification.ps1` in a separate process. The fixture uses synthetic identities and stubbed reads. Its output describes device paging and audit history shape without certifying live account or tenant identity.
+
+## Release candidate checks starting from PR #35
+
+Run the dedicated-profile check across two fresh PowerShell processes and record whether the second run prompted. In the PowerShell process used for workload reads, connect with normal validation and run `Get-PurviewConnection -VerifyIdentity`. Record both verdicts. This check establishes the account and tenant evidence for the active portal route. [Session identity criteria](../TODO.md#purview-portal-session-identity)
+
+After a successful verified connection, attempt one reconnect that fails during validation. Compare the active connection, session and retained-profile state before and after the failure. In the same PowerShell process, repeat one approved read to establish that the preserved session is still usable. The offline reconnect fixture covers session and retained-profile visibility during a candidate probe, successful replacement, transport failure and a sign-in page returned with HTTP 200. The fixture establishes local behavior under those inputs.
+
+Use only existing lab data in the verified session. Check that the active connection and its web session are still the same before and after each read. If automatic refresh or a reconnect replaces them, re-establish identity on the replacement before proceeding. Record sanitized shape metadata and outcomes for these checks.
+
+| Read | Evidence to record | Evidence available at PR #35 |
+| --- | --- | --- |
+| `Get-PurviewDeviceHealth` | Check all five count windows. Record the response field name, count value type and whether each count is zero or populated. | The portal report routes were previously observed. The current cmdlet's live count shapes remain unverified. |
+| `Get-PurviewAuditSearchResult` and `Get-PurviewAuditSearchSummary` | Capture the first page in memory and summarize that same object. For a small lab, use `Get-PurviewAuditSearchResult -PageSize 1`. If it has a continuation, request exactly one more page with the same page size and the opaque token from the first page. Record page indices, row counts, field names and whether continuation occurred. An empty first page or a first page without a token leaves continuation unobserved. | Prior browser capture of an empty page. The candidate distinguishes a malformed response from an explicit empty page. Populated pages and continuation have synthetic coverage. |
+| `Get-PurviewEDiscoveryCase` | Record whether case listing is empty or populated and which case fields are present. With an existing case, compare a local filter using a returned ID against that case. | Earlier portal capture of an empty list. A populated live case and its filter result remain unverified. |
+
+Keep account identifiers, tenant identifiers, record contents and continuation values out of the shared receipt. Record the browser, OS, sign-in mode and exact source revision for each observed run.
+
+### November 25, 2026 lab results
+
+The dedicated Parrot Edge profile was reused from two fresh PowerShell processes at `5738f4a833a09821a69f20b4348e922b9df3b08a`. Both connected and retained the same dedicated profile without operator input. The two runs took 6.53 and 6.68 seconds, with status-only setup.
+
+On `f1d4ef4b70e87342748aabd8c8a66a11b742ef08`, normal browser setup and `Get-PurviewConnection -VerifyIdentity` returned `Verified` for both fields. Graph `/me` corroborated the Compliance Manager principal, and Graph `/organization` corroborated the active portal tenant route. Both Graph reads used a token issued by the same portal web session. The separate MTP `OrgId` differed from the route's Entra tenant ID, and the Information Protection response supplied no recognized tenant ID. The identity check uses neither field.
+
+An independent prepared reconnect candidate lacked the required portal cookie and was rejected during setup. The original session, connection revision, retained profile and verification status persisted. The module then read the following results on that same connection.
+
+| Read | Observed result | Coverage still open |
+| --- | --- | --- |
+| Device health | All five windows returned populated `Count` values of type `Int64`. | Other accepted count types and zero-count windows have no live result from this run. |
+| Audit history | Page 0 returned an array with one row. The summary used that exact page object. A separate page-size-one request returned HTTP 200, one row, and no continuation in the body or headers. The service reported zero for both total records and total pages in that response. | A second live page and continuation token round trip remain unobserved. The offline fixtures cover continuation. |
+| eDiscovery | The cmdlet returned two case objects. Filtering by one returned ID selected that case. A second verified session on the same source revision returned a JSON object with a two-element `value` array. | Other envelope and filter shapes remain unverified here. |
+
+The reconnect fixture covers a rejection during validation. The live run exercised rejection during setup and subsequent service reads. PrivateSession, native passkeys, Windows and macOS profile reuse, Manual cookie input, a successful prepared WebSession sign-in, broker SSO and cross-tenant identity verification remain unqualified in the lab.
+
+On `320a4d43d4be241fad5ad69a8f3796411a5cc09c`, `Get-PurviewAuditSearchResult -PageSize 1` returned page 0 with one row and no continuation. The same-page summary matched, both identity verdicts stayed verified, and the connection revision and web session stayed the same. The offline fixture verifies that an explicit page size and an opaque continuation reach the same route unchanged. Live continuation still requires a lab response that supplies a token.
+
+A read-only fallback check at `cd9bb3cc018b8e9db6eec6469e9d35a37da6015d` again returned one portal row with no continuation. The documented Microsoft Graph audit-query list returned HTTP 403 using the token from the same verified portal session. No permissions were added and no search jobs were created. [Graph audit query list](https://learn.microsoft.com/en-us/graph/api/security-auditcoreroot-list-auditlogqueries?view=graph-rest-1.0)
+
+After submitting one unfiltered audit search in the approved lab, the public cmdlet qualified live continuation at `8bccd90`. Both account and tenant were verified on the same PowerShell session for both reads. At page size one, the first response returned one job and a continuation token. Passing that token unchanged returned a different job and no continuation. The summary preserved the first page object. The service reported page number, total count and total pages as zero on both responses. Use `HasMorePages` and `ContinuationToken` to advance. Treat the numeric counters as service-reported metadata. The receipt contains no job identifiers, query results or token values.
+
+The M365Internals port at `c4fd120cb3ddc0ecb636f776c5eade0b45f8ec59` adapts candidate-session isolation, native profile-path resolution and same-session identity verification to the admin portal. Offline tests cover the admin portal verifier. Live admin portal identity and sign-in need their own qualification.

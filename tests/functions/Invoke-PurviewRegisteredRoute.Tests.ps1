@@ -511,6 +511,26 @@ Describe 'Invoke-PurviewRegisteredRoute' {
         }
     }
 
+    It 'uses the requested page size and opaque continuation on the audit proxy route' {
+        InModuleScope PurviewInternals {
+            Mock Get-PurviewAuditPageHeader { @{} }
+            Mock Invoke-PurviewProxyRequest {
+                [pscustomobject]@{ pageResult = @(); pageSize = 1 }
+            }
+
+            $token = 'Ab+/%2b=='
+            $page = Get-PurviewAuditSearchResult -TenantId '11111111-1111-1111-1111-111111111111' -PageSize 1 -ContinuationToken $token
+
+            $page.PageSize | Should -Be 1
+            $page.HasMorePages | Should -BeFalse
+            Should -Invoke Invoke-PurviewProxyRequest -Times 1 -Exactly -ParameterFilter {
+                $Path -ceq '/adtsch/AuditLogSearch?pageSize=1' -and $Method -ceq 'GET' -and
+                    $TenantId -eq '11111111-1111-1111-1111-111111111111' -and
+                    $Headers['x-ms-continuationtoken'] -ceq 'Ab+/%2b=='
+            }
+        }
+    }
+
     It 'dispatches the stable protection alert route through the proxy surface' {
         InModuleScope PurviewInternals {
             Mock Invoke-PurviewProxyRequest {

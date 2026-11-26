@@ -312,8 +312,10 @@ Describe 'PurviewInternals module' {
         $routes = Get-PurviewDiscoveryRoute -Family 'adtsch'
         $routes | Should -Not -BeNullOrEmpty
         ($routes | Where-Object path -eq '/adtsch/AuditEnabled').confidence | Should -Be 'high'
-        ($routes | Where-Object path -eq '/adtsch/AuditLogSearch?pageSize=150').stable | Should -BeTrue
-        ($routes | Where-Object path -eq '/adtsch/AuditLogSearch?pageSize=150').confidence | Should -Be 'medium'
+        $auditRoute = $routes | Where-Object path -eq '/adtsch/AuditLogSearch?pageSize={PageSize}'
+        $auditRoute.stable | Should -BeTrue
+        $auditRoute.confidence | Should -Be 'medium'
+        $auditRoute.defaultPlaceholderValues.PageSize | Should -Be 150
     }
 
     It 'promotes the compliance alerts policy route from the authenticated alerts shell to stable' {

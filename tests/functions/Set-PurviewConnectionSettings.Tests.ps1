@@ -54,13 +54,14 @@ Describe 'Set-PurviewConnectionSettings' {
         @{ Scenario = 'an explicit tenant with cookie priming'; SelectTenant = $true; Prime = $true }
         @{ Scenario = 'an omitted tenant with shared headers'; ShareHeaders = $true }
         @{ Scenario = 'a failed candidate after priming with shared headers'; FailValidation = $true; ShareHeaders = $true; Prime = $true }
+        @{ Scenario = 'a candidate that receives an HTML sign-in page with HTTP 200'; FailValidation = $true; ReturnHtml = $true }
         @{ Scenario = 'a shared-header candidate that fails before validation'; FailBeforeValidation = $true; ShareHeaders = $true; Prime = $true }
     ) {
         InModuleScope PurviewInternals -Parameters @{
             SelectTenant = [bool]$SelectTenant; FailValidation = [bool]$FailValidation
-            ShareHeaders = [bool]$ShareHeaders; Prime = [bool]$Prime; FailBeforeValidation = [bool]$FailBeforeValidation
+            ShareHeaders = [bool]$ShareHeaders; Prime = [bool]$Prime; FailBeforeValidation = [bool]$FailBeforeValidation; ReturnHtml = [bool]$ReturnHtml
         } {
-            param($SelectTenant, $FailValidation, $ShareHeaders, $Prime, $FailBeforeValidation)
+            param($SelectTenant, $FailValidation, $ShareHeaders, $Prime, $FailBeforeValidation, $ReturnHtml)
             $failed = $FailValidation -or $FailBeforeValidation
 
             $oldTenant = '11111111-1111-1111-1111-111111111111'
@@ -77,6 +78,7 @@ Describe 'Set-PurviewConnectionSettings' {
             }
             $script:fixtureValidationRequests = [System.Collections.Generic.List[object]]::new()
             $script:fixtureFailValidation = $FailValidation
+            $script:fixtureReturnHtml = $ReturnHtml
             Mock Invoke-WebRequest {
                 $path = ([uri]$Uri).AbsolutePath
                 # PowerShell applies -Headers to the existing session dictionary.
@@ -88,8 +90,13 @@ Describe 'Set-PurviewConnectionSettings' {
                     Headers = [Collections.Generic.Dictionary[string,string]]::new($WebSession.Headers, [StringComparer]::OrdinalIgnoreCase)
                     UsedCandidate = [object]::ReferenceEquals($WebSession, $script:fixtureCandidate)
                     UsedOriginalBag = [object]::ReferenceEquals($WebSession.Headers, $script:fixtureOriginalBag)
+                    ActiveSessionPreserved = [object]::ReferenceEquals($script:purviewPortalSession, $script:fixturePreviousSession)
+                    RetainedProfileVisible = (Get-PurviewConnection -Status).HasRetainedBrowserProfile
                 })
                 if ($script:fixtureFailValidation -and $path -eq '/api/Auth/getSpaAuthCode') {
+                    if ($script:fixtureReturnHtml) {
+                        return [pscustomobject]@{ StatusCode = 200; Headers = @{ 'Content-Type' = 'text/html; charset=utf-8' }; Content = '<html>Sign in</html>' }
+                    }
                     throw 'Synthetic candidate failure.'
                 }
                 if ($path -eq '/') {
@@ -99,6 +106,7 @@ Describe 'Set-PurviewConnectionSettings' {
             }
 
             $previousConnection = Connect-PurviewPortal -WebSession $previousSession -TenantId $oldTenant -SkipValidation -ErrorAction Stop
+            $script:fixturePreviousSession = $previousSession
             $previousBag = $previousSession.Headers
             $previousBag['TeNaNtId'] = $oldTenant
             $previousBag['X-TID'] = $oldTenant
@@ -154,6 +162,8 @@ Describe 'Set-PurviewConnectionSettings' {
             ($script:fixtureValidationRequests.Path -join ',') | Should -Be ($expectedPaths -join ',')
             foreach ($probe in $script:fixtureValidationRequests) {
                 $probe.UsedCandidate | Should -BeTrue
+                $probe.ActiveSessionPreserved | Should -BeTrue
+                $probe.RetainedProfileVisible | Should -BeTrue
                 foreach ($headerName in @('tenantid', 'x-tid')) {
                     $probe.Headers.ContainsKey($headerName) | Should -Be $SelectTenant
                     if ($SelectTenant) { $probe.Headers[$headerName] | Should -Be $candidateTenant }

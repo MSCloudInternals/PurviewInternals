@@ -18,8 +18,7 @@ function Invoke-PurviewPortalRequest {
 
         [Microsoft.PowerShell.Commands.WebRequestSession]$WebSession,
 
-        [AllowEmptyString()]
-        [string]$ValidationTenantId,
+        [hashtable]$ValidationHeaders,
 
         [hashtable]$ConnectionGuard,
 
@@ -61,29 +60,21 @@ function Invoke-PurviewPortalRequest {
         'https://purview.microsoft.com/{0}' -f $Path
     }
 
-    $mergedHeaders = @{}
-    foreach ($entry in @((Get-PurviewPortalContextHeaders -Mode Portal).GetEnumerator())) {
-        $mergedHeaders[$entry.Key] = $entry.Value
+    if ($ValidationHeaders) {
+        # An omitted candidate tenant must not inherit the active connection's selector.
+        $mergedHeaders = Get-PurviewPortalContextHeaders -Mode Portal -ClientVersion $ValidationHeaders['client-version']
+        $mergedHeaders.Remove('tenantid')
+        $mergedHeaders.Remove('x-tid')
+        $headerOverrides = $ValidationHeaders
     }
-    if ($script:purviewPortalHeaders) {
-        foreach ($entry in @($script:purviewPortalHeaders.GetEnumerator())) {
-            $mergedHeaders[$entry.Key] = $entry.Value
-        }
+    else {
+        $mergedHeaders = Get-PurviewPortalContextHeaders -Mode Portal
+        $headerOverrides = $script:purviewPortalHeaders
     }
-    if ($Headers) {
-        foreach ($entry in @($Headers.GetEnumerator())) {
-            $mergedHeaders[$entry.Key] = $entry.Value
-        }
-    }
-
-    if ($PSBoundParameters.ContainsKey('ValidationTenantId')) {
-        # An empty candidate selector deliberately suppresses the previous connection's routing defaults.
-        foreach ($headerName in @('tenantid', 'x-tid')) {
-            if ([string]::IsNullOrWhiteSpace($ValidationTenantId)) {
-                $mergedHeaders.Remove($headerName)
-            }
-            else {
-                $mergedHeaders[$headerName] = $ValidationTenantId
+    foreach ($override in @($headerOverrides, $Headers)) {
+        if ($override) {
+            foreach ($entry in $override.GetEnumerator()) {
+                $mergedHeaders[$entry.Key] = $entry.Value
             }
         }
     }
@@ -136,15 +127,20 @@ function Invoke-PurviewPortalRequest {
     }
 
     Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
-    if ($RawResponse) {
+    if ($RawResponse -and -not $ValidationHeaders) {
         return $response
     }
 
     $content = $response.Content
     $contentType = [string]$response.Headers['Content-Type']
     Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
-    if (Test-PurviewUnexpectedHtmlResponse -Content $content) {
+    if ((Test-PurviewUnexpectedHtmlResponse -Content $content) -or
+        ($ValidationHeaders -and $contentType -match '^\s*text/html(?:\s*;|\s*$)')) {
         throw "Purview portal request returned HTML instead of the expected payload for $Method $requestUri."
+    }
+
+    if ($RawResponse) {
+        return $response
     }
 
     $result = $content

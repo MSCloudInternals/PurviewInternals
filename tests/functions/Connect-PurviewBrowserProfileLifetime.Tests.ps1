@@ -96,14 +96,17 @@ Describe 'Purview retained browser profile lifetime' {
                 $candidate = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
                 $candidate.Cookies.Add([System.Net.Cookie]::new('sccauth', 'synthetic candidate', '/', 'purview.microsoft.com'))
                 $candidate.Cookies.Add([System.Net.Cookie]::new('XSRF-TOKEN', 'synthetic candidate', '/', 'purview.microsoft.com'))
-                $script:fixtureCapabilityDuringValidation = $null
+                $script:fixtureStatusDuringValidation = $null
+                $script:fixtureProfileDuringValidation = $null
                 Mock Invoke-PurviewPortalRequest {
-                    $script:fixtureCapabilityDuringValidation = [bool]$script:purviewRetainedBrowserProfile
+                    $script:fixtureStatusDuringValidation = Get-PurviewConnection -Status
+                    $script:fixtureProfileDuringValidation = $script:purviewRetainedBrowserProfile
                     throw 'Synthetic candidate rejection.'
                 }
                 { Connect-PurviewPortal -WebSession $candidate -ErrorAction Stop } | Should -Throw '*CachedRoles*'
                 Should -Invoke Invoke-PurviewPortalRequest -Times 1 -Exactly
-                $script:fixtureCapabilityDuringValidation | Should -BeFalse
+                $script:fixtureStatusDuringValidation.HasRetainedBrowserProfile | Should -BeTrue
+                [object]::ReferenceEquals($script:fixtureProfileDuringValidation, $activeProfile) | Should -BeTrue
                 [object]::ReferenceEquals($script:purviewRetainedBrowserProfile, $activeProfile) | Should -BeTrue
                 [object]::ReferenceEquals($script:purviewPortalSession, $activeSession) | Should -BeTrue
                 [object]::ReferenceEquals((Get-PurviewConnection), $connection) | Should -BeTrue
