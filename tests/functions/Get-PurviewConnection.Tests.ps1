@@ -108,6 +108,11 @@ Describe 'Get-PurviewConnection identity verification' {
                     $Uri -like '*/organization?*' -and $Authentication -eq 'Bearer' -and $Token -is [securestring] -and $MaximumRedirection -eq 0
                 }
 
+                $session.Cookies.Add([Net.Cookie]::new('sccauth', 'synthetic-new-auth', '/', 'purview.microsoft.com'))
+                (Get-PurviewConnection -Status).AccountVerification | Should -BeExactly 'Unknown'
+                (Get-PurviewConnection -Status).ResourceTenantVerification | Should -BeExactly 'Unknown'
+                $null = Get-PurviewConnection -VerifyIdentity
+
                 $connection.RefreshedAt = $connection.RefreshedAt.AddSeconds(1)
                 (Get-PurviewConnection -Status).AccountVerification | Should -BeExactly 'Unknown'
                 (Get-PurviewConnection -Status).ResourceTenantVerification | Should -BeExactly 'Unknown'

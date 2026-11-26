@@ -1,3 +1,15 @@
+function Get-PurviewIdentityCookieFingerprint {
+    param([Microsoft.PowerShell.Commands.WebRequestSession]$WebSession)
+
+    $proxyCookie = $WebSession.Cookies.GetCookies([uri]'https://purview.microsoft.com/apiproxy/cpm/v1.0/ApplicationUserContext')['sccauth']
+    $brokerCookie = $WebSession.Cookies.GetCookies([uri]'https://purview.microsoft.com/api/Auth/getToken')['sccauth']
+    if (-not $proxyCookie -or -not $brokerCookie -or
+        [string]::IsNullOrWhiteSpace($proxyCookie.Value) -or $proxyCookie.Value -cne $brokerCookie.Value) {
+        return
+    }
+    [Convert]::ToBase64String([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($proxyCookie.Value)))
+}
+
 function Get-PurviewSessionIdentityEvidence {
     [CmdletBinding()]
     param(
@@ -23,9 +35,12 @@ function Get-PurviewSessionIdentityEvidence {
         Revision = $ConnectionGuard.ConnectionRevision
         RefreshedAt = $Connection.RefreshedAt
         TenantId = $Connection.TenantId
+        CookieFingerprint = Get-PurviewIdentityCookieFingerprint -WebSession $WebSession
         AccountVerification = 'Unknown'
         ResourceTenantVerification = 'Unknown'
     }
+    if (-not $evidence.CookieFingerprint) { return $evidence }
+
     $portalRequest = @{
         WebSession = $WebSession
         SkipConnectionRefresh = $true

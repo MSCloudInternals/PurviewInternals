@@ -13,7 +13,7 @@ function Get-PurviewConnection {
     tenant route with Graph /organization. Both Graph calls use a token issued by
     the current portal session. This check uses no separate Graph connection.
     Results describe the active route. A workload-specific tenant override needs
-    separate verification. Verification expires when the session is refreshed or replaced.
+    separate verification. Verification expires when the session is refreshed, replaced or its sign-in cookie changes.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
@@ -44,7 +44,9 @@ function Get-PurviewConnection {
             [object]::ReferenceEquals($identity.Session, $session) -and
             [object]::ReferenceEquals($identity.Revision, $script:purviewConnectionRevision) -and
             $identity.RefreshedAt -eq $connection.RefreshedAt -and
-            $identity.TenantId -eq $connection.TenantId
+            $identity.TenantId -eq $connection.TenantId -and
+            $null -ne $identity.CookieFingerprint -and
+            $identity.CookieFingerprint -ceq (Get-PurviewIdentityCookieFingerprint -WebSession $session)
         return [pscustomobject][ordered]@{
             Connected                 = $connected
             HasRetainedBrowserProfile = $connected -and $null -ne $profile -and
