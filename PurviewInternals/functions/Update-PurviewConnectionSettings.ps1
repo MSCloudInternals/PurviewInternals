@@ -69,6 +69,7 @@ function Update-PurviewConnectionSettings {
     }
 
     Assert-PurviewConnectionNotDisconnected @connectionGuard
+    $script:purviewConnectionIdentity = $null
     try {
         $homeResponse = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $session -Headers @{ Referer = 'https://purview.microsoft.com/' } -ErrorAction Stop -Debug:$false -Verbose:$false
     }

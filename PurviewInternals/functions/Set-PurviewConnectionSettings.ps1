@@ -314,6 +314,7 @@ function Set-PurviewConnectionSettingsCore {
         $script:purviewPortalHeaders = $portalHeaders
         $script:purviewRetainedBrowserProfile = $null
         $script:purviewPortalConnection = $connection
+        $script:purviewConnectionIdentity = $null
         $script:purviewAccessTokenCache = @{}
         $script:purviewConnectionRevision = [object]::new()
         $connectionCommitted = $true

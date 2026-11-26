@@ -51,6 +51,72 @@ Describe 'Get-PurviewConnection safe status' {
     }
 }
 
+Describe 'Get-PurviewConnection identity verification' {
+    It 'reports independent verdicts for <Scenario> and scopes them to the active connection' -ForEach @(
+        @{ Scenario = 'matching evidence'; AccountVerdict = 'Verified'; TenantVerdict = 'Verified' }
+        @{ Scenario = 'a different principal'; OtherAccount = $true; AccountVerdict = 'Mismatch'; TenantVerdict = 'Verified' }
+        @{ Scenario = 'a different organization'; OtherTenant = $true; AccountVerdict = 'Verified'; TenantVerdict = 'Mismatch' }
+        @{ Scenario = 'missing Graph organization access'; OrganizationUnavailable = $true; AccountVerdict = 'Verified'; TenantVerdict = 'Unknown' }
+        @{ Scenario = 'a missing portal principal'; MissingPortalPrincipal = $true; AccountVerdict = 'Unknown'; TenantVerdict = 'Verified' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{
+            OtherAccount = $OtherAccount; OtherTenant = $OtherTenant; OrganizationUnavailable = $OrganizationUnavailable
+            MissingPortalPrincipal = $MissingPortalPrincipal; AccountVerdict = $AccountVerdict; TenantVerdict = $TenantVerdict
+        } {
+            param($OtherAccount, $OtherTenant, $OrganizationUnavailable, $MissingPortalPrincipal, $AccountVerdict, $TenantVerdict)
+            $null = Disconnect-PurviewPortal
+            try {
+                $tenant = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+                $principal = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+                $script:fixturePortalPrincipal = if (-not $MissingPortalPrincipal) { $principal }
+                $script:fixtureGraphPrincipal = if ($OtherAccount) { [guid]::NewGuid().ToString() } else { $principal }
+                $script:fixtureGraphTenant = if ($OtherTenant) { [guid]::NewGuid().ToString() } else { $tenant }
+                $script:fixtureOrganizationUnavailable = $OrganizationUnavailable
+                $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                $session.Cookies.Add([Net.Cookie]::new('sccauth', 'synthetic-auth', '/', 'purview.microsoft.com'))
+                $session.Cookies.Add([Net.Cookie]::new('XSRF-TOKEN', 'synthetic-xsrf', '/', 'purview.microsoft.com'))
+                $connection = Connect-PurviewPortal -WebSession $session -TenantId $tenant -SkipValidation
+
+                Mock Invoke-PurviewProxyRequest -ParameterFilter { $Path -eq '/cpm/v1.0/ApplicationUserContext' } {
+                    [pscustomobject]@{ userInfo = [pscustomobject]@{ id = $script:fixturePortalPrincipal } }
+                }
+                Mock Invoke-PurviewPortalRequest -ParameterFilter { $Path -like '/api/Auth/getToken?resource=*' } {
+                    [pscustomobject]@{ Token = 'synthetic-graph-token' }
+                }
+                Mock Invoke-RestMethod -ParameterFilter { $Uri -eq 'https://graph.microsoft.com/v1.0/me?$select=id' } {
+                    [pscustomobject]@{ id = $script:fixtureGraphPrincipal }
+                }
+                Mock Invoke-RestMethod -ParameterFilter { $Uri -eq 'https://graph.microsoft.com/v1.0/organization?$select=id' } {
+                    if ($script:fixtureOrganizationUnavailable) { throw 'Synthetic Graph error.' }
+                    [pscustomobject]@{ value = @([pscustomobject]@{ id = $script:fixtureGraphTenant }) }
+                }
+
+                $verified = Get-PurviewConnection -VerifyIdentity
+                $verified.AccountVerification | Should -BeExactly $AccountVerdict
+                $verified.ResourceTenantVerification | Should -BeExactly $TenantVerdict
+                ($verified | ConvertTo-Json) | Should -Not -Match 'synthetic-|aaaaaaaa-|bbbbbbbb-'
+                $status = Get-PurviewConnection -Status
+                $status.AccountVerification | Should -BeExactly $AccountVerdict
+                $status.ResourceTenantVerification | Should -BeExactly $TenantVerdict
+                Should -Invoke Invoke-PurviewPortalRequest -Times 1 -Exactly -ParameterFilter {
+                    $SkipConnectionRefresh -and [object]::ReferenceEquals($WebSession, $script:purviewPortalSession)
+                }
+                Should -Invoke Invoke-PurviewProxyRequest -Times 1 -Exactly -ParameterFilter {
+                    $SkipConnectionRefresh -and [object]::ReferenceEquals($WebSession, $script:purviewPortalSession)
+                }
+                Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter {
+                    $Uri -like '*/organization?*' -and $Authentication -eq 'Bearer' -and $Token -is [securestring] -and $MaximumRedirection -eq 0
+                }
+
+                $connection.RefreshedAt = $connection.RefreshedAt.AddSeconds(1)
+                (Get-PurviewConnection -Status).AccountVerification | Should -BeExactly 'Unknown'
+                (Get-PurviewConnection -Status).ResourceTenantVerification | Should -BeExactly 'Unknown'
+            }
+            finally { $null = Disconnect-PurviewPortal }
+        }
+    }
+}
+
 Describe 'Parrot operator handoff' {
     BeforeAll {
         $repository = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
