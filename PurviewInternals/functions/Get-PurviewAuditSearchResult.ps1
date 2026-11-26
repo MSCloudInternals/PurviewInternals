@@ -7,6 +7,10 @@ function Get-PurviewAuditSearchResult {
     Returns an empty page when the service supplies an empty or null pageResult.
     A response without a usable pageResult stops the command.
 
+    .PARAMETER PageSize
+    The requested number of rows per page. Defaults to 150. Use the same page
+    size with the continuation token from the preceding page.
+
     .PARAMETER ContinuationToken
     The opaque token returned by the preceding page. Omit it for the first page.
     #>
@@ -15,13 +19,16 @@ function Get-PurviewAuditSearchResult {
     param(
         [string]$TenantId,
 
-        [string]$ContinuationToken = ''
+        [string]$ContinuationToken = '',
+
+        [ValidateRange(1, [int]::MaxValue)]
+        [int]$PageSize = 150
     )
 
     $headers = Get-PurviewAuditPageHeader -TenantId $TenantId -IncludeAcceptedStatusCode
     $headers['x-ms-continuationtoken'] = $ContinuationToken
 
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetAuditLogSearch' -Headers $headers -TenantId $TenantId -ErrorAction Stop
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetAuditLogSearch' -Headers $headers -TenantId $TenantId -PlaceholderValues @{ PageSize = $PageSize } -ErrorAction Stop
     $page = $null
     if ($response -is [System.Management.Automation.PSCustomObject]) {
         $page = $response.PSObject.Properties['pageResult']

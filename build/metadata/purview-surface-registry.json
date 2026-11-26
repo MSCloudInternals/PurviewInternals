@@ -3277,7 +3277,10 @@
       "surface": "Proxy",
       "family": "adtsch",
       "method": "GET",
-      "path": "/adtsch/AuditLogSearch?pageSize=150",
+      "path": "/adtsch/AuditLogSearch?pageSize={PageSize}",
+      "defaultPlaceholderValues": {
+        "PageSize": 150
+      },
       "confidence": "medium",
       "stable": true,
       "evidence": "playwright-live-empty"
