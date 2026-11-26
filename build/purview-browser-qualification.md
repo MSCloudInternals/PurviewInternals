@@ -144,4 +144,6 @@ An independent prepared reconnect candidate lacked the required portal cookie an
 
 The reconnect fixture covers a rejection during validation. The live run exercised rejection during setup and subsequent service reads. PrivateSession, native passkeys, Windows and macOS profile reuse, Manual cookie input, a successful prepared WebSession sign-in, broker SSO and cross-tenant identity verification remain unqualified in the lab.
 
-The M365Internals port at `0d65c2e1a05230b83a159c9dbcd708e9a85cc80f` adapts candidate-session isolation and native profile-path resolution to the admin portal. The Purview principal and organization probes use Purview-specific routes. Admin portal identity and live sign-in need their own qualification.
+On `320a4d43d4be241fad5ad69a8f3796411a5cc09c`, `Get-PurviewAuditSearchResult -PageSize 1` returned page 0 with one row and no continuation. The same-page summary matched, both identity verdicts stayed verified, and the connection revision and web session stayed the same. The offline fixture verifies that an explicit page size and an opaque continuation reach the same route unchanged. Live continuation still requires a lab response that supplies a token.
+
+The M365Internals port at `c4fd120cb3ddc0ecb636f776c5eade0b45f8ec59` adapts candidate-session isolation, native profile-path resolution and same-session identity verification to the admin portal. Offline tests cover the admin portal verifier. Live admin portal identity and sign-in need their own qualification.
