@@ -34,7 +34,7 @@ Purview's starting revision is the roadmap commit. Its parent is the verified PR
 
 The initial runs at the starting revision found 362 passed, 0 failed, and 0 skipped in each focused suite with Pester 5.7.1. Both full runs loaded Pester 6.2.0 and reported 562 passed, 18 failed, and 0 skipped. Ten failures were browser fixtures, including eight unmatched filtered `Test-Path` mocks and two unmet ownership-metadata mock assertions. Eight other failures came from legacy `Assert-MockCalled` calls. The restricted sandbox also denied local TCP listeners, so the authoritative offline runs used loopback access.
 
-The shared runner now pins Pester 5.7.1 for both suites. Pester 6 migration belongs to **C**, with **A** owning changes to browser fixtures if migration is scheduled. It does not block any track on the pinned runner. To reproduce the fixture issues, start a fresh process at the repository root and run the following using Pester 6.2.0.
+The shared runner pinned Pester 5.7.1 for both suites at the verified track base. The subsequent Pester 6.2.0 migration updates the shared runner, CI, and affected fixtures. To reproduce the original fixture issues, check out the starting revision, start a fresh process at the repository root, and run the following using Pester 6.2.0.
 
 ```powershell
 $global:testroot = Join-Path (Get-Location) tests

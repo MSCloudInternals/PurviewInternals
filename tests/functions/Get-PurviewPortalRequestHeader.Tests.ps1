@@ -21,7 +21,7 @@ Describe 'Get-PurviewPortalRequestHeader' {
             $headers['x-tid'] | Should -Be '11111111-1111-1111-1111-111111111111'
             $headers.Referer | Should -Be 'https://purview.microsoft.com/datalifecyclemanagement/dataclassification/trainableclassifiers'
             $headers['request-id'] | Should -Match '^\|[0-9a-f]{32}\.[0-9a-f]{32}$'
-            Assert-MockCalled Update-PurviewConnectionSettings -Times 0 -Exactly
+            Should -Invoke Update-PurviewConnectionSettings -Times 0 -Exactly
         }
     }
 }

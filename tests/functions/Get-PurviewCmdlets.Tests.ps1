@@ -3978,7 +3978,7 @@ Describe 'initial Purview cmdlets' {
             $result.OverUsageSolutions[0].solutionName | Should -Be 'Audit'
             $result.LicenseTypeBreakdowns[0].licenseName | Should -Be 'Microsoft 365 E5'
             $result.Raw.RequestedAsOf | Should -Be '2026-05-30T00:00:00.000Z'
-            Assert-MockCalled Invoke-PurviewPageRequest -Times 3 -Exactly
+            Should -Invoke Invoke-PurviewPageRequest -Times 3 -Exactly
         }
     }
 

@@ -27,8 +27,8 @@ Describe 'Invoke-PurviewPageRequest' {
             }
 
             $response.status | Should -Be 'ok'
-            Assert-MockCalled Invoke-WebRequest -Times 1 -Exactly
-            Assert-MockCalled Update-PurviewConnectionSettings -Times 0 -Exactly
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly
+            Should -Invoke Update-PurviewConnectionSettings -Times 0 -Exactly
         }
     }
 }

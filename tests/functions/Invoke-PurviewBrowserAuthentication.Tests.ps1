@@ -221,9 +221,12 @@ Describe 'Browser executable and dedicated profile defaults' {
             try {
                 Set-Variable -Name HOME -Scope Global -Value $FixtureHome -Force
                 $script:fixtureMetadataPath = $Fixture
+                if ($Foreign -or $Unverifiable) {
+                    $script:fixtureOwner = [uint32](& /usr/bin/id -u)
+                    Mock Get-PurviewLinuxPathMetadata { @{ Mode = 0x41c0; Owner = $script:fixtureOwner } }
+                }
                 if ($Foreign) {
-                    $script:fixtureForeignOwner = [uint32](& /usr/bin/id -u) + 1
-                    Mock Get-PurviewLinuxPathMetadata { @{ Mode = 0x41c0; Owner = $script:fixtureForeignOwner } } -ParameterFilter {
+                    Mock Get-PurviewLinuxPathMetadata { @{ Mode = 0x41c0; Owner = $script:fixtureOwner + 1 } } -ParameterFilter {
                         $Path -eq $script:fixtureMetadataPath
                     }
                 }
