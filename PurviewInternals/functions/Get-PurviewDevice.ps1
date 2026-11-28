@@ -59,7 +59,7 @@ function Get-PurviewDevice {
     $devices = for ($offset = 0; $offset -lt $MaxPages; $offset++) {
         $index = $PageIndex + $offset
         $query = 'lookingBackInDays={0}&pageSize={1}&pageIndex={2}' -f $LookingBackInDays, $PageSize, $index
-        $response = Invoke-PurviewProxyRequest -Path ('{0}?{1}' -f ([string]$route.path), $query) -Method ([string]$route.method) -Headers $headers -TenantId $TenantId
+        $response = Invoke-PurviewProxyRequest -Path ('{0}?{1}' -f ([string]$route.path), $query) -Method ([string]$route.method) -Headers $headers -TenantId $TenantId -PreserveJsonArray
         $page = $response
         if ($null -ne $response -and $response.PSObject.Properties['value']) {
             if ($response.value -isnot [array] -or $null -ne $response.error) {

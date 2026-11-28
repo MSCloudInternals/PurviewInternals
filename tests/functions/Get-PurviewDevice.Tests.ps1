@@ -81,31 +81,76 @@ Describe 'Get-PurviewDevice paging' {
         $failure.Exception.Message | Should -Not -Match 'synthetic-content'
     }
 
+    It 'rejects a requested range that would overflow the page index' {
+        { Get-PurviewDevice -PageIndex ([int]::MaxValue) -MaxPages 2 } | Should -Throw '*exceeds the maximum page index*'
+        Should -Invoke Invoke-PurviewProxyRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+}
+
+Describe 'Get-PurviewDevice HTTP response parsing' {
+    BeforeEach {
+        InModuleScope PurviewInternals {
+            $script:previousDeviceTestSession = $script:purviewPortalSession
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+        }
+        Mock Get-PurviewDevicePageHeader -ModuleName PurviewInternals { @{} }
+        Mock Test-PurviewConnectionRefreshRequired -ModuleName PurviewInternals { $false }
+        Mock Invoke-WebRequest -ModuleName PurviewInternals { throw 'Unexpected device page request.' }
+        Mock Invoke-WebRequest -ModuleName PurviewInternals {
+            [pscustomobject]@{
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '[{"SenseMachineId":"machine-first"}]'
+            }
+        } -ParameterFilter { $Uri -like '*pageIndex=1' }
+    }
+
+    AfterEach {
+        InModuleScope PurviewInternals {
+            $script:purviewPortalSession.Dispose()
+            $script:purviewPortalSession = $script:previousDeviceTestSession
+            Remove-Variable previousDeviceTestSession -Scope Script
+        }
+    }
+
     It 'rejects <Shape> on a later page without returning partial inventory' -ForEach @(
+        @{ Shape = 'a bare null-only array'; ResponseJson = '[null]' }
+        @{ Shape = 'a bare mixed device and null array'; ResponseJson = '[{"SenseMachineId":"synthetic-content"},null]' }
         @{ Shape = 'a null value'; ResponseJson = '{"value":null}' }
         @{ Shape = 'a null-only value array'; ResponseJson = '{"value":[null]}' }
         @{ Shape = 'a mixed device and null value array'; ResponseJson = '{"value":[{"SenseMachineId":"synthetic-content"},null]}' }
         @{ Shape = 'a scalar value'; ResponseJson = '{"value":{"SenseMachineId":"synthetic-content"}}' }
         @{ Shape = 'an error with an empty value'; ResponseJson = '{"value":[],"error":{"message":"synthetic-content"}}' }
     ) {
-        $fixtureResponse = ConvertFrom-Json $ResponseJson
-        Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals {
-            [pscustomobject]@{ SenseMachineId = 'machine-first' }
-        } -ParameterFilter { $Path -like '*pageIndex=1' }
-        Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals {
-            $fixtureResponse
-        } -ParameterFilter { $Path -like '*pageIndex=2' }
+        Mock Invoke-WebRequest -ModuleName PurviewInternals {
+            [pscustomobject]@{
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = $ResponseJson
+            }
+        } -ParameterFilter { $Uri -like '*pageIndex=2' }
 
         $devices = [System.Collections.Generic.List[object]]::new()
         $failure = { Get-PurviewDevice -MaxPages 3 | ForEach-Object { $devices.Add($_) } } |
             Should -Throw '*unrecognized response on page 2*' -PassThru
         $failure.Exception.Message | Should -Not -Match 'synthetic-content'
         $devices | Should -HaveCount 0
-        Should -Invoke Invoke-PurviewProxyRequest -ModuleName PurviewInternals -Exactly -Times 2
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
     }
 
-    It 'rejects a requested range that would overflow the page index' {
-        { Get-PurviewDevice -PageIndex ([int]::MaxValue) -MaxPages 2 } | Should -Throw '*exceeds the maximum page index*'
-        Should -Invoke Invoke-PurviewProxyRequest -ModuleName PurviewInternals -Exactly -Times 0
+    It 'reads bare and wrapped pages and stops on an empty JSON array' {
+        Mock Invoke-WebRequest -ModuleName PurviewInternals {
+            $content = switch -Wildcard ($Uri) {
+                '*pageIndex=2' { '[{"SenseMachineId":"machine-second"},{"SenseMachineId":"machine-third"}]' }
+                '*pageIndex=3' { '{"value":[{"SenseMachineId":"machine-fourth"}]}' }
+                '*pageIndex=4' { '[]' }
+            }
+            [pscustomobject]@{
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = $content
+            }
+        } -ParameterFilter { $Uri -match 'pageIndex=[234]$' }
+
+        $devices = @(Get-PurviewDevice -MaxPages 5)
+        $devices.SenseMachineId | Should -Be @('machine-first', 'machine-second', 'machine-third', 'machine-fourth')
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
     }
 }
