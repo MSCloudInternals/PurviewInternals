@@ -87,7 +87,7 @@ async function confirmDeleteIfPrompted(page) {
   }
 }
 
-async function captureMutationResponse(response) {
+function captureMutationResponse(response) {
   const headers = response.headers();
   const correlationHeaders = {};
   for (const name of ['request-id', 'x-ms-request-id', 'x-ms-correlation-id', 'x-ms-correlation-request-id']) {
@@ -104,11 +104,14 @@ async function captureMutationResponse(response) {
     correlationHeaders,
     responseBodyPreview: null,
   };
-  try {
-    event.responseBodyPreview = (await response.text()).slice(0, 4000);
-  } catch {
-    // Keep the HTTP receipt when Playwright cannot retrieve the response body.
-  }
+  // A body can fail or stall after the response headers have arrived.
+  void (async () => {
+    try {
+      event.responseBodyPreview = (await response.text()).slice(0, 4000);
+    } catch {
+      // The HTTP receipt is still available.
+    }
+  })();
   return event;
 }
 
@@ -119,7 +122,8 @@ async function collectMutationStepResult({ page, mutationEvents, startIndex, act
     action,
     groupName,
     groupPresent: bodyText.includes(groupName),
-    events: await Promise.all(mutationEvents.slice(startIndex)),
+    // Freeze the available previews at the end of this step.
+    events: mutationEvents.slice(startIndex).map(event => ({ ...event })),
   };
 }
 

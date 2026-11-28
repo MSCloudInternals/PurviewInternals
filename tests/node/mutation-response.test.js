@@ -19,9 +19,10 @@ function response(status, text) {
 }
 
 test('retains a mutation HTTP receipt when the response body is unavailable', async () => {
-  const receipt = await captureMutationResponse(response(500, async () => {
+  const receipt = captureMutationResponse(response(500, async () => {
     throw new Error('body unavailable');
   }));
+  await new Promise(resolve => setImmediate(resolve));
 
   assert.equal(receipt.status, 500);
   assert.equal(receipt.method, 'POST');
@@ -30,32 +31,40 @@ test('retains a mutation HTTP receipt when the response body is unavailable', as
   assert.equal(receipt.responseBodyPreview, null);
 });
 
-test('waits for step bodies and keeps responses in observation order', async () => {
-  let finishFirstBody;
-  const slowBody = new Promise(resolve => { finishFirstBody = resolve; });
-  const events = [
-    Promise.resolve({ status: 204 }),
-    captureMutationResponse(response(500, () => slowBody)),
-    captureMutationResponse(response(200, async () => 'follow-up')),
-  ];
+function collectStep(events, startIndex = 0) {
   const page = {
     waitForTimeout: async () => {},
     locator: () => ({ innerText: async () => 'lab-group' }),
   };
-
-  let finished = false;
-  const result = collectMutationStepResult({
-    page, mutationEvents: events, startIndex: 1, action: 'edit', groupName: 'lab-group',
-  }).then(step => {
-    finished = true;
-    return step;
+  return collectMutationStepResult({
+    page, mutationEvents: events, startIndex, action: 'edit', groupName: 'lab-group',
   });
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(finished, false);
+}
+
+test('keeps responses in observation order when bodies finish out of order', async () => {
+  let finishFirstBody;
+  const slowBody = new Promise(resolve => { finishFirstBody = resolve; });
+  const events = [
+    { status: 204 },
+    captureMutationResponse(response(500, () => slowBody)),
+    captureMutationResponse(response(200, async () => 'follow-up')),
+  ];
+  await Promise.resolve();
   finishFirstBody('x'.repeat(4100));
-  const step = await result;
+  const step = await collectStep(events, 1);
 
   assert.deepEqual(step.events.map(event => event.status), [500, 200]);
   assert.equal(step.events[0].responseBodyPreview.length, 4000);
+  assert.equal(step.events[1].responseBodyPreview, 'follow-up');
+});
+
+test('returns the HTTP receipt even when the response body never settles', { timeout: 1000 }, async () => {
+  const stalled = captureMutationResponse(response(500, () => new Promise(() => {})));
+  const followUp = captureMutationResponse(response(200, async () => 'follow-up'));
+  const step = await collectStep([stalled, followUp]);
+
+  assert.deepEqual(step.events.map(event => event.status), [500, 200]);
+  assert.deepEqual(step.events[0].correlationHeaders, { 'x-ms-request-id': 'lab-request' });
+  assert.equal(step.events[0].responseBodyPreview, null);
   assert.equal(step.events[1].responseBodyPreview, 'follow-up');
 });
