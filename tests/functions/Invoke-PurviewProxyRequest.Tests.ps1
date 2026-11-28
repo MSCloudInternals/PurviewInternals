@@ -25,7 +25,7 @@ Describe 'Invoke-PurviewProxyRequest' {
             $response = Invoke-PurviewProxyRequest -Path 'https://purview.microsoft.com/apiproxy/di/find/PolicyConfig'
 
             $response.status | Should -Be 'ok'
-            Assert-MockCalled Invoke-WebRequest -Times 1 -Exactly
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly
         }
     }
 }

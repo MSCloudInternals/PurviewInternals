@@ -29,7 +29,7 @@ Describe 'Invoke-PurviewRestMethod' {
 
             $response = Invoke-PurviewRestMethod -Path '/api/Auth/getSpaAuthCode'
             $response | Should -Be ''
-            Assert-MockCalled Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Uri -eq 'https://purview.microsoft.com/api/Auth/getSpaAuthCode' }
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Uri -eq 'https://purview.microsoft.com/api/Auth/getSpaAuthCode' }
         }
     }
 
@@ -49,7 +49,7 @@ Describe 'Invoke-PurviewRestMethod' {
 
             $response = Invoke-PurviewRestMethod -Path '/di/find/DlpCompliancePolicy' -Surface Proxy
             @($response.value).Count | Should -Be 0
-            Assert-MockCalled Invoke-WebRequest -Times 1 -Exactly -ParameterFilter {
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter {
                 $Uri -eq 'https://purview.microsoft.com/apiproxy/di/find/DlpCompliancePolicy?tenantid=11111111-1111-1111-1111-111111111111'
             }
         }
@@ -67,7 +67,7 @@ Describe 'Invoke-PurviewRestMethod' {
 
             $response = Invoke-PurviewRestMethod -Path '/catalog/api/atlas/v2/types/typedefs?includeTermTemplate=true&api-version=2022-11-03'
             @($response.entityDefs).Count | Should -Be 0
-            Assert-MockCalled Invoke-PurviewServiceRequest -Times 1 -Exactly -ParameterFilter {
+            Should -Invoke Invoke-PurviewServiceRequest -Times 1 -Exactly -ParameterFilter {
                 $Path -eq '/catalog/api/atlas/v2/types/typedefs?includeTermTemplate=true&api-version=2022-11-03'
             }
         }

@@ -50,7 +50,7 @@ jobs:
             if ($PSVersionTable.PSVersion.ToString() -ne $env:PWSH_VERSION) {
                 throw "Expected PowerShell $env:PWSH_VERSION, got $($PSVersionTable.PSVersion)"
             }
-            Install-Module -Name Pester -RequiredVersion 5.7.1 -Repository PSGallery -Scope CurrentUser -Force -ErrorAction Stop'
+            Install-Module -Name Pester -RequiredVersion 6.2.0 -Repository PSGallery -Scope CurrentUser -Force -ErrorAction Stop'
 
       - name: Run focused offline suite
         shell: bash

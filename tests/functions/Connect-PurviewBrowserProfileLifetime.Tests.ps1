@@ -37,7 +37,6 @@ Describe 'Purview retained browser profile lifetime' {
         } {
             param($FixtureRoot, $Profile, $Marker, $ProfileInput, $Relative, $FromVariableDrive, $Retained, $Private, $Recovery, $Attempts)
             $null = Disconnect-PurviewPortal
-            $script:fixturePersistentProfile = $Profile
             $script:fixtureTemporaryProfile = Join-Path $FixtureRoot 'temporary'
             $script:fixtureBrowser = (New-Item -Path (Join-Path $FixtureRoot 'synthetic-browser') -ItemType File).FullName
             $script:fixtureRecovery = $Recovery
@@ -126,13 +125,14 @@ Describe 'Purview retained browser profile lifetime' {
                 { Invoke-PurviewBrowserContextRequest -Uri 'https://purview.microsoft.com/fixture' -BrowserPath 'unrelated' -ErrorAction Stop } |
                     Should -Throw -ErrorId 'PurviewBrowserProfileUnavailable*'
 
-                Mock Test-Path { $false } -ParameterFilter { $LiteralPath -eq $script:fixtureBrowser }
+                $movedBrowser = Join-Path $FixtureRoot 'synthetic-browser-moved'
+                Move-Item -LiteralPath $script:fixtureBrowser -Destination $movedBrowser
                 { Invoke-PurviewBrowserContextRequest -Uri 'https://purview.microsoft.com/fixture' -ErrorAction Stop } |
                     Should -Throw -ErrorId 'PurviewBrowserProfileUnavailable*'
                 Should -Invoke Resolve-PurviewBrowserPath -Times 1 -Exactly
 
-                Mock Test-Path { $true } -ParameterFilter { $LiteralPath -eq $script:fixtureBrowser }
-                Mock Test-Path { $false } -ParameterFilter { $LiteralPath -eq $script:fixturePersistentProfile }
+                Move-Item -LiteralPath $movedBrowser -Destination $script:fixtureBrowser
+                Move-Item -LiteralPath $Profile -Destination (Join-Path $FixtureRoot 'caller-profile-moved')
                 { Invoke-PurviewBrowserContextRequest -Uri 'https://purview.microsoft.com/fixture' -ErrorAction Stop } |
                     Should -Throw -ErrorId 'PurviewBrowserProfileUnavailable*'
                 $script:fixtureLaunches.Count | Should -Be 2

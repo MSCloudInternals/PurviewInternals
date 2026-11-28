@@ -18,7 +18,7 @@ $moduleRoot = Join-Path $repositoryRoot 'PurviewInternals'
 Remove-Module PurviewInternals -ErrorAction Ignore
 Import-Module (Join-Path $moduleRoot 'PurviewInternals.psd1') -Force -ErrorAction Stop
 
-Import-Module Pester -RequiredVersion 5.7.1 -ErrorAction Stop
+Import-Module Pester -RequiredVersion 6.2.0 -ErrorAction Stop
 
 $pester = (Get-Command Invoke-Pester -Module Pester).Module
 $suite = if ($Focused) { 'Focused' } else { 'Full' }

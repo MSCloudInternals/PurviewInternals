@@ -411,7 +411,7 @@ Token-bearing requests go only to the Purview audit history endpoint. If a reque
 
 ## Tests
 
-Run the focused and full offline suites in separate PowerShell processes. Both suites use Pester 5.7.1 locally and in CI.
+Run the focused and full offline suites in separate PowerShell processes. Both suites use Pester 6.2.0 locally and in CI.
 
 ```powershell
 pwsh -NoProfile -File ./tests/pester.ps1 -Focused -Output Normal
