@@ -18,12 +18,11 @@ $moduleRoot = Join-Path $repositoryRoot 'PurviewInternals'
 Remove-Module PurviewInternals -ErrorAction Ignore
 Import-Module (Join-Path $moduleRoot 'PurviewInternals.psd1') -Force -ErrorAction Stop
 
-if ($Focused) {
-    Import-Module Pester -RequiredVersion 5.7.1 -ErrorAction Stop
-}
-else {
-    Import-Module Pester -ErrorAction Stop
-}
+Import-Module Pester -RequiredVersion 5.7.1 -ErrorAction Stop
+
+$pester = (Get-Command Invoke-Pester -Module Pester).Module
+$suite = if ($Focused) { 'Focused' } else { 'Full' }
+Write-Host "$suite suite on PowerShell $($PSVersionTable.PSVersion) ($((Get-Process -Id $PID).Path)), Pester $($pester.Version)"
 
 $config = [PesterConfiguration]::Default
 if ($Focused) {
@@ -56,6 +55,8 @@ $config.Run.PassThru = $true
 $config.Output.Verbosity = $Output
 
 $results = Invoke-Pester -Configuration $config
+
+Write-Host "Passed: $($results.PassedCount), failed: $($results.FailedCount), skipped: $($results.SkippedCount), total: $($results.TotalCount)"
 
 if ($results.Result -ne 'Passed' -or $results.TotalCount -eq 0) {
     throw "Pester returned $($results.Result) with $($results.FailedCount) failures across $($results.TotalCount) tests."

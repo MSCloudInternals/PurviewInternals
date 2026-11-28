@@ -9,20 +9,55 @@ permissions:
   contents: read
 
 jobs:
-  focused:
+  offline:
+    name: PowerShell ${{ matrix.version }} offline suites
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    defaults:
-      run:
-        shell: pwsh
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: '7.6.6'
+            sha256: ddbc4a2d113bbd46d283cfedcbcd117a70caefd7673f41f2b4e0000badf103bc
+          - version: '7.7.0'
+            sha256: c89d9c682d2c403dfe726f3df948e359675235a5bd6fab535776de69729ca0cb
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install Pester
-        run: Install-Module -Name Pester -RequiredVersion 5.7.1 -Repository PSGallery -Scope CurrentUser -Force -ErrorAction Stop
+      - name: Install PowerShell ${{ matrix.version }}
+        shell: bash
+        env:
+          PWSH_VERSION: ${{ matrix.version }}
+          PWSH_SHA256: ${{ matrix.sha256 }}
+        run: |
+          archive="powershell-$PWSH_VERSION-linux-x64.tar.gz"
+          curl --fail --show-error --silent --location --retry 3 \
+            --output "$RUNNER_TEMP/$archive" \
+            "https://github.com/PowerShell/PowerShell/releases/download/v$PWSH_VERSION/$archive"
+          echo "$PWSH_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check
+          mkdir "$RUNNER_TEMP/purview-pwsh"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/purview-pwsh"
 
-      - name: Test module exports, admin writes, and pagination
-        run: ./tests/pester.ps1 -Focused -Output Normal
+      - name: Install Pester
+        shell: bash
+        env:
+          PWSH_VERSION: ${{ matrix.version }}
+        run: |
+          "$RUNNER_TEMP/purview-pwsh/pwsh" -NoProfile -Command '
+            if ($PSVersionTable.PSVersion.ToString() -ne $env:PWSH_VERSION) {
+                throw "Expected PowerShell $env:PWSH_VERSION, got $($PSVersionTable.PSVersion)"
+            }
+            Install-Module -Name Pester -RequiredVersion 5.7.1 -Repository PSGallery -Scope CurrentUser -Force -ErrorAction Stop'
+
+      - name: Run focused offline suite
+        shell: bash
+        run: '"$RUNNER_TEMP/purview-pwsh/pwsh" -NoProfile -File ./tests/pester.ps1 -Focused -Output Normal'
+
+      - name: Run full offline suite
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          "$RUNNER_TEMP/purview-pwsh/pwsh" -NoProfile -File ./tests/pester.ps1 -Output Normal
