@@ -43,9 +43,9 @@ Run in Bash. The fixture changes one README bullet and leaves the original file 
 
 The diagnostic identifies the missing `Get-PurviewEDiscoveryCase` entry and the stale `Get-PurviewEDiscoveryCases` entry, which has no matching export.
 
-## Integration handoff
+## CI integration
 
-Add this step to each PowerShell version in the existing offline matrix, from the repository root.
+The offline workflow runs this check from the repository root for each supported PowerShell version.
 
 ```bash
 "$RUNNER_TEMP/purview-pwsh/pwsh" -NoProfile -File ./build/test-purview-read-documentation.ps1

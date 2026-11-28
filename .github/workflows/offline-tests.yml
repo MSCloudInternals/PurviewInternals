@@ -52,6 +52,10 @@ jobs:
             }
             Install-Module -Name Pester -RequiredVersion 5.7.1 -Repository PSGallery -Scope CurrentUser -Force -ErrorAction Stop'
 
+      - name: Check README eDiscovery command inventory
+        shell: bash
+        run: '"$RUNNER_TEMP/purview-pwsh/pwsh" -NoProfile -File ./build/test-purview-read-documentation.ps1'
+
       - name: Run focused offline suite
         shell: bash
         run: '"$RUNNER_TEMP/purview-pwsh/pwsh" -NoProfile -File ./tests/pester.ps1 -Focused -Output Normal'
