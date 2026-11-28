@@ -24,7 +24,9 @@ function Invoke-PurviewProxyRequest {
 
         [switch]$RawResponse,
 
-        [switch]$PreserveJsonArray
+        [switch]$PreserveJsonArray,
+
+        [switch]$PreserveJsonDateStrings
     )
 
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:purviewPortalSession }
@@ -216,7 +218,8 @@ function Invoke-PurviewProxyRequest {
     $result = $content
     if ($contentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($content)) {
         try {
-            $result = $content | ConvertFrom-Json -Depth 50 -NoEnumerate:$PreserveJsonArray
+            $dateKind = if ($PreserveJsonDateStrings) { 'String' } else { 'Default' }
+            $result = $content | ConvertFrom-Json -Depth 50 -NoEnumerate:$PreserveJsonArray -DateKind $dateKind
         }
         catch {
             $result = $content

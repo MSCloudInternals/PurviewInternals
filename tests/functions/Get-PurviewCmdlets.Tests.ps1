@@ -3104,6 +3104,48 @@ Describe 'initial Purview cmdlets' {
         }
     }
 
+    It 'uses the fresh PolicyConfig wire timestamp verbatim in a Windows path mutation' {
+        InModuleScope PurviewInternals {
+            $previousSession = $script:purviewPortalSession
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            try {
+                Mock Test-PurviewConnectionRefreshRequired { $false }
+                Mock Get-PurviewEndpointDlpPageHeader { @{} }
+                Mock Invoke-WebRequest {
+                    [pscustomobject]@{
+                        Headers = @{ 'Content-Type' = 'application/json' }
+                        Content = '{"ResultData":[{"WhenChangedUTC":"2026-01-02T03:04:05.1200000Z","SiteGroupsPsws":[],"EndpointDlpGlobalSettingsPsws":[]},{"WhenChangedUTC":"2026-01-02T03:04:06Z"}]}'
+                    }
+                } -ParameterFilter { $Method -eq 'Get' -and $Uri -like '*/di/find/PolicyConfig*' }
+                Mock Get-PurviewPortalRequestHeader { @{} }
+                Mock Invoke-WebRequest {
+                    $script:pathMutationWire = $Body
+                    [pscustomobject]@{
+                        StatusCode = 200
+                        Headers = @{ 'Content-Type' = 'application/json' }
+                        Content = '{"value":[]}'
+                    }
+                } -ParameterFilter { $Method -eq 'Post' -and $Uri -like '*/admin/Beta/*/InvokeCommand' }
+
+                $result = Set-PurviewEndpointDlpPathExclusion -Platform Windows -Path 'C:\DisposablePath' -TenantId 'tenant-test' -Confirm:$false
+
+                $wireCommand = ($script:pathMutationWire | ConvertFrom-Json -DateKind String).CmdletInput
+                $wireCommand.CmdletName | Should -BeExactly 'Set-PolicyConfig'
+                $wireParameters = $wireCommand.Parameters
+                $wireParameters.ConcurrencyToken | Should -BeOfType ([string])
+                $wireParameters.ConcurrencyToken | Should -BeExactly '2026-01-02T03:04:05.1200000Z'
+                ($wireParameters.EndpointDlpGlobalSettingsPsws[0] | ConvertFrom-Json).Value | Should -BeExactly 'C:\DisposablePath'
+                $result | Should -BeNullOrEmpty
+                Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Method -eq 'Get' }
+                Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Method -eq 'Post' }
+            }
+            finally {
+                $script:purviewPortalSession.Dispose()
+                $script:purviewPortalSession = $previousSession
+            }
+        }
+    }
+
     It 'treats Windows endpoint path exclusions as case-insensitive for no-op updates' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
