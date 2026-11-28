@@ -177,4 +177,10 @@ The backing read returned HTTP 200 with one configuration record containing 23 s
 
 The proposed literal lab-only path was absent from both the local filesystem and the configuration. The exclusion entries had zero duplicate paths and zero extra fields.
 
-Native UI save remains untested. Live add and remove are pending the operator’s decision. Both operations submit the full configuration.
+#### Live path exclusion add
+
+The operator authorized one literal, disposable Windows exclusion. The run used Windows, PowerShell 7.7.0, Edge 158.0.4370.45 and source revision `f9f5bdbe16cd49d0c2559b211dd63c743c97193b`. The verified lab session read one Windows exclusion and 23 settings before `Set-PurviewEndpointDlpPathExclusion` attempted the add through `Set-PolicyConfig`. The service returned HTTP 403.
+
+An independent read of the page's backing endpoint found zero test entries. Settings and policy groups matched the baseline. The connection remained verified, with the same web session and connection revision. No removal was needed.
+
+Native UI save remains unobserved. DLP Compliance Management is a candidate role to check, and the required permission remains unconfirmed. Path exclusion writes remain unqualified. Both add and remove submit the full configuration.
