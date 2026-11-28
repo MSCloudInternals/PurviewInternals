@@ -52,3 +52,23 @@ The initial pair connected through the ordinary `Connect-PurviewPortal` Browser 
 The Windows desktop account independently supplied the expected principal. The worker checked the local UPN privately and compared its Entra SID-derived object ID with the active portal principal. Domain-specific Microsoft Entra discovery independently resolved the account's home tenant. Both portal routes and the Windows join tenant matched it. The automatic execution reviewer declined a supplemental Graph call. The completed comparison used host-local Windows identity and the existing portal session.
 
 The automatic execution reviewer also blocked `Get-PurviewDeviceHealth` pending direct operator confirmation that the account's home tenant is the approved Purview resource. No workload read ran and no workload authorization response was observed. After confirmation, the end-to-end pair still needs to verify both identities and perform the read on each exact connection. The Windows results leave the Linux browser-discovery milestone open.
+
+### Windows end-to-end read pair
+
+The operator confirmed the account's home tenant as the approved Purview resource. On the same pinned Windows revision, PowerShell 7.7.0 ran the ordinary Browser entry point with visible Edge 158.0.4370.45. The cold run used a new owner-private profile. The warm run reused that exact profile in a fresh PowerShell process.
+
+| Phase | Cold | Warm |
+| --- | ---: | ---: |
+| Preflight | 1,911 ms | 2,301 ms |
+| Resolve expected identity | 1,628 ms | 1,293 ms |
+| Module import | 51,120 ms | 52,292 ms |
+| Browser connection | 11,895 ms | 9,494 ms |
+| Module identity verification | 2,329 ms | 2,588 ms |
+| Independent identity comparison | 716 ms | 957 ms |
+| Device-health read and post-read checks | 13,071 ms | 3,149 ms |
+
+Both runs connected automatically without an operator gesture. The warm run reused the retained profile. The underlying cold authentication mechanism remains unknown. Native WebAuthn and software-assisted Purview sign-in remain unverified.
+
+Each run called `Get-PurviewConnection -VerifyIdentity` before the read. The account and tenant verdicts were both `Verified`, and independent comparisons matched the expected principal and approved resource tenant. Each run then called `Get-PurviewDeviceHealth` once. Both calls returned populated `Int64` counts for all five windows. After each read, the active connection, web session, and connection revision were unchanged and both identity verdicts remained `Verified`. Both reads succeeded without an HTTP authorization denial.
+
+This qualifies Windows automatic cold sign-in and warm reuse with same-session identity and device-health reads. Linux cold sign-in remains blocked at browser discovery.
