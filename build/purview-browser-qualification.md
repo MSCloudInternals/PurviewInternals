@@ -183,4 +183,10 @@ The operator authorized one literal, disposable Windows exclusion. The run used 
 
 An independent read of the page's backing endpoint found zero test entries. Settings and policy groups matched the baseline. The connection remained verified, with the same web session and connection revision. No removal was needed.
 
-Native UI save remains unobserved. DLP Compliance Management is a candidate role to check, and the required permission remains unconfirmed. Path exclusion writes remain unqualified. Both add and remove submit the full configuration.
+#### Live path exclusion retry
+
+The operator reported granting Compliance Administrator to the existing Windows test account before it retried the previously authorized literal add. A fresh session independently matched the approved principal and resource tenant. Effective role membership remained unverified. The retry used PowerShell 7.7.0, Edge 158.0.4370.45 and source revision `f9f5bdbe16cd49d0c2559b211dd63c743c97193b`. `Set-PolicyConfig` returned HTTP 500.
+
+An independent read of the page's backing endpoint found zero test entries. The one baseline Windows exclusion and all 23 settings were intact, and policy groups matched the baseline. The connection remained verified with the same web session and connection revision. No removal was needed. The operator was notified that the temporary role was no longer needed and could be revoked. Revocation remains unverified.
+
+The HTTP 500 leaves the cause and required permissions undetermined. Native UI save remains unobserved, and path exclusion writes remain in preview and unqualified. Both add and remove submit the full configuration.
