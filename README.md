@@ -4,6 +4,10 @@ PowerShell tooling for interacting with the Microsoft Purview portal.
 
 This private preview includes Purview connection state, request helpers, discovery metadata, read cmdlets, and scoped write cmdlets.
 
+## Requirements
+
+PurviewInternals requires PowerShell 7.6 or later. Offline CI exercises PowerShell 7.6 and 7.7. Windows PowerShell 5.1 is outside the support contract.
+
 ## Current scope
 
 - `purview.microsoft.com` connection state built around the Purview `sccauth` cookie
@@ -407,17 +411,14 @@ Token-bearing requests go only to the Purview audit history endpoint. If a reque
 
 ## Tests
 
-Run the same offline import, export, connection, admin command, and pagination checks as CI with Pester 5.7.1 installed.
+Run the focused and full offline suites in separate PowerShell processes. Both suites use Pester 5.7.1 locally and in CI.
 
 ```powershell
 pwsh -NoProfile -File ./tests/pester.ps1 -Focused -Output Normal
+pwsh -NoProfile -File ./tests/pester.ps1 -Output Normal
 ```
 
-Run the local Pester harness:
-
-```powershell
-pwsh -File .\tests\pester.ps1
-```
+Both runs print the executable, PowerShell version, loaded Pester version, and test counts. The offline fixtures require loopback sockets.
 
 ## Maintainer discovery workflow
 

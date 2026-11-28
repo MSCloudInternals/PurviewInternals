@@ -14,6 +14,8 @@
 
     Description       = 'The unofficial PowerShell module for interacting with the Microsoft Purview portal.'
 
+    PowerShellVersion = '7.6'
+
     FormatsToProcess  = @('PurviewInternals.Format.ps1xml')
     FunctionsToExport = @(
         'Connect-PurviewPortal',
