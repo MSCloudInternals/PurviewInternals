@@ -1,0 +1,115 @@
+name: Sign PurviewInternals release candidate
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: purview-release-signing
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    if: github.repository == 'MSCloudInternals/PurviewInternals' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: windows-2025
+    timeout-minutes: 25
+    environment: artifact-signing
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      AZURE_CORE_OUTPUT: none
+      SIGNING_CLIENT_ID: ${{ vars.PURVIEW_SIGNING_CLIENT_ID }}
+      SIGNING_TENANT_ID: ${{ vars.PURVIEW_SIGNING_TENANT_ID }}
+      SIGNING_SUBSCRIPTION_ID: ${{ vars.PURVIEW_SIGNING_SUBSCRIPTION_ID }}
+      SIGNING_ENDPOINT: ${{ vars.PURVIEW_SIGNING_ENDPOINT }}
+      SIGNING_ACCOUNT: ${{ vars.PURVIEW_SIGNING_ACCOUNT }}
+      SIGNING_PROFILE: ${{ vars.PURVIEW_SIGNING_PROFILE }}
+      SIGNING_PROFILE_EKU: ${{ vars.PURVIEW_SIGNING_PROFILE_EKU }}
+      SIGNING_SUBJECT: ${{ vars.PURVIEW_SIGNING_SUBJECT }}
+    steps:
+      - name: Check out the dispatched commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Stage the module and validate signing configuration
+        id: stage
+        run: |
+          #Requires -Version 7.6
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          foreach ($name in 'CLIENT_ID', 'TENANT_ID', 'SUBSCRIPTION_ID') {
+              $value = [Environment]::GetEnvironmentVariable("SIGNING_$name")
+              if ($value -notmatch '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or [guid]$value -eq [guid]::Empty) {
+                  throw "Configure a valid PURVIEW_SIGNING_$name in the artifact-signing environment."
+              }
+          }
+          if ($env:SIGNING_ENDPOINT -notmatch '^https://[a-z0-9]+\.(codesigning|artifactsigning)\.azure\.net/?$') {
+              throw 'Configure a regional Azure Artifact Signing HTTPS endpoint.'
+          }
+          foreach ($name in 'ACCOUNT', 'PROFILE', 'SUBJECT') {
+              if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable("SIGNING_$name"))) {
+                  throw "Configure PURVIEW_SIGNING_$name in the artifact-signing environment."
+              }
+          }
+          if ($env:SIGNING_PROFILE_EKU -notmatch '^1\.3\.6\.1\.4\.1\.311\.97\.\d+(\.\d+){3,}$') {
+              throw 'Configure the profile-specific PURVIEW_SIGNING_PROFILE_EKU in the artifact-signing environment.'
+          }
+          $stage = Join-Path $env:RUNNER_TEMP 'purview-release'
+          ./build/Stage-PurviewRelease.ps1 -Commit $env:GITHUB_SHA -Destination $stage
+          "root=$stage" >> $env:GITHUB_OUTPUT
+
+      - name: Authenticate the dedicated signer with OIDC
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ env.SIGNING_CLIENT_ID }}
+          tenant-id: ${{ env.SIGNING_TENANT_ID }}
+          subscription-id: ${{ env.SIGNING_SUBSCRIPTION_ID }}
+          audience: api://AzureADTokenExchange
+
+      - name: Sign the staged module
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2
+        with:
+          endpoint: ${{ env.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ env.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ env.SIGNING_PROFILE }}
+          files-folder: ${{ steps.stage.outputs.root }}\PurviewInternals
+          files-folder-filter: ps1,psm1,psd1,ps1xml,cdxml,xaml
+          files-folder-recurse: true
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          cache-dependencies: false
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: false
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
+
+      - name: Verify every staged PowerShell signature on Windows
+        env:
+          STAGE_ROOT: ${{ steps.stage.outputs.root }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./build/Stage-PurviewRelease.ps1 -Commit $env:GITHUB_SHA -Destination $env:STAGE_ROOT -VerifyOnly
+          ./build/Confirm-PurviewReleaseSignature.ps1 -ModulePath (Join-Path $env:STAGE_ROOT PurviewInternals) `
+              -ExpectedSubject $env:SIGNING_SUBJECT -ExpectedProfileEku $env:SIGNING_PROFILE_EKU
+
+      - name: Retain the verified candidate
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: PurviewInternals-signed-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ steps.stage.outputs.root }}/
+          if-no-files-found: error
+          retention-days: 14
