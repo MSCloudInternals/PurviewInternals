@@ -51,6 +51,9 @@ function Invoke-PurviewServiceRequest {
 
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
     $accessToken = Get-PurviewAccessToken -Resource $Resource -ServiceType $ServiceType
+    if ($null -eq $accessToken -or [string]::IsNullOrWhiteSpace([string]$accessToken.AccessToken)) {
+        throw 'Purview did not return an access token for the service request.'
+    }
     $mergedHeaders = @{
         Accept        = 'application/json, text/plain, */*'
         Authorization = "Bearer $($accessToken.AccessToken)"
@@ -100,7 +103,16 @@ function Invoke-PurviewServiceRequest {
     }
     catch {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
-        throw "Purview service request failed for $Method $requestUri. $($_.Exception.Message)"
+        $statusCode = if ($_.Exception.PSObject.Properties['Response'] -and
+            $null -ne $_.Exception.Response -and $_.Exception.Response.PSObject.Properties['StatusCode']) {
+            $_.Exception.Response.StatusCode
+        }
+        $message = "Purview service request failed for $Method."
+        if (($statusCode -is [int] -or $statusCode -is [System.Net.HttpStatusCode]) -and
+            [int]$statusCode -ge 100 -and [int]$statusCode -le 599) {
+            $message += " HTTP $([int]$statusCode)."
+        }
+        throw $message
     }
 
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
