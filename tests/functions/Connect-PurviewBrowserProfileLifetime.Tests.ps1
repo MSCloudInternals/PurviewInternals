@@ -1,3 +1,35 @@
+Describe 'Browser entry point in a fresh PowerShell process' {
+    It 'reaches browser discovery with only PurviewInternals imported' {
+        $manifest = Join-Path (Get-Module PurviewInternals).ModuleBase 'PurviewInternals.psd1'
+        $fixturePath = Join-Path $TestDrive 'Test-PurviewColdStartup.ps1'
+        $missingBrowser = Join-Path $TestDrive 'missing-browser'
+        @'
+param($Manifest, $BrowserPath, $ProfilePath)
+$ErrorActionPreference = 'Stop'
+Import-Module $Manifest
+try {
+    $null = Connect-PurviewPortal -BrowserPath $BrowserPath -ProfilePath $ProfilePath
+}
+catch {
+    if ($_.Exception.Message -ne 'The specified browser executable was not found. Check -BrowserPath.') {
+        throw
+    }
+    if ([IO.Directory]::Exists($ProfilePath)) {
+        throw 'Browser discovery unexpectedly created the profile directory.'
+    }
+    'BrowserDiscoveryReached'
+    exit 0
+}
+throw 'Connection unexpectedly succeeded.'
+'@ | Set-Content -LiteralPath $fixturePath
+
+        $powerShellPath = (Get-Process -Id $PID).Path
+        $result = & $powerShellPath -NoProfile -NonInteractive -File $fixturePath $manifest $missingBrowser (Join-Path $TestDrive 'profile')
+        $LASTEXITCODE | Should -Be 0
+        $result | Should -Be 'BrowserDiscoveryReached'
+    }
+}
+
 Describe 'Purview retained browser profile lifetime' {
     It 'publishes the correct capability after <Mode>' -ForEach @(
         @{ Mode = 'ordinary Browser'; Retained = $true; Attempts = 1 }
