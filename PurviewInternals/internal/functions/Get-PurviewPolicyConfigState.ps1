@@ -127,8 +127,9 @@ function Get-PurviewPolicyConfigState {
     }
 
     $endpointSettings = @()
-    if ($record.PSObject.Properties.Name -contains 'EndpointDlpGlobalSettingsPsws' -and @($record.EndpointDlpGlobalSettingsPsws).Count -gt 0) {
-        foreach ($item in @($record.EndpointDlpGlobalSettingsPsws)) {
+    $pswsSettings = $record.PSObject.Properties['EndpointDlpGlobalSettingsPsws']
+    if ($null -ne $pswsSettings -and $null -ne $pswsSettings.Value -and @($pswsSettings.Value).Count -gt 0) {
+        foreach ($item in @($pswsSettings.Value)) {
             $parsedItem = ConvertFrom-PurviewJsonValue -Value $item
             if ($null -ne $parsedItem) {
                 $endpointSettings += $parsedItem

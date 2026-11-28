@@ -88,6 +88,7 @@ async function confirmDeleteIfPrompted(page) {
 }
 
 function captureMutationResponse(response) {
+  const request = response.request();
   const headers = response.headers();
   const correlationHeaders = {};
   for (const name of ['request-id', 'x-ms-request-id', 'x-ms-correlation-id', 'x-ms-correlation-request-id']) {
@@ -98,9 +99,10 @@ function captureMutationResponse(response) {
 
   const event = {
     url: response.url(),
-    method: response.request().method(),
+    method: request.method(),
     status: response.status(),
-    requestBody: response.request().postData() || null,
+    requestHeaderNames: Object.keys(request.headers()).sort(),
+    requestBody: request.postData() || null,
     correlationHeaders,
     responseBodyPreview: null,
   };

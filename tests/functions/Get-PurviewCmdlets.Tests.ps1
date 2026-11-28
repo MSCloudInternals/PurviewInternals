@@ -3131,6 +3131,7 @@ Describe 'initial Purview cmdlets' {
                             DlpNetworkShareGroups         = '{"groups":[]}'
                             DlpExtensionGroups            = '{"groups":[]}'
                             SiteGroupsPsws                = @()
+                            EndpointDlpGlobalSettings     = '[{"Value":"C:\\Fallback","Setting":"PathExclusion"}]'
                             EndpointDlpGlobalSettingsPsws = @(
                                 '{"Value":"C:\\Test","Setting":"PathExclusion"}',
                                 '{"Value":"true","Setting":"DefaultPathExclusionsEnabled"}',
@@ -3192,7 +3193,7 @@ Describe 'initial Purview cmdlets' {
         }
     }
 
-    It 'updates Mac endpoint path exclusions through Set-PolicyConfig' {
+    It 'updates Mac endpoint path exclusions through Set-PolicyConfig with a JSON settings array and null PSWS settings' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
             Mock Invoke-PurviewRegisteredRoute {
@@ -3205,11 +3206,12 @@ Describe 'initial Purview cmdlets' {
                             DlpNetworkShareGroups         = '{"groups":[]}'
                             DlpExtensionGroups            = '{"groups":[]}'
                             SiteGroupsPsws                = @()
-                            EndpointDlpGlobalSettingsPsws = @(
-                                '{"Value":"/opt/test","Setting":"MacPathExclusion"}',
-                                '{"Value":"true","Setting":"MacDefaultPathExclusionsEnabled"}',
+                            EndpointDlpGlobalSettingsPsws = $null
+                            EndpointDlpGlobalSettings     = '[' + (@(
+                                '{"Value":"/opt/test","Setting":"MacPathExclusion"}'
+                                '{"Value":"true","Setting":"MacDefaultPathExclusionsEnabled"}'
                                 '{}'
-                            )
+                            ) -join ',') + ']'
                         }
                     )
                 }
@@ -3223,11 +3225,12 @@ Describe 'initial Purview cmdlets' {
             $script:lastEndpointDlpMutation | Should -Not -BeNullOrEmpty
             $mutatedSettings = @($script:lastEndpointDlpMutation.EndpointDlpGlobalSettingsPsws | ForEach-Object { $_ | ConvertFrom-Json -Depth 25 })
             @($mutatedSettings | Where-Object { $_.Setting -eq 'MacPathExclusion' } | ForEach-Object { $_.Value }) | Should -Be @('/opt/test', '/copilot/temp/path-exclude')
-            @($mutatedSettings | Where-Object { $_.Setting -eq 'MacDefaultPathExclusionsEnabled' }).Count | Should -Be 1
+            @($mutatedSettings | Where-Object { $_.Setting -eq 'MacDefaultPathExclusionsEnabled' }).Value | Should -BeExactly 'true'
+            @($mutatedSettings | Where-Object { @($_.PSObject.Properties).Count -eq 0 }).Count | Should -Be 1
         }
     }
 
-    It 'removes endpoint path exclusions through Set-PolicyConfig' {
+    It 'removes endpoint path exclusions through Set-PolicyConfig with a JSON settings array' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
             Mock Invoke-PurviewRegisteredRoute {
@@ -3240,13 +3243,13 @@ Describe 'initial Purview cmdlets' {
                             DlpNetworkShareGroups         = '{"groups":[]}'
                             DlpExtensionGroups            = '{"groups":[]}'
                             SiteGroupsPsws                = @()
-                            EndpointDlpGlobalSettingsPsws = @(
-                                '{"Value":"C:\\Test","Setting":"PathExclusion"}',
-                                '{"Value":"C:\\CopilotTempPathExclude","Setting":"PathExclusion"}',
-                                '{"Value":"true","Setting":"DefaultPathExclusionsEnabled"}',
-                                '{"Value":"Block","Setting":"CloudAppMode"}',
+                            EndpointDlpGlobalSettings     = '[' + (@(
+                                '{"Value":"C:\\Test","Setting":"PathExclusion"}'
+                                '{"Value":"C:\\CopilotTempPathExclude","Setting":"PathExclusion"}'
+                                '{"Value":"true","Setting":"DefaultPathExclusionsEnabled"}'
+                                '{"Value":"Block","Setting":"CloudAppMode"}'
                                 '{}'
-                            )
+                            ) -join ',') + ']'
                         }
                     )
                 }
@@ -3261,7 +3264,8 @@ Describe 'initial Purview cmdlets' {
             $mutatedSettings = @($script:lastEndpointDlpMutation.EndpointDlpGlobalSettingsPsws | ForEach-Object { $_ | ConvertFrom-Json -Depth 25 })
             @($mutatedSettings | Where-Object { $_.Setting -eq 'PathExclusion' } | ForEach-Object { $_.Value }) | Should -Be @('C:\Test')
             @($mutatedSettings | Where-Object { $_.Setting -eq 'DefaultPathExclusionsEnabled' }).Count | Should -Be 1
-            @($mutatedSettings | Where-Object { $_.Setting -eq 'CloudAppMode' }).Count | Should -Be 1
+            @($mutatedSettings | Where-Object { $_.Setting -eq 'CloudAppMode' }).Value | Should -BeExactly 'Block'
+            @($mutatedSettings | Where-Object { @($_.PSObject.Properties).Count -eq 0 }).Count | Should -Be 1
         }
     }
 
@@ -3323,11 +3327,11 @@ Describe 'initial Purview cmdlets' {
                             DlpNetworkShareGroups        = '{"groups":[]}'
                             DlpExtensionGroups           = '{"groups":[]}'
                             SiteGroupsPsws               = @()
-                            EndpointDlpGlobalSettingsPsws = @(
-                                '{"Value":"Firefox","Executable":"firefox.exe","Setting":"UnallowedBrowser"}',
-                                '{"Value":"Atom","Executable":"atom.bat","Setting":"UnallowedApp"}',
+                            EndpointDlpGlobalSettings     = '[' + (@(
+                                '{"Value":"Firefox","Executable":"firefox.exe","Setting":"UnallowedBrowser"}'
+                                '{"Value":"Atom","Executable":"atom.bat","Setting":"UnallowedApp"}'
                                 '{}'
-                            )
+                            ) -join ',') + ']'
                         }
                     )
                 }
@@ -3351,7 +3355,10 @@ Describe 'initial Purview cmdlets' {
             $unallowedBrowsers | Should -HaveCount 2
             @($unallowedBrowsers | ForEach-Object { $_.Value }) | Should -Be @('Firefox', 'Copilot Browser')
             @($unallowedBrowsers | ForEach-Object { $_.Executable }) | Should -Be @('firefox.exe', 'copilotbrowser.exe')
-            @($mutatedSettings | Where-Object { $_.Setting -eq 'UnallowedApp' }).Count | Should -Be 1
+            $preservedApplication = @($mutatedSettings | Where-Object { $_.Setting -eq 'UnallowedApp' })
+            $preservedApplication | Should -HaveCount 1
+            $preservedApplication[0].Value | Should -BeExactly 'Atom'
+            $preservedApplication[0].Executable | Should -BeExactly 'atom.bat'
         }
     }
 
@@ -3581,10 +3588,10 @@ Describe 'initial Purview cmdlets' {
                             DlpRemovableMediaGroupsPsws = @(
                                 '{"groupName":"Allowed USB","groupId":"group-1","removableMedia":[{"alias":"USB 1","serialNumberId":"serial-1"}]}'
                             )
-                            EndpointDlpGlobalSettingsPsws = @(
-                                '{"Value":"true","Setting":"AdvancedClassificationEnabled"}',
+                            EndpointDlpGlobalSettings     = '[' + (@(
+                                '{"Value":"true","Setting":"AdvancedClassificationEnabled"}'
                                 '{"Value":"{\"FileEvidenceIsEnabled\":true}","Setting":"EvidenceStoreSettings"}'
-                            )
+                            ) -join ',') + ']'
                             DlpAppGroupsPsws        = @('{"Name":"Apps"}')
                             SiteGroupsPsws          = @()
                             DlpPrinterGroupsPsws    = @(
@@ -3678,9 +3685,9 @@ Describe 'initial Purview cmdlets' {
         InModuleScope PurviewInternals {
             $state = [pscustomobject]@{
                 Record = [pscustomobject]@{
-                    EndpointDlpGlobalSettingsPsws = @()
                     SiteGroupsPsws               = @()
                 }
+                EndpointDlpSettings = @()
                 ApplicationGroups   = @()
                 PrinterGroups       = @()
                 RemovableMediaGroups = @()

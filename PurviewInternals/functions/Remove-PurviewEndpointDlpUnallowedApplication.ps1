@@ -23,14 +23,7 @@ function Remove-PurviewEndpointDlpUnallowedApplication {
     $headers = Get-PurviewEndpointDlpPageHeader -TenantId $TenantId
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-    $existingSettings = @($state.Record.EndpointDlpGlobalSettingsPsws | ForEach-Object {
-            if ($_ -is [string]) {
-                ConvertFrom-PurviewJsonValue -Value $_
-            }
-            else {
-                $_
-            }
-        })
+    $existingSettings = @($state.EndpointDlpSettings)
 
     $updatedSettings = [System.Collections.Generic.List[object]]::new()
     $matchedApplications = [System.Collections.Generic.List[string]]::new()

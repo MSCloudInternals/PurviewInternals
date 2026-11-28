@@ -18,14 +18,7 @@ function Set-PurviewEndpointDlpCloudServiceDomain {
     $headers = Get-PurviewEndpointDlpPageHeader -TenantId $TenantId
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-    $existingSettings = @($state.Record.EndpointDlpGlobalSettingsPsws | ForEach-Object {
-            if ($_ -is [string]) {
-                ConvertFrom-PurviewJsonValue -Value $_
-            }
-            else {
-                $_
-            }
-        })
+    $existingSettings = @($state.EndpointDlpSettings)
 
     $existingMode = @($state.EndpointDlpSettings | Where-Object { $_.Setting -eq 'CloudAppMode' } | Select-Object -ExpandProperty Value -First 1)[0]
     $resolvedMode = if ($PSBoundParameters.ContainsKey('RestrictionMode')) { $RestrictionMode } elseif (-not [string]::IsNullOrWhiteSpace([string]$existingMode)) { [string]$existingMode } else { 'Block' }

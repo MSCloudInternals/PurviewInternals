@@ -30,14 +30,7 @@ function Remove-PurviewEndpointDlpPathExclusion {
     $headers = Get-PurviewEndpointDlpPageHeader -TenantId $TenantId
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-    $existingSettings = @($state.Record.EndpointDlpGlobalSettingsPsws | ForEach-Object {
-            if ($_ -is [string]) {
-                ConvertFrom-PurviewJsonValue -Value $_
-            }
-            else {
-                $_
-            }
-        })
+    $existingSettings = @($state.EndpointDlpSettings)
 
     $existingPaths = @($state.EndpointDlpSettings | Where-Object { $_.Setting -eq $platformMetadata.SettingName } | ForEach-Object { [string]$_.Value } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     $matchedPathSet = [System.Collections.Generic.HashSet[string]]::new($platformMetadata.Comparer)
