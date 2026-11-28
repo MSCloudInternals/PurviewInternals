@@ -87,6 +87,34 @@ async function confirmDeleteIfPrompted(page) {
   }
 }
 
+function captureMutationResponse(response) {
+  const headers = response.headers();
+  const correlationHeaders = {};
+  for (const name of ['request-id', 'x-ms-request-id', 'x-ms-correlation-id', 'x-ms-correlation-request-id']) {
+    if (headers[name]) {
+      correlationHeaders[name] = headers[name];
+    }
+  }
+
+  const event = {
+    url: response.url(),
+    method: response.request().method(),
+    status: response.status(),
+    requestBody: response.request().postData() || null,
+    correlationHeaders,
+    responseBodyPreview: null,
+  };
+  // A body can fail or stall after the response headers have arrived.
+  void (async () => {
+    try {
+      event.responseBodyPreview = (await response.text()).slice(0, 4000);
+    } catch {
+      // The HTTP receipt is still available.
+    }
+  })();
+  return event;
+}
+
 async function collectMutationStepResult({ page, mutationEvents, startIndex, action, groupName }) {
   await page.waitForTimeout(6000);
   const bodyText = await page.locator('body').innerText().catch(() => '');
@@ -94,7 +122,8 @@ async function collectMutationStepResult({ page, mutationEvents, startIndex, act
     action,
     groupName,
     groupPresent: bodyText.includes(groupName),
-    events: mutationEvents.slice(startIndex),
+    // Freeze the available previews at the end of this step.
+    events: mutationEvents.slice(startIndex).map(event => ({ ...event })),
   };
 }
 
@@ -299,7 +328,7 @@ async function runPurviewBrowserCapture({ page }) {
   const mutationFlows = capturePlan.MutationFlows || [];
   const observedNetwork = [];
   const mutationEvents = [];
-  page.on('response', async (response) => {
+  page.on('response', (response) => {
     if (!shouldTrackRequest(response.url(), portalHost, trackedPrefixes)) {
       if (!includeMutationFlows || !shouldTrackMutationRequest(response.url(), portalHost)) {
         return;
@@ -317,13 +346,7 @@ async function runPurviewBrowserCapture({ page }) {
       return;
     }
 
-    mutationEvents.push({
-      url: response.url(),
-      method: response.request().method(),
-      status: response.status(),
-      requestBody: response.request().postData() || null,
-      responseBodyPreview: (await response.text()).slice(0, 4000),
-    });
+    mutationEvents.push(captureMutationResponse(response));
   });
 
   const visitedRoutes = [];
@@ -465,5 +488,7 @@ async function runPurviewBrowserCapture({ page }) {
 }
 
 module.exports = {
+  captureMutationResponse,
+  collectMutationStepResult,
   runPurviewBrowserCapture,
 };
