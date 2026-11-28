@@ -246,6 +246,26 @@ By default, `Get-PurviewAuditSearchResult`, `Get-PurviewAuditSearchSummary`, and
 
 Token-bearing requests go only to the Purview audit history endpoint. If a request fails or the portal redirects, use `Connect-PurviewPortal` to reconnect and retry from the first page.
 
+## Activity Explorer paging
+
+`Search-PurviewActivityExplorer` emits individual records from one request by default. Add `-AsPage` to receive a single page object and use its `NextPageParameters` to resume.
+
+```powershell
+$page = Search-PurviewActivityExplorer -AsPage
+$page.Records
+while ($page.HasMorePages) {
+    $next = $page.NextPageParameters
+    $page = Search-PurviewActivityExplorer @next
+    $page.Records
+}
+```
+
+The next-page parameters carry the resolved tenant, UTC time window, page size, and opaque watermark. The initial call defaults the end to the current UTC time and the start to one day before that end. Splatting the parameters reuses those same times on later calls. Manual callers can still pass `-WaterMark` with the original tenant, window, and page size.
+
+The Activity Explorer response uses the Boolean `LastPage` to signal termination. A terminal response can still contain a nonempty `WaterMark`. The page object sets `HasMorePages` to false and clears `NextPageParameters` when `LastPage` is true.
+
+In a verified Windows lab session, replaying the first response's `WaterMark` with the same window and a page size of five returned five distinct records on page two. Both HTTP 200 responses contained a nonempty watermark. `LastPage` was false on page one and true on page two. [Activity Explorer paging investigation](https://github.com/MSCloudInternals/PurviewInternals/issues/2)
+
 ## Tests
 
 Run the focused and full offline suites in separate PowerShell processes. Both suites use Pester 6.2.0 locally and in CI.

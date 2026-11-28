@@ -1798,6 +1798,65 @@ Describe 'initial Purview cmdlets' {
             $script:lastActivityExplorerPath | Should -Match '^/apiproxy/di/search/LabelAnalyticsActivityData\?tenantid=11111111-1111-1111-1111-111111111111&startTime='
             $script:lastActivityExplorerBody.PageSize | Should -Be 100
             $script:lastActivityExplorerBody.QueryFilter.Filter.Value | Should -Be 'Any'
+            $script:lastActivityExplorerBody.WaterMark | Should -Be ''
+            $result.PSObject.Properties.Name | Should -Not -Contain 'NextPageParameters'
+        }
+    }
+
+    It 'resumes Activity Explorer with the same default UTC window and stops on LastPage' {
+        InModuleScope PurviewInternals {
+            $script:activityExplorerRequests = [System.Collections.Generic.List[object]]::new()
+            Mock Get-PurviewPortalRequestHeader { @{} }
+            Mock Invoke-PurviewPageRequest {
+                $script:activityExplorerRequests.Add(@{ Path = $Path; Body = $Body })
+                switch -CaseSensitive ($Body.WaterMark) {
+                    '' {
+                        ConvertFrom-Json '{"LastPage":false,"WaterMark":"opaque+cursor/=","RecordCount":1,"ResultData":["{\"RecordIdentity\":\"page-one-record\"}"]}'
+                    }
+                    'opaque+cursor/=' {
+                        ConvertFrom-Json '{"LastPage":true,"WaterMark":"terminal-watermark","RecordCount":1,"ResultData":["{\"RecordIdentity\":\"page-two-record\"}"]}'
+                    }
+                    default { throw 'Unexpected Activity Explorer watermark.' }
+                }
+            }
+
+            $beforeSearch = [datetime]::UtcNow
+            $page = Search-PurviewActivityExplorer -TenantId '11111111-1111-1111-1111-111111111111' -PageSize 1 -AsPage
+            $afterSearch = [datetime]::UtcNow
+
+            $page.HasMorePages | Should -BeTrue
+            $page.Records.Count | Should -Be 1
+            $page.Records[0].RecordIdentity | Should -Be 'page-one-record'
+            $next = $page.NextPageParameters
+            $next.EndTime.Kind | Should -Be ([DateTimeKind]::Utc)
+            ($next.EndTime -ge $beforeSearch -and $next.EndTime -le $afterSearch) | Should -BeTrue
+            $next.StartTime | Should -Be $next.EndTime.AddDays(-1)
+
+            $page = Search-PurviewActivityExplorer @next
+
+            $page.Records.Count | Should -Be 1
+            $page.Records[0].RecordIdentity | Should -Be 'page-two-record'
+            $page.HasMorePages | Should -BeFalse
+            $page.NextPageParameters | Should -BeNullOrEmpty
+            $script:activityExplorerRequests.Count | Should -Be 2
+            $first, $second = $script:activityExplorerRequests
+            $second.Path | Should -BeExactly $first.Path
+            $second.Body.WaterMark | Should -BeExactly 'opaque+cursor/='
+            $second.Body.PageSize | Should -Be 1
+            ($second.Body.QueryFilter | ConvertTo-Json -Compress) | Should -BeExactly ($first.Body.QueryFilter | ConvertTo-Json -Compress)
+            ($second.Body.SortBy | ConvertTo-Json -Compress) | Should -BeExactly ($first.Body.SortBy | ConvertTo-Json -Compress)
+        }
+    }
+
+    It 'requires a usable cursor on a nonterminal Activity Explorer page' {
+        InModuleScope PurviewInternals {
+            Mock Get-PurviewPortalRequestHeader { @{} }
+            Mock Invoke-PurviewPageRequest {
+                ConvertFrom-Json '{"LastPage":false,"WaterMark":null,"ResultData":[]}'
+            }
+
+            { Search-PurviewActivityExplorer -TenantId '11111111-1111-1111-1111-111111111111' -AsPage } |
+                Should -Throw '*did not return a usable WaterMark*'
         }
     }
 
