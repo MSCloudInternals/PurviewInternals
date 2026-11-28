@@ -61,14 +61,8 @@ jobs:
           if ($env:SIGNING_PROFILE_EKU -notmatch '^1\.3\.6\.1\.4\.1\.311\.97\.\d+(\.\d+){3,}$') {
               throw 'Configure the profile-specific PURVIEW_SIGNING_PROFILE_EKU in the artifact-signing environment.'
           }
-          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) {
-              throw 'Checkout differs from the dispatched commit.'
-          }
-          $archive = Join-Path $env:RUNNER_TEMP 'purview-source.zip'
           $stage = Join-Path $env:RUNNER_TEMP 'purview-release'
-          New-Item -Path $stage -ItemType Directory | Out-Null
-          git archive --format=zip --output=$archive $env:GITHUB_SHA -- PurviewInternals/
-          Expand-Archive -LiteralPath $archive -DestinationPath $stage
+          ./build/Stage-PurviewRelease.ps1 -Commit $env:GITHUB_SHA -Destination $stage
           "root=$stage" >> $env:GITHUB_OUTPUT
 
       - name: Authenticate the dedicated signer with OIDC
@@ -108,13 +102,7 @@ jobs:
           STAGE_ROOT: ${{ steps.stage.outputs.root }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          $expected = git ls-tree -r --name-only $env:GITHUB_SHA -- PurviewInternals/
-          $actual = Get-ChildItem -LiteralPath $env:STAGE_ROOT -Recurse -File -Force |
-              ForEach-Object { [IO.Path]::GetRelativePath($env:STAGE_ROOT, $_.FullName).Replace('\', '/') }
-          if (Compare-Object $expected $actual -CaseSensitive) {
-              throw 'Staged artifact files differ from the dispatched module inventory.'
-          }
+          ./build/Stage-PurviewRelease.ps1 -Commit $env:GITHUB_SHA -Destination $env:STAGE_ROOT -VerifyOnly
           ./build/Confirm-PurviewReleaseSignature.ps1 -ModulePath (Join-Path $env:STAGE_ROOT PurviewInternals) `
               -ExpectedSubject $env:SIGNING_SUBJECT -ExpectedProfileEku $env:SIGNING_PROFILE_EKU
 

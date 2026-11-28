@@ -92,6 +92,6 @@ jobs:
               $ErrorActionPreference = 'Stop'
               Install-Module -Name Pester -RequiredVersion 6.2.0 -Repository PSGallery -Scope CurrentUser -Force
               Import-Module Pester -RequiredVersion 6.2.0
-              Invoke-Pester -Path ./tests/general/ReleaseSignature.Tests.ps1 -Output Detailed -CI
+              Invoke-Pester -Path ./tests/general/ReleaseStage.Tests.ps1, ./tests/general/ReleaseSignature.Tests.ps1 -Output Detailed -CI
           }
           exit $LASTEXITCODE

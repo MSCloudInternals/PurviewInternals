@@ -1,10 +1,22 @@
+function Get-PurviewReleaseMetadataPath {
+    param([string] $Name)
+
+    $moduleRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+    $packagedPath = Join-Path $moduleRoot "metadata/$Name"
+    if (Test-Path -LiteralPath $packagedPath -PathType Leaf) {
+        return $packagedPath
+    }
+
+    $repositoryRoot = Split-Path -Parent $moduleRoot
+    return Join-Path $repositoryRoot "build/metadata/$Name"
+}
+
 function Get-PurviewSurfaceRegistryPath {
     [CmdletBinding()]
     [OutputType([string])]
     param()
 
-    $repositoryRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
-    return Join-Path $repositoryRoot 'build\metadata\purview-surface-registry.json'
+    return Get-PurviewReleaseMetadataPath -Name 'purview-surface-registry.json'
 }
 
 function Get-PurviewSpecCandidateArtifactPath {
@@ -12,8 +24,7 @@ function Get-PurviewSpecCandidateArtifactPath {
     [OutputType([string])]
     param()
 
-    $repositoryRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
-    return Join-Path $repositoryRoot 'build\metadata\purview-spec-candidates.json'
+    return Get-PurviewReleaseMetadataPath -Name 'purview-spec-candidates.json'
 }
 
 function Get-PurviewSurfaceRegistryData {
