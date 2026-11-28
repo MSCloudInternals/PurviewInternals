@@ -29,7 +29,7 @@ function Get-PurviewPolicyConfigMutationParameter {
         $resolvedRemovableMediaGroups = if ($PSBoundParameters.ContainsKey('RemovableMediaGroups')) { @($RemovableMediaGroups) } else { @($State.RemovableMediaGroups) }
         $resolvedNetworkShareGroups = if ($PSBoundParameters.ContainsKey('NetworkShareGroups')) { @($NetworkShareGroups) } else { @($State.NetworkShareGroups) }
         $resolvedFileExtensionGroups = if ($PSBoundParameters.ContainsKey('FileExtensionGroups')) { @($FileExtensionGroups) } else { @($State.FileExtensionGroups) }
-        $resolvedEndpointDlpSettings = if ($PSBoundParameters.ContainsKey('EndpointDlpSettings')) { @($EndpointDlpSettings) } else { @($State.Record.EndpointDlpGlobalSettingsPsws) }
+        $resolvedEndpointDlpSettings = if ($PSBoundParameters.ContainsKey('EndpointDlpSettings')) { @($EndpointDlpSettings) } else { @($State.EndpointDlpSettings) }
 
         return @{
             DlpAppGroupsPsws            = @($resolvedApplicationGroups | ForEach-Object { ConvertTo-PurviewPolicyConfigApplicationGroupPswsString -InputObject $_ })
