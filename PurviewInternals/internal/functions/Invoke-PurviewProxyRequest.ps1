@@ -22,7 +22,9 @@ function Invoke-PurviewProxyRequest {
 
         [switch]$SkipConnectionRefresh,
 
-        [switch]$RawResponse
+        [switch]$RawResponse,
+
+        [switch]$PreserveJsonArray
     )
 
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:purviewPortalSession }
@@ -214,7 +216,7 @@ function Invoke-PurviewProxyRequest {
     $result = $content
     if ($contentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($content)) {
         try {
-            $result = $content | ConvertFrom-Json -Depth 50
+            $result = $content | ConvertFrom-Json -Depth 50 -NoEnumerate:$PreserveJsonArray
         }
         catch {
             $result = $content
@@ -222,5 +224,9 @@ function Invoke-PurviewProxyRequest {
     }
 
     Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
+    # Keep empty arrays and single null elements distinct from a null response.
+    if ($PreserveJsonArray -and $result -is [array]) {
+        return ,$result
+    }
     return $result
 }
