@@ -155,3 +155,26 @@ A read-only fallback check at `cd9bb3cc018b8e9db6eec6469e9d35a37da6015d` again r
 After submitting one unfiltered audit search in the approved lab, the public cmdlet qualified live continuation at `8bccd90`. Both account and tenant were verified on the same PowerShell session for both reads. At page size one, the first response returned one job and a continuation token. Passing that token unchanged returned a different job and no continuation. The summary preserved the first page object. The service reported page number, total count and total pages as zero on both responses. Use `HasMorePages` and `ContinuationToken` to advance. Treat the numeric counters as service-reported metadata. The receipt contains no job identifiers, query results or token values.
 
 The M365Internals port at `c4fd120cb3ddc0ecb636f776c5eade0b45f8ec59` adapts candidate-session isolation, native profile-path resolution and same-session identity verification to the admin portal. That revision validated the admin portal verifier offline. The later [shared MCP lab smoke](https://github.com/MSCloudInternals/M365Internals/blob/727b50ad6c3e5af1e8d27f6800e73f0158cac8f7/mcp/README.md#lab-qualification) verified an M365 passkey session and the retained Purview Edge session on Linux. It did not qualify Windows SSO or cold browser sign-in.
+
+## Windows workload qualification receipts
+
+Both receipts used Windows, PowerShell 7.7.0, Edge 158.0.4370.45 and source revision `f9f5bdbe16cd49d0c2559b211dd63c743c97193b`. Independent identity checks matched the verified principal and resource tenant.
+
+### Communication Compliance, Insider Risk and app retention reads
+
+| Read | Observed result |
+| --- | --- |
+| Communication Compliance policies | HTTP 403 |
+| Communication Compliance notice templates | HTTP 403 |
+| Insider Risk policies | HTTP 403 |
+| App retention | HTTP 200 with `ResultData` set to null. The public cmdlet returned one envelope and zero observed policy records. |
+
+The three HTTP 403 responses leave populated read coverage open. App retention still needs a populated comparison to determine whether the cmdlet has a response-shape defect.
+
+### Endpoint DLP path exclusion preflight
+
+The backing read returned HTTP 200 with one configuration record containing 23 settings. The backing response and public cmdlet reads agreed on the single Windows exclusion and the default toggle. The web session and connection revision stayed the same.
+
+The proposed literal lab-only path was absent from both the local filesystem and the configuration. The exclusion entries had zero duplicate paths and zero extra fields.
+
+Native UI save remains untested. Live add and remove are pending the operator’s decision. Both operations submit the full configuration.
