@@ -83,6 +83,8 @@ Describe 'Get-PurviewDevice paging' {
 
     It 'rejects <Shape> on a later page without returning partial inventory' -ForEach @(
         @{ Shape = 'a null value'; ResponseJson = '{"value":null}' }
+        @{ Shape = 'a null-only value array'; ResponseJson = '{"value":[null]}' }
+        @{ Shape = 'a mixed device and null value array'; ResponseJson = '{"value":[{"SenseMachineId":"synthetic-content"},null]}' }
         @{ Shape = 'a scalar value'; ResponseJson = '{"value":{"SenseMachineId":"synthetic-content"}}' }
         @{ Shape = 'an error with an empty value'; ResponseJson = '{"value":[],"error":{"message":"synthetic-content"}}' }
     ) {

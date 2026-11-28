@@ -67,16 +67,19 @@ function Get-PurviewDevice {
             }
             $page = $response.value
         }
-        $page = @($page | Where-Object { $null -ne $_ })
+        if ($null -eq $page) {
+            break
+        }
+
+        $page = @($page)
         if ($page.Count -eq 0) {
             break
         }
 
-        $unrecognized = $page | Where-Object {
-            -not $_.PSObject.Properties['ComputerDnsName'] -and -not $_.PSObject.Properties['SenseMachineId']
-        } | Select-Object -First 1
-        if ($null -ne $unrecognized) {
-            throw "Purview device inventory returned an unrecognized response on page $index."
+        foreach ($device in $page) {
+            if ($null -eq $device -or (-not $device.PSObject.Properties['ComputerDnsName'] -and -not $device.PSObject.Properties['SenseMachineId'])) {
+                throw "Purview device inventory returned an unrecognized response on page $index."
+            }
         }
 
         if ($MaxPages -gt 1) {
