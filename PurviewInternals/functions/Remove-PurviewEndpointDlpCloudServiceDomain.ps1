@@ -15,14 +15,7 @@ function Remove-PurviewEndpointDlpCloudServiceDomain {
     $headers = Get-PurviewEndpointDlpPageHeader -TenantId $TenantId
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-    $existingSettings = @($state.Record.EndpointDlpGlobalSettingsPsws | ForEach-Object {
-            if ($_ -is [string]) {
-                ConvertFrom-PurviewJsonValue -Value $_
-            }
-            else {
-                $_
-            }
-        })
+    $existingSettings = @($state.EndpointDlpSettings)
 
     $existingDomains = @($state.EndpointDlpSettings | Where-Object { $_.Setting -eq 'CloudAppRestrictionList' } | ForEach-Object { [string]$_.Value } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     $matchedDomains = @()

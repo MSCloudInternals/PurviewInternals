@@ -3268,11 +3268,11 @@ Describe 'initial Purview cmdlets' {
                             DlpNetworkShareGroups        = '{"groups":[]}'
                             DlpExtensionGroups           = '{"groups":[]}'
                             SiteGroupsPsws               = @()
-                            EndpointDlpGlobalSettingsPsws = @(
-                                '{"Value":"Firefox","Executable":"firefox.exe","Setting":"UnallowedBrowser"}',
-                                '{"Value":"Atom","Executable":"atom.bat","Setting":"UnallowedApp"}',
+                            EndpointDlpGlobalSettings     = '[' + (@(
+                                '{"Value":"Firefox","Executable":"firefox.exe","Setting":"UnallowedBrowser"}'
+                                '{"Value":"Atom","Executable":"atom.bat","Setting":"UnallowedApp"}'
                                 '{}'
-                            )
+                            ) -join ',') + ']'
                         }
                     )
                 }
@@ -3296,7 +3296,10 @@ Describe 'initial Purview cmdlets' {
             $unallowedBrowsers | Should -HaveCount 2
             @($unallowedBrowsers | ForEach-Object { $_.Value }) | Should -Be @('Firefox', 'Copilot Browser')
             @($unallowedBrowsers | ForEach-Object { $_.Executable }) | Should -Be @('firefox.exe', 'copilotbrowser.exe')
-            @($mutatedSettings | Where-Object { $_.Setting -eq 'UnallowedApp' }).Count | Should -Be 1
+            $preservedApplication = @($mutatedSettings | Where-Object { $_.Setting -eq 'UnallowedApp' })
+            $preservedApplication | Should -HaveCount 1
+            $preservedApplication[0].Value | Should -BeExactly 'Atom'
+            $preservedApplication[0].Executable | Should -BeExactly 'atom.bat'
         }
     }
 
@@ -3526,10 +3529,10 @@ Describe 'initial Purview cmdlets' {
                             DlpRemovableMediaGroupsPsws = @(
                                 '{"groupName":"Allowed USB","groupId":"group-1","removableMedia":[{"alias":"USB 1","serialNumberId":"serial-1"}]}'
                             )
-                            EndpointDlpGlobalSettingsPsws = @(
-                                '{"Value":"true","Setting":"AdvancedClassificationEnabled"}',
+                            EndpointDlpGlobalSettings     = '[' + (@(
+                                '{"Value":"true","Setting":"AdvancedClassificationEnabled"}'
                                 '{"Value":"{\"FileEvidenceIsEnabled\":true}","Setting":"EvidenceStoreSettings"}'
-                            )
+                            ) -join ',') + ']'
                             DlpAppGroupsPsws        = @('{"Name":"Apps"}')
                             SiteGroupsPsws          = @()
                             DlpPrinterGroupsPsws    = @(
@@ -3623,9 +3626,9 @@ Describe 'initial Purview cmdlets' {
         InModuleScope PurviewInternals {
             $state = [pscustomobject]@{
                 Record = [pscustomobject]@{
-                    EndpointDlpGlobalSettingsPsws = @()
                     SiteGroupsPsws               = @()
                 }
+                EndpointDlpSettings = @()
                 ApplicationGroups   = @()
                 PrinterGroups       = @()
                 RemovableMediaGroups = @()
