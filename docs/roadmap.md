@@ -4,13 +4,13 @@ Use PurviewInternals to test improvements to portal sign-in, read reliability, a
 
 ## Starting evidence
 
-The baseline is [PR #37](https://github.com/MSCloudInternals/PurviewInternals/pull/37), merged at `23dc2d3`. On the tested Purview route, the module verified the active principal and resource tenant, then used audit continuation to read a distinct second job. Earlier runs qualified warm Linux Edge profile reuse, populated device-health counts, and filtering an existing eDiscovery case by ID. Native portal pagination and cold Purview sign-in are still open. The [shared MCP lab run](https://github.com/MSCloudInternals/M365Internals/blob/727b50ad6c3e5af1e8d27f6800e73f0158cac8f7/mcp/README.md#lab-qualification) exercised an M365 passkey session and a retained Purview session on Linux.
+The baseline is [PR #37](https://github.com/MSCloudInternals/PurviewInternals/pull/37), merged at `23dc2d3`. On the tested Purview route, the module verified the active principal and resource tenant, then used audit continuation to read a distinct second job. Earlier runs qualified warm Linux Edge profile reuse, populated device-health counts, and filtering an existing eDiscovery case by ID. The [Windows end-to-end read pair](../build/purview-track-a-qualification.md#windows-end-to-end-read-pair) qualifies cold sign-in and retained-profile reuse. Native portal pagination and live module device inventory pagination remain open. The [shared MCP lab run](https://github.com/MSCloudInternals/M365Internals/blob/727b50ad6c3e5af1e8d27f6800e73f0158cac8f7/mcp/README.md#lab-qualification) exercised an M365 passkey session and a retained Purview session on Linux.
 
 ## Milestone 1 — Reproduce the development baseline
 
 - Pin the three repository revisions. Compare preserved pagination, session-cleanup, and read-only MCP branches with merged work and record any changes worth carrying forward.
 - Support PowerShell **7.6 and later**. Set the manifest minimum to 7.6, document it, and exercise 7.6 and 7.7 in CI. Legacy 5.1 code may be removed or broken as needed. Maintenance and qualification start at 7.6.
-- Run the focused and full offline suites on both installed runtimes. On `paseo-lxc`, the user-local executable runs 7.6.6 and `/usr/bin/pwsh` runs 7.7.0. Record the executable, loaded Pester version, revision, counts, and failures for each run. The focused runner pins Pester 5.7.1. PR #37's reported 362 passing focused tests are historical evidence.
+- Run the focused and full offline suites on both installed runtimes. On `paseo-lxc`, the user-local executable runs 7.6.6 and `/usr/bin/pwsh` runs 7.7.0. Record the executable, loaded Pester version, revision, counts, and failures for each run. The current runner and CI pin Pester 6.2.0, and both suites run on both supported runtime lines. The Pester 5.7.1 runs below are historical evidence.
 
 **Acceptance.** The base contains PR #37, each suite passes on each supported runtime line, CI identifies the runtime under test, and all three tracks below have worktrees based on the verified revision. Keep reusable host details and pointers in Paseo shared memory. Keep milestone decisions and receipts in the repository.
 
@@ -46,7 +46,7 @@ Invoke-Pester ./tests/functions/Connect-PurviewBrowserProfileLifetime.Tests.ps1 
 Invoke-Pester ./tests/functions/Get-PurviewPortalRequestHeader.Tests.ps1 -Output Normal
 ```
 
-#### Verified track base
+#### Historical verified track base
 
 All four runs exited zero at `507e8baef0a16894a92cd8aa8ca51c397b80ccca`. Run `<executable> -NoProfile -File ./tests/pester.ps1 -Output Normal` and add `-Focused` for the focused suite. The executable paths were verified on this host.
 
@@ -69,11 +69,18 @@ Each worktree starts at the exact tested SHA. The roadmap receipt is a separate 
 
 | Track and ownership | Work | Acceptance |
 | --- | --- | --- |
-| A. Sign-in and identity. Own connection code and browser fixtures. | On LXC, identify an available browser and the sign-in method supported by an existing lab passkey. Start with a fresh dedicated profile. Use `Get-PurviewConnection -VerifyIdentity` before a read, then repeat from a fresh PowerShell process with the retained profile. | Record cold and warm outcomes, exact sign-in method, revision, runtime, browser, timings, both identity verdicts, and read success. The first live milestone requires a successful cold sign-in, verified principal and tenant, and a read on that same session. Track native WebAuthn and software-assisted sign-in separately. |
-| B. Read correctness. Own device and audit reads and their fixtures. | Compare preserved work with current cmdlets. Test a populated second page, empty terminal page, malformed envelope, and bounded termination. Follow PR #37's native Devices visibility checklist and prepare the native audit observation. | Fixtures pass and each route lists its offline, live-module, and native-UI evidence. A visible next-page control establishes visibility only. Keep second-page device coverage open until the response and terminal behavior can be observed with sufficient inventory. |
-| C. Maintainer tooling. Own build and documentation checks. | Compare M365 registry coverage and XDR generated-help checks with Purview exports, metadata, and existing tests. Pilot one missing check on a single read family. | The check passes against the current module and detects a deliberately stale fixture. Document how to reproduce both results and which parts a sibling can reuse. |
+| A. Sign-in and identity | **Qualified on Windows.** The cold and warm runs each verified the expected principal and approved resource tenant and completed a device-health read on that connection. | Keep the [Windows receipt](../build/purview-track-a-qualification.md#windows-end-to-end-read-pair). The browser signed in automatically. The underlying authentication method was unobserved. Revisit passkey-specific qualification if a distinct product question requires it. |
+| B. Read correctness | **Offline paging coverage shipped** in [PR #42](https://github.com/MSCloudInternals/PurviewInternals/pull/42). Device inventory and device health use different routes. | Use a bounded live device inventory read to establish whether the service returns a distinct second page and how it signals completion. The [native Devices checklist](../build/purview-browser-qualification.md#native-devices-ui-follow-up-not-run) is useful independent evidence. Check native Audit pagination when enough jobs are already visible. |
+| C. Maintainer tooling | **Complete.** [PR #41](https://github.com/MSCloudInternals/PurviewInternals/pull/41) added the eDiscovery README inventory check to the offline matrix. | The [Track C receipt](../build/purview-read-documentation-check.md) records clean inputs and a deliberately stale fixture on 7.6.6 and 7.7.0. |
 
-One integration owner edits the manifest, CI workflow, shared test runner, and roadmap. Track C hands CI wiring to that owner. Tracks A and B can run offline concurrently. Reserve separate times for live work using the same account or browser profile. Keep lab passkeys on their owning host. If a read needs an additional role, record the failing operation and role needed so the operator can provide it.
+Use `paseo-lxc` for source, offline tests, and orchestration. It is a headless Linux container. Use `paseo-windows` for interactive browser work with the approved lab account. When a lab operation needs additional permission or data, record the exact operation and dependency. Keep lab passkeys on their owning host.
+
+### 2026-11-28 work cycle
+
+The cycle started at PurviewInternals `2345566`, M365Internals `b536644`, and XDRInternals `de6b04b`. The [Purview baseline CI run](https://github.com/MSCloudInternals/PurviewInternals/actions/runs/46133539544) passed 368 focused and 591 full tests on each runtime with Pester 6.2.0.
+
+- **Device inventory parser.** [PR #43](https://github.com/MSCloudInternals/PurviewInternals/pull/43) merged as `97c04f4` and rejects null entries in inventory pages. At the reviewed baseline, the public cmdlet returned one device when the next response was `{"value":[null]}`. At fix revision `3c7ecff`, it reports page 2 and emits zero devices. Regression cases cover a mixed device/null page and a legitimate empty wrapped page. With Pester 6.2.0, PowerShell 7.6.6 and 7.7.0 each passed 370 focused and 593 full tests locally with zero failures or skips. Both [PR matrix jobs](https://github.com/MSCloudInternals/PurviewInternals/actions/runs/46135279353) passed.
+- **Fresh-process connection startup.** Purview's [Track A receipt](../build/purview-track-a-qualification.md) records the PowerShell 7.7 browser parameter binding failure and fix. M365 reproduced it through `Connect-M365Portal -BrowserSignIn` at `b536644`. [M365 PR #30](https://github.com/MSCloudInternals/M365Internals/pull/30) carries the startup guard and a fresh-process regression. Its focused browser diagnostics suite passed all eight tests on 7.6.6 and 7.7.0 at `6cd51bb`, and the [full validation matrix](https://github.com/MSCloudInternals/M365Internals/actions/runs/46135337187) passed on both lines. After that result, XDR's `Connect-XdrByBrowser` at `de6b04b` bound successfully with the web session type absent, reached the expected missing-browser diagnostic, and left the profile absent. XDR required no change.
 
 ## Milestone 3 — Extend qualification and define release scope
 
