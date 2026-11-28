@@ -24,7 +24,7 @@ This file tracks the remaining follow-up work that benefits from live tenant int
   - alert aggregation
   - file quarantine
 - [ ] Record any browser-visible correlation IDs, response bodies, or secondary follow-up requests associated with live `500` responses from `Set-PolicyConfig`.
-- [ ] Capture one native Windows path-exclusion Save before another module retry. [Evidence and lab procedure](build/purview-browser-qualification.md#endpoint-dlp-write-evidence-by-family)
+- [x] Capture one native Windows path-exclusion Save. The service returned HTTP 200 and two fresh reads matched baseline. [Evidence and lab procedure](build/purview-browser-qualification.md#endpoint-dlp-write-evidence-by-family)
 - [ ] Seed and capture additional live tenant data where needed for the areas that still depend on sparse lab state, especially:
   - Communication Compliance policies and templates
   - eDiscovery cases / role mappings
