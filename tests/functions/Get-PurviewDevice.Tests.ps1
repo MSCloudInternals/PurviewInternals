@@ -81,6 +81,27 @@ Describe 'Get-PurviewDevice paging' {
         $failure.Exception.Message | Should -Not -Match 'synthetic-content'
     }
 
+    It 'rejects <Shape> on a later page without returning partial inventory' -ForEach @(
+        @{ Shape = 'a null value'; ResponseJson = '{"value":null}' }
+        @{ Shape = 'a scalar value'; ResponseJson = '{"value":{"SenseMachineId":"synthetic-content"}}' }
+        @{ Shape = 'an error with an empty value'; ResponseJson = '{"value":[],"error":{"message":"synthetic-content"}}' }
+    ) {
+        $fixtureResponse = ConvertFrom-Json $ResponseJson
+        Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals {
+            [pscustomobject]@{ SenseMachineId = 'machine-first' }
+        } -ParameterFilter { $Path -like '*pageIndex=1' }
+        Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals {
+            $fixtureResponse
+        } -ParameterFilter { $Path -like '*pageIndex=2' }
+
+        $devices = [System.Collections.Generic.List[object]]::new()
+        $failure = { Get-PurviewDevice -MaxPages 3 | ForEach-Object { $devices.Add($_) } } |
+            Should -Throw '*unrecognized response on page 2*' -PassThru
+        $failure.Exception.Message | Should -Not -Match 'synthetic-content'
+        $devices | Should -HaveCount 0
+        Should -Invoke Invoke-PurviewProxyRequest -ModuleName PurviewInternals -Exactly -Times 2
+    }
+
     It 'rejects a requested range that would overflow the page index' {
         { Get-PurviewDevice -PageIndex ([int]::MaxValue) -MaxPages 2 } | Should -Throw '*exceeds the maximum page index*'
         Should -Invoke Invoke-PurviewProxyRequest -ModuleName PurviewInternals -Exactly -Times 0

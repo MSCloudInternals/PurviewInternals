@@ -58,6 +58,55 @@ Describe 'Purview audit search history paging' {
         Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 2
     }
 
+    It 'follows a size-one continuation despite zero service counters to a <Shape> terminal page' -ForEach @(
+        @{ Shape = 'populated'; TerminalRecords = @([pscustomobject]@{ jobId = 'job-2' }) }
+        @{ Shape = 'empty'; TerminalRecords = @() }
+    ) {
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{
+                pageResult = @([pscustomobject]@{ jobId = 'job-1' })
+                continuationToken = 'Ab+/%2b=='
+                pageNumber = 0
+                totalPages = 0
+                totalCount = 0
+            }
+        } -ParameterFilter {
+            $Name -eq 'GetAuditLogSearch' -and $PlaceholderValues.PageSize -eq 1 -and
+            $Headers['x-ms-continuationtoken'] -ceq ''
+        }
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{
+                pageResult = $TerminalRecords
+                pageNumber = 0
+                totalPages = 0
+                totalCount = 0
+            }
+        } -ParameterFilter {
+            $Name -eq 'GetAuditLogSearch' -and $PlaceholderValues.PageSize -eq 1 -and
+            $Headers['x-ms-continuationtoken'] -ceq 'Ab+/%2b=='
+        }
+
+        $first = Get-PurviewAuditSearchResult -PageSize 1
+        $first.Records[0].jobId | Should -BeExactly 'job-1'
+        $first.HasMorePages | Should -BeTrue
+
+        $second = Get-PurviewAuditSearchResult -PageSize 1 -ContinuationToken $first.ContinuationToken
+        $second.HasMorePages | Should -BeFalse
+        $second.ContinuationToken | Should -BeNullOrEmpty
+        $second.Records | Should -HaveCount $TerminalRecords.Count
+        if ($TerminalRecords.Count) {
+            $second.Records[0].jobId | Should -BeExactly 'job-2'
+        }
+
+        foreach ($page in @($first, $second)) {
+            $page.PageNumber | Should -Be 0
+            $page.TotalCount | Should -Be 0
+            $page.TotalPages | Should -Be 0
+            $page.RecordCount | Should -Be $page.Records.Count
+        }
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 2
+    }
+
     It 'rejects inconsistent local input and disallows mixing it with a request selector' {
         $invalid = [pscustomobject]@{ RecordCount = 2; Records = @() }
         $emptyPage = [pscustomobject]@{ RecordCount = 0; Records = @() }
