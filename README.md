@@ -92,6 +92,11 @@ Disconnect-PurviewPortal
 | `Get-PurviewInsiderRiskPolicy` | List Insider Risk Management policies. |
 | `Search-PurviewCatalog` | Search a provisioned Purview Data Catalog. |
 
+### eDiscovery read cmdlets
+
+- `Get-PurviewEDiscoveryCase`
+- `Get-PurviewEDiscoveryRoleMapping`
+
 List every exported command or open its help from PowerShell:
 
 ```powershell
