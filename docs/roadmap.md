@@ -14,6 +14,57 @@ The baseline is [PR #37](https://github.com/MSCloudInternals/PurviewInternals/pu
 
 **Acceptance.** The base contains PR #37, each suite passes on each supported runtime line, CI identifies the runtime under test, and all three tracks below have worktrees based on the verified revision. Keep reusable host details and pointers in Paseo shared memory. Keep milestone decisions and receipts in the repository.
 
+### Milestone 1 receipt
+
+Captured on `paseo-lxc` on 2026-11-28. All three local main checkouts matched the corresponding upstream main refs at capture.
+
+| Repository | Starting revision |
+| --- | --- |
+| PurviewInternals | `4ed816a55d1fc6ca7bc5826d70c0afdd2dce835c` |
+| M365Internals | `3ce351e7eead57463367dc21a4af4416e67592ee` |
+| XDRInternals | `de6b04bb28824d8f8a8a596d52ac69347c814ccb` |
+
+Purview's starting revision is the roadmap commit. Its parent is the verified PR #37 merge, `23dc2d3319c429d8db2a196709e633ec149d87ff`.
+
+| Preserved Purview branch and tip | Comparison and owner |
+| --- | --- |
+| `nathanmcnulty-m365-admin-improvements` · `2b57be381a0fa632a32d377d23fc9b4b351598f6` | **B** owns the device and audit fixtures. Merged device reads already have a bounded `-MaxPages`, array and `value` support, and repeated-page detection. Merged audit reads already validate the page and expose single-page continuation. Adapt the preserved second-page and terminal-page fixtures where they add coverage. Revisit overlapping device IDs and repeated audit tokens if evidence calls for aggregation. Validate the proposed bandwidth flag and malware-protection version field before exposing them. Keep the merged page bound and continuation origin checks. |
+| `nathanmcnulty-session-cleanup-and-preservation` · `2902990053186077d08908dadb84c7d546b72887` | **A** owns connection and service authentication follow-up. Main already has disconnect epochs, reconnect isolation, and refresh diagnostics. The unique service-request commits `b899bf6` and `2902990` add a missing-token guard and emit a validated HTTP status without including the upstream URL or error message. Main's service helper still includes those details. Carry the focused mock cases forward for a separate hardening review. **B** owns the inherited paging cases. |
+| `nathanmcnulty-read-only-purview-mcp` · `16f3983affbc345abcaecaac0d3254bee158bee4` | **C** owns maintainer tooling. The preserved standalone server offers a broader fixed route catalog and mock fixtures. The merged M365 shared server at `727b50ad6c3e5af1e8d27f6800e73f0158cac8f7` already covers verified connections, isolated workers, and three qualified Purview reads. Keep the preserved allowlist and output-shaping fixtures as references for future shared catalog coverage. The Milestone 2 pilot can use M365's `PortalSurfaceRegistry.Tests.ps1` and XDR's `Test-CmdletDocumentationSync.ps1` as references. |
+
+The initial runs at the starting revision found 362 passed, 0 failed, and 0 skipped in each focused suite with Pester 5.7.1. Both full runs loaded Pester 6.2.0 and reported 562 passed, 18 failed, and 0 skipped. Ten failures were browser fixtures, including eight unmatched filtered `Test-Path` mocks and two unmet ownership-metadata mock assertions. Eight other failures came from legacy `Assert-MockCalled` calls. The restricted sandbox also denied local TCP listeners, so the authoritative offline runs used loopback access.
+
+The shared runner now pins Pester 5.7.1 for both suites. Pester 6 migration belongs to **C**, with **A** owning changes to browser fixtures if migration is scheduled. It does not block any track on the pinned runner. To reproduce the fixture issues, start a fresh process at the repository root and run the following using Pester 6.2.0.
+
+```powershell
+$global:testroot = Join-Path (Get-Location) tests
+Import-Module ./PurviewInternals/PurviewInternals.psd1 -Force
+Import-Module Pester -RequiredVersion 6.2.0
+# Track A
+Invoke-Pester ./tests/functions/Connect-PurviewBrowserProfileLifetime.Tests.ps1 -FullNameFilter '*publishes the correct capability after*' -Output Normal
+# Track C
+Invoke-Pester ./tests/functions/Get-PurviewPortalRequestHeader.Tests.ps1 -Output Normal
+```
+
+#### Verified track base
+
+All four runs exited zero at `507e8baef0a16894a92cd8aa8ca51c397b80ccca`. Run `<executable> -NoProfile -File ./tests/pester.ps1 -Output Normal` and add `-Focused` for the focused suite. The executable paths were verified on this host.
+
+| Executable invoked | Actual PowerShell | Suite | Loaded Pester | Passed | Failed | Skipped |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| `/home/paseo/.local/bin/pwsh` | 7.6.6 | Focused | 5.7.1 | 362 | 0 | 0 |
+| `/home/paseo/.local/bin/pwsh` | 7.6.6 | Full | 5.7.1 | 580 | 0 | 0 |
+| `/usr/bin/pwsh` | 7.7.0 | Focused | 5.7.1 | 362 | 0 | 0 |
+| `/usr/bin/pwsh` | 7.7.0 | Full | 5.7.1 | 580 | 0 | 0 |
+
+| Track | Paseo worktree slug | Branch | Ready to start |
+| --- | --- | --- | --- |
+| A | `purview-track-a-sign-in` | `purview/track-a-sign-in` | Yes. Cold and warm sign-in qualification remain track work. |
+| B | `purview-track-b-read-correctness` | `purview/track-b-read-correctness` | Yes. Native paging and inventory evidence remain track work. |
+| C | `purview-track-c-maintainer-tooling` | `purview/track-c-maintainer-tooling` | Yes. The pilot check and stale-fixture verification remain track work. |
+
+Each worktree starts at the exact tested SHA. The roadmap receipt is a separate documentation commit on the milestone branch.
+
 ## Milestone 2 — Run three tracks in parallel
 
 | Track and ownership | Work | Acceptance |
