@@ -3133,7 +3133,7 @@ Describe 'initial Purview cmdlets' {
         }
     }
 
-    It 'updates Mac endpoint path exclusions through Set-PolicyConfig' {
+    It 'updates Mac endpoint path exclusions through Set-PolicyConfig with a JSON settings array' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
             Mock Invoke-PurviewRegisteredRoute {
@@ -3146,11 +3146,11 @@ Describe 'initial Purview cmdlets' {
                             DlpNetworkShareGroups         = '{"groups":[]}'
                             DlpExtensionGroups            = '{"groups":[]}'
                             SiteGroupsPsws                = @()
-                            EndpointDlpGlobalSettingsPsws = @(
-                                '{"Value":"/opt/test","Setting":"MacPathExclusion"}',
-                                '{"Value":"true","Setting":"MacDefaultPathExclusionsEnabled"}',
+                            EndpointDlpGlobalSettings     = '[' + (@(
+                                '{"Value":"/opt/test","Setting":"MacPathExclusion"}'
+                                '{"Value":"true","Setting":"MacDefaultPathExclusionsEnabled"}'
                                 '{}'
-                            )
+                            ) -join ',') + ']'
                         }
                     )
                 }
@@ -3165,10 +3165,11 @@ Describe 'initial Purview cmdlets' {
             $mutatedSettings = @($script:lastEndpointDlpMutation.EndpointDlpGlobalSettingsPsws | ForEach-Object { $_ | ConvertFrom-Json -Depth 25 })
             @($mutatedSettings | Where-Object { $_.Setting -eq 'MacPathExclusion' } | ForEach-Object { $_.Value }) | Should -Be @('/opt/test', '/copilot/temp/path-exclude')
             @($mutatedSettings | Where-Object { $_.Setting -eq 'MacDefaultPathExclusionsEnabled' }).Count | Should -Be 1
+            @($mutatedSettings | Where-Object { @($_.PSObject.Properties).Count -eq 0 }).Count | Should -Be 1
         }
     }
 
-    It 'removes endpoint path exclusions through Set-PolicyConfig' {
+    It 'removes endpoint path exclusions through Set-PolicyConfig with a JSON settings array' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
             Mock Invoke-PurviewRegisteredRoute {
@@ -3181,13 +3182,13 @@ Describe 'initial Purview cmdlets' {
                             DlpNetworkShareGroups         = '{"groups":[]}'
                             DlpExtensionGroups            = '{"groups":[]}'
                             SiteGroupsPsws                = @()
-                            EndpointDlpGlobalSettingsPsws = @(
-                                '{"Value":"C:\\Test","Setting":"PathExclusion"}',
-                                '{"Value":"C:\\CopilotTempPathExclude","Setting":"PathExclusion"}',
-                                '{"Value":"true","Setting":"DefaultPathExclusionsEnabled"}',
-                                '{"Value":"Block","Setting":"CloudAppMode"}',
+                            EndpointDlpGlobalSettings     = '[' + (@(
+                                '{"Value":"C:\\Test","Setting":"PathExclusion"}'
+                                '{"Value":"C:\\CopilotTempPathExclude","Setting":"PathExclusion"}'
+                                '{"Value":"true","Setting":"DefaultPathExclusionsEnabled"}'
+                                '{"Value":"Block","Setting":"CloudAppMode"}'
                                 '{}'
-                            )
+                            ) -join ',') + ']'
                         }
                     )
                 }
@@ -3203,6 +3204,7 @@ Describe 'initial Purview cmdlets' {
             @($mutatedSettings | Where-Object { $_.Setting -eq 'PathExclusion' } | ForEach-Object { $_.Value }) | Should -Be @('C:\Test')
             @($mutatedSettings | Where-Object { $_.Setting -eq 'DefaultPathExclusionsEnabled' }).Count | Should -Be 1
             @($mutatedSettings | Where-Object { $_.Setting -eq 'CloudAppMode' }).Count | Should -Be 1
+            @($mutatedSettings | Where-Object { @($_.PSObject.Properties).Count -eq 0 }).Count | Should -Be 1
         }
     }
 
