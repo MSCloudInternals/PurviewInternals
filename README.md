@@ -1,451 +1,115 @@
 # PurviewInternals
 
-PowerShell tooling for interacting with the Microsoft Purview portal.
+Welcome to PurviewInternals, the unofficial PowerShell module for the [Microsoft Purview portal](https://purview.microsoft.com/).
 
-This private preview includes Purview connection state, request helpers, discovery metadata, read cmdlets, and scoped write cmdlets.
+## Description
 
-## Requirements
+PurviewInternals lets you query Purview from PowerShell and automate selected configuration tasks. Use it to inspect audit search history, labels and retention policies, DLP settings, device inventory, eDiscovery cases, and the Data Catalog without clicking through each portal page.
 
-PurviewInternals requires PowerShell 7.6 or later. Offline CI exercises PowerShell 7.6 and 7.7. Windows PowerShell 5.1 is outside the support contract.
+## Disclaimer
 
-## Current scope
+This is a community project. It is not affiliated with, endorsed by, or supported by Microsoft. It uses undocumented portal APIs that may change without notice. Your account's roles, tenant licensing, and enabled workloads determine what you can access. Start with read-only commands in a test tenant, and use `-WhatIf` on supported write cmdlets before making changes.
 
-- `purview.microsoft.com` connection state built around the Purview `sccauth` cookie
-- interactive Chromium/Edge browser bootstrap that captures `sccauth` or falls back through ESTS bootstrap
-- dedicated same-origin portal and `/apiproxy/` request helpers
-- dedicated token-backed Purview service request helper for `api.purview-service.microsoft.com`
-- registry-backed route metadata under `build\metadata\purview-surface-registry.json`
-- nodoc inventory normalization via `Get-PurviewNodocSpecCandidate`
-- read and discovery cmdlets with prior Purview traffic evidence:
-  - `Get-PurviewAdministrativeUnit`
-  - `Get-PurviewCachedRole`
-  - `Get-PurviewAccessToken`
-  - `Get-PurviewAdaptiveScope`
-  - `Test-PurviewAdaptiveScopePermission`
-  - `Get-PurviewSpaAuthCode`
-  - `Get-PurviewAdminAuditLogConfig`
-  - `Get-PurviewAlertPolicy`
-  - `Get-PurviewAuditEventAggregate`
-  - `Get-PurviewAuditOverview`
-  - `Get-PurviewAuditSearchResult`
-  - `Get-PurviewAuditSearchSummary`
-  - `Get-PurviewAccount`
-  - `Get-PurviewAccountFeature`
-  - `Get-PurviewAccountPermission`
-  - `Get-PurviewCatalogOverview`
-  - `Get-PurviewCatalogTypeDefinition`
-  - `Get-PurviewCollectionPermission`
-  - `Get-PurviewReceivedShare`
-  - `Get-PurviewAuditStatus`
-  - `Get-PurviewTrainableClassifier`
-  - `Get-PurviewRecordsManagementSetting`
-  - `Get-PurviewRetentionLabel`
-  - `Get-PurviewRetentionLabelPolicy`
-  - `Get-PurviewRetentionPolicy`
-  - `Get-PurviewSensitivityLabel`
-  - `Get-PurviewSensitivityLabelPolicy`
-  - `Get-PurviewAutoSensitivityLabelPolicy`
-  - `Get-PurviewCommunicationComplianceOverview`
-  - `Get-PurviewCommunicationComplianceNoticeTemplate`
-  - `Get-PurviewCommunicationCompliancePolicy`
-  - `Get-PurviewCommunicationComplianceServiceSetting`
-  - `Get-PurviewCommunicationComplianceSetting`
-  - `Get-PurviewComplianceManagerOverview`
-  - `Get-PurviewComplianceManagerAutomation`
-  - `Get-PurviewDataConnector`
-  - `Get-PurviewDataConnectorStatus`
-  - `Get-PurviewDataSecurityOverview`
-  - `Get-PurviewDevice`
-  - `Get-PurviewDeviceFilter`
-  - `Get-PurviewDeviceHealth`
-  - `Get-PurviewDevicePackage`
-  - `Get-PurviewDlpAlertAggregationSetting`
-  - `Get-PurviewDlpEmailTemplate`
-  - `Get-PurviewDlpPowerAutomateWorkflow`
-  - `Get-PurviewOcrSetting`
-  - `Get-PurviewDlpFileQuarantineSetting`
-  - `Get-PurviewFileQuarantineSite`
-  - `Get-PurviewInformationBarrierAnalyticsSetting`
-  - `Get-PurviewInformationBarrierPolicyApplication`
-  - `Get-PurviewInformationBarrierPolicy`
-  - `Get-PurviewInformationBarrierSegment`
-  - `Get-PurviewInvestigation`
-  - `Get-PurviewEndpointDlpApplicationGroup`
-  - `Get-PurviewEndpointDlpAdvancedClassificationSetting`
-  - `Get-PurviewEndpointDlpAlwaysOnDiagnosticsSetting`
-  - `Get-PurviewEndpointDlpAuditFileActivitySetting`
-  - `Get-PurviewEndpointDlpBusinessJustificationSetting`
-  - `Get-PurviewEndpointDlpCloudServiceDomain`
-  - `Get-PurviewEndpointDlpDefaultPathExclusionSetting`
-  - `Get-PurviewEndpointDlpEvidenceCollectionSetting`
-  - `Get-PurviewEndpointDlpFileExtensionGroup`
-  - `Get-PurviewEndpointDlpJustInTimeProtectionSetting`
-  - `Get-PurviewEndpointDlpNetworkShareCoverageSetting`
-  - `Get-PurviewEndpointDlpOnDemandDiagnosticsSetting`
-  - `Get-PurviewEndpointDlpOnboardedServerSetting`
-  - `Get-PurviewEndpointDlpPathExclusion`
-  - `Get-PurviewEndpointDlpPrinterGroup`
-  - `Get-PurviewEndpointDlpSetting`
-  - `Get-PurviewEndpointDlpUnallowedApplication`
-  - `Get-PurviewEndpointDlpUnallowedBrowser`
-  - `Get-PurviewInsiderRiskCloudAppStatus`
-  - `Get-PurviewInsiderRiskCustomIndicator`
-  - `Get-PurviewInsiderRiskIndicatorLimit`
-  - `Get-PurviewInsiderRiskSetting`
-  - `Get-PurviewInsiderRiskPolicyScoringDefault`
-  - `Get-PurviewDlpCompliancePolicy`
-  - `Get-PurviewDlpComplianceRule`
-  - `Get-PurviewDlpAlertInsight`
-  - `Get-PurviewDlpSetting`
-  - `Get-PurviewDlpSensitiveInformationType`
-  - `Get-PurviewEntraRole`
-  - `Get-PurviewEDiscoveryCase`
-  - `Get-PurviewEDiscoveryRoleMapping`
-  - `Get-PurviewExchangeRetentionPolicy`
-  - `Get-PurviewExchangeRetentionTag`
-  - `Get-PurviewInsiderRiskPolicy`
-  - `Get-PurviewInsiderRiskTenantStatus`
-  - `Get-PurviewJournalRule`
-  - `Get-PurviewPremiumUsage`
-  - `Get-PurviewRemovableMediaGroup`
-  - `Get-PurviewRoleGroup`
-  - `Get-PurviewRoleDefinition`
-  - `Search-PurviewCatalog`
-  - `Search-PurviewActivityExplorer`
-  - `Test-PurviewAdministrativeUnitPermission`
-  - `Test-PurviewCommunicationComplianceCapability`
-  - `Test-PurviewRoleGroupPermission`
-- write cmdlets for adaptive scopes, information barriers, and DLP settings and groups. Prior validation varies by operation:
-  - `Disable-PurviewInformationBarrierPolicy`
-  - `New-PurviewAdaptiveScope`
-  - `New-PurviewInformationBarrierPolicy`
-  - `New-PurviewInformationBarrierSegment`
-  - `Remove-PurviewAdaptiveScope`
-  - `Remove-PurviewEndpointDlpApplicationGroup`
-  - `Remove-PurviewEndpointDlpCloudServiceDomain`
-  - `Remove-PurviewEndpointDlpFileExtensionGroup`
-  - `Remove-PurviewEndpointDlpJustInTimeProtectionSetting`
-  - `Remove-PurviewEndpointDlpPathExclusion`
-  - `Remove-PurviewEndpointDlpPrinterGroup`
-  - `Remove-PurviewEndpointDlpUnallowedApplication`
-  - `Remove-PurviewEndpointDlpUnallowedBrowser`
-  - `Remove-PurviewInformationBarrierPolicy`
-  - `Remove-PurviewInformationBarrierSegment`
-  - `Remove-PurviewRemovableMediaGroup`
-  - `Set-PurviewDlpAlertAggregationSetting`
-  - `Set-PurviewDlpFileQuarantineSetting`
-  - `Set-PurviewEndpointDlpAdvancedClassificationSetting`
-  - `Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting`
-  - `Set-PurviewEndpointDlpApplicationGroup`
-  - `Set-PurviewEndpointDlpAuditFileActivitySetting`
-  - `Set-PurviewEndpointDlpBusinessJustificationSetting`
-  - `Set-PurviewEndpointDlpCloudServiceDomain`
-  - `Set-PurviewEndpointDlpDefaultPathExclusionSetting`
-  - `Set-PurviewEndpointDlpEvidenceCollectionSetting`
-  - `Set-PurviewEndpointDlpFileExtensionGroup`
-  - `Set-PurviewEndpointDlpJustInTimeProtectionSetting`
-  - `Set-PurviewEndpointDlpNetworkShareCoverageSetting`
-  - `Set-PurviewEndpointDlpOnboardedServerSetting`
-  - `Set-PurviewEndpointDlpOnDemandDiagnosticsSetting`
-  - `Set-PurviewEndpointDlpPathExclusion`
-  - `Set-PurviewEndpointDlpPrinterGroup`
-  - `Set-PurviewEndpointDlpUnallowedApplication`
-  - `Set-PurviewEndpointDlpUnallowedBrowser`
-  - `Set-PurviewRemovableMediaGroup`
-  - `Start-PurviewInformationBarrierPolicyApplication`
-- `Invoke-PurviewRestMethod` is a general request helper. Its effects depend on the target and HTTP method.
-- preview cmdlets still awaiting stronger live evidence:
-  - `Get-PurviewAppRetentionPolicy`
+## Key Features
 
-## Layout
+- **Browser sign-in:** Connect interactively with a dedicated Chromium browser profile. Reuse that profile between runs, or start with a temporary profile using `-PrivateSession`.
+- **Connection checks:** Verify the account and resource tenant through the active portal session, then view the last verification result without another request.
+- **Read across workloads:** Inspect configuration and inventory for Audit, Information Protection, Data Lifecycle Management, DLP, eDiscovery, Insider Risk, and Data Catalog.
+- **Scoped changes:** Preview supported changes to adaptive scopes, information barriers, and selected DLP settings and groups. Validation varies by operation; see the [roadmap](docs/roadmap.md) for current coverage.
 
-| Path | Purpose |
-| --- | --- |
-| `PurviewInternals\` | Module manifest, loader, public cmdlets, and internal helpers |
-| `build\` | Discovery/build helpers and derived metadata artifacts |
-| `tests\` | Pester harness, module tests, helper tests, and YAML fixtures |
+## Installation
+
+Requires PowerShell **7.6 or later** (`pwsh`). Offline CI exercises PowerShell 7.6 and 7.7. Windows PowerShell 5.1 is not supported.
+
+### From GitHub
+
+```powershell
+git clone https://github.com/MSCloudInternals/PurviewInternals.git
+Set-Location PurviewInternals
+Import-Module ./PurviewInternals/PurviewInternals.psd1
+```
 
 ## Usage
 
-The write examples use `-WhatIf` to preview the planned tenant change. Some cmdlets read current state to prepare that preview and require a connection.
-
-If an admin write reports `PurviewAdminCommandOutcomeUnknown`, check the affected object or job in the Purview portal or with the matching `Get-Purview*` cmdlet before retrying. Use the client request ID in the error to correlate logs when available. The helper stops after an ambiguous failure and leaves the retry decision to the operator.
-
-Use the emitted outcome error for incident triage. The write helper handles ordinary non-success HTTP statuses directly, including redirects stopped at the redirect limit. PowerShell's automatic `$Error` history can still retain details from terminating transport or parser failures, including rejected HTTPS-to-HTTP redirects. Review that history before sharing it. The module turns off `Invoke-WebRequest` debug output for admin writes, audit continuation requests, and session refresh. A failed session refresh emits `PurviewConnectionRefreshFailed` with reconnect guidance. Underlying refresh errors can still remain in PowerShell history. External tracing and diagnostics can still capture sensitive data.
-
-Admin writes use a fresh PowerShell web session to prevent inherited retries. The module carries forward cookies, headers, the proxy object, credentials, certificates, and the user agent. PowerShell keeps some custom session settings internal, including proxy bypass, TLS protocol, and connection timeout. Those settings can differ on the fresh session.
-
-`-TimeoutSeconds` is a single monotonic budget for browser setup, launch, local DevTools calls, sign-in polling, and any startup recovery. An empty poll remains pending. Explicit cancellation ends the attempt. A refused connection from the previously reached DevTools endpoint also ends the attempt and reports that the endpoint became unavailable. Recovery uses only time left in the original budget.
-
-Browser launch and profile operations are synchronous OS calls. Their elapsed time counts toward the deadline. If one returns after expiry, the module goes straight to cleanup. Browser cleanup has separate bounded waits. Portal connection validation follows browser sign-in. The module reports fixed phases, outcomes, and elapsed time. PowerShell error history and external traces can still retain details from underlying failures.
-
-On Linux, `Connect-PurviewPortal` looks in conventional system directories for Microsoft Edge, Google Chrome, Brave, or Chromium. Automatic discovery requires root-owned executable and directory paths that other users cannot write to, including along packaged symbolic links. For a custom installation you trust, specify `-BrowserPath`. The dedicated default profile is `$HOME/.config/PurviewInternals/BrowserProfile`. The module creates missing directories with owner-only permissions and verifies the effective user's ownership, private access at the user-data directory, and no group or other write access on the surrounding directories. It rejects symbolic links below the home directory. Linux automatic checks use the system `id`, `stat`, and `readlink` utilities. If the default profile cannot be verified, use `-PrivateSession` or select a new dedicated `-ProfilePath`. On Windows, the default remains `%LOCALAPPDATA%\PurviewInternals\BrowserProfile`. Use `-BrowserPath` to select an executable and `-ProfilePath` to select a different dedicated directory. Use the same browser when reusing a profile.
-
-Run `Connect-PurviewPortal` again with the same browser and profile to reuse sign-in state that the browser still holds. The browser can prompt again. If the sign-in page offers a passkey, select and approve it through the normal browser or OS prompt. See the [passkey and profile-reuse qualification plan](build/purview-browser-qualification.md#passkey-and-profile-reuse-qualification).
-
-`-ResetProfile` now stops before accessing any profile because the module lacks a persistent ownership record. For a fresh temporary profile, remove `-ResetProfile` and use `-PrivateSession`. For a fresh persistent profile, omit `-ResetProfile` and use `-ProfilePath` with a new absolute directory dedicated to PurviewInternals. Keep the old directory intact.
-
-`Get-PurviewConnection` reports `HasRetainedBrowserProfile` when Browser sign-in kept a profile and recorded fixed absolute paths for the profile and browser. `-PrivateSession` and temporary startup recovery leave `BrowserProfilePath` empty. The PowerShell web session from that sign-in remains usable. Manual and WebSession connections have no retained browser capability. An internal browser-context request that uses the active connection requires the recorded profile and executable to still exist. If it is unavailable, reconnect using a dedicated absolute `-ProfilePath` without `-PrivateSession`. A false `HasRetainedBrowserProfile` means the module offers no browser profile for reuse by the active connection. It does not establish that a profile was deleted.
-
-After a browser launch attempt, a temporary profile may remain on disk and contain sensitive local browser state. Follow the [temporary-profile cleanup guidance](build/purview-browser-qualification.md#temporary-profile-cleanup) before removing a directory.
-
-Confirm the signed-in account and selected organization in the Purview portal before using a connection for a specific tenant. While a connection is active, `Connect-PurviewPortal -WebSession` and `Set-PurviewConnectionSettings -WebSession` require an independent cookie container for session priming and validation. Use a separate session for those operations, or run `Disconnect-PurviewPortal` before reconnecting with the same session. `-SkipValidation` can reuse the active container when both required cookies are already present at the root path on the Purview host.
-
-During reconnect, an explicit `-TenantId` supplies the tenant routing headers for priming and validation. Omitting it leaves those headers unset for these requests. Purview copies the candidate's other session headers into a separate dictionary before either request and preserves the original dictionary's comparer. A successful reconnect keeps the detached dictionary and any request headers PowerShell added to it. A failed reconnect restores the original candidate dictionary. Other sessions that shared the original dictionary keep their headers. Account and resource-tenant verification require independent evidence.
-
-Use `Get-Help Connect-PurviewPortal -Full` for connection options and examples. Run `Get-PurviewConnection -VerifyIdentity` after normal connection validation to corroborate the account and active tenant route through the exact portal session. It compares the Compliance Manager principal with Graph `/me` and checks the tenant route against Graph `/organization`, using a portal-issued token. The verification result contains the two verdicts and local connection flags. `Get-PurviewConnection -Status` reports the last current verdicts without sending requests. A refresh or replacement clears that evidence, and a workload-specific tenant override needs separate verification. For a supervised Parrot sign-in, follow the [browser qualification handoff](build/purview-browser-qualification.md).
-
-Run `Disconnect-PurviewPortal` to clear this PowerShell session's active module connection, request headers and cached access tokens. It returns only `WasConnected`, which is true if the module held a portal session. Repeating the command reports false. `Get-PurviewConnection` then returns no connection. Reconnect before running commands that use the active session.
-
-The command releases the module's reference to a caller-supplied `WebRequestSession`. You can still use that object or explicitly reconnect with it. Browser profiles and browser or Entra sign-in stay available. A disconnect stops prepared requests at the module’s dispatch boundary and discards responses from the disconnected connection. Confirmed writes that read tenant state first check for an explicit disconnect or reconnect before writing or reading back. This covers the DLP settings and group changes, Information Barriers policy disable and removal, Information Barriers segment removal, and adaptive scope removal. For any other commands at a confirmation prompt, cancel the pending confirmation before changing connections and start a new invocation. Requests already handed to the transport can complete. Check the outcome before retrying an attempted write. Pending connection setup, refresh, or token acquisition cannot restore cleared module state.
+### Connect to Microsoft Purview
 
 ```powershell
-Import-Module .\PurviewInternals\PurviewInternals.psd1 -Force
-
-# Preferred interactive flow
+# Complete sign-in in the browser using the intended account and organization.
 Connect-PurviewPortal
 
-# Manual cookie bootstrap
-Set-PurviewConnectionSettings -SccAuth '<sccauth>' -SkipValidation
+# Verify the account and resource tenant before querying or making changes.
+Get-PurviewConnection -VerifyIdentity
 
-Get-PurviewCachedRole
-Test-PurviewAdaptiveScopePermission
-Get-PurviewAdaptiveScope -Mode Enforce
-Get-PurviewAdministrativeUnit
-Get-PurviewAdministrativeUnit -RestrictedOnly
-Test-PurviewAdministrativeUnitPermission
-New-PurviewAdaptiveScope -Name 'Pilot Users' -RawQuery "Department -eq 'Research'" -PassThru -WhatIf
-Remove-PurviewAdaptiveScope -Identity 'Pilot Users' -WhatIf
-Get-PurviewAdminAuditLogConfig
-Get-PurviewAlertPolicy
-Get-PurviewAuditEventAggregate -By User
-Get-PurviewAuditOverview
+# Read the last verification result without making another request.
+Get-PurviewConnection -Status
+```
+
+The browser can reuse sign-in state from the module's dedicated profile. If prompted, complete sign-in in the browser, including any passkey prompt the sign-in page offers. On Windows and Linux, use `-BrowserPath` to choose a supported Chromium browser or `-ProfilePath` to choose a different dedicated profile. Use `Connect-PurviewPortal -PrivateSession` when you don't want the active connection to retain a profile for reuse. See the [usage reference](docs/usage-reference.md#usage) for profile cleanup, alternate connection methods, and troubleshooting.
+
+### Examples
+
+```powershell
+# Read label and retention configuration.
+Get-PurviewSensitivityLabel
+Get-PurviewRetentionPolicy
+
+# Read a bounded set of device inventory pages.
+Get-PurviewDevice -PageSize 50 -MaxPages 2
+Get-PurviewDeviceHealth
+
+# List eDiscovery cases.
+Get-PurviewEDiscoveryCase
+
+# Summarize a retrieved audit history page without another request.
 $auditPage = Get-PurviewAuditSearchResult
+$auditPage | Get-PurviewAuditSearchSummary
 if ($auditPage.HasMorePages) {
     Get-PurviewAuditSearchResult -ContinuationToken $auditPage.ContinuationToken
 }
-$auditPage | Get-PurviewAuditSearchSummary
-Get-PurviewAccount
-Get-PurviewAccountFeature
-Get-PurviewAccountPermission -AllowedOnly
-Get-PurviewCatalogOverview
-Get-PurviewCatalogTypeDefinition -TypeCategory Entity
-Get-PurviewCollectionPermission -Action 'Microsoft.Purview/*'
-Get-PurviewReceivedShare
-Search-PurviewCatalog -Keyword 'azure'
-Get-PurviewAuditStatus
-Get-PurviewTrainableClassifier
-Get-PurviewTrainableClassifier -Detailed
-Get-PurviewRecordsManagementSetting
-Get-PurviewRetentionLabel
-Get-PurviewRetentionLabelPolicy
-Get-PurviewRetentionPolicy
-Get-PurviewExchangeRetentionPolicy
-Get-PurviewExchangeRetentionTag
-Get-PurviewSensitivityLabel
-Get-PurviewSensitivityLabelPolicy
-Get-PurviewAutoSensitivityLabelPolicy
-Get-PurviewCommunicationComplianceOverview
-Get-PurviewCommunicationComplianceNoticeTemplate
-Get-PurviewCommunicationCompliancePolicy
-Get-PurviewCommunicationComplianceServiceSetting
-Get-PurviewCommunicationComplianceSetting
-Test-PurviewCommunicationComplianceCapability
-Get-PurviewDataConnector
-Get-PurviewDataConnector -Category 'Instant Messaging' -PartnerBuiltOnly
-Get-PurviewDataConnectorStatus
-Get-PurviewDataConnectorStatus -TenantName 'Contoso'
-Get-PurviewDevice
-Get-PurviewDeviceFilter
-Get-PurviewDeviceHealth
-Get-PurviewDevice -ActiveOnly -OsPlatform Windows11 -MaxPages 5
-Get-PurviewDevicePackage
-Get-PurviewDevicePackage -PackageType Offboarding
-Get-PurviewDlpAlertAggregationSetting
-Get-PurviewDlpEmailTemplate
-Get-PurviewDlpPowerAutomateWorkflow
-Search-PurviewActivityExplorer -StartTime (Get-Date).AddDays(-1) -EndTime (Get-Date)
-Get-PurviewDlpFileQuarantineSetting
-Get-PurviewFileQuarantineSite -Search 'Security' -Top 10
-Get-PurviewInformationBarrierAnalyticsSetting
-Get-PurviewInformationBarrierSegment
-Get-PurviewInformationBarrierPolicy
-Get-PurviewInformationBarrierPolicyApplication
-New-PurviewInformationBarrierSegment -Name 'Research' -UserGroupFilter "Department -eq 'Research'" -PassThru -WhatIf
-New-PurviewInformationBarrierPolicy -Name 'Research-HR' -AssignedSegment 'Research' -SegmentsBlocked 'HumanResources' -PassThru -WhatIf
-Disable-PurviewInformationBarrierPolicy -Identity '55555555-5555-5555-5555-555555555555' -PassThru -WhatIf
-Start-PurviewInformationBarrierPolicyApplication -WhatIf
-Get-PurviewOcrSetting
-Get-PurviewJournalRule
-Get-PurviewDlpCompliancePolicy
-Get-PurviewDlpCompliancePolicy -Summary
-Set-PurviewDlpAlertAggregationSetting -Enabled $true -PassThru -WhatIf
-Set-PurviewDlpFileQuarantineSetting -Location 'https://contoso.sharepoint.com/sites/security' -Message 'Files were quarantined by DLP.' -PassThru -WhatIf
-Get-PurviewDlpSetting
-Get-PurviewEndpointDlpApplicationGroup
-Get-PurviewEndpointDlpAdvancedClassificationSetting
-Get-PurviewEndpointDlpAlwaysOnDiagnosticsSetting
-Get-PurviewEndpointDlpAuditFileActivitySetting
-Get-PurviewEndpointDlpBusinessJustificationSetting
-Get-PurviewEndpointDlpDefaultPathExclusionSetting -Platform Windows
-Get-PurviewEndpointDlpEvidenceCollectionSetting
-Get-PurviewEndpointDlpJustInTimeProtectionSetting
-Get-PurviewEndpointDlpNetworkShareCoverageSetting
-Get-PurviewEndpointDlpOnDemandDiagnosticsSetting
-Get-PurviewEndpointDlpOnboardedServerSetting
-Get-PurviewEndpointDlpPathExclusion -Platform Windows
-Get-PurviewEndpointDlpPathExclusion -Platform Mac -Path '/opt/*'
-Set-PurviewEndpointDlpApplicationGroup -Name 'Copilot App Group' -Application @(
-    @{ Name = 'Copilot Group App'; ExecutableName = 'copilotgroupapp.exe' }
-) -PassThru -WhatIf
-Set-PurviewEndpointDlpAdvancedClassificationSetting -Enabled $true -BandwidthLimitEnabled $true -DailyBandwidthLimitInMb 1000 -PassThru -WhatIf
-Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting -Enabled $true -RetentionDays 90 -MaximumStoragePerDeviceInMb 1024 -PassThru -WhatIf
-# JIT enable/disable is validated, but advanced fallback-action updates are not promoted yet.
-Set-PurviewEndpointDlpJustInTimeProtectionSetting -Enabled $true -PassThru -WhatIf
-Remove-PurviewEndpointDlpJustInTimeProtectionSetting -PassThru -WhatIf
-# The portal currently labels on-demand collection as a preview feature, but the toggle is live-backed.
-Set-PurviewEndpointDlpOnDemandDiagnosticsSetting -Enabled $true -PassThru -WhatIf
-Set-PurviewEndpointDlpAuditFileActivitySetting -Enabled $true -PassThru -WhatIf
-Set-PurviewEndpointDlpDefaultPathExclusionSetting -Platform Windows -Enabled $true -PassThru -WhatIf
-Set-PurviewEndpointDlpEvidenceCollectionSetting -Enabled $true -RetentionDays 60 -PassThru -WhatIf
-Set-PurviewEndpointDlpNetworkShareCoverageSetting -Enabled $true -PassThru -WhatIf
-Set-PurviewEndpointDlpOnboardedServerSetting -Enabled $false -PassThru -WhatIf
-# Set-PurviewEndpointDlpPathExclusion is additive for the selected platform; it preserves existing exclusions.
-Set-PurviewEndpointDlpPathExclusion -Platform Windows -Path 'C:\Temp', 'C:\SensitiveLogs' -PassThru -WhatIf
-Set-PurviewEndpointDlpPathExclusion -Platform Mac -Path '/opt/test' -PassThru -WhatIf
-Remove-PurviewEndpointDlpApplicationGroup -Name 'Copilot App Group' -WhatIf
-Set-PurviewEndpointDlpBusinessJustificationSetting -Mode OnlyShowDefaultOptions -PassThru -WhatIf
-Get-PurviewEndpointDlpCloudServiceDomain
-Get-PurviewEndpointDlpSetting
-Get-PurviewEndpointDlpUnallowedApplication
-Get-PurviewEndpointDlpUnallowedBrowser
-Set-PurviewEndpointDlpCloudServiceDomain -Domain 'contoso.example' -PassThru -WhatIf
-Set-PurviewEndpointDlpCloudServiceDomain -Domain 'trusted.contoso.example' -RestrictionMode Allow -PassThru -WhatIf
-Remove-PurviewEndpointDlpCloudServiceDomain -Domain 'contoso.example' -WhatIf
-Remove-PurviewEndpointDlpPathExclusion -Platform Windows -Path 'C:\SensitiveLogs' -WhatIf
-Set-PurviewEndpointDlpUnallowedApplication -Name 'Copilot App' -Executable 'copilotapp.exe' -PassThru -WhatIf
-Remove-PurviewEndpointDlpUnallowedApplication -Name 'Copilot App' -WhatIf
-Set-PurviewEndpointDlpUnallowedBrowser -Name 'Copilot Browser' -Executable 'copilotbrowser.exe' -PassThru -WhatIf
-Remove-PurviewEndpointDlpUnallowedBrowser -Name 'Copilot Browser' -WhatIf
-Get-PurviewEndpointDlpPrinterGroup
-Get-PurviewEndpointDlpFileExtensionGroup
-Get-PurviewRemovableMediaGroup
-Set-PurviewEndpointDlpPrinterGroup -Name 'Copilot Printers' -Printer @(
-    @{ Alias = 'Copilot Friendly Printer'; FriendlyPrinterName = 'Copilot Friendly Printer' }
-) -WhatIf
-Set-PurviewEndpointDlpFileExtensionGroup -Name 'Engineering Files' -Extension @('.cad', '.step') -WhatIf
-Set-PurviewRemovableMediaGroup -Name 'Allowed USB Keys' -RemovableMedia @(
-    @{ Alias = 'Finance USB'; SerialNumberId = 'finance-usb-001' }
-) -WhatIf
-Remove-PurviewEndpointDlpPrinterGroup -Name 'Copilot Printers' -WhatIf
-Remove-PurviewEndpointDlpFileExtensionGroup -Name 'Engineering Files' -WhatIf
-Remove-PurviewRemovableMediaGroup -Name 'Allowed USB Keys' -WhatIf
-Get-PurviewEntraRole
-Get-PurviewEntraRole -AssignedOnly
-Get-PurviewEDiscoveryRoleMapping
-Get-PurviewEDiscoveryCase
-Get-PurviewEDiscoveryCase -Name 'Matter*' -Status Active | Select-Object id, displayName, status, caseType
-Get-PurviewRoleDefinition -Permission 'microsoft.compliance/ComplianceCase*'
-Get-PurviewRoleGroup
-Get-PurviewRoleGroup -Name 'Organization*' -Detailed
-Test-PurviewRoleGroupPermission
-Get-PurviewComplianceManagerOverview
-Get-PurviewDataSecurityOverview
-Get-PurviewDlpAlertInsight
-Get-PurviewInvestigation
-Get-PurviewInsiderRiskTenantStatus
-Get-PurviewInsiderRiskCloudAppStatus
-Get-PurviewInsiderRiskIndicatorLimit
-Get-PurviewInsiderRiskCustomIndicator
-Get-PurviewInsiderRiskSetting
-Get-PurviewInsiderRiskSetting -Detailed
-Get-PurviewInsiderRiskPolicyScoringDefault
-Get-PurviewPremiumUsage
-Get-PurviewAIRecommendation
-Get-PurviewAIRecommendation -Scenario Oversharing
-Get-PurviewAIBaselineSummary
+
+# Preview an adaptive scope change without applying it.
+New-PurviewAdaptiveScope -Name 'Pilot Users' -RawQuery "Department -eq 'Research'" -WhatIf
+
+# Clear the module's active connection in this PowerShell session.
+Disconnect-PurviewPortal
 ```
 
-## Guardrails
+## Available Cmdlets
 
-- nodoc specs are treated as helper inventories only, never as ground truth
-- only routes with live/browser-capture or strong reference-repo evidence are marked stable in the registry
-- the DLP and Compliance Manager cmdlets in this module are only promoted to stable after direct Playwright-backed capture from `purview.microsoft.com`
-- the Insider Risk settings cmdlets are promoted only after direct Playwright-backed capture from `settings/application-settings/insiderriskmgmt`, including the required `settings_appview@scc-runtime` header profile and live tenant-status, MCAS, and extensible-indicator probes
-- the Communication Compliance and eDiscovery cmdlets in this module are promoted after authenticated Playwright-backed fetch/replay from their settings pages; the Communication Compliance settings slice now includes the live `/settings/application-settings/cc` page profile, notice-template list, privacy/cross-policy/preservation settings, and capability probe, while the registered `Get-PurviewEDiscoveryCase` list route was qualified against an empty tenant capture. Its `-Name`, `-Status`, and `-Id` filters use the returned case metadata locally
-- the role-group cmdlets are promoted only after direct Playwright-backed capture from `settings/purviewpermissions`, including replay validation for the `purviewpermissions@permission` page header profile and the live `ComplianceAuthServer` role-group list, detail, assignment, and permission probes
-- the Microsoft Entra role cmdlet is promoted only after direct Playwright-backed capture from `settings/purviewaadpermissions`, including replay validation for the `purviewaadpermissions@scc` page header profile and the populated `POST /api/m365/platform/permissions/GetAll` response
-- the data connector cmdlet is promoted only after direct Playwright-backed capture from `settings/dataconnector_allconnectors`, including the `dataconnector_allconnectors@datagovernance` page header profile and the live connector catalog route that requires `x-servicetype: Ingestion`
-- the data connector status cmdlet is promoted only after direct Playwright-backed capture from `settings/dataconnector_myconnectors`, including the `dataconnector_myconnectors@datagovernance` page header profile, the live provisioning + license-status + job-list routes, explicit handling for the required tenant display name input, and the tenant-license probe captured from `settings/dataconnector_allconnectors`
-- the device inventory and filter cmdlets are promoted only after direct Playwright-backed capture from `settings/devices`, including the `Devices@wicd-cloud` page header profile plus the live `mtp/ndr/dlpmachines` inventory and `mtp/ndr/dlpmachines/filters` metadata routes
-- the device health cmdlet is promoted only after direct Playwright-backed capture from `settings/reportdeviceshealth`, including the `reportdeviceshealth@mip` page header profile and the live `mtp/ndr/dlpmachines/count` report queries
-- the device package cmdlet is promoted only after direct Playwright-backed capture from `settings/deviceonboarding` and `settings/deviceoffboarding`, including the `Onboarding@wicd-cloud` / `Offboarding@wicd-cloud` page header profiles and the live `WdatpPublicApi/dlp/onboard/sasuri` package endpoint
-- the OCR settings cmdlet is promoted only after direct Playwright-backed capture from `settings/opticalcharacterrecognition`, including the `opticalcharacterrecognition@mip` page header profile and the live `di/find/OcrConfiguration` route
-- endpoint DLP captures cover the page header profile, the `di/find/PolicyConfig` read model, and selected `Set-PolicyConfig` request shapes with `x-servicetype: Ucc`. Successful UI captures for file extension, printer, and removable media groups document request shapes. Module write parity is tracked in [TODO.md](TODO.md).
-- the administrative unit inventory and permission cmdlets are promoted only after direct Playwright-backed capture from `settings/administrativeUnit`, including replay validation for the `administrativeUnit@permission` page header profile, the proxied Microsoft Graph administrative-unit list route, and the live `AdministrativeUnitExtension/Get` permission probe
-- the adaptive scope surface is promoted after direct Playwright-backed populated capture from `settings/adaptivescope`, including disposable `New-AdaptiveScope` and `Remove-AdaptiveScope` validation through the Purview admin `InvokeCommand` endpoint and replay validation for the `adaptivescope@permission` page header profile
-- the audit cmdlets in this module are promoted after direct Playwright-backed capture from the `audit/auditsearch` shell, including replay validation for the page-specific `auditsearch@auditlogsearch` header profile and the default `AuditLogSearch?pageSize=150` result envelope
-- the alert policy cmdlet in this module is promoted after direct Playwright-backed capture from the `compliancealerts/compliancealerts` shell, including replay validation for the page-specific `compliancealerts@scc` header profile
-- the Information Protection cmdlets in this module are likewise only promoted after direct Playwright-backed capture from the Information Protection settings page
-- the trainable classifier cmdlet is promoted only after direct Playwright-backed capture from the Data Lifecycle Management trainable-classifiers page, including replay validation for the required XSRF-backed request headers
-- the retention cmdlets in this module are likewise only promoted after direct Playwright-backed capture from the Data Lifecycle Management labels and retention policy pages; `Get-PurviewRetentionLabel` currently reflects a live empty-state tenant capture
-- the Exchange legacy cmdlets are promoted only after direct Playwright-backed capture from the Exchange legacy retention and journaling pages, including replay validation for the Purview admin `InvokeCommand` surface and its XSRF-backed request headers
-- the Data Security Investigations cmdlet is promoted only after direct Playwright-backed capture from the DSI overview page plus direct `Invoke-WebRequest` replay validation against the `dsiOverview@dsi` page header profile
-- the home insights cmdlets are promoted only after direct Playwright-backed capture from the Purview home page, including replay validation for the home-specific page/XSRF-backed insight headers
-- the AI recommendation, AI setting, and AI baseline cmdlets are promoted only after authenticated Playwright-backed in-page fetch validation from the Purview home page, including the XSRF-backed home header profile and the live `PurviewForAI` + `AIBaselineSummary` payloads
-- the records management settings cmdlet is promoted from direct Playwright-backed capture of the records-management settings page, including the SharePoint policy proxy calls and the header profile they require
-- the premium usage cmdlet is promoted only after direct Playwright-backed capture from Usage center premium plus direct `Invoke-WebRequest` replay validation against the `licenseUsage@cbill` page header profile
-- the Purview account cmdlets are promoted only after direct Playwright-backed capture from the account settings shell, including bearer-token replay against `api.purview-service.microsoft.com`
-- the Data Catalog cmdlets are promoted only after direct Playwright-backed capture from the Data Catalog home and search shells, including bearer-token replay against the Atlas `typedefs` route, the 2023-02-01-preview catalog search routes used for both overview facets and keyword search, and the root collection-permission probe; this slice requires a provisioned Data Catalog or Data Governance account to return data
-- `Get-PurviewRetentionLabelPolicy` is promoted from the live `RetentionCompliancePolicy` list route used by the label-policies page after creating a disposable label-publishing policy and replaying the populated list response
-- `Get-PurviewAppRetentionPolicy` remains preview because `AppRetentionCompliancePolicy` still returned live `NoContent` even after the tenant contained a visible label-publishing policy
-- historical write evidence includes disposable adaptive-scope operations and selected Endpoint DLP group flows. See [TODO.md](TODO.md) for Endpoint DLP request parity and remaining validation.
+| Cmdlet | Description |
+| --- | --- |
+| `Connect-PurviewPortal` | Connect to the Purview portal. |
+| `Get-PurviewConnection` | Inspect the connection or verify the active account and resource tenant. |
+| `Disconnect-PurviewPortal` | Clear the active module connection and cached tokens. |
+| `Get-PurviewAuditSearchResult` | Read one page of audit search history. |
+| `Get-PurviewAuditSearchSummary` | Summarize audit search jobs, including from a page already in memory. |
+| `Get-PurviewDevice` | Query endpoint device inventory with bounded paging. |
+| `Get-PurviewDeviceHealth` | Retrieve endpoint device health counts. |
+| `Get-PurviewDlpCompliancePolicy` | List DLP compliance policies. |
+| `Get-PurviewSensitivityLabel` | List sensitivity labels. |
+| `Get-PurviewRetentionPolicy` | List retention policies. |
+| `Get-PurviewEDiscoveryCase` | List or filter eDiscovery cases. |
+| `Get-PurviewInsiderRiskPolicy` | List Insider Risk Management policies. |
+| `Search-PurviewCatalog` | Search a provisioned Purview Data Catalog. |
 
-## Device inventory and audit history paging
+### eDiscovery read cmdlets
 
-`Get-PurviewDevice` requests page index 1 by default, matching the initial device inventory request observed in the Purview portal. The cmdlet accepts an explicit `-PageIndex 0`. `-MaxPages` increases the scan from the one-page default before applying the local filters. Subsequent indices, the response envelope, and terminal-page behavior need qualification.
+- `Get-PurviewEDiscoveryCase`
+- `Get-PurviewEDiscoveryRoleMapping`
 
-By default, `Get-PurviewAuditSearchResult`, `Get-PurviewAuditSearchSummary`, and `Get-PurviewAuditEventAggregate` each read one history page. Pass the preceding result's `ContinuationToken` to read the next page for the same tenant. Use the same `-PageSize` when supplied. Follow `HasMorePages` rather than inferring continuation from the service-reported page number or total counts. The summary uses the search history creation time and search user when available. To summarize a page already in memory, pipe it to `Get-PurviewAuditSearchSummary` or pass it with `-InputObject`. Both forms work locally. `Get-PurviewAuditEventAggregate -By User -ContinuationToken $auditPage.ContinuationToken` groups that next page's search jobs by search user. Aggregate counts and percentages describe the selected page.
-
-Token-bearing requests go only to the Purview audit history endpoint. If a request fails or the portal redirects, use `Connect-PurviewPortal` to reconnect and retry from the first page.
-
-## Tests
-
-Run the focused and full offline suites in separate PowerShell processes. Both suites use Pester 6.2.0 locally and in CI.
+List every exported command or open its help from PowerShell:
 
 ```powershell
-pwsh -NoProfile -File ./tests/pester.ps1 -Focused -Output Normal
-pwsh -NoProfile -File ./tests/pester.ps1 -Output Normal
+Get-Command -Module PurviewInternals
+Get-Help Connect-PurviewPortal -Full
 ```
 
-Both runs print the executable, PowerShell version, loaded Pester version, and test counts. The offline fixtures require loopback sockets.
+## Contributing
 
-## Maintainer discovery workflow
+See the [roadmap](docs/roadmap.md) and [open work](TODO.md). The [usage reference](docs/usage-reference.md) includes advanced examples, route qualification notes, and the [offline test commands](docs/usage-reference.md#tests). Keep tenant data, credentials, and raw diagnostic captures out of issues and pull requests.
 
-The repo now includes a minimal registry-backed Playwright capture workflow under `build\` and `tests\playwright\`:
+Related modules: [XDRInternals](https://github.com/MSCloudInternals/XDRInternals) and [M365Internals](https://github.com/MSCloudInternals/M365Internals).
 
-```powershell
-# 1. Generate a minimal Playwright storage state from a live Purview sccauth value
-pwsh -File .\build\export-purview-playwright-storage-state.ps1 -SccAuth '<sccauth>'
+## License
 
-#    Or build that storage state from a broader browser cookie export
-pwsh -File .\build\export-purview-playwright-storage-state.ps1 -CookieJarPath .\TestResults\Artifacts\purview-live-cookie-jar.json
-
-# 2. Generate discovery + capture plans from the registry
-pwsh -File .\build\export-purview-discovery-plan.ps1 -PlanIds portal-bootstrap,audit-search,home-insights,dsi-overview,usage-center-premium,compliance-manager-settings,communication-compliance-settings,compliance-alerts,dlp-settings,endpoint-dlp-settings,ediscovery-settings,purview-entra-roles,adaptive-scopes,data-connectors,my-data-connectors,purview-permissions,administrative-units,devices,device-health,device-packages,optical-character-recognition,information-protection-settings,trainable-classifiers,exchange-legacy-admin,retention-labels,retention-policies,retention-label-policies,records-management-settings,account-settings,data-catalog -TenantId '<tenant-guid>'
-
-# 3. Run the authenticated browser capture through the Playwright spec
-pwsh -File .\build\run-purview-browser-capture.ps1 -PlanIds portal-bootstrap,audit-search,home-insights,dsi-overview,usage-center-premium,compliance-manager-settings,communication-compliance-settings,compliance-alerts,dlp-settings,endpoint-dlp-settings,ediscovery-settings,purview-entra-roles,adaptive-scopes,data-connectors,my-data-connectors,purview-permissions,administrative-units,devices,device-health,device-packages,optical-character-recognition,information-protection-settings,trainable-classifiers,exchange-legacy-admin,retention-labels,retention-policies,retention-label-policies,records-management-settings,account-settings,data-catalog -TenantId '<tenant-guid>' -StorageStatePath .\TestResults\Artifacts\purview-playwright-storage-state.json
-
-#    Or let the capture runner build the storage state directly from the cookie export
-pwsh -File .\build\run-purview-browser-capture.ps1 -PlanIds portal-bootstrap -TenantId '<tenant-guid>' -CookieJarPath .\TestResults\Artifacts\purview-live-cookie-jar.json -Headed
-
-#    Or launch capture directly against an already signed-in Edge profile
-pwsh -File .\build\run-purview-browser-capture.ps1 -PlanIds portal-bootstrap -TenantId '<tenant-guid>' -BrowserUserDataDir "$env:LOCALAPPDATA\Microsoft\Edge\User Data" -BrowserProfileDirectory Default -Headed
-
-#    Or let Edge auto-bootstrap into a disposable profile and capture the
-#    endpoint DLP file-extension / printer / removable-media create-edit-delete flows
-pwsh -File .\build\run-purview-browser-capture.ps1 -PlanIds endpoint-dlp-settings -TenantId '<tenant-guid>' -BrowserUserDataDir "$env:TEMP\PurviewInternals-EdgeDiscovery" -BrowserChannel msedge -ExecuteMutationFlows
-```
-
-`build\PurviewSurfaceRegistry.ps1` turns the registry metadata into a discovery plan and a request replay plan. `build\run-purview-browser-capture.ps1` exports those plans, installs Playwright into a local runtime if needed, and executes `tests\playwright\purview-browser-capture.spec.js` with `build\playwright.discovery.config.js`. The spec delegates to `build\capture-purview-browser-endpoints.js`, which navigates an authenticated Purview shell context, replays the planned portal, proxy, and token-backed service requests, and writes captured route activity to `TestResults\Artifacts\purview-browser-captures.json`. When `-ExecuteMutationFlows` is supplied, the same workflow also runs the disposable endpoint DLP group create-edit-delete flows that capture the live `Set-PolicyConfig` request bodies for file extension groups, printer groups, and removable media groups.
+[MIT](LICENSE).
