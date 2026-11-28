@@ -3072,6 +3072,7 @@ Describe 'initial Purview cmdlets' {
                             DlpNetworkShareGroups         = '{"groups":[]}'
                             DlpExtensionGroups            = '{"groups":[]}'
                             SiteGroupsPsws                = @()
+                            EndpointDlpGlobalSettings     = '[{"Value":"C:\\Fallback","Setting":"PathExclusion"}]'
                             EndpointDlpGlobalSettingsPsws = @(
                                 '{"Value":"C:\\Test","Setting":"PathExclusion"}',
                                 '{"Value":"true","Setting":"DefaultPathExclusionsEnabled"}',
@@ -3133,7 +3134,7 @@ Describe 'initial Purview cmdlets' {
         }
     }
 
-    It 'updates Mac endpoint path exclusions through Set-PolicyConfig with a JSON settings array' {
+    It 'updates Mac endpoint path exclusions through Set-PolicyConfig with a JSON settings array and null PSWS settings' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
             Mock Invoke-PurviewRegisteredRoute {
@@ -3146,6 +3147,7 @@ Describe 'initial Purview cmdlets' {
                             DlpNetworkShareGroups         = '{"groups":[]}'
                             DlpExtensionGroups            = '{"groups":[]}'
                             SiteGroupsPsws                = @()
+                            EndpointDlpGlobalSettingsPsws = $null
                             EndpointDlpGlobalSettings     = '[' + (@(
                                 '{"Value":"/opt/test","Setting":"MacPathExclusion"}'
                                 '{"Value":"true","Setting":"MacDefaultPathExclusionsEnabled"}'
@@ -3164,7 +3166,7 @@ Describe 'initial Purview cmdlets' {
             $script:lastEndpointDlpMutation | Should -Not -BeNullOrEmpty
             $mutatedSettings = @($script:lastEndpointDlpMutation.EndpointDlpGlobalSettingsPsws | ForEach-Object { $_ | ConvertFrom-Json -Depth 25 })
             @($mutatedSettings | Where-Object { $_.Setting -eq 'MacPathExclusion' } | ForEach-Object { $_.Value }) | Should -Be @('/opt/test', '/copilot/temp/path-exclude')
-            @($mutatedSettings | Where-Object { $_.Setting -eq 'MacDefaultPathExclusionsEnabled' }).Count | Should -Be 1
+            @($mutatedSettings | Where-Object { $_.Setting -eq 'MacDefaultPathExclusionsEnabled' }).Value | Should -BeExactly 'true'
             @($mutatedSettings | Where-Object { @($_.PSObject.Properties).Count -eq 0 }).Count | Should -Be 1
         }
     }
@@ -3203,7 +3205,7 @@ Describe 'initial Purview cmdlets' {
             $mutatedSettings = @($script:lastEndpointDlpMutation.EndpointDlpGlobalSettingsPsws | ForEach-Object { $_ | ConvertFrom-Json -Depth 25 })
             @($mutatedSettings | Where-Object { $_.Setting -eq 'PathExclusion' } | ForEach-Object { $_.Value }) | Should -Be @('C:\Test')
             @($mutatedSettings | Where-Object { $_.Setting -eq 'DefaultPathExclusionsEnabled' }).Count | Should -Be 1
-            @($mutatedSettings | Where-Object { $_.Setting -eq 'CloudAppMode' }).Count | Should -Be 1
+            @($mutatedSettings | Where-Object { $_.Setting -eq 'CloudAppMode' }).Value | Should -BeExactly 'Block'
             @($mutatedSettings | Where-Object { @($_.PSObject.Properties).Count -eq 0 }).Count | Should -Be 1
         }
     }
