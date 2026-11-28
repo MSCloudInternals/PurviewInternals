@@ -10,6 +10,7 @@ function response(status, text) {
     url: () => 'https://purview.microsoft.com/apiproxy/admin/Beta/test/InvokeCommand',
     request: () => ({
       method: () => 'POST',
+      headers: () => ({ 'x-servicetype': 'Ucc', 'content-type': 'application/json' }),
       postData: () => '{"CmdletInput":{"CmdletName":"Set-PolicyConfig"}}',
     }),
     status: () => status,
@@ -26,6 +27,7 @@ test('retains a mutation HTTP receipt when the response body is unavailable', as
 
   assert.equal(receipt.status, 500);
   assert.equal(receipt.method, 'POST');
+  assert.deepEqual(receipt.requestHeaderNames, ['content-type', 'x-servicetype']);
   assert.match(receipt.requestBody, /Set-PolicyConfig/);
   assert.deepEqual(receipt.correlationHeaders, { 'x-ms-request-id': 'lab-request' });
   assert.equal(receipt.responseBodyPreview, null);

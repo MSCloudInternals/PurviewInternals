@@ -189,7 +189,7 @@ The operator reported granting Compliance Administrator to the existing Windows 
 
 An independent read of the page's backing endpoint found zero test entries. The one baseline Windows exclusion and all 23 settings were intact, and policy groups matched the baseline. The connection remained verified with the same web session and connection revision. No removal was needed. The operator was notified that the temporary role was no longer needed and could be revoked. Revocation remains unverified.
 
-The HTTP 500 leaves the cause and required permissions undetermined. Native UI save remains unobserved, and path exclusion writes remain in preview and unqualified. Both add and remove submit the full configuration.
+The module HTTP 500 leaves the cause and required permissions undetermined. Path exclusion writes remain in preview. Both add and remove submit the full configuration.
 
 #### Endpoint DLP write evidence by family
 
@@ -209,4 +209,4 @@ The November 28 native Windows path exclusion Save dispatched `Set-PolicyConfig`
 
 For the next approved native Save, compare the token to the fresh settings read locally and record only equality and the source field. Classify the response entries and independently reconcile the target and unrelated settings, including after errors. Keep correlation IDs in private lab notes. If the disposable entry appears, remove it via the UI and verify restoration with a fresh read.
 
-The existing `endpoint-dlp-settings` Playwright plan opens the page and replays its backing read. Its opt-in automation covers the three group flows. Use manual Network capture for the path save. The opt-in group recorder preserves HTTP status and allowlisted response correlation headers even when the body is unavailable. Keep its artifacts private because request bodies and response previews can contain tenant data.
+The existing `endpoint-dlp-settings` Playwright plan opens the page and replays its backing read. Its opt-in automation covers the three group flows. Use manual Network capture for the path save. The opt-in group recorder preserves request header names, HTTP status, and allowlisted response correlation headers even when the body is unavailable. Keep its artifacts private because request bodies and response previews can contain tenant data.
