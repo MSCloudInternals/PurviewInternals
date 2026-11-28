@@ -29,3 +29,26 @@ Both suites use the pinned Pester 5.7.1 runner from the Track A base. Run `<exec
 | `/home/paseo/.local/bin/pwsh` | 7.6.6 | Full | 586 | 0 | 0 |
 | `/usr/bin/pwsh` | 7.7.0 | Focused | 363 | 0 | 0 |
 | `/usr/bin/pwsh` | 7.7.0 | Full | 586 | 0 | 0 |
+
+## Windows follow-up
+
+Recorded on `paseo-windows` on 2026-11-28. The worker verified the bundle checksum and checked out `f9f5bdbe16cd49d0c2559b211dd63c743c97193b`. Its production code matches `6511ebf0476b1311e2ffcba17dd71f1dd2d3687d`. All runs used PowerShell 7.7.0 and Edge 158.0.4370.45 in the host owner's Windows desktop session.
+
+The initial pair connected through the ordinary `Connect-PurviewPortal` Browser entry point in 10,365 ms on a fresh dedicated profile and 8,610 ms using the retained profile in a fresh PowerShell process. Both connections completed without an operator gesture and retained the profile. The warm run confirmed a visible dedicated Edge window. The observed method was automatic browser sign-in. Native WebAuthn, software-assisted sign-in, and the underlying SSO mechanism remain unverified.
+
+| Identity-only observation | Cold with a second fresh dedicated profile | Warm from the initial retained profile |
+| --- | --- | --- |
+| Preflight | 2,559 ms | 2,227 ms |
+| Resolve expected identity | 3,510 ms | 3,347 ms |
+| Import | 51,070 ms | 85,176 ms |
+| Connect | 9,763 ms | 29,692 ms |
+| Module identity verification | 3,478 ms | 2,886 ms |
+| Independent comparison | 473 ms | 1,504 ms |
+| Sign-in | Automatic; profile retained | Automatic; profile retained |
+| Account verification | Verified; named principal matched | Verified; named principal matched |
+| Resource tenant verification | Verified; home tenant matched | Verified; home tenant matched |
+| Same-connection workload read | Pending resource confirmation | Pending resource confirmation |
+
+The Windows desktop account independently supplied the expected principal. The worker checked the local UPN privately and compared its Entra SID-derived object ID with the active portal principal. Domain-specific Microsoft Entra discovery independently resolved the account's home tenant. Both portal routes and the Windows join tenant matched it. The automatic execution reviewer declined a supplemental Graph call. The completed comparison used host-local Windows identity and the existing portal session.
+
+The automatic execution reviewer also blocked `Get-PurviewDeviceHealth` pending direct operator confirmation that the account's home tenant is the approved Purview resource. No workload read ran and no workload authorization response was observed. After confirmation, the end-to-end pair still needs to verify both identities and perform the read on each exact connection. The Windows results leave the Linux browser-discovery milestone open.
