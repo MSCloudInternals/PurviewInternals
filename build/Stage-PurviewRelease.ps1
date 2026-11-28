@@ -27,10 +27,13 @@ if (-not $VerifyOnly) {
     $archive = Join-Path ([IO.Path]::GetTempPath()) ("purview-" + [guid]::NewGuid() + ".zip")
     $null = New-Item -Path $Destination -ItemType Directory
     try {
-        git -C $repository archive --format=zip --output=$archive $Commit -- PurviewInternals/ @metadataSources
+        git -C $repository -c core.autocrlf=false archive --format=zip --output=$archive $Commit -- PurviewInternals/
         Expand-Archive -LiteralPath $archive -DestinationPath $Destination
-        Move-Item -LiteralPath (Join-Path $Destination 'build/metadata') -Destination (Join-Path $Destination 'PurviewInternals/metadata')
-        Remove-Item -LiteralPath (Join-Path $Destination 'build')
+        $null = New-Item -Path (Join-Path $Destination 'PurviewInternals/metadata') -ItemType Directory
+        for ($index = 0; $index -lt $metadata.Count; $index++) {
+            $target = Join-Path $Destination $metadataTargets[$index]
+            git -C $repository cat-file blob "${Commit}:$($metadataSources[$index])" > $target
+        }
     }
     finally {
         if (Test-Path -LiteralPath $archive) {
