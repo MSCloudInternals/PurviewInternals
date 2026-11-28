@@ -1,6 +1,36 @@
 function Search-PurviewActivityExplorer {
+    <#
+    .SYNOPSIS
+    Searches one page of Purview Activity Explorer records.
+
+    .DESCRIPTION
+    Emits individual activity records by default. Use AsPage to receive one
+    object with Records, HasMorePages, and NextPageParameters.
+
+    .PARAMETER StartTime
+    Start of the search window. Defaults to one day before the resolved EndTime.
+
+    .PARAMETER EndTime
+    End of the search window. Defaults to the current UTC time.
+
+    .PARAMETER WaterMark
+    Opaque cursor from a previous response. For manual paging, reuse the same
+    tenant, start time, end time, and page size. AsPage supplies these parameters.
+
+    .PARAMETER AsPage
+    Returns a page object. Splat NextPageParameters into this command for the
+    next page. The parameters preserve the resolved UTC window, including
+    defaulted times, and are null when the service indicates the last page.
+
+    .EXAMPLE
+    $page = Search-PurviewActivityExplorer -AsPage
+    if ($page.HasMorePages) {
+        $next = $page.NextPageParameters
+        $page = Search-PurviewActivityExplorer @next
+    }
+    #>
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([object[]], [pscustomobject])]
     param(
         [datetime]$StartTime,
 
@@ -11,7 +41,9 @@ function Search-PurviewActivityExplorer {
 
         [string]$WaterMark,
 
-        [string]$TenantId
+        [string]$TenantId,
+
+        [switch]$AsPage
     )
 
     $resolvedEndTime = if ($PSBoundParameters.ContainsKey('EndTime')) {
@@ -71,6 +103,10 @@ function Search-PurviewActivityExplorer {
         throw "Activity Explorer search is unavailable. $($response.ErrorData.ErrorMessage)"
     }
 
+    if ($AsPage -and ($response.LastPage -isnot [bool] -or $response.ResultData -isnot [array])) {
+        throw 'Activity Explorer did not return a usable page with LastPage and ResultData.'
+    }
+
     $records = foreach ($item in @($response.ResultData)) {
         $record = ConvertFrom-PurviewJsonValue -Value $item
 
@@ -96,5 +132,29 @@ function Search-PurviewActivityExplorer {
         }
     }
 
-    return @($records)
+    if (-not $AsPage) {
+        return @($records)
+    }
+
+    $nextPageParameters = $null
+    if (-not $response.LastPage) {
+        if ($response.WaterMark -isnot [string] -or [string]::IsNullOrWhiteSpace($response.WaterMark)) {
+            throw 'Activity Explorer indicated another page but did not return a usable WaterMark.'
+        }
+
+        $nextPageParameters = @{
+            StartTime = $resolvedStartTime
+            EndTime   = $resolvedEndTime
+            PageSize  = $PageSize
+            WaterMark = $response.WaterMark
+            TenantId  = $resolvedTenantId
+            AsPage    = $true
+        }
+    }
+
+    [pscustomobject]@{
+        Records            = @($records ?? @())
+        HasMorePages       = -not $response.LastPage
+        NextPageParameters = $nextPageParameters
+    }
 }
