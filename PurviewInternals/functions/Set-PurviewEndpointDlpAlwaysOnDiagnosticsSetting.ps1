@@ -72,7 +72,7 @@ function Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting {
 
     $targetSettingNames = @($settingsToApply.Keys)
     $updatedSettings = [System.Collections.Generic.List[object]]::new()
-    $seenSettings = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    $seenSettings = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
     foreach ($setting in $existingSettings) {
         if (
@@ -142,7 +142,8 @@ function Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting {
                     return $false
                 }
                 $actualRows = @($actual.SettingsByName['TraceFolderSizeLimitInMB'])
-                $actualRows.Count -eq 1 -and [string]$actualRows[0].Value -eq $settingsToApply['TraceFolderSizeLimitInMB']
+                $actualCap = 0
+                $actualRows.Count -eq 1 -and [int]::TryParse([string]$actualRows[0].Raw.Value, [ref]$actualCap) -and $actualCap -eq $MaximumStoragePerDeviceInMb
             }
 
             if ($PassThru) {

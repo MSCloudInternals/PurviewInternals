@@ -1,11 +1,12 @@
 Describe 'Endpoint DLP cap write confirmation' {
     Context '<Parameter>' -ForEach @(
         @{ Command = 'Set-PurviewEndpointDlpAdvancedClassificationSetting'; Parameter = 'DailyBandwidthLimitInMb'; Row = 'DailyBandwidthLimitInMB'; Referer = 'EndpointDlpSettings' }
-        @{ Command = 'Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting'; Parameter = 'MaximumStoragePerDeviceInMb'; Row = 'TraceFolderSizeLimitInMB'; Referer = 'DeviceDiagnosticsSettings' }
+        @{ Command = 'Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting'; Parameter = 'MaximumStoragePerDeviceInMb'; Row = 'TraceFolderSizeLimitInMb'; Referer = 'DeviceDiagnosticsSettings' }
     ) {
         It 'handles <Scenario> with one preflight snapshot and bounded readback' -ForEach @(
             @{ Scenario = 'immediate persistence without PassThru'; MatchAt = 1; PassThru = $false; Writes = 1; Reads = 2 }
             @{ Scenario = 'delayed persistence with PassThru'; MatchAt = 3; PassThru = $true; Writes = 1; Reads = 4 }
+            @{ Scenario = 'a persisted cap with a leading plus'; MatchAt = 1; SavedValue = '+1100'; PassThru = $true; Writes = 1; Reads = 2 }
             @{ Scenario = 'a duplicate cap before persistence'; MatchAt = 2; Duplicate = $true; PassThru = $true; Writes = 1; Reads = 3 }
             @{ Scenario = 'persistent stale readback'; MatchAt = 6; PassThru = $false; Writes = 1; Reads = 6 }
             @{ Scenario = 'an identical numeric cap'; Baseline = '01100'; Writes = 0; Reads = 1 }
@@ -14,11 +15,12 @@ Describe 'Endpoint DLP cap write confirmation' {
             InModuleScope PurviewInternals -Parameters @{
                 Command = $Command; Parameter = $Parameter; Row = $Row; Referer = $Referer
                 MatchAt = $MatchAt; PassThru = $PassThru; Baseline = $Baseline; WhatIf = $WhatIf
-                Writes = $Writes; Reads = $Reads; Duplicate = $Duplicate
+                Writes = $Writes; Reads = $Reads; Duplicate = $Duplicate; SavedValue = $SavedValue
             } {
                 $script:capWrite = $null
                 $script:capReadbacks = 0
                 $script:capMatchAt = $MatchAt
+                $script:capSavedValue = if ($SavedValue) { $SavedValue } else { '1100' }
                 $script:capDuplicate = $Duplicate
                 $script:capRow = $Row
                 $script:capBaseline = if ($Baseline) { $Baseline } else { '1000' }
@@ -36,7 +38,7 @@ Describe 'Endpoint DLP cap write confirmation' {
                     if ($null -ne $script:capWrite) {
                         $script:capReadbacks++
                     }
-                    $value = if ($script:capReadbacks -ge $script:capMatchAt -and $script:capWrite) { '1100' } else { $script:capBaseline }
+                    $value = if ($script:capReadbacks -ge $script:capMatchAt -and $script:capWrite) { $script:capSavedValue } else { $script:capBaseline }
                     $row = '{"Setting":"' + $script:capRow + '","Value":"' + $value + '","Extra":"cap metadata"}'
                     $rows = @(
                         if ($script:capDuplicate -and $script:capReadbacks -eq 1) {
@@ -82,8 +84,11 @@ Describe 'Endpoint DLP cap write confirmation' {
                     $script:capWrite.ConcurrencyToken | Should -BeExactly '2026-01-02T03:04:05Z'
                     $rows = $script:capWrite.EndpointDlpGlobalSettingsPsws
                     $rows | Should -HaveCount ($script:capSiblings.Count + 1)
-                    ($rows[0] | ConvertFrom-Json).Value | Should -BeExactly '1100'
-                    ($rows[0] | ConvertFrom-Json).Extra | Should -BeExactly 'cap metadata'
+                    $cap = @($rows | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object Setting -eq $Row)
+                    $cap | Should -HaveCount 1
+                    $cap[0].Setting | Should -BeExactly $Row
+                    $cap[0].Value | Should -BeExactly '1100'
+                    $cap[0].Extra | Should -BeExactly 'cap metadata'
                     ($rows[1..($rows.Count - 1)] -join ',') | Should -BeExactly ($script:capSiblings -join ',')
                 }
             }

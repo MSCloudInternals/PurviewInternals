@@ -138,7 +138,8 @@ function Set-PurviewEndpointDlpAdvancedClassificationSetting {
                     return $false
                 }
                 $actualRows = @($actual.SettingsByName['DailyBandwidthLimitInMB'])
-                $actualRows.Count -eq 1 -and [string]$actualRows[0].Value -eq $settingsToApply['DailyBandwidthLimitInMB']
+                $actualCap = 0
+                $actualRows.Count -eq 1 -and [int]::TryParse([string]$actualRows[0].Raw.Value, [ref]$actualCap) -and $actualCap -eq $DailyBandwidthLimitInMb
             }
 
             if ($PassThru) {
