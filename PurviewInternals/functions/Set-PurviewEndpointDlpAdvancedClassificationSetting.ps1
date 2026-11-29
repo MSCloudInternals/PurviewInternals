@@ -18,10 +18,6 @@ function Set-PurviewEndpointDlpAdvancedClassificationSetting {
         throw 'Specify at least one advanced classification setting to update.'
     }
 
-    if ($PSBoundParameters.ContainsKey('DailyBandwidthLimitInMb') -and -not $PSBoundParameters.ContainsKey('BandwidthLimitEnabled')) {
-        $BandwidthLimitEnabled = $true
-    }
-
     if ($PSBoundParameters.ContainsKey('Enabled') -and -not $Enabled) {
         $BandwidthLimitEnabled = $false
         $DailyBandwidthLimitInMb = 0
@@ -37,29 +33,46 @@ function Set-PurviewEndpointDlpAdvancedClassificationSetting {
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     $existingSettings = @($state.EndpointDlpSettings)
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-    $currentSettings = Get-PurviewEndpointDlpSetting -TenantId $TenantId
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-    $settingsToApply = [ordered]@{
-        AdvancedClassificationEnabled = if ($PSBoundParameters.ContainsKey('Enabled')) {
-            ([string]$Enabled).ToLowerInvariant()
-        }
-        else {
-            ([string][bool]$currentSettings.AdvancedClassificationEnabled).ToLowerInvariant()
-        }
-        BandwidthLimitEnabled         = if ($PSBoundParameters.ContainsKey('BandwidthLimitEnabled')) {
-            ([string]$BandwidthLimitEnabled).ToLowerInvariant()
-        }
-        else {
-            ([string][bool]$currentSettings.BandwidthLimitEnabled).ToLowerInvariant()
-        }
-        DailyBandwidthLimitInMB       = if ($PSBoundParameters.ContainsKey('DailyBandwidthLimitInMb') -or ($PSBoundParameters.ContainsKey('BandwidthLimitEnabled') -and -not $BandwidthLimitEnabled)) {
-            [string]$DailyBandwidthLimitInMb
-        }
-        else {
-            [string]$currentSettings.DailyBandwidthLimitInMb
-        }
+
+    $updatesCap = $PSBoundParameters.ContainsKey('DailyBandwidthLimitInMb')
+    $capOnly = $updatesCap -and -not $PSBoundParameters.ContainsKey('Enabled') -and -not $PSBoundParameters.ContainsKey('BandwidthLimitEnabled')
+    if ($capOnly) {
+        $settingsToApply = [ordered]@{ DailyBandwidthLimitInMB = [string]$DailyBandwidthLimitInMb }
+        $capRows = @($existingSettings | Where-Object Setting -eq 'DailyBandwidthLimitInMB')
+        $currentCap = 0
+        $currentMatchesDesired = $capRows.Count -eq 1 -and [int]::TryParse([string]$capRows[0].Value, [ref]$currentCap) -and $currentCap -eq $DailyBandwidthLimitInMb
     }
+    else {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+        $currentSettings = Get-PurviewEndpointDlpSetting -TenantId $TenantId
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+        $settingsToApply = [ordered]@{
+            AdvancedClassificationEnabled = if ($PSBoundParameters.ContainsKey('Enabled')) {
+                ([string]$Enabled).ToLowerInvariant()
+            }
+            else {
+                ([string][bool]$currentSettings.AdvancedClassificationEnabled).ToLowerInvariant()
+            }
+            BandwidthLimitEnabled         = if ($PSBoundParameters.ContainsKey('BandwidthLimitEnabled')) {
+                ([string]$BandwidthLimitEnabled).ToLowerInvariant()
+            }
+            else {
+                ([string][bool]$currentSettings.BandwidthLimitEnabled).ToLowerInvariant()
+            }
+            DailyBandwidthLimitInMB       = if ($PSBoundParameters.ContainsKey('DailyBandwidthLimitInMb') -or ($PSBoundParameters.ContainsKey('BandwidthLimitEnabled') -and -not $BandwidthLimitEnabled)) {
+                [string]$DailyBandwidthLimitInMb
+            }
+            else {
+                [string]$currentSettings.DailyBandwidthLimitInMb
+            }
+        }
+
+        $currentMatchesDesired =
+            ([string][bool]$currentSettings.AdvancedClassificationEnabled).ToLowerInvariant() -eq $settingsToApply['AdvancedClassificationEnabled'] -and
+            ([string][bool]$currentSettings.BandwidthLimitEnabled).ToLowerInvariant() -eq $settingsToApply['BandwidthLimitEnabled'] -and
+            ([string]$currentSettings.DailyBandwidthLimitInMb) -eq $settingsToApply['DailyBandwidthLimitInMB']
+    }
+
     $targetSettingNames = @($settingsToApply.Keys)
     $updatedSettings = @()
     $seenSettings = @{}
@@ -97,11 +110,6 @@ function Set-PurviewEndpointDlpAdvancedClassificationSetting {
         }
     }
 
-    $currentMatchesDesired =
-        ([string][bool]$currentSettings.AdvancedClassificationEnabled).ToLowerInvariant() -eq $settingsToApply['AdvancedClassificationEnabled'] -and
-        ([string][bool]$currentSettings.BandwidthLimitEnabled).ToLowerInvariant() -eq $settingsToApply['BandwidthLimitEnabled'] -and
-        ([string]$currentSettings.DailyBandwidthLimitInMb) -eq $settingsToApply['DailyBandwidthLimitInMB']
-
     if ($currentMatchesDesired) {
         if ($PassThru) {
             Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
@@ -119,6 +127,25 @@ function Set-PurviewEndpointDlpAdvancedClassificationSetting {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+
+        if ($updatesCap) {
+            $savedSetting = Wait-PurviewPolicyConfigReadback -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -SettingName 'daily bandwidth cap' -Read {
+                Get-PurviewEndpointDlpSetting -TenantId $TenantId -ErrorAction Stop
+            } -Matches {
+                param($actual)
+
+                if ($null -eq $actual.SettingsByName -or -not $actual.SettingsByName.Contains('DailyBandwidthLimitInMB')) {
+                    return $false
+                }
+                $actualRows = @($actual.SettingsByName['DailyBandwidthLimitInMB'])
+                $actualRows.Count -eq 1 -and [string]$actualRows[0].Value -eq $settingsToApply['DailyBandwidthLimitInMB']
+            }
+
+            if ($PassThru) {
+                return ConvertTo-PurviewEndpointDlpAdvancedClassificationSetting -EndpointSettings $savedSetting
+            }
+            return
+        }
     }
 
     if ($PassThru) {
