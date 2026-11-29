@@ -2171,6 +2171,56 @@ Describe 'initial Purview cmdlets' {
             $result.Location | Should -Be 'https://contoso.sharepoint.com/sites/security'
             $script:lastDlpFileQuarantineMutation.SpoQuarantineLocation | Should -Be 'https://contoso.sharepoint.com/sites/security'
             $script:lastDlpFileQuarantineMutation.SpoQuarantineText | Should -Be 'Files were quarantined by DLP.'
+            Should -Invoke Get-PurviewDlpFileQuarantineSetting -Times 2 -Exactly
+        }
+    }
+
+    It 'requires quarantine readback after an acknowledged write (<Scenario>)' -ForEach @(
+        @{ Scenario = 'unchanged with warnings'; ReadFails = $false; ReturnSetting = $false }
+        @{ Scenario = 'unchanged with warnings and PassThru'; ReadFails = $false; ReturnSetting = $true }
+        @{ Scenario = 'readback fails'; ReadFails = $true; ReturnSetting = $false }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ ReadFails = $ReadFails; ReturnSetting = $ReturnSetting } {
+            $previousSession = $script:purviewPortalSession
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            try {
+                Mock Get-PurviewFileQuarantinePageHeader { @{} }
+                Mock Get-PurviewPortalRequestHeader { @{} }
+                Mock Invoke-PurviewRegisteredRoute {
+                    [pscustomobject]@{
+                        ResultData = @([pscustomobject]@{
+                            SpoQuarantineFileSettings = [pscustomobject]@{
+                                SpoQuarantineLocation = 'https://example.test/quarantine'
+                                SpoQuarantineText = 'Original message'
+                            }
+                        })
+                    }
+                }
+                if ($ReadFails) {
+                    Mock Invoke-PurviewRegisteredRoute { throw 'synthetic-private-read-error' } -ParameterFilter { $script:quarantinePostSent }
+                }
+                $script:quarantinePostSent = $false
+                Mock Invoke-WebRequest {
+                    $script:quarantinePostSent = $true
+                    [pscustomobject]@{
+                        StatusCode = 200
+                        Headers = @{ 'Content-Type' = 'application/json' }
+                        Content = '{"value":[],"@odata.warnings":["synthetic-private-warning"]}'
+                    }
+                } -ParameterFilter { $Method -eq 'Post' -and $Uri -like '*/admin/Beta/*/InvokeCommand' }
+
+                $failure = {
+                    Set-PurviewDlpFileQuarantineSetting -Location 'https://example.test/quarantine' -Message 'Updated message' -TenantId 'tenant-test' -Confirm:$false -PassThru:$ReturnSetting
+                } | Should -Throw -ErrorId 'PurviewFileQuarantineWriteUnconfirmed' -PassThru
+
+                $failure.Exception.Message | Should -Not -Match 'synthetic-private'
+                Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Method -eq 'Post' }
+                Should -Invoke Invoke-PurviewRegisteredRoute -Times 2 -Exactly -ParameterFilter { $Name -eq 'GetDlpSetting' -and $TenantId -eq 'tenant-test' }
+            }
+            finally {
+                $script:purviewPortalSession.Dispose()
+                $script:purviewPortalSession = $previousSession
+            }
         }
     }
 
