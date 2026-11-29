@@ -37,7 +37,7 @@ function Get-PurviewPolicyConfigMutationParameter {
             DlpRemovableMediaGroups     = ConvertTo-PurviewEndpointDlpGroupJson -Groups $resolvedRemovableMediaGroups
             DlpNetworkShareGroups       = ConvertTo-PurviewEndpointDlpGroupJson -Groups $resolvedNetworkShareGroups
             EndpointDlpGlobalSettingsPsws = @($resolvedEndpointDlpSettings | ForEach-Object { ConvertTo-PurviewPolicyConfigPswsString -InputObject $_ })
-            SiteGroupsPsws              = @($State.Record.SiteGroupsPsws)
+            SiteGroupsPsws              = @($State.Record.SiteGroupsPsws ?? @())
             DlpExtensionGroups          = ConvertTo-PurviewEndpointDlpGroupJson -Groups $resolvedFileExtensionGroups
         }
 
