@@ -2142,14 +2142,15 @@ Describe 'initial Purview cmdlets' {
         InModuleScope PurviewInternals {
             $script:lastDlpFileQuarantineMutation = $null
 
-            Mock Get-PurviewDlpFileQuarantineSetting {
+            Mock Get-PurviewFileQuarantinePageHeader { @{} }
+            Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
-                    Enabled     = $false
-                    Location    = $null
-                    Message     = $null
-                    Raw         = $null
+                    ResultData = @([pscustomobject]@{
+                        WhenChangedUTC = '2026-01-02T03:04:05.1200000Z'
+                        SiteGroupsPsws = @()
+                    })
                 }
-            } -ParameterFilter { $null -eq $script:lastDlpFileQuarantineMutation }
+            }
             Mock Invoke-PurviewAdminApiCommand {
                 $script:lastDlpFileQuarantineMutation = $Parameters
             }
@@ -2171,7 +2172,8 @@ Describe 'initial Purview cmdlets' {
             $result.Location | Should -Be 'https://contoso.sharepoint.com/sites/security'
             $script:lastDlpFileQuarantineMutation.SpoQuarantineLocation | Should -Be 'https://contoso.sharepoint.com/sites/security'
             $script:lastDlpFileQuarantineMutation.SpoQuarantineText | Should -Be 'Files were quarantined by DLP.'
-            Should -Invoke Get-PurviewDlpFileQuarantineSetting -Times 2 -Exactly
+            Should -Invoke Invoke-PurviewRegisteredRoute -Times 1 -Exactly
+            Should -Invoke Get-PurviewDlpFileQuarantineSetting -Times 1 -Exactly
         }
     }
 
@@ -2193,6 +2195,10 @@ Describe 'initial Purview cmdlets' {
                                 SpoQuarantineLocation = 'https://example.test/quarantine'
                                 SpoQuarantineText = 'Original message'
                             }
+                            WhenChangedUTC = '2026-01-02T03:04:05.1200000Z'
+                            EndpointDlpGlobalSettingsPsws = @('{"Setting":"DailyBandwidthLimitInMB","Value":"250"}')
+                            SiteGroupsPsws = @('{"Name":"Synthetic site group"}')
+                            DlpPrinterGroups = '{"groups":[{"groupName":"Synthetic printers","printers":["Fixture"]}]}'
                         })
                     }
                 }
@@ -2202,6 +2208,7 @@ Describe 'initial Purview cmdlets' {
                 $script:quarantinePostSent = $false
                 Mock Invoke-WebRequest {
                     $script:quarantinePostSent = $true
+                    $script:quarantineWireBody = $Body
                     [pscustomobject]@{
                         StatusCode = 200
                         Headers = @{ 'Content-Type' = 'application/json' }
@@ -2214,6 +2221,26 @@ Describe 'initial Purview cmdlets' {
                 } | Should -Throw -ErrorId 'PurviewFileQuarantineWriteUnconfirmed' -PassThru
 
                 $failure.Exception.Message | Should -Not -Match 'synthetic-private'
+                $command = ($script:quarantineWireBody | ConvertFrom-Json -DateKind String).CmdletInput
+                $command.CmdletName | Should -BeExactly 'Set-PolicyConfig'
+                $wire = $command.Parameters
+                $wire.PSObject.Properties.Name | Sort-Object | Should -Be @(
+                    'ConcurrencyToken', 'DlpAppGroupsPsws', 'DlpExtensionGroups', 'DlpNetworkShareGroups',
+                    'DlpPrinterGroups', 'DlpRemovableMediaGroups', 'EndpointDlpGlobalSettingsPsws', 'SiteGroupsPsws',
+                    'SpoQuarantineLocation', 'SpoQuarantineText'
+                )
+                $wire.ConcurrencyToken | Should -BeExactly '2026-01-02T03:04:05.1200000Z'
+                $wire.SpoQuarantineLocation | Should -BeExactly 'https://example.test/quarantine'
+                $wire.SpoQuarantineText | Should -BeExactly 'Updated message'
+                $wire.DlpAppGroupsPsws | Should -HaveCount 0
+                ($wire.DlpPrinterGroups | ConvertFrom-Json).groups[0].printers[0] | Should -BeExactly 'Fixture'
+                ($wire.DlpRemovableMediaGroups | ConvertFrom-Json).groups | Should -HaveCount 0
+                ($wire.DlpNetworkShareGroups | ConvertFrom-Json).groups | Should -HaveCount 0
+                ($wire.DlpExtensionGroups | ConvertFrom-Json).groups | Should -HaveCount 0
+                $wire.EndpointDlpGlobalSettingsPsws | Should -HaveCount 1
+                ($wire.EndpointDlpGlobalSettingsPsws[0] | ConvertFrom-Json).Value | Should -BeExactly '250'
+                $wire.SiteGroupsPsws | Should -HaveCount 1
+                ($wire.SiteGroupsPsws[0] | ConvertFrom-Json).Name | Should -BeExactly 'Synthetic site group'
                 Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Method -eq 'Post' }
                 Should -Invoke Invoke-PurviewRegisteredRoute -Times 2 -Exactly -ParameterFilter { $Name -eq 'GetDlpSetting' -and $TenantId -eq 'tenant-test' }
             }
@@ -2221,6 +2248,22 @@ Describe 'initial Purview cmdlets' {
                 $script:purviewPortalSession.Dispose()
                 $script:purviewPortalSession = $previousSession
             }
+        }
+    }
+
+    It 'does not dispatch a file quarantine write without a fresh token' {
+        InModuleScope PurviewInternals {
+            Mock Get-PurviewFileQuarantinePageHeader { @{} }
+            Mock Invoke-PurviewRegisteredRoute {
+                [pscustomobject]@{ ResultData = @([pscustomobject]@{}) }
+            }
+            Mock Invoke-PurviewAdminApiCommand { throw 'Unexpected write.' }
+
+            {
+                Set-PurviewDlpFileQuarantineSetting -Location 'https://example.test/quarantine' -Confirm:$false
+            } | Should -Throw '*concurrency token required*'
+
+            Should -Invoke Invoke-PurviewAdminApiCommand -Times 0 -Exactly
         }
     }
 

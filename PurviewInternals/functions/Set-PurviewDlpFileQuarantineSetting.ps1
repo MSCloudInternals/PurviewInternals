@@ -15,8 +15,10 @@ function Set-PurviewDlpFileQuarantineSetting {
 
     $disconnectEpoch = $script:purviewDisconnectEpoch
     $connectionRevision = $script:purviewConnectionRevision
-    $currentSetting = Get-PurviewDlpFileQuarantineSetting -TenantId $TenantId
+    $headers = Get-PurviewFileQuarantinePageHeader -TenantId $TenantId
+    $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+    $currentSetting = ConvertTo-PurviewDlpFileQuarantineSetting -Record $state.Record
     $desiredMessage = if ($PSBoundParameters.ContainsKey('Message')) { $Message } else { $currentSetting.Message }
 
     if ($currentSetting.Location -eq $Location -and [string]$currentSetting.Message -ceq [string]$desiredMessage) {
@@ -27,13 +29,15 @@ function Set-PurviewDlpFileQuarantineSetting {
         return
     }
 
-    $parameters = [ordered]@{
-        SpoQuarantineLocation = $Location
-        SpoQuarantineText     = if ($null -ne $desiredMessage) { [string]$desiredMessage } else { '' }
-    }
-
     if ($PSCmdlet.ShouldProcess($Location, 'Update Purview DLP file quarantine setting')) {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+        $parameters = Get-PurviewPolicyConfigMutationParameter -State $state
+        if (-not $parameters.ContainsKey('ConcurrencyToken')) {
+            $ErrorActionPreference = 'Stop'
+            throw 'Purview PolicyConfig did not provide the concurrency token required for a file quarantine update.'
+        }
+        $parameters.SpoQuarantineLocation = $Location
+        $parameters.SpoQuarantineText = [string]$desiredMessage
         $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=FileQuarantine' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
 

@@ -245,10 +245,19 @@ Describe 'A public Purview write with an unknown outcome' {
                 $script:purviewPortalConnection = [pscustomobject]@{ TenantId = 'synthetic-tenant' }
                 $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
 
-                function script:Get-PurviewDlpFileQuarantineSetting {
-                    param($TenantId)
+                function script:Invoke-PurviewRegisteredRoute {
+                    param($Name, $TenantId, $Headers)
                     $global:PurviewTestReads++
-                    [pscustomobject]@{ Location = 'https://example.test/old'; Message = 'synthetic-message' }
+                    [pscustomobject]@{
+                        ResultData = @([pscustomobject]@{
+                            WhenChangedUTC = '2026-01-02T03:04:05Z'
+                            SiteGroupsPsws = @()
+                            SpoQuarantineFileSettings = [pscustomobject]@{
+                                SpoQuarantineLocation = 'https://example.test/old'
+                                SpoQuarantineText = 'synthetic-message'
+                            }
+                        })
+                    }
                 }
 
                 function script:Get-PurviewPortalRequestHeader {
