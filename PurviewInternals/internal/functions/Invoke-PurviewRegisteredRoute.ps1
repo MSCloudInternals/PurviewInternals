@@ -99,6 +99,10 @@ function Invoke-PurviewRegisteredRoute {
            return Invoke-PurviewPortalRequest @invokeParams
        }
        'Proxy' {
+           if ($Name -eq 'GetDlpSetting') {
+               # Set-PolicyConfig echoes WhenChangedUTC as an opaque wire string.
+               $invokeParams.PreserveJsonDateStrings = $true
+           }
            return Invoke-PurviewProxyRequest @invokeParams
        }
        'Service' {

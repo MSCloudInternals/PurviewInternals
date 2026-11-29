@@ -2201,14 +2201,15 @@ Describe 'initial Purview cmdlets' {
         InModuleScope PurviewInternals {
             $script:lastDlpFileQuarantineMutation = $null
 
-            Mock Get-PurviewDlpFileQuarantineSetting {
+            Mock Get-PurviewFileQuarantinePageHeader { @{} }
+            Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
-                    Enabled     = $false
-                    Location    = $null
-                    Message     = $null
-                    Raw         = $null
+                    ResultData = @([pscustomobject]@{
+                        WhenChangedUTC = '2026-01-02T03:04:05.1200000Z'
+                        SiteGroupsPsws = @()
+                    })
                 }
-            } -ParameterFilter { $null -eq $script:lastDlpFileQuarantineMutation }
+            }
             Mock Invoke-PurviewAdminApiCommand {
                 $script:lastDlpFileQuarantineMutation = $Parameters
             }
@@ -2230,6 +2231,130 @@ Describe 'initial Purview cmdlets' {
             $result.Location | Should -Be 'https://contoso.sharepoint.com/sites/security'
             $script:lastDlpFileQuarantineMutation.SpoQuarantineLocation | Should -Be 'https://contoso.sharepoint.com/sites/security'
             $script:lastDlpFileQuarantineMutation.SpoQuarantineText | Should -Be 'Files were quarantined by DLP.'
+            Should -Invoke Invoke-PurviewRegisteredRoute -Times 1 -Exactly
+            Should -Invoke Get-PurviewDlpFileQuarantineSetting -Times 1 -Exactly
+        }
+    }
+
+    It 'requires quarantine readback after an acknowledged write (<Scenario>)' -ForEach @(
+        @{ Scenario = 'unchanged with warnings'; ReadFails = $false; ReturnSetting = $false; UsePsws = $false }
+        @{ Scenario = 'unchanged with warnings and PassThru'; ReadFails = $false; ReturnSetting = $true; UsePsws = $true }
+        @{ Scenario = 'readback fails'; ReadFails = $true; ReturnSetting = $false; UsePsws = $false }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ ReadFails = $ReadFails; ReturnSetting = $ReturnSetting; UsePsws = $UsePsws } {
+            $previousSession = $script:purviewPortalSession
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            try {
+                Mock Start-Sleep {}
+                Mock Get-PurviewFileQuarantinePageHeader { @{} }
+                Mock Get-PurviewPortalRequestHeader { @{} }
+                $script:quarantineUsePsws = $UsePsws
+                Mock Invoke-PurviewRegisteredRoute {
+                    [pscustomobject]@{
+                        ResultData = @([pscustomobject]@{
+                            SpoQuarantineFileSettings = [pscustomobject]@{
+                                SpoQuarantineLocation = 'https://example.test/quarantine'
+                                SpoQuarantineText = 'Original message'
+                            }
+                            WhenChangedUTC = '2026-01-02T03:04:05.1200000Z'
+                            EndpointDlpGlobalSettingsPsws = @('{"Setting":"DailyBandwidthLimitInMB","Value":"250"}')
+                            SiteGroupsPsws = if (-not $script:quarantineUsePsws) { ,@('{"Name":"Synthetic site group"}') }
+                            DlpAppGroupsPsws = if ($script:quarantineUsePsws) { ,@('{"Name":"Preferred apps","Apps":[]}') }
+                            DlpAppGroups = '[{"Name":"Singleton apps","Apps":[{"Name":"Editor","ExecutableName":"editor.exe","Quarantine":true,"FfeEnabled":false}]},{"Name":"Empty apps","Apps":[]},{"Name":"Multiple apps","Apps":[{"Name":"First","ExecutableName":"first.exe"},{"Name":"Second","ExecutableName":"second.exe"}]}]'
+                            DlpPrinterGroupsPsws = if ($script:quarantineUsePsws) { ,@('{"groupName":"Preferred printers","printers":["Preferred"]}') }
+                            DlpPrinterGroups = '{"groups":[{"groupName":"Synthetic printers","printers":["Fixture"]}]}'
+                            DlpRemovableMediaGroupsPsws = $null
+                            DlpRemovableMediaGroups = '{"groups":[{"groupName":"Synthetic media","removableMedia":["Volume"]}]}'
+                            DlpNetworkShareGroupsPsws = $null
+                            DlpNetworkShareGroups = '{"groups":[{"groupName":"Synthetic shares","networkShares":["Fixture share"]}]}'
+                            DlpExtensionGroupsPsws = $null
+                            DlpExtensionGroups = '{"groups":[{"groupName":"Synthetic extensions","extensions":[".fixture"]}]}'
+                        })
+                    }
+                }
+                if ($ReadFails) {
+                    Mock Invoke-PurviewRegisteredRoute { throw 'synthetic-private-read-error' } -ParameterFilter { $script:quarantinePostSent }
+                }
+                $script:quarantinePostSent = $false
+                Mock Invoke-WebRequest {
+                    $script:quarantinePostSent = $true
+                    $script:quarantineWireBody = $Body
+                    [pscustomobject]@{
+                        StatusCode = 200
+                        Headers = @{ 'Content-Type' = 'application/json' }
+                        Content = '{"value":[],"@odata.warnings":["synthetic-private-warning"]}'
+                    }
+                } -ParameterFilter { $Method -eq 'Post' -and $Uri -like '*/admin/Beta/*/InvokeCommand' }
+
+                $failure = {
+                    Set-PurviewDlpFileQuarantineSetting -Location 'https://example.test/quarantine' -Message 'Updated message' -TenantId 'tenant-test' -Confirm:$false -PassThru:$ReturnSetting
+                } | Should -Throw -ErrorId 'PurviewFileQuarantineWriteUnconfirmed' -PassThru
+
+                $failure.Exception.Message | Should -Not -Match 'synthetic-private'
+                $command = ($script:quarantineWireBody | ConvertFrom-Json -DateKind String).CmdletInput
+                $command.CmdletName | Should -BeExactly 'Set-PolicyConfig'
+                $wire = $command.Parameters
+                $wire.PSObject.Properties.Name | Sort-Object | Should -Be @(
+                    'ConcurrencyToken', 'DlpAppGroupsPsws', 'DlpExtensionGroups', 'DlpNetworkShareGroups',
+                    'DlpPrinterGroups', 'DlpRemovableMediaGroups', 'EndpointDlpGlobalSettingsPsws', 'SiteGroupsPsws',
+                    'SpoQuarantineLocation', 'SpoQuarantineText'
+                )
+                $wire.ConcurrencyToken | Should -BeExactly '2026-01-02T03:04:05.1200000Z'
+                $wire.SpoQuarantineLocation | Should -BeExactly 'https://example.test/quarantine'
+                $wire.SpoQuarantineText | Should -BeExactly 'Updated message'
+                $appGroups = @($wire.DlpAppGroupsPsws | ForEach-Object { $_ | ConvertFrom-Json })
+                $printerGroup = ($wire.DlpPrinterGroups | ConvertFrom-Json).groups[0]
+                if ($UsePsws) {
+                    $appGroups | Should -HaveCount 1
+                    $appGroups[0].Name | Should -BeExactly 'Preferred apps'
+                    $appGroups[0].Apps | Should -BeExactly '[]'
+                    $printerGroup.printers[0] | Should -BeExactly 'Preferred'
+                    $wire.SiteGroupsPsws | Should -HaveCount 0
+                }
+                else {
+                    $appGroups | Should -HaveCount 3
+                    $appGroups[0].Name | Should -BeExactly 'Singleton apps'
+                    $singleApp = ConvertFrom-Json -InputObject $appGroups[0].Apps -NoEnumerate
+                    ,$singleApp | Should -BeOfType ([array])
+                    $singleApp | Should -HaveCount 1
+                    $singleApp[0].Name | Should -BeExactly 'Editor'
+                    $singleApp[0].ExecutableName | Should -BeExactly 'editor.exe'
+                    $singleApp[0].Quarantine | Should -BeTrue
+                    $singleApp[0].FfeEnabled | Should -BeFalse
+                    $appGroups[1].Apps | Should -BeExactly '[]'
+                    ($appGroups[2].Apps | ConvertFrom-Json).ExecutableName | Should -Be @('first.exe', 'second.exe')
+                    $printerGroup.printers[0] | Should -BeExactly 'Fixture'
+                    $wire.SiteGroupsPsws | Should -HaveCount 1
+                    ($wire.SiteGroupsPsws[0] | ConvertFrom-Json).Name | Should -BeExactly 'Synthetic site group'
+                }
+                ($wire.DlpRemovableMediaGroups | ConvertFrom-Json).groups[0].removableMedia[0] | Should -BeExactly 'Volume'
+                ($wire.DlpNetworkShareGroups | ConvertFrom-Json).groups[0].networkShares[0] | Should -BeExactly 'Fixture share'
+                ($wire.DlpExtensionGroups | ConvertFrom-Json).groups[0].extensions[0] | Should -BeExactly '.fixture'
+                $wire.EndpointDlpGlobalSettingsPsws | Should -HaveCount 1
+                ($wire.EndpointDlpGlobalSettingsPsws[0] | ConvertFrom-Json).Value | Should -BeExactly '250'
+                Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Method -eq 'Post' }
+                Should -Invoke Invoke-PurviewRegisteredRoute -Times 6 -Exactly -ParameterFilter { $Name -eq 'GetDlpSetting' -and $TenantId -eq 'tenant-test' }
+            }
+            finally {
+                $script:purviewPortalSession.Dispose()
+                $script:purviewPortalSession = $previousSession
+            }
+        }
+    }
+
+    It 'does not dispatch a file quarantine write without a fresh token' {
+        InModuleScope PurviewInternals {
+            Mock Get-PurviewFileQuarantinePageHeader { @{} }
+            Mock Invoke-PurviewRegisteredRoute {
+                [pscustomobject]@{ ResultData = @([pscustomobject]@{}) }
+            }
+            Mock Invoke-PurviewAdminApiCommand { throw 'Unexpected write.' }
+
+            {
+                Set-PurviewDlpFileQuarantineSetting -Location 'https://example.test/quarantine' -Confirm:$false
+            } | Should -Throw '*concurrency token required*'
+
+            Should -Invoke Invoke-PurviewAdminApiCommand -Times 0 -Exactly
         }
     }
 
@@ -3163,6 +3288,48 @@ Describe 'initial Purview cmdlets' {
         }
     }
 
+    It 'uses the fresh PolicyConfig wire timestamp verbatim in a Windows path mutation' {
+        InModuleScope PurviewInternals {
+            $previousSession = $script:purviewPortalSession
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            try {
+                Mock Test-PurviewConnectionRefreshRequired { $false }
+                Mock Get-PurviewEndpointDlpPageHeader { @{} }
+                Mock Invoke-WebRequest {
+                    [pscustomobject]@{
+                        Headers = @{ 'Content-Type' = 'application/json' }
+                        Content = '{"ResultData":[{"WhenChangedUTC":"2026-01-02T03:04:05.1200000Z","SiteGroupsPsws":[],"EndpointDlpGlobalSettingsPsws":[]},{"WhenChangedUTC":"2026-01-02T03:04:06Z"}]}'
+                    }
+                } -ParameterFilter { $Method -eq 'Get' -and $Uri -like '*/di/find/PolicyConfig*' }
+                Mock Get-PurviewPortalRequestHeader { @{} }
+                Mock Invoke-WebRequest {
+                    $script:pathMutationWire = $Body
+                    [pscustomobject]@{
+                        StatusCode = 200
+                        Headers = @{ 'Content-Type' = 'application/json' }
+                        Content = '{"value":[]}'
+                    }
+                } -ParameterFilter { $Method -eq 'Post' -and $Uri -like '*/admin/Beta/*/InvokeCommand' }
+
+                $result = Set-PurviewEndpointDlpPathExclusion -Platform Windows -Path 'C:\DisposablePath' -TenantId 'tenant-test' -Confirm:$false
+
+                $wireCommand = ($script:pathMutationWire | ConvertFrom-Json -DateKind String).CmdletInput
+                $wireCommand.CmdletName | Should -BeExactly 'Set-PolicyConfig'
+                $wireParameters = $wireCommand.Parameters
+                $wireParameters.ConcurrencyToken | Should -BeOfType ([string])
+                $wireParameters.ConcurrencyToken | Should -BeExactly '2026-01-02T03:04:05.1200000Z'
+                ($wireParameters.EndpointDlpGlobalSettingsPsws[0] | ConvertFrom-Json).Value | Should -BeExactly 'C:\DisposablePath'
+                $result | Should -BeNullOrEmpty
+                Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Method -eq 'Get' }
+                Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Method -eq 'Post' }
+            }
+            finally {
+                $script:purviewPortalSession.Dispose()
+                $script:purviewPortalSession = $previousSession
+            }
+        }
+    }
+
     It 'treats Windows endpoint path exclusions as case-insensitive for no-op updates' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
@@ -3317,6 +3484,7 @@ Describe 'initial Purview cmdlets' {
     It 'updates endpoint unallowed browsers through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            $script:lastEndpointDlpMutation = $null
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3339,12 +3507,13 @@ Describe 'initial Purview cmdlets' {
             Mock Invoke-PurviewAdminApiCommand {
                 $script:lastEndpointDlpMutation = $Parameters
             }
-            Mock Get-PurviewEndpointDlpUnallowedBrowser {
-                @(
-                    [pscustomobject]@{ Name = 'Firefox'; Executable = 'firefox.exe' },
-                    [pscustomobject]@{ Name = 'Copilot Browser'; Executable = 'copilotbrowser.exe' }
-                )
-            }
+            Mock Invoke-PurviewRegisteredRoute {
+                [pscustomobject]@{
+                    ResultData = @([pscustomobject]@{
+                        EndpointDlpGlobalSettingsPsws = $script:lastEndpointDlpMutation.EndpointDlpGlobalSettingsPsws
+                    })
+                }
+            } -ParameterFilter { $Name -eq 'GetDlpSetting' -and $null -ne $script:lastEndpointDlpMutation }
 
             $result = Set-PurviewEndpointDlpUnallowedBrowser -Name 'Firefox', 'Copilot Browser' -Executable 'firefox.exe', 'copilotbrowser.exe' -PassThru -Confirm:$false
 
@@ -3365,6 +3534,7 @@ Describe 'initial Purview cmdlets' {
     It 'removes endpoint unallowed browsers through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            $script:lastEndpointDlpMutation = $null
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3385,6 +3555,13 @@ Describe 'initial Purview cmdlets' {
                     )
                 }
             } -ParameterFilter { $Name -eq 'GetDlpSetting' }
+            Mock Invoke-PurviewRegisteredRoute {
+                [pscustomobject]@{
+                    ResultData = @([pscustomobject]@{
+                        EndpointDlpGlobalSettingsPsws = $script:lastEndpointDlpMutation.EndpointDlpGlobalSettingsPsws
+                    })
+                }
+            } -ParameterFilter { $Name -eq 'GetDlpSetting' -and $null -ne $script:lastEndpointDlpMutation }
             Mock Invoke-PurviewAdminApiCommand {
                 $script:lastEndpointDlpMutation = $Parameters
             }
@@ -3404,6 +3581,7 @@ Describe 'initial Purview cmdlets' {
     It 'updates endpoint unallowed applications through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            $script:lastEndpointDlpMutation = $null
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3426,12 +3604,13 @@ Describe 'initial Purview cmdlets' {
             Mock Invoke-PurviewAdminApiCommand {
                 $script:lastEndpointDlpMutation = $Parameters
             }
-            Mock Get-PurviewEndpointDlpUnallowedApplication {
-                @(
-                    [pscustomobject]@{ Name = 'Atom'; Executable = 'atom.bat' },
-                    [pscustomobject]@{ Name = 'Copilot App'; Executable = 'copilotapp.exe' }
-                )
-            }
+            Mock Invoke-PurviewRegisteredRoute {
+                [pscustomobject]@{
+                    ResultData = @([pscustomobject]@{
+                        EndpointDlpGlobalSettingsPsws = $script:lastEndpointDlpMutation.EndpointDlpGlobalSettingsPsws
+                    })
+                }
+            } -ParameterFilter { $Name -eq 'GetDlpSetting' -and $null -ne $script:lastEndpointDlpMutation }
 
             $result = Set-PurviewEndpointDlpUnallowedApplication -Name 'Atom', 'Copilot App' -Executable 'atom.bat', 'copilotapp.exe' -PassThru -Confirm:$false
 
@@ -3450,6 +3629,7 @@ Describe 'initial Purview cmdlets' {
     It 'removes endpoint unallowed applications through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            $script:lastEndpointDlpMutation = $null
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3470,6 +3650,13 @@ Describe 'initial Purview cmdlets' {
                     )
                 }
             } -ParameterFilter { $Name -eq 'GetDlpSetting' }
+            Mock Invoke-PurviewRegisteredRoute {
+                [pscustomobject]@{
+                    ResultData = @([pscustomobject]@{
+                        EndpointDlpGlobalSettingsPsws = $script:lastEndpointDlpMutation.EndpointDlpGlobalSettingsPsws
+                    })
+                }
+            } -ParameterFilter { $Name -eq 'GetDlpSetting' -and $null -ne $script:lastEndpointDlpMutation }
             Mock Invoke-PurviewAdminApiCommand {
                 $script:lastEndpointDlpMutation = $Parameters
             }

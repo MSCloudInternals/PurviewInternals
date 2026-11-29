@@ -31,13 +31,20 @@ function Get-PurviewPolicyConfigMutationParameter {
         $resolvedFileExtensionGroups = if ($PSBoundParameters.ContainsKey('FileExtensionGroups')) { @($FileExtensionGroups) } else { @($State.FileExtensionGroups) }
         $resolvedEndpointDlpSettings = if ($PSBoundParameters.ContainsKey('EndpointDlpSettings')) { @($EndpointDlpSettings) } else { @($State.EndpointDlpSettings) }
 
-        return @{
+        $parameters = @{
             DlpAppGroupsPsws            = @($resolvedApplicationGroups | ForEach-Object { ConvertTo-PurviewPolicyConfigApplicationGroupPswsString -InputObject $_ })
             DlpPrinterGroups            = ConvertTo-PurviewEndpointDlpGroupJson -Groups $resolvedPrinterGroups
             DlpRemovableMediaGroups     = ConvertTo-PurviewEndpointDlpGroupJson -Groups $resolvedRemovableMediaGroups
             DlpNetworkShareGroups       = ConvertTo-PurviewEndpointDlpGroupJson -Groups $resolvedNetworkShareGroups
             EndpointDlpGlobalSettingsPsws = @($resolvedEndpointDlpSettings | ForEach-Object { ConvertTo-PurviewPolicyConfigPswsString -InputObject $_ })
-            SiteGroupsPsws              = @($State.Record.SiteGroupsPsws)
+            SiteGroupsPsws              = @($State.Record.SiteGroupsPsws ?? @())
             DlpExtensionGroups          = ConvertTo-PurviewEndpointDlpGroupJson -Groups $resolvedFileExtensionGroups
         }
+
+        $whenChangedUtc = $State.Record.PSObject.Properties['WhenChangedUTC']
+        if ($whenChangedUtc.Value -is [string] -and -not [string]::IsNullOrWhiteSpace($whenChangedUtc.Value)) {
+            $parameters.ConcurrencyToken = $whenChangedUtc.Value
+        }
+
+        return $parameters
     }

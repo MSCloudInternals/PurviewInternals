@@ -13,9 +13,8 @@ This file tracks the remaining follow-up work that benefits from live tenant int
 - [x] Capture a successful UI **create / edit / delete** request for **Endpoint DLP file extension groups** and add a repeatable Playwright workflow that records the live `Set-PolicyConfig` request body.
 - [x] Capture the same create / edit / delete flows for **printer groups** and **removable media groups** so all Endpoint DLP group families share the same repeatable evidence path.
 - [ ] Capture at least one successful UI-backed write for the other high-value Settings slices that currently rely on `Set-PolicyConfig`, especially:
-  - path exclusions
-  - unallowed applications
-  - unallowed browsers
+  - Windows path exclusions, unallowed applications, and unallowed browsers (native add and restore verified for each, live module parity pending)
+  - Mac path exclusions and default path exclusion toggles
   - advanced classification
   - always-on diagnostics (historical native saves are recorded in the registry, with per-field capture and replay still open)
   - evidence collection
@@ -24,7 +23,7 @@ This file tracks the remaining follow-up work that benefits from live tenant int
   - alert aggregation
   - file quarantine
 - [ ] Record any browser-visible correlation IDs, response bodies, or secondary follow-up requests associated with live `500` responses from `Set-PolicyConfig`.
-- [x] Capture one native Windows path-exclusion Save. The service returned HTTP 200 and two fresh reads matched baseline. [Evidence and lab procedure](build/purview-browser-qualification.md#endpoint-dlp-write-evidence-by-family)
+- [x] Capture persisted native add and restore for a Windows path exclusion, restricted application, and unallowed browser. [Evidence and lab procedure](build/purview-browser-qualification.md#endpoint-dlp-write-evidence-by-family)
 - [ ] Seed and capture additional live tenant data where needed for the areas that still depend on sparse lab state, especially:
   - Communication Compliance policies and templates
   - eDiscovery cases / role mappings

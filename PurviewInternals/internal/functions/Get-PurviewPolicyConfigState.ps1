@@ -60,8 +60,9 @@ function Get-PurviewPolicyConfigState {
         )
 
         $groups = @()
-        if ($record.PSObject.Properties.Name -contains $PswsProperty -and @($record.$PswsProperty).Count -gt 0) {
-            foreach ($item in @($record.$PswsProperty)) {
+        $pswsGroups = $record.PSObject.Properties[$PswsProperty]
+        if ($null -ne $pswsGroups -and $null -ne $pswsGroups.Value -and @($pswsGroups.Value).Count -gt 0) {
+            foreach ($item in @($pswsGroups.Value)) {
                 $parsedItem = ConvertFrom-PurviewJsonValue -Value $item
                 if ($null -ne $parsedItem) {
                     $groups += & $convertGroupRecord -GroupRecord $parsedItem -CollectionProperty $CollectionProperty
@@ -110,8 +111,9 @@ function Get-PurviewPolicyConfigState {
         return [pscustomobject]$groupHash
     }
 
-    if ($record.PSObject.Properties.Name -contains 'DlpAppGroupsPsws' -and @($record.DlpAppGroupsPsws).Count -gt 0) {
-        foreach ($item in @($record.DlpAppGroupsPsws)) {
+    $pswsApplicationGroups = $record.PSObject.Properties['DlpAppGroupsPsws']
+    if ($null -ne $pswsApplicationGroups -and $null -ne $pswsApplicationGroups.Value -and @($pswsApplicationGroups.Value).Count -gt 0) {
+        foreach ($item in @($pswsApplicationGroups.Value)) {
             $parsedItem = ConvertFrom-PurviewJsonValue -Value $item
             if ($null -ne $parsedItem) {
                 $applicationGroups += & $convertApplicationGroupRecord -GroupRecord $parsedItem
