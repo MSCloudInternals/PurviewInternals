@@ -70,6 +70,19 @@ function Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting {
             ([string]$currentSettings.TraceFolderSizeLimitInMb) -eq $settingsToApply['TraceFolderSizeLimitInMB']
     }
 
+    if ($updatesCap) {
+        $expectedSettings = @{ TraceFolderSizeLimitInMB = $MaximumStoragePerDeviceInMb }
+        if ($PSBoundParameters.ContainsKey('Enabled')) {
+            $expectedSettings.TraceEventMonitoringEnabled = $Enabled
+        }
+        if ($PSBoundParameters.ContainsKey('RetentionDays')) {
+            $expectedSettings.TraceFileRetentionInDays = $RetentionDays
+        }
+        if (-not $capOnly -and $currentMatchesDesired) {
+            $currentMatchesDesired = Test-PurviewEndpointDlpScalarReadback -SettingsByName $currentSettings.SettingsByName -Expected $expectedSettings
+        }
+    }
+
     $targetSettingNames = @($settingsToApply.Keys)
     $updatedSettings = [System.Collections.Generic.List[object]]::new()
     $seenSettings = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -133,17 +146,13 @@ function Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
 
         if ($updatesCap) {
-            $savedSetting = Wait-PurviewPolicyConfigReadback -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -SettingName 'diagnostics storage cap' -Read {
+            $settingName = if ($capOnly) { 'diagnostics storage cap' } else { 'always-on diagnostics settings' }
+            $savedSetting = Wait-PurviewPolicyConfigReadback -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -SettingName $settingName -Read {
                 Get-PurviewEndpointDlpSetting -TenantId $TenantId -ErrorAction Stop
             } -Matches {
                 param($actual)
 
-                if ($null -eq $actual.SettingsByName -or -not $actual.SettingsByName.Contains('TraceFolderSizeLimitInMB')) {
-                    return $false
-                }
-                $actualRows = @($actual.SettingsByName['TraceFolderSizeLimitInMB'])
-                $actualCap = 0
-                $actualRows.Count -eq 1 -and [int]::TryParse([string]$actualRows[0].Raw.Value, [ref]$actualCap) -and $actualCap -eq $MaximumStoragePerDeviceInMb
+                Test-PurviewEndpointDlpScalarReadback -SettingsByName $actual.SettingsByName -Expected $expectedSettings
             }
 
             if ($PassThru) {

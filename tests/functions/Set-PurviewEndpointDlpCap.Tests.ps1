@@ -94,4 +94,85 @@ Describe 'Endpoint DLP cap write confirmation' {
             }
         }
     }
+    Context 'cap and <SiblingRow>' -ForEach @(
+        @{
+            Command = 'Set-PurviewEndpointDlpAdvancedClassificationSetting'
+            Arguments = @{ DailyBandwidthLimitInMb = 1100; Enabled = $false; BandwidthLimitEnabled = $true }
+            CapRow = 'DailyBandwidthLimitInMB'; CapValue = '0'; CapProperty = 'DailyBandwidthLimitInMb'
+            SiblingRow = 'AdvancedClassificationEnabled'; StaleValue = 'true'; SavedValue = 'false'; SiblingProperty = 'Enabled'
+            OtherRow = 'BandwidthLimitEnabled'; OtherValue = 'false'
+        }
+        @{
+            Command = 'Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting'
+            Arguments = @{ MaximumStoragePerDeviceInMb = 1100; RetentionDays = 60; Enabled = $true }
+            CapRow = 'TraceFolderSizeLimitInMB'; CapValue = '1100'; CapProperty = 'MaximumStoragePerDeviceInMb'
+            SiblingRow = 'TraceFileRetentionInDays'; StaleValue = '90'; SavedValue = '+60'; SiblingProperty = 'RetentionDays'
+            OtherRow = 'TraceEventMonitoringEnabled'; OtherValue = 'true'
+        }
+    ) {
+        It 'handles <Scenario> after the effective cap already matches' -ForEach @(
+            @{ Scenario = 'delayed sibling persistence'; Persist = $true }
+            @{ Scenario = 'a persistently stale sibling'; Persist = $false }
+        ) {
+            InModuleScope PurviewInternals -Parameters @{
+                Command = $Command; Arguments = $Arguments; Persist = $Persist
+                CapRow = $CapRow; CapValue = $CapValue; CapProperty = $CapProperty
+                SiblingRow = $SiblingRow; StaleValue = $StaleValue; SavedValue = $SavedValue; SiblingProperty = $SiblingProperty
+                OtherRow = $OtherRow; OtherValue = $OtherValue
+            } {
+                $script:mixedWrite = $null
+                $script:mixedReadbacks = 0
+                $script:mixedSnapshots = @(
+                    @{ Cap = $CapValue; Sibling = @($StaleValue); Other = $OtherValue }
+                    @{ Cap = '1000'; Sibling = @($SavedValue); Other = $OtherValue }
+                    @{ Cap = $CapValue; Sibling = @($SavedValue, $StaleValue); Other = $OtherValue }
+                    @{ Cap = $CapValue; Sibling = @($SavedValue); Other = 'invalid' }
+                    @{ Cap = $CapValue; Sibling = @($SavedValue); Other = $OtherValue }
+                )
+                $script:mixedPersist = $Persist
+                $script:mixedCapRow = $CapRow
+                $script:mixedSiblingRow = $SiblingRow
+                $script:mixedOtherRow = $OtherRow
+                Mock Get-PurviewEndpointDlpPageHeader { @{} }
+                Mock Start-Sleep {}
+                Mock Invoke-PurviewRegisteredRoute {
+                    $snapshot = $script:mixedSnapshots[0]
+                    if ($null -ne $script:mixedWrite) {
+                        $script:mixedReadbacks++
+                        if ($script:mixedPersist) {
+                            $snapshot = $script:mixedSnapshots[$script:mixedReadbacks - 1]
+                        }
+                    }
+                    $rows = @(
+                        @{ Setting = $script:mixedCapRow; Value = $snapshot.Cap } | ConvertTo-Json -Compress
+                        foreach ($value in $snapshot.Sibling) {
+                            @{ Setting = $script:mixedSiblingRow; Value = $value } | ConvertTo-Json -Compress
+                        }
+                        @{ Setting = $script:mixedOtherRow; Value = $snapshot.Other } | ConvertTo-Json -Compress
+                    )
+                    [pscustomobject]@{
+                        ResultData = @([pscustomobject]@{ EndpointDlpGlobalSettingsPsws = $rows })
+                    }
+                } -ParameterFilter { $Name -eq 'GetDlpSetting' }
+                Mock Invoke-PurviewAdminApiCommand { $script:mixedWrite = $Parameters }
+
+                if ($Persist) {
+                    $result = @(& $Command @Arguments -Confirm:$false -PassThru)
+                    $result | Should -HaveCount 1
+                    $result[0].$CapProperty | Should -Be ([int]$CapValue)
+                    $result[0].$SiblingProperty | Should -Be $(if ($SiblingProperty -eq 'Enabled') { $false } else { 60 })
+                }
+                else {
+                    { & $Command @Arguments -Confirm:$false } |
+                        Should -Throw -ErrorId 'PurviewEndpointDlpWriteUnconfirmed' -ExpectedMessage '*after 5 attempts*'
+                }
+
+                Should -Invoke Invoke-PurviewRegisteredRoute -Exactly 7
+                Should -Invoke Invoke-PurviewAdminApiCommand -Exactly 1
+                $outgoing = @($script:mixedWrite.EndpointDlpGlobalSettingsPsws | ForEach-Object { $_ | ConvertFrom-Json })
+                ($outgoing | Where-Object Setting -eq $CapRow).Value | Should -BeExactly $CapValue
+                ($outgoing | Where-Object Setting -eq $OtherRow).Value | Should -BeExactly $OtherValue
+            }
+        }
+    }
 }

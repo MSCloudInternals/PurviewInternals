@@ -73,6 +73,19 @@ function Set-PurviewEndpointDlpAdvancedClassificationSetting {
             ([string]$currentSettings.DailyBandwidthLimitInMb) -eq $settingsToApply['DailyBandwidthLimitInMB']
     }
 
+    if ($updatesCap) {
+        $expectedSettings = @{ DailyBandwidthLimitInMB = $DailyBandwidthLimitInMb }
+        if ($PSBoundParameters.ContainsKey('Enabled')) {
+            $expectedSettings.AdvancedClassificationEnabled = $Enabled
+        }
+        if ($PSBoundParameters.ContainsKey('BandwidthLimitEnabled')) {
+            $expectedSettings.BandwidthLimitEnabled = $BandwidthLimitEnabled
+        }
+        if (-not $capOnly -and $currentMatchesDesired) {
+            $currentMatchesDesired = Test-PurviewEndpointDlpScalarReadback -SettingsByName $currentSettings.SettingsByName -Expected $expectedSettings
+        }
+    }
+
     $targetSettingNames = @($settingsToApply.Keys)
     $updatedSettings = @()
     $seenSettings = @{}
@@ -129,17 +142,13 @@ function Set-PurviewEndpointDlpAdvancedClassificationSetting {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
 
         if ($updatesCap) {
-            $savedSetting = Wait-PurviewPolicyConfigReadback -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -SettingName 'daily bandwidth cap' -Read {
+            $settingName = if ($capOnly) { 'daily bandwidth cap' } else { 'advanced classification settings' }
+            $savedSetting = Wait-PurviewPolicyConfigReadback -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -SettingName $settingName -Read {
                 Get-PurviewEndpointDlpSetting -TenantId $TenantId -ErrorAction Stop
             } -Matches {
                 param($actual)
 
-                if ($null -eq $actual.SettingsByName -or -not $actual.SettingsByName.Contains('DailyBandwidthLimitInMB')) {
-                    return $false
-                }
-                $actualRows = @($actual.SettingsByName['DailyBandwidthLimitInMB'])
-                $actualCap = 0
-                $actualRows.Count -eq 1 -and [int]::TryParse([string]$actualRows[0].Raw.Value, [ref]$actualCap) -and $actualCap -eq $DailyBandwidthLimitInMb
+                Test-PurviewEndpointDlpScalarReadback -SettingsByName $actual.SettingsByName -Expected $expectedSettings
             }
 
             if ($PassThru) {
