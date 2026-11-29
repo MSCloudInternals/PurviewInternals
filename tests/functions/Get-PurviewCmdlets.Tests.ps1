@@ -2178,16 +2178,17 @@ Describe 'initial Purview cmdlets' {
     }
 
     It 'requires quarantine readback after an acknowledged write (<Scenario>)' -ForEach @(
-        @{ Scenario = 'unchanged with warnings'; ReadFails = $false; ReturnSetting = $false }
-        @{ Scenario = 'unchanged with warnings and PassThru'; ReadFails = $false; ReturnSetting = $true }
-        @{ Scenario = 'readback fails'; ReadFails = $true; ReturnSetting = $false }
+        @{ Scenario = 'unchanged with warnings'; ReadFails = $false; ReturnSetting = $false; UsePsws = $false }
+        @{ Scenario = 'unchanged with warnings and PassThru'; ReadFails = $false; ReturnSetting = $true; UsePsws = $true }
+        @{ Scenario = 'readback fails'; ReadFails = $true; ReturnSetting = $false; UsePsws = $false }
     ) {
-        InModuleScope PurviewInternals -Parameters @{ ReadFails = $ReadFails; ReturnSetting = $ReturnSetting } {
+        InModuleScope PurviewInternals -Parameters @{ ReadFails = $ReadFails; ReturnSetting = $ReturnSetting; UsePsws = $UsePsws } {
             $previousSession = $script:purviewPortalSession
             $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             try {
                 Mock Get-PurviewFileQuarantinePageHeader { @{} }
                 Mock Get-PurviewPortalRequestHeader { @{} }
+                $script:quarantineUsePsws = $UsePsws
                 Mock Invoke-PurviewRegisteredRoute {
                     [pscustomobject]@{
                         ResultData = @([pscustomobject]@{
@@ -2197,8 +2198,17 @@ Describe 'initial Purview cmdlets' {
                             }
                             WhenChangedUTC = '2026-01-02T03:04:05.1200000Z'
                             EndpointDlpGlobalSettingsPsws = @('{"Setting":"DailyBandwidthLimitInMB","Value":"250"}')
-                            SiteGroupsPsws = @('{"Name":"Synthetic site group"}')
+                            SiteGroupsPsws = if (-not $script:quarantineUsePsws) { ,@('{"Name":"Synthetic site group"}') }
+                            DlpAppGroupsPsws = if ($script:quarantineUsePsws) { ,@('{"Name":"Preferred apps","Apps":[]}') }
+                            DlpAppGroups = '[{"Name":"Singleton apps","Apps":[{"Name":"Editor","ExecutableName":"editor.exe","Quarantine":true,"FfeEnabled":false}]},{"Name":"Empty apps","Apps":[]},{"Name":"Multiple apps","Apps":[{"Name":"First","ExecutableName":"first.exe"},{"Name":"Second","ExecutableName":"second.exe"}]}]'
+                            DlpPrinterGroupsPsws = if ($script:quarantineUsePsws) { ,@('{"groupName":"Preferred printers","printers":["Preferred"]}') }
                             DlpPrinterGroups = '{"groups":[{"groupName":"Synthetic printers","printers":["Fixture"]}]}'
+                            DlpRemovableMediaGroupsPsws = $null
+                            DlpRemovableMediaGroups = '{"groups":[{"groupName":"Synthetic media","removableMedia":["Volume"]}]}'
+                            DlpNetworkShareGroupsPsws = $null
+                            DlpNetworkShareGroups = '{"groups":[{"groupName":"Synthetic shares","networkShares":["Fixture share"]}]}'
+                            DlpExtensionGroupsPsws = $null
+                            DlpExtensionGroups = '{"groups":[{"groupName":"Synthetic extensions","extensions":[".fixture"]}]}'
                         })
                     }
                 }
@@ -2232,15 +2242,36 @@ Describe 'initial Purview cmdlets' {
                 $wire.ConcurrencyToken | Should -BeExactly '2026-01-02T03:04:05.1200000Z'
                 $wire.SpoQuarantineLocation | Should -BeExactly 'https://example.test/quarantine'
                 $wire.SpoQuarantineText | Should -BeExactly 'Updated message'
-                $wire.DlpAppGroupsPsws | Should -HaveCount 0
-                ($wire.DlpPrinterGroups | ConvertFrom-Json).groups[0].printers[0] | Should -BeExactly 'Fixture'
-                ($wire.DlpRemovableMediaGroups | ConvertFrom-Json).groups | Should -HaveCount 0
-                ($wire.DlpNetworkShareGroups | ConvertFrom-Json).groups | Should -HaveCount 0
-                ($wire.DlpExtensionGroups | ConvertFrom-Json).groups | Should -HaveCount 0
+                $appGroups = @($wire.DlpAppGroupsPsws | ForEach-Object { $_ | ConvertFrom-Json })
+                $printerGroup = ($wire.DlpPrinterGroups | ConvertFrom-Json).groups[0]
+                if ($UsePsws) {
+                    $appGroups | Should -HaveCount 1
+                    $appGroups[0].Name | Should -BeExactly 'Preferred apps'
+                    $appGroups[0].Apps | Should -BeExactly '[]'
+                    $printerGroup.printers[0] | Should -BeExactly 'Preferred'
+                    $wire.SiteGroupsPsws | Should -HaveCount 0
+                }
+                else {
+                    $appGroups | Should -HaveCount 3
+                    $appGroups[0].Name | Should -BeExactly 'Singleton apps'
+                    $singleApp = ConvertFrom-Json -InputObject $appGroups[0].Apps -NoEnumerate
+                    ,$singleApp | Should -BeOfType ([array])
+                    $singleApp | Should -HaveCount 1
+                    $singleApp[0].Name | Should -BeExactly 'Editor'
+                    $singleApp[0].ExecutableName | Should -BeExactly 'editor.exe'
+                    $singleApp[0].Quarantine | Should -BeTrue
+                    $singleApp[0].FfeEnabled | Should -BeFalse
+                    $appGroups[1].Apps | Should -BeExactly '[]'
+                    ($appGroups[2].Apps | ConvertFrom-Json).ExecutableName | Should -Be @('first.exe', 'second.exe')
+                    $printerGroup.printers[0] | Should -BeExactly 'Fixture'
+                    $wire.SiteGroupsPsws | Should -HaveCount 1
+                    ($wire.SiteGroupsPsws[0] | ConvertFrom-Json).Name | Should -BeExactly 'Synthetic site group'
+                }
+                ($wire.DlpRemovableMediaGroups | ConvertFrom-Json).groups[0].removableMedia[0] | Should -BeExactly 'Volume'
+                ($wire.DlpNetworkShareGroups | ConvertFrom-Json).groups[0].networkShares[0] | Should -BeExactly 'Fixture share'
+                ($wire.DlpExtensionGroups | ConvertFrom-Json).groups[0].extensions[0] | Should -BeExactly '.fixture'
                 $wire.EndpointDlpGlobalSettingsPsws | Should -HaveCount 1
                 ($wire.EndpointDlpGlobalSettingsPsws[0] | ConvertFrom-Json).Value | Should -BeExactly '250'
-                $wire.SiteGroupsPsws | Should -HaveCount 1
-                ($wire.SiteGroupsPsws[0] | ConvertFrom-Json).Name | Should -BeExactly 'Synthetic site group'
                 Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Method -eq 'Post' }
                 Should -Invoke Invoke-PurviewRegisteredRoute -Times 2 -Exactly -ParameterFilter { $Name -eq 'GetDlpSetting' -and $TenantId -eq 'tenant-test' }
             }

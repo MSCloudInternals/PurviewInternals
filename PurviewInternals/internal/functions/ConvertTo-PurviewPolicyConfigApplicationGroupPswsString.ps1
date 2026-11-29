@@ -21,7 +21,7 @@ function ConvertTo-PurviewPolicyConfigApplicationGroupPswsString {
     foreach ($property in @($resolvedObject.PSObject.Properties)) {
         if ($property.Name -eq 'Apps') {
             $normalizedApps = @($property.Value | ForEach-Object { ConvertTo-PurviewEndpointDlpApplicationRecord -InputObject $_ } | ForEach-Object { [pscustomobject]$_ })
-            $groupOutput[$property.Name] = ($normalizedApps | ConvertTo-Json -Depth 25 -Compress)
+            $groupOutput[$property.Name] = ConvertTo-Json -InputObject $normalizedApps -Depth 25 -Compress
             continue
         }
 
@@ -29,7 +29,7 @@ function ConvertTo-PurviewPolicyConfigApplicationGroupPswsString {
     }
 
     if (-not $groupOutput.Contains('Apps')) {
-        $groupOutput['Apps'] = (@() | ConvertTo-Json -Depth 25 -Compress)
+        $groupOutput['Apps'] = '[]'
     }
 
     return ($groupOutput | ConvertTo-Json -Depth 25 -Compress)
