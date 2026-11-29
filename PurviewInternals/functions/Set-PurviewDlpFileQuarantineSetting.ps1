@@ -41,26 +41,12 @@ function Set-PurviewDlpFileQuarantineSetting {
         $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=FileQuarantine' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
 
-        # InvokeCommand can acknowledge the write while leaving the setting unchanged.
-        $savedSetting = $null
-        try {
-            $savedSetting = Get-PurviewDlpFileQuarantineSetting -TenantId $TenantId -ErrorAction Stop
-        }
-        catch {
-            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
-            if ($_.FullyQualifiedErrorId -like 'PurviewPortalDisconnected*') {
-                throw
-            }
-        }
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+        $savedSetting = Wait-PurviewPolicyConfigReadback -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -SettingName 'file quarantine setting' -ErrorId 'PurviewFileQuarantineWriteUnconfirmed' -Read {
+            Get-PurviewDlpFileQuarantineSetting -TenantId $TenantId -ErrorAction Stop
+        } -Matches {
+            param($actual)
 
-        if ($null -eq $savedSetting -or $savedSetting.Location -ne $Location -or [string]$savedSetting.Message -cne [string]$desiredMessage) {
-            $exception = [System.InvalidOperationException]::new('Purview readback could not confirm the requested file quarantine setting. Check the setting in Purview before retrying.')
-            $errorRecord = [System.Management.Automation.ErrorRecord]::new(
-                $exception, 'PurviewFileQuarantineWriteUnconfirmed', [System.Management.Automation.ErrorCategory]::InvalidResult, $null
-            )
-            $ErrorActionPreference = 'Stop'
-            throw $errorRecord
+            $null -ne $actual -and $actual.Location -eq $Location -and [string]$actual.Message -ceq [string]$desiredMessage
         }
 
         if ($PassThru) {

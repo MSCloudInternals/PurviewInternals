@@ -26,7 +26,7 @@ function Remove-PurviewEndpointDlpUnallowedBrowser {
     $existingSettings = @($state.EndpointDlpSettings)
 
     $updatedSettings = [System.Collections.Generic.List[object]]::new()
-    $matchedBrowsers = [System.Collections.Generic.List[string]]::new()
+    $matchedBrowsers = [System.Collections.Generic.List[object]]::new()
     foreach ($setting in $existingSettings) {
         if ($null -eq $setting -or -not ($setting.PSObject.Properties.Name -contains 'Setting') -or [string]::IsNullOrWhiteSpace([string]$setting.Setting)) {
             $updatedSettings.Add($setting)
@@ -61,7 +61,7 @@ function Remove-PurviewEndpointDlpUnallowedBrowser {
         }
 
         if ($matchesName -and $matchesExecutable) {
-            $matchedBrowsers.Add([string]$setting.Value)
+            $matchedBrowsers.Add($setting)
             continue
         }
 
@@ -74,10 +74,22 @@ function Remove-PurviewEndpointDlpUnallowedBrowser {
 
     $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings)
 
-    if ($PSCmdlet.ShouldProcess(($matchedBrowsers -join ', '), 'Remove Purview endpoint DLP unallowed browsers')) {
+    if ($PSCmdlet.ShouldProcess(($matchedBrowsers.Value -join ', '), 'Remove Purview endpoint DLP unallowed browsers')) {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+
+        $saved = @(Wait-PurviewPolicyConfigReadback -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -SettingName 'endpoint DLP unallowed browsers' -Read {
+            Get-PurviewEndpointDlpUnallowedBrowser -TenantId $TenantId -ErrorAction Stop
+        } -Matches {
+            param($actual)
+
+            Test-PurviewEndpointDlpUnallowedEntryReadback -Actual $actual -Requested @($matchedBrowsers) -Removed
+        })
+        if ($PassThru) {
+            return $saved
+        }
+        return
     }
 
     if ($PassThru) {

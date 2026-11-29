@@ -26,7 +26,7 @@ function Remove-PurviewEndpointDlpUnallowedApplication {
     $existingSettings = @($state.EndpointDlpSettings)
 
     $updatedSettings = [System.Collections.Generic.List[object]]::new()
-    $matchedApplications = [System.Collections.Generic.List[string]]::new()
+    $matchedApplications = [System.Collections.Generic.List[object]]::new()
     foreach ($setting in $existingSettings) {
         if ($null -eq $setting -or -not ($setting.PSObject.Properties.Name -contains 'Setting') -or [string]::IsNullOrWhiteSpace([string]$setting.Setting)) {
             $updatedSettings.Add($setting)
@@ -61,7 +61,7 @@ function Remove-PurviewEndpointDlpUnallowedApplication {
         }
 
         if ($matchesName -and $matchesExecutable) {
-            $matchedApplications.Add([string]$setting.Value)
+            $matchedApplications.Add($setting)
             continue
         }
 
@@ -74,10 +74,22 @@ function Remove-PurviewEndpointDlpUnallowedApplication {
 
     $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings)
 
-    if ($PSCmdlet.ShouldProcess(($matchedApplications -join ', '), 'Remove Purview endpoint DLP restricted apps')) {
+    if ($PSCmdlet.ShouldProcess(($matchedApplications.Value -join ', '), 'Remove Purview endpoint DLP restricted apps')) {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+
+        $saved = @(Wait-PurviewPolicyConfigReadback -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -SettingName 'endpoint DLP restricted apps' -Read {
+            Get-PurviewEndpointDlpUnallowedApplication -TenantId $TenantId -ErrorAction Stop
+        } -Matches {
+            param($actual)
+
+            Test-PurviewEndpointDlpUnallowedEntryReadback -Actual $actual -Requested @($matchedApplications) -Removed
+        })
+        if ($PassThru) {
+            return $saved
+        }
+        return
     }
 
     if ($PassThru) {

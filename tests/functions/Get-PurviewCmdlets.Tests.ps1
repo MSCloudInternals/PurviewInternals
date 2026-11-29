@@ -2186,6 +2186,7 @@ Describe 'initial Purview cmdlets' {
             $previousSession = $script:purviewPortalSession
             $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             try {
+                Mock Start-Sleep {}
                 Mock Get-PurviewFileQuarantinePageHeader { @{} }
                 Mock Get-PurviewPortalRequestHeader { @{} }
                 $script:quarantineUsePsws = $UsePsws
@@ -2273,7 +2274,7 @@ Describe 'initial Purview cmdlets' {
                 $wire.EndpointDlpGlobalSettingsPsws | Should -HaveCount 1
                 ($wire.EndpointDlpGlobalSettingsPsws[0] | ConvertFrom-Json).Value | Should -BeExactly '250'
                 Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Method -eq 'Post' }
-                Should -Invoke Invoke-PurviewRegisteredRoute -Times 2 -Exactly -ParameterFilter { $Name -eq 'GetDlpSetting' -and $TenantId -eq 'tenant-test' }
+                Should -Invoke Invoke-PurviewRegisteredRoute -Times 6 -Exactly -ParameterFilter { $Name -eq 'GetDlpSetting' -and $TenantId -eq 'tenant-test' }
             }
             finally {
                 $script:purviewPortalSession.Dispose()
@@ -3424,6 +3425,7 @@ Describe 'initial Purview cmdlets' {
     It 'updates endpoint unallowed browsers through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            $script:lastEndpointDlpMutation = $null
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3446,12 +3448,13 @@ Describe 'initial Purview cmdlets' {
             Mock Invoke-PurviewAdminApiCommand {
                 $script:lastEndpointDlpMutation = $Parameters
             }
-            Mock Get-PurviewEndpointDlpUnallowedBrowser {
-                @(
-                    [pscustomobject]@{ Name = 'Firefox'; Executable = 'firefox.exe' },
-                    [pscustomobject]@{ Name = 'Copilot Browser'; Executable = 'copilotbrowser.exe' }
-                )
-            }
+            Mock Invoke-PurviewRegisteredRoute {
+                [pscustomobject]@{
+                    ResultData = @([pscustomobject]@{
+                        EndpointDlpGlobalSettingsPsws = $script:lastEndpointDlpMutation.EndpointDlpGlobalSettingsPsws
+                    })
+                }
+            } -ParameterFilter { $Name -eq 'GetDlpSetting' -and $null -ne $script:lastEndpointDlpMutation }
 
             $result = Set-PurviewEndpointDlpUnallowedBrowser -Name 'Firefox', 'Copilot Browser' -Executable 'firefox.exe', 'copilotbrowser.exe' -PassThru -Confirm:$false
 
@@ -3472,6 +3475,7 @@ Describe 'initial Purview cmdlets' {
     It 'removes endpoint unallowed browsers through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            $script:lastEndpointDlpMutation = $null
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3492,6 +3496,13 @@ Describe 'initial Purview cmdlets' {
                     )
                 }
             } -ParameterFilter { $Name -eq 'GetDlpSetting' }
+            Mock Invoke-PurviewRegisteredRoute {
+                [pscustomobject]@{
+                    ResultData = @([pscustomobject]@{
+                        EndpointDlpGlobalSettingsPsws = $script:lastEndpointDlpMutation.EndpointDlpGlobalSettingsPsws
+                    })
+                }
+            } -ParameterFilter { $Name -eq 'GetDlpSetting' -and $null -ne $script:lastEndpointDlpMutation }
             Mock Invoke-PurviewAdminApiCommand {
                 $script:lastEndpointDlpMutation = $Parameters
             }
@@ -3511,6 +3522,7 @@ Describe 'initial Purview cmdlets' {
     It 'updates endpoint unallowed applications through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            $script:lastEndpointDlpMutation = $null
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3533,12 +3545,13 @@ Describe 'initial Purview cmdlets' {
             Mock Invoke-PurviewAdminApiCommand {
                 $script:lastEndpointDlpMutation = $Parameters
             }
-            Mock Get-PurviewEndpointDlpUnallowedApplication {
-                @(
-                    [pscustomobject]@{ Name = 'Atom'; Executable = 'atom.bat' },
-                    [pscustomobject]@{ Name = 'Copilot App'; Executable = 'copilotapp.exe' }
-                )
-            }
+            Mock Invoke-PurviewRegisteredRoute {
+                [pscustomobject]@{
+                    ResultData = @([pscustomobject]@{
+                        EndpointDlpGlobalSettingsPsws = $script:lastEndpointDlpMutation.EndpointDlpGlobalSettingsPsws
+                    })
+                }
+            } -ParameterFilter { $Name -eq 'GetDlpSetting' -and $null -ne $script:lastEndpointDlpMutation }
 
             $result = Set-PurviewEndpointDlpUnallowedApplication -Name 'Atom', 'Copilot App' -Executable 'atom.bat', 'copilotapp.exe' -PassThru -Confirm:$false
 
@@ -3557,6 +3570,7 @@ Describe 'initial Purview cmdlets' {
     It 'removes endpoint unallowed applications through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            $script:lastEndpointDlpMutation = $null
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3577,6 +3591,13 @@ Describe 'initial Purview cmdlets' {
                     )
                 }
             } -ParameterFilter { $Name -eq 'GetDlpSetting' }
+            Mock Invoke-PurviewRegisteredRoute {
+                [pscustomobject]@{
+                    ResultData = @([pscustomobject]@{
+                        EndpointDlpGlobalSettingsPsws = $script:lastEndpointDlpMutation.EndpointDlpGlobalSettingsPsws
+                    })
+                }
+            } -ParameterFilter { $Name -eq 'GetDlpSetting' -and $null -ne $script:lastEndpointDlpMutation }
             Mock Invoke-PurviewAdminApiCommand {
                 $script:lastEndpointDlpMutation = $Parameters
             }
