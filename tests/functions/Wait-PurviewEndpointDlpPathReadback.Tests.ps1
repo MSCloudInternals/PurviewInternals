@@ -37,6 +37,15 @@ Describe 'Endpoint DLP path write confirmation' {
             Expected = @()
         }
         @{
+            Scenario = 'Mac removal with a stale native fallback array before an empty array'
+            Command = 'Remove-PurviewEndpointDlpPathExclusion'
+            Arguments = @{ Platform = 'Mac'; Path = '/opt/test' }
+            Baseline = @('{"Setting":"MacPathExclusion","Value":"/opt/test"}')
+            FirstFallback = ConvertFrom-Json -InputObject '[{"Setting":"MacPathExclusion","Value":"/opt/test"}]' -NoEnumerate
+            PersistedFallback = @()
+            Expected = @()
+        }
+        @{
             Scenario = 'Mac removal with malformed fallback JSON before a valid empty JSON array'
             Command = 'Remove-PurviewEndpointDlpPathExclusion'
             Arguments = @{ Platform = 'Mac'; Path = '/opt/test' }
