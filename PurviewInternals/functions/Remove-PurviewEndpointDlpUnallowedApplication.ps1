@@ -79,15 +79,15 @@ function Remove-PurviewEndpointDlpUnallowedApplication {
         $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
 
-        $saved = @(Wait-PurviewPolicyConfigReadback -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -SettingName 'endpoint DLP restricted apps' -Read {
-            Get-PurviewEndpointDlpUnallowedApplication -TenantId $TenantId -ErrorAction Stop
+        $saved = Wait-PurviewPolicyConfigReadback -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -SettingName 'endpoint DLP restricted apps' -Read {
+            Get-PurviewEndpointDlpSetting -TenantId $TenantId -ErrorAction Stop
         } -Matches {
             param($actual)
 
-            Test-PurviewEndpointDlpUnallowedEntryReadback -Actual $actual -Requested @($matchedApplications) -Removed
-        })
+            Test-PurviewEndpointDlpUnallowedEntryReadback -Record $actual.Raw -Actual $actual.UnallowedApps -Requested @($matchedApplications) -Removed
+        }
         if ($PassThru) {
-            return $saved
+            return $saved.UnallowedApps
         }
         return
     }

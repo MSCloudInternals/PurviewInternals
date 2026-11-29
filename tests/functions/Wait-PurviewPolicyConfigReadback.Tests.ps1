@@ -4,8 +4,10 @@ Describe 'Endpoint DLP PolicyConfig write confirmation' {
         @{ Command = 'Set-PurviewEndpointDlpUnallowedApplication'; Setting = 'UnallowedApp'; Remove = $false; Scenario = 'delayed persistence'; MatchAt = 3 }
         @{ Command = 'Remove-PurviewEndpointDlpUnallowedBrowser'; Setting = 'UnallowedBrowser'; Remove = $true; Scenario = 'delayed persistence on the last attempt'; MatchAt = 5 }
         @{ Command = 'Remove-PurviewEndpointDlpUnallowedApplication'; Setting = 'UnallowedApp'; Remove = $true; Scenario = 'persistent stale readback'; MatchAt = 6 }
+        @{ Command = 'Remove-PurviewEndpointDlpUnallowedBrowser'; Setting = 'UnallowedBrowser'; Remove = $true; Scenario = 'empty envelope before an explicitly empty settings list'; MatchAt = 2; EmptyEnvelope = $true }
+        @{ Command = 'Set-PurviewEndpointDlpUnallowedApplication'; Setting = 'UnallowedApp'; Remove = $false; Scenario = 'a stale duplicate before the confirmed row'; MatchAt = 2; Duplicate = $true }
     ) {
-        InModuleScope PurviewInternals -Parameters @{ Command = $Command; Setting = $Setting; Remove = $Remove; MatchAt = $MatchAt } {
+        InModuleScope PurviewInternals -Parameters @{ Command = $Command; Setting = $Setting; Remove = $Remove; MatchAt = $MatchAt; EmptyEnvelope = $EmptyEnvelope; Duplicate = $Duplicate } {
             $previousSession = $script:purviewPortalSession
             $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             try {
@@ -13,6 +15,8 @@ Describe 'Endpoint DLP PolicyConfig write confirmation' {
                 $script:policyConfigReadbacks = 0
                 $script:policyConfigMatchAt = $MatchAt
                 $script:policyConfigRemove = $Remove
+                $script:policyConfigEmptyEnvelope = $EmptyEnvelope
+                $script:policyConfigDuplicate = $Duplicate
                 $script:policyConfigRow = @{
                     Setting = $Setting
                     Value = 'Test Editor'
@@ -28,10 +32,19 @@ Describe 'Endpoint DLP PolicyConfig write confirmation' {
                         $script:policyConfigReadbacks++
                     }
                     $persisted = $script:policyConfigReadbacks -ge $script:policyConfigMatchAt
+                    if ($script:policyConfigEmptyEnvelope -and $script:policyConfigPostSent -and -not $persisted) {
+                        return [pscustomobject]@{ ResultData = @() }
+                    }
                     $rows = @(
-                        '{"Setting":"AuditFileActivity","Value":"true"}'
+                        if (-not $script:policyConfigEmptyEnvelope) {
+                            '{"Setting":"AuditFileActivity","Value":"true"}'
+                        }
                         if ($persisted -xor $script:policyConfigRemove) {
                             $script:policyConfigRow
+                        }
+                        if ($script:policyConfigDuplicate -and -not $persisted) {
+                            $script:policyConfigRow
+                            $script:policyConfigRow.Replace('test-editor.exe', 'stale-editor.exe')
                         }
                     )
                     [pscustomobject]@{
