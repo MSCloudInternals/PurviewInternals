@@ -10,12 +10,13 @@ Describe 'Endpoint DLP cap write confirmation' {
             @{ Scenario = 'a duplicate cap before persistence'; MatchAt = 2; Duplicate = $true; PassThru = $true; Writes = 1; Reads = 3 }
             @{ Scenario = 'persistent stale readback'; MatchAt = 6; PassThru = $false; Writes = 1; Reads = 6 }
             @{ Scenario = 'an identical numeric cap'; Baseline = '01100'; Writes = 0; Reads = 1 }
+            @{ Scenario = 'a matching value stored as a one-element array'; Baseline = '1100'; ArrayBaseline = $true; MatchAt = 2; PassThru = $true; Writes = 1; Reads = 3 }
             @{ Scenario = 'WhatIf'; WhatIf = $true; PassThru = $true; Writes = 0; Reads = 2 }
         ) {
             InModuleScope PurviewInternals -Parameters @{
                 Command = $Command; Parameter = $Parameter; Row = $Row; Referer = $Referer
                 MatchAt = $MatchAt; PassThru = $PassThru; Baseline = $Baseline; WhatIf = $WhatIf
-                Writes = $Writes; Reads = $Reads; Duplicate = $Duplicate; SavedValue = $SavedValue
+                Writes = $Writes; Reads = $Reads; Duplicate = $Duplicate; SavedValue = $SavedValue; ArrayBaseline = $ArrayBaseline
             } {
                 $script:capWrite = $null
                 $script:capReadbacks = 0
@@ -24,6 +25,7 @@ Describe 'Endpoint DLP cap write confirmation' {
                 $script:capDuplicate = $Duplicate
                 $script:capRow = $Row
                 $script:capBaseline = if ($Baseline) { $Baseline } else { '1000' }
+                $script:capArrayBaseline = $ArrayBaseline
                 $script:capSiblings = @(
                     '{"Setting":"BandwidthLimitEnabled","Value":"FALSE","Extra":"preserve"}'
                     '{"Setting":"AdvancedClassificationEnabled","Value":"TRUE"}'
@@ -38,8 +40,12 @@ Describe 'Endpoint DLP cap write confirmation' {
                     if ($null -ne $script:capWrite) {
                         $script:capReadbacks++
                     }
-                    $value = if ($script:capReadbacks -ge $script:capMatchAt -and $script:capWrite) { $script:capSavedValue } else { $script:capBaseline }
-                    $row = '{"Setting":"' + $script:capRow + '","Value":"' + $value + '","Extra":"cap metadata"}'
+                    $persisted = $script:capReadbacks -ge $script:capMatchAt -and $script:capWrite
+                    $value = if ($persisted) { $script:capSavedValue } else { $script:capBaseline }
+                    if ($script:capArrayBaseline -and -not $persisted) {
+                        $value = @($value)
+                    }
+                    $row = [ordered]@{ Setting = $script:capRow; Value = $value; Extra = 'cap metadata' } | ConvertTo-Json -Compress
                     $rows = @(
                         if ($script:capDuplicate -and $script:capReadbacks -eq 1) {
                             $row.Replace('"1000"', '"1100"')

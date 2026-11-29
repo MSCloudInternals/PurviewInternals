@@ -39,8 +39,8 @@ function Set-PurviewEndpointDlpAdvancedClassificationSetting {
     if ($capOnly) {
         $settingsToApply = [ordered]@{ DailyBandwidthLimitInMB = [string]$DailyBandwidthLimitInMb }
         $capRows = @($existingSettings | Where-Object Setting -eq 'DailyBandwidthLimitInMB')
-        $currentCap = 0
-        $currentMatchesDesired = $capRows.Count -eq 1 -and [int]::TryParse([string]$capRows[0].Value, [ref]$currentCap) -and $currentCap -eq $DailyBandwidthLimitInMb
+        $currentMatchesDesired = $capRows.Count -eq 1 -and
+            (Test-PurviewEndpointDlpScalarValue -Value $capRows[0].Value -Expected $DailyBandwidthLimitInMb)
     }
     else {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision

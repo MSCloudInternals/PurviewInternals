@@ -36,8 +36,8 @@ function Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting {
     if ($capOnly) {
         $settingsToApply = [ordered]@{ TraceFolderSizeLimitInMB = [string]$MaximumStoragePerDeviceInMb }
         $capRows = @($existingSettings | Where-Object Setting -eq 'TraceFolderSizeLimitInMB')
-        $currentCap = 0
-        $currentMatchesDesired = $capRows.Count -eq 1 -and [int]::TryParse([string]$capRows[0].Value, [ref]$currentCap) -and $currentCap -eq $MaximumStoragePerDeviceInMb
+        $currentMatchesDesired = $capRows.Count -eq 1 -and
+            (Test-PurviewEndpointDlpScalarValue -Value $capRows[0].Value -Expected $MaximumStoragePerDeviceInMb)
     }
     else {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision

@@ -11,23 +11,8 @@ function Test-PurviewEndpointDlpScalarReadback {
         }
 
         $rows = @($SettingsByName[$name])
-        if ($rows.Count -ne 1) {
+        if ($rows.Count -ne 1 -or -not (Test-PurviewEndpointDlpScalarValue -Value $rows[0].Raw.Value -Expected $Expected[$name])) {
             return $false
-        }
-
-        $value = $rows[0].Raw.Value
-        if ($Expected[$name] -is [bool]) {
-            if (($value -isnot [string] -and $value -isnot [bool]) -or
-                [string]$value -ne [string]$Expected[$name]) {
-                return $false
-            }
-        }
-        else {
-            $parsed = 0
-            if (($value -isnot [string] -and $value -isnot [int] -and $value -isnot [long]) -or
-                -not [int]::TryParse([string]$value, [ref]$parsed) -or $parsed -ne $Expected[$name]) {
-                return $false
-            }
         }
     }
 
