@@ -19,6 +19,68 @@ Describe 'Endpoint DLP path write confirmation' {
             Expected = @()
         }
         @{
+            Scenario = 'Windows add with a partial response before full persistence'
+            Command = 'Set-PurviewEndpointDlpPathExclusion'
+            Arguments = @{ Platform = 'Windows'; Path = 'C:\New' }
+            Baseline = @('{"Setting":"PathExclusion","Value":"C:\\Keep"}')
+            FirstRead = @('{"Setting":"PathExclusion","Value":"C:\\New"}')
+            Persisted = @('{"Setting":"PathExclusion","Value":"c:\\keep"}', '{"Setting":"PathExclusion","Value":"C:\\New"}')
+            Expected = @('c:\keep', 'C:\New')
+        }
+        @{
+            Scenario = 'Windows wildcard removal with only part of the requested removal persisted'
+            Command = 'Remove-PurviewEndpointDlpPathExclusion'
+            Arguments = @{ Platform = 'Windows'; Path = 'c:\test\*' }
+            Baseline = @('{"Setting":"PathExclusion","Value":"C:\\Test\\a"}', '{"Setting":"PathExclusion","Value":"C:\\Test\\b"}')
+            FirstRead = @('{"Setting":"PathExclusion","Value":"C:\\Test\\b"}')
+            Persisted = @()
+            Expected = @()
+        }
+        @{
+            Scenario = 'Mac removal with malformed fallback JSON before a valid empty JSON array'
+            Command = 'Remove-PurviewEndpointDlpPathExclusion'
+            Arguments = @{ Platform = 'Mac'; Path = '/opt/test' }
+            Baseline = @('{"Setting":"MacPathExclusion","Value":"/opt/test"}')
+            FirstFallback = '[broken'
+            PersistedFallback = '[]'
+            Expected = @()
+        }
+        @{
+            Scenario = 'Mac removal with a null PSWS row before an empty list'
+            Command = 'Remove-PurviewEndpointDlpPathExclusion'
+            Arguments = @{ Platform = 'Mac'; Path = '/opt/test' }
+            Baseline = @('{"Setting":"MacPathExclusion","Value":"/opt/test"}')
+            FirstRead = @($null)
+            Persisted = @()
+            Expected = @()
+        }
+        @{
+            Scenario = 'Mac removal with an unrecognized PSWS row before an empty list'
+            Command = 'Remove-PurviewEndpointDlpPathExclusion'
+            Arguments = @{ Platform = 'Mac'; Path = '/opt/test' }
+            Baseline = @('{"Setting":"MacPathExclusion","Value":"/opt/test"}')
+            FirstRead = @('{}')
+            Persisted = @()
+            Expected = @()
+        }
+        @{
+            Scenario = 'Mac removal with a nested fallback array before a valid empty array'
+            Command = 'Remove-PurviewEndpointDlpPathExclusion'
+            Arguments = @{ Platform = 'Mac'; Path = '/opt/test' }
+            Baseline = @('{"Setting":"MacPathExclusion","Value":"/opt/test"}')
+            FirstFallback = '[[]]'
+            PersistedFallback = '[]'
+            Expected = @()
+        }
+        @{
+            Scenario = 'Mac removal with a path row missing its value through timeout'
+            Command = 'Remove-PurviewEndpointDlpPathExclusion'
+            Arguments = @{ Platform = 'Mac'; Path = '/opt/test' }
+            Baseline = @('{"Setting":"MacPathExclusion","Value":"/opt/test"}')
+            FirstRead = @('{"Setting":"MacPathExclusion"}')
+            Timeout = $true
+        }
+        @{
             Scenario = 'Mac removal with a preserved blank path row'
             Command = 'Remove-PurviewEndpointDlpPathExclusion'
             Arguments = @{ Platform = 'Mac'; Path = '/opt/test' }
@@ -34,6 +96,14 @@ Describe 'Endpoint DLP path write confirmation' {
             Baseline = @('{"Setting":"DefaultPathExclusionsEnabled","Value":"false"}')
             FirstRead = @('{"Setting":"DefaultPathExclusionsEnabled","Value":"true"}')
             Immediate = $true
+        }
+        @{
+            Scenario = 'Mac default paths with a scalar PSWS toggle before a valid list'
+            Command = 'Set-PurviewEndpointDlpDefaultPathExclusionSetting'
+            Arguments = @{ Platform = 'Mac'; Enabled = $false }
+            Baseline = @('{"Setting":"MacDefaultPathExclusionsEnabled","Value":"true"}')
+            FirstRead = [pscustomobject]@{ Setting = 'MacDefaultPathExclusionsEnabled'; Value = 'false' }
+            Persisted = @('{"Setting":"MacDefaultPathExclusionsEnabled","Value":"false"}')
         }
         @{
             Scenario = 'Mac default paths with a missing toggle before persistence'
@@ -63,13 +133,18 @@ Describe 'Endpoint DLP path write confirmation' {
         InModuleScope PurviewInternals -Parameters @{
             Command = $Command; Arguments = $Arguments; Baseline = $Baseline
             FirstRead = $FirstRead; Persisted = $Persisted; Expected = $Expected
+            FirstFallback = $FirstFallback; PersistedFallback = $PersistedFallback
             Timeout = $Timeout; Immediate = $Immediate
         } {
             $previousSession = $script:purviewPortalSession
             $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             try {
                 $script:pathReads = 0
-                $script:pathRows = @(@{ Settings = $Baseline }, @{ Settings = $FirstRead }, @{ Settings = $Persisted })
+                $script:pathRows = @(
+                    @{ Settings = $Baseline }
+                    @{ Settings = $FirstRead; Fallback = $FirstFallback }
+                    @{ Settings = $Persisted; Fallback = $PersistedFallback }
+                )
                 $script:pathHoldFirstRead = $Timeout
                 Mock Get-PurviewEndpointDlpPageHeader { @{} }
                 Mock Get-PurviewPortalRequestHeader { @{} }
@@ -79,14 +154,15 @@ Describe 'Endpoint DLP path write confirmation' {
                     if ($script:pathHoldFirstRead) {
                         $index = [Math]::Min($index, 1)
                     }
-                    $settings = $script:pathRows[$index].Settings
+                    $read = $script:pathRows[$index]
                     $script:pathReads++
-                    if ($null -eq $settings) {
+                    if ($null -eq $read.Settings -and $null -eq $read.Fallback) {
                         return [pscustomobject]@{ ResultData = @() }
                     }
                     [pscustomobject]@{
                         ResultData = @([pscustomobject]@{
-                            EndpointDlpGlobalSettingsPsws = $settings
+                            EndpointDlpGlobalSettingsPsws = $read.Settings
+                            EndpointDlpGlobalSettings = $read.Fallback
                             WhenChangedUTC = '2026-01-02T03:04:05Z'
                         })
                     }

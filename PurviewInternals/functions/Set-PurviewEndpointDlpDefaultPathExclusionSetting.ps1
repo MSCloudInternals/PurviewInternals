@@ -76,6 +76,10 @@ function Set-PurviewEndpointDlpDefaultPathExclusionSetting {
         } -Matches {
             param($actual)
 
+            if (-not (Test-PurviewEndpointDlpSettingsRecord -Record $actual.Raw)) {
+                return $false
+            }
+
             $rows = @($actual.SettingsByName[$platformMetadata.DefaultSettingName])
             $rows.Count -eq 1 -and $rows[0].Value -is [bool] -and $rows[0].Value -eq $Enabled
         }
