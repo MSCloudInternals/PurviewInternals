@@ -129,6 +129,18 @@ function Set-PurviewEndpointDlpUnallowedBrowser {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+
+        $saved = Wait-PurviewPolicyConfigReadback -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -SettingName 'endpoint DLP unallowed browsers' -Read {
+            Get-PurviewEndpointDlpSetting -TenantId $TenantId -ErrorAction Stop
+        } -Matches {
+            param($actual)
+
+            Test-PurviewEndpointDlpUnallowedEntryReadback -Record $actual.Raw -Actual $actual.UnallowedBrowsers -Requested @($requestedBrowsersByName.Values)
+        }
+        if ($PassThru) {
+            return $saved.UnallowedBrowsers
+        }
+        return
     }
 
     if ($PassThru) {
