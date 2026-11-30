@@ -97,6 +97,31 @@ Describe 'Purview release stage publication' {
         @(Get-ChildItem -LiteralPath $parent -Force).Count | Should -Be 0
     }
 
+    Context 'when temporary directory cleanup fails' {
+        BeforeEach {
+            $WarningPreference = 'Stop'
+            Mock Remove-Item {
+                throw [IO.IOException]::new('Simulated cleanup failure')
+            } -ParameterFilter { $LiteralPath -like (Join-Path $parent '.purview-stage-*') }
+        }
+
+        It 'warns with the temporary path and leaves a verifiable release' {
+            $warnings = @(& $stager -Commit $commit -Destination $destination 3>&1)
+            $work = Get-ChildItem -LiteralPath $parent -Directory -Force -Filter '.purview-stage-*'
+            $warnings.Count | Should -Be 1
+            $warnings[0] | Should -BeOfType ([Management.Automation.WarningRecord])
+            $warnings[0].Message | Should -BeExactly "Could not remove release staging directory '$($work.FullName)': Simulated cleanup failure"
+            & $stager -Commit $commit -Destination $destination -VerifyOnly
+        }
+
+        It 'preserves the original staging failure' {
+            Mock Expand-Archive { throw 'Simulated extraction failure' }
+            { & $stager -Commit $commit -Destination $destination 3>$null } |
+                Should -Throw '*Simulated extraction failure*'
+            Test-Path -LiteralPath $destination | Should -BeFalse
+        }
+    }
+
     It 'validates the extracted bytes before publishing the candidate' {
         Mock Expand-Archive {
             [IO.Compression.ZipFile]::ExtractToDirectory($LiteralPath, $DestinationPath)

@@ -145,5 +145,10 @@ try {
     }
 }
 finally {
-    Remove-Item -LiteralPath $work -Recurse -Force
+    try {
+        Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction Stop
+    }
+    catch {
+        Write-Warning "Could not remove release staging directory '$work': $($_.Exception.Message)" -WarningAction Continue
+    }
 }
