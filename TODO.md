@@ -57,7 +57,8 @@ This file tracks the remaining follow-up work that benefits from live tenant int
 - [ ] Qualify native audit UI and request behavior separately. The populated history view issued an initial `AuditLogSearch` request with `pageSize=150` and exposed no next-page control. If a later native page becomes available, check wire field names and whether the request sends the previous token unchanged in `x-ms-continuationtoken`. Record token equality only, never the value.
 - [x] Document supported Graph v1.0 audit-history semantics against the portal and module. [Transport comparison](docs/usage-reference.md#graph-v10-audit-history-transport)
 - [ ] Compare one existing portal-created job with a permitted Graph query listing to establish visibility and check identity and metadata. [Read-only comparison](docs/usage-reference.md#graph-v10-audit-history-transport)
-- [ ] Tighten copied-profile capture ergonomics so future live runs are less sensitive to stale Edge helper tabs and profile lock artifacts.
+- [x] Select copied-profile capture tabs by portal origin so restored Edge helper tabs stay out of capture. [Merged PR #66](https://github.com/MSCloudInternals/PurviewInternals/pull/66)
+- [x] Report actionable copied-profile launch diagnostics for explicit Playwright Chromium singleton failures. Verified with a disposable Chromium user data directory on Linux. [Capture runbook](docs/usage-reference.md#maintainer-discovery-workflow)
 - [ ] Revisit module versioning / release notes when the Settings write scope is finalized.
 
 ## Sign-in follow-up
