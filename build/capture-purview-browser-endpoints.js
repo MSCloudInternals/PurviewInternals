@@ -1,5 +1,20 @@
 const fs = require('fs');
 const path = require('path');
+
+async function launchCaptureProfile(chromium, userDataDir, options) {
+  try {
+    return await chromium.launchPersistentContext(userDataDir, options);
+  } catch (error) {
+    // Match Playwright's explicit Chromium singleton diagnostic on the first line.
+    // Later lines may contain paths, arguments, and unrelated browser logs.
+    const summary = typeof error?.message === 'string' ? error.message.split(/\r?\n/, 1)[0] : '';
+    if (summary === 'browserType.launchPersistentContext: Failed to create a ProcessSingleton for your profile directory. This usually means that the profile is already in use by another instance of Chromium.') {
+      throw new Error('PURVIEW_CAPTURE_PROFILE_LOCK: Chromium could not acquire the capture profile lock. Close the browser using the user data directory and retry, or use another dedicated capture profile. Leave lock files in place.');
+    }
+    throw error;
+  }
+}
+
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, 'utf8'));
 }
@@ -515,5 +530,6 @@ async function runPurviewBrowserCapture({ page, context }) {
 module.exports = {
   captureMutationResponse,
   collectMutationStepResult,
+  launchCaptureProfile,
   runPurviewBrowserCapture,
 };

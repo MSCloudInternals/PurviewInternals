@@ -1,6 +1,6 @@
 const { test } = require('playwright/test');
 const { chromium } = require('playwright');
-const { runPurviewBrowserCapture } = require('../../build/capture-purview-browser-endpoints');
+const { launchCaptureProfile, runPurviewBrowserCapture } = require('../../build/capture-purview-browser-endpoints');
 
 async function createPurviewCaptureSession() {
   const browserChannel = process.env.PURVIEW_BROWSER_CHANNEL || 'msedge';
@@ -10,7 +10,7 @@ async function createPurviewCaptureSession() {
   const browserProfileDirectory = process.env.PURVIEW_BROWSER_PROFILE_DIRECTORY || 'Default';
 
   if (browserUserDataDir) {
-    const context = await chromium.launchPersistentContext(browserUserDataDir, {
+    const context = await launchCaptureProfile(chromium, browserUserDataDir, {
       channel: browserChannel,
       headless: !headed,
       ignoreHTTPSErrors: true,
