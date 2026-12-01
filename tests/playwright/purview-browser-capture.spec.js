@@ -19,8 +19,7 @@ async function createPurviewCaptureSession() {
       ],
     });
 
-    const page = context.pages()[0] || await context.newPage();
-    return { context, page };
+    return { context };
   }
 
   if (!storageState) {

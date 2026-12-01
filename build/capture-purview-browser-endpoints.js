@@ -312,7 +312,29 @@ async function executeMutationFlow({ page, flow, portalHost, mutationEvents }) {
   }
 }
 
-async function runPurviewBrowserCapture({ page }) {
+async function selectPersistentCapturePage(context, portalOrigin) {
+  const expectedOrigin = new URL(portalOrigin).origin;
+  const portalPages = context.pages().filter(page => {
+    if (page.isClosed()) {
+      return false;
+    }
+
+    try {
+      const url = new URL(page.url());
+      return url.protocol === 'https:' && url.origin === expectedOrigin;
+    } catch {
+      return false;
+    }
+  });
+
+  if (portalPages.length > 1) {
+    throw new Error('PURVIEW_CAPTURE_AMBIGUOUS_PORTAL_TABS: Leave at most one Purview portal tab open in the capture profile and retry.');
+  }
+
+  return portalPages[0] || await context.newPage();
+}
+
+async function runPurviewBrowserCapture({ page, context }) {
   const capturePlanPath = process.env.PURVIEW_CAPTURE_PLAN;
   const discoveryPlanPath = process.env.PURVIEW_DISCOVERY_PLAN;
   const outputPath = process.env.PURVIEW_CAPTURE_OUTPUT;
@@ -325,6 +347,7 @@ async function runPurviewBrowserCapture({ page }) {
   const discoveryPlan = readJson(discoveryPlanPath);
   const portalHost = capturePlan.PortalHost || discoveryPlan.PortalHost || 'purview.microsoft.com';
   const portalOrigin = `https://${portalHost}`;
+  page = page || await selectPersistentCapturePage(context, portalOrigin);
   const trackedPrefixes = discoveryPlan.TrackedPrefixes || ['/api/', '/apiproxy/'];
   const includeMutationFlows = process.env.PURVIEW_CAPTURE_INCLUDE_MUTATIONS === '1';
   const mutationFlows = capturePlan.MutationFlows || [];
