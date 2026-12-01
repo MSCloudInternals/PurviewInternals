@@ -76,7 +76,8 @@ This file tracks the remaining follow-up work that benefits from live tenant int
 - [x] Use one monotonic time budget across browser startup, DevTools polling, and recovery. Keep cleanup separately bounded. Offline fixtures cover empty polls, stalled local reads, explicit cancellation, and timeout during launch or cleanup.
 - [x] Add `Disconnect-PurviewPortal` to clear connection state and token cache for the current PowerShell session. Discard results from connection operations that finish after a local disconnect.
 - [x] Reject `-ResetProfile` before resolving or probing any profile path. The default and caller-selected paths lack persistent ownership records. Use a fresh temporary or dedicated persistent profile for a clean sign-in.
-- [ ] Qualify cancellation before DevTools startup when browser closure cannot yet be observed.
+- [x] Verify pre-DevTools explicit cancellation and startup timeout with a disposable process. Both stop the tracked launcher and report the retained temporary profile.
+- [ ] Observe early dedicated-window closure and host interruption in a visible terminal. [Early browser startup interruption](build/purview-browser-qualification.md#early-browser-startup-interruption)
 - [ ] Check that Browser sign-in diagnostics stay within fixed phases and approved hostname categories during the remaining live sign-in scenarios. Record timing and outcomes without credential or tenant payloads.
 
 | Module and inspected ref | Interactive browser and profile | Explicit SSO surface | Passkey surface |

@@ -1422,6 +1422,64 @@ $module = Import-Module $Manifest -PassThru
         }
     }
 
+    It 'reports <Outcome> before DevTools is available and stops the private launcher' -Skip:(-not $IsLinux -or -not [IO.File]::Exists('/bin/sleep')) -ForEach @(
+        @{ Outcome = 'cancellation'; Cancel = $true; ErrorId = 'PurviewBrowserSignInCancelled'; Elapsed = 0 }
+        @{ Outcome = 'startup timeout'; Cancel = $false; ErrorId = 'PurviewBrowserSignInTimedOut'; Elapsed = 20000 }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{
+            Profile = (Join-Path $TestDrive 'private-startup'); Cancel = $Cancel; ErrorId = $ErrorId; Elapsed = $Elapsed
+        } {
+            param($Profile, $Cancel, $ErrorId, $Elapsed)
+            $script:fixtureTime = 1000L
+            $script:fixtureCancel = $Cancel
+            $script:fixtureProfile = (New-Item -Path $Profile -ItemType Directory).FullName
+            $script:fixtureLauncher = Start-PurviewBrowserProcess -BrowserPath '/bin/sleep' -ArgumentList '60'
+            $observer = [System.Diagnostics.Process]::GetProcessById($script:fixtureLauncher.Id)
+            try {
+                Mock Resolve-PurviewBrowserPath { '/bin/sleep' }
+                Mock New-PurviewBrowserTemporaryProfile { $script:fixtureProfile }
+                Mock Get-PurviewUnusedTcpPort { 9222 }
+                Mock Start-PurviewBrowserProcess { $script:fixtureLauncher }
+                Mock Get-PurviewBrowserMonotonicMilliseconds { $script:fixtureTime }
+                Mock Start-Sleep { $script:fixtureTime += $Milliseconds }
+                Mock Invoke-PurviewBrowserCdpRead {
+                    if ($script:fixtureCancel) { throw [OperationCanceledException]::new('startup-canary') }
+                    throw [System.Net.Sockets.SocketException]::new([int][System.Net.Sockets.SocketError]::ConnectionRefused)
+                }
+                Mock Invoke-PurviewBrowserDevToolsCommand { throw 'Unexpected DevTools command.' }
+                Mock Connect-PurviewAuthArtifactSet { throw 'Unexpected connection adoption.' }
+
+                $observer.HasExited | Should -BeFalse
+                $warnings = @()
+                $failure = try {
+                    Connect-PurviewPortal -PrivateSession -TimeoutSeconds 30 -SkipValidation -ErrorAction Stop -WarningAction SilentlyContinue -WarningVariable warnings
+                }
+                catch { $_ }
+
+                $observer.HasExited | Should -BeTrue
+                Test-Path -LiteralPath $Profile -PathType Container | Should -BeTrue
+                @($warnings).Count | Should -Be 1
+                $warnings[0].Message | Should -Match '^PurviewTemporaryProfileRetained:'
+                $failure.FullyQualifiedErrorId | Should -BeLike "$ErrorId*"
+                $failure.TargetObject.Stage | Should -Be 'DevToolsStartup'
+                $failure.TargetObject.ElapsedMilliseconds | Should -Be $Elapsed
+                $failure.Exception.Message | Should -Not -Match 'startup-canary'
+                Should -Invoke Start-PurviewBrowserProcess -Times 1 -Exactly
+                Should -Invoke Invoke-PurviewBrowserDevToolsCommand -Times 0 -Exactly
+                Should -Invoke Connect-PurviewAuthArtifactSet -Times 0 -Exactly
+            }
+            finally {
+                if (-not $observer.HasExited) {
+                    $observer.Kill()
+                    $null = $observer.WaitForExit(2000)
+                }
+                $observer.Dispose()
+                $script:fixtureLauncher.Dispose()
+                Remove-Item -LiteralPath $Profile -Recurse -Force
+            }
+        }
+    }
+
     It 'retains the private profile after an exited launcher and a refused endpoint if a detached child is still alive' -Skip:(-not $IsLinux -or -not [IO.File]::Exists('/usr/bin/setsid')) {
         $launcherScript = Join-Path $TestDrive 'inert detached launcher.sh'
         $childIdPath = Join-Path $TestDrive 'inert-child.pid'

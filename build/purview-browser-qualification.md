@@ -100,6 +100,14 @@ The module removes temporary profiles automatically only when setup ends before 
 
 The JSON reports `TemporaryProfileRetained` when launch was attempted with a temporary profile, and `TemporaryProfileCleanupIncomplete` when prelaunch removal failed. `NoneReported` means the command emitted neither cleanup notice. Close any dedicated window for that attempt before reconnecting. If you can identify the exact module-created directory for that attempt in the system temporary folder, remove only that directory after you verify the browser is no longer using it. Its name starts with `PurviewInternals-Browser-`. Leave unidentified directories in place.
 
+## Early browser startup interruption
+
+An offline fixture uses a disposable Linux process with synthetic DevTools reads. Explicit cancellation reports `PurviewBrowserSignInCancelled`. If startup reaches its 20-second limit with no recovery attempt available, it reports `PurviewBrowserSignInTimedOut` even when the overall budget has time left. Both report the `DevToolsStartup` stage, stop the tracked launcher, and warn that the temporary profile was retained.
+
+For the remaining operator check, run the status-only procedure above in a visible terminal with `-PrivateSession -TimeoutSeconds 30` added to the connection call. Close the dedicated window as soon as it appears. Leave sign-in and consent prompts untouched. Record the sanitized outcome, stage, cleanup notice, and whether the window appeared and closed. A timeout at `DevToolsStartup` indicates startup ended without reaching the endpoint. `EndpointUnavailable` indicates that the endpoint was reached before closure was detected.
+
+On a separate invocation with the same switches, add `-WarningAction Continue` to the connection call and press Ctrl+C during startup. Record whether the prompt returned, whether a dedicated window remained, and any cleanup notice printed by the host. The host can stop the pipeline before it prints the JSON report. If the stage is unavailable, record it as unknown. Follow the temporary-profile cleanup guidance after each attempt.
+
 ## Passkey and profile-reuse qualification
 
 Start with a supported Edge or Chrome build, an approved lab account and tenant, and an already enrolled authenticator permitted by Entra policy. Use the normal sign-in page and let the operator select and approve the browser or OS prompt. The Entra matrix describes browser and authenticator support, which each Purview handoff still needs to qualify. [Entra passkey compatibility](https://learn.microsoft.com/en-us/entra/identity/authentication/concept-fido2-compatibility), [Synced passkey sign-in](https://learn.microsoft.com/en-us/entra/identity/authentication/how-to-sign-in-passkey)
