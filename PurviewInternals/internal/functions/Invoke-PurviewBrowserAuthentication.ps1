@@ -1133,21 +1133,24 @@ function Invoke-PurviewBrowserAuthentication {
 
             $elapsed = (Get-PurviewBrowserMonotonicMilliseconds) - $startedAt
             $diagnostic.ElapsedMilliseconds = [long]$elapsed
-            if ($_.Exception.GetBaseException() -is [OperationCanceledException]) {
+            $cause = $_.Exception.GetBaseException()
+            if ($cause -is [OperationCanceledException]) {
                 throw [System.Management.Automation.ErrorRecord]::new(
                     [OperationCanceledException]::new("Purview browser sign-in was cancelled at $($diagnostic.Stage) after $elapsed ms. Reconnect when ready."),
                     'PurviewBrowserSignInCancelled', 'OperationStopped', $diagnostic
                 )
             }
 
-            if ($elapsed -ge ($TimeoutSeconds * 1000)) {
+            $canRecover = ($attemptIndex + 1) -lt $attemptConfigurations.Count
+            if ($elapsed -ge ($TimeoutSeconds * 1000) -or
+                (-not $canRecover -and $diagnostic.Stage -eq 'DevToolsStartup' -and $cause -is [TimeoutException])) {
                 throw [System.Management.Automation.ErrorRecord]::new(
                     [TimeoutException]::new("Purview browser sign-in timed out at $($diagnostic.Stage) after $elapsed ms. Reconnect when ready."),
                     'PurviewBrowserSignInTimedOut', 'OperationTimeout', $diagnostic
                 )
             }
 
-            if (($attemptIndex + 1) -lt $attemptConfigurations.Count) {
+            if ($canRecover) {
                 Write-Verbose "Purview browser sign-in failed at $($diagnostic.Stage) after $elapsed ms. Temporary-profile recovery is pending."
                 continue
             }
