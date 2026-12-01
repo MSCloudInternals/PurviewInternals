@@ -6,30 +6,47 @@ This file tracks the remaining follow-up work that benefits from live tenant int
 
 - [x] Good state for an initial push / PR.
 - [x] Good state for a private preview release if the scope is framed around authenticated discovery, read-heavy coverage, and the write paths already backed by live evidence.
-- [ ] Not yet a broad stable release for all Settings-area writes. Endpoint DLP `Set-PolicyConfig` parity still needs stronger live evidence before those write paths should be presented as fully validated.
+- [ ] Keep the remaining Endpoint DLP Settings writes in preview until the relevant native save, module write, independent readback, and full restoration are demonstrated. [Issue #4][dlp-issue]
 
 ## Manual or live-assisted follow-up
 
-- [x] Capture a successful UI **create / edit / delete** request for **Endpoint DLP file extension groups** and add a repeatable Playwright workflow that records the live `Set-PolicyConfig` request body.
-- [x] Capture the same create / edit / delete flows for **printer groups** and **removable media groups** so all Endpoint DLP group families share the same repeatable evidence path.
-- [ ] Capture at least one successful UI-backed write for the other high-value Settings slices that currently rely on `Set-PolicyConfig`, especially:
-  - Windows path exclusions, unallowed applications, and unallowed browsers (native add and restore verified for each, live module parity pending)
-  - Mac path exclusions and default path exclusion toggles
-  - advanced classification
-  - always-on diagnostics (historical native saves are recorded in the registry, with per-field capture and replay still open)
-  - evidence collection
-  - network share coverage
-  - onboarded servers
-  - alert aggregation
-  - file quarantine
-- [ ] Record any browser-visible correlation IDs, response bodies, or secondary follow-up requests associated with live `500` responses from `Set-PolicyConfig`.
-- [x] Capture persisted native add and restore for a Windows path exclusion, restricted application, and unallowed browser. [Evidence and lab procedure](build/purview-browser-qualification.md#endpoint-dlp-write-evidence-by-family)
+### Endpoint DLP Settings write qualification
+
+- [x] Capture native create, edit, and delete for file extension, printer, and removable media groups. The repeatable Playwright flows and offline request fixtures are recorded in the [committed receipt][dlp-evidence].
+- [ ] **Reconcile diagnostics before lifting the shared lab write freeze.** Look in already-authorized redacted repository evidence for an independently recorded full baseline from before the #61 diagnostics change. Compare it offline with the recorded post-restore evidence across all settings and decoded groups, including the diagnostics cap and sibling rows. Close the gate only with a documented full match against two independent post-restore reads. Keep writes frozen if the baseline or comparable reads are missing or any difference remains. No usable pre-change snapshot was found in the reviewed evidence. Three matching current reads and a single cap row establish current consistency only. [Open PR #61][dlp-caps]
+- [ ] **Qualify the remaining slices after reconciliation.** Use an approved isolated lab and verify the signed-in principal and resource tenant. The #60 private-session attempt stopped at `InteractiveSignIn`. A later dedicated Edge run verified identity and two matching read-only snapshots across 23 settings and sent zero writes. For each reversible trial, record two matching baseline reads, capture the native request and response shape and add replay fixture coverage where missing, check the intended module delta with independent PolicyConfig reads, and require two full baseline matches after reversal before the next trial. Reconcile ambiguous writes before retrying. For HTTP 500, record status, redacted response shape and follow-up traffic, and correlation-header presence. Keep correlation values private. [Issue #4][dlp-issue] · [Open PR #60][dlp-paths]
+
+| Slice | Demonstrated evidence | Next verification after the freeze |
+| --- | --- | --- |
+| Windows path exclusions | Native add and removal persisted and restored the baseline. Early module adds returned HTTP 403 and 500. On the #59 candidate `93dcd3a`, public add and remove each returned HTTP 200 and independent reads confirmed persistence and full restoration. The earlier 500 cause remains unresolved. [Committed receipt][dlp-evidence] · [Merged PR #59][dlp-readback] | Repeat public add and remove on the #60 candidate and confirm the complete Windows path list and full restoration. [Open PR #60][dlp-paths] |
+| Mac path exclusions | Native literal add and delete persisted and restored the baseline in two independent reads. #60 exercises the module readback offline. [Merged PR #59][dlp-readback] · [Open PR #60][dlp-paths] | Replay a disposable literal add and remove on #60 and verify case-sensitive matching and full restoration. |
+| Windows and Mac default path toggles | Windows was inspected read-only. Native Mac off/on persisted and restored the baseline. #60 has offline module toggle confirmation. [Merged PR #59][dlp-readback] · [Open PR #60][dlp-paths] | Capture a reversible Windows native toggle, then replay each platform toggle on #60. Require one matching Boolean row and full restoration for each. |
+| Unallowed applications | Native add and removal persisted and restored the baseline. #59 covers bounded module readback offline. [Committed receipt][dlp-evidence] · [Merged PR #59][dlp-readback] | Replay public add and remove of one disposable restricted app on main. Verify the exact executable row, its removal, and full restoration. |
+| Unallowed browsers | Native add and removal persisted and restored the baseline. The #59 candidate `93dcd3a` also demonstrated public add and remove with independent readback and full restoration. [Committed receipt][dlp-evidence] · [Merged PR #59][dlp-readback] | Confirm the same disposable add/remove on the release candidate with the merged readback guards. |
+| Advanced classification | Native bandwidth-cap change and reversal persisted and restored the baseline. Early module write returned HTTP 500 with unchanged readback. #61's guarded module increment persisted, and two independent reads verified full restoration. [Committed receipt][dlp-evidence] · [Open PR #61][dlp-caps] | Confirm a cap-only outgoing delta and sibling preservation on the release candidate. Qualify other classification fields separately. |
+| Always-on diagnostics | Historical native saves include a storage-cap increment and reversal verified by independent reads. The early module attempt returned HTTP 500 with unchanged readback. #61's module increment persisted and its restore reported confirmed, but the full baseline comparison failed across two reads. [Committed receipt][dlp-evidence] · [Open PR #61][dlp-caps] | Complete the read-only reconciliation gate above first. Once cleared, verify a cap-only delta, unchanged siblings, and full restoration before qualifying other diagnostics fields. |
+| File quarantine | Native message save and reversal persisted with the destination fixed. The #58 full-payload module trial returned HTTP 200 with zero warnings but raised an unconfirmed-write error. Independent readback matched the original state, so restoration was unnecessary. #59 added bounded reads. [Issue #4 quarantine receipt][dlp-quarantine] · [Merged PR #58][dlp-payload] · [Merged PR #59][dlp-readback] | Compare native and module request context (Origin, tenant-scoped Referer, client package version), then qualify a message-only replay and reversal with destination fixed. Qualify destination changes separately. |
+| Evidence collection | The configured store was already at maximum retention. The receipt establishes no persisted transition. [Committed receipt][dlp-evidence] | Use a disposable evidence store and capture a reversible supported transition. Replay it and verify retention and store settings after change and reversal. |
+| Network share coverage | Tenant-wide setter. Native save, module persistence, and restoration remain open. [Committed receipt][dlp-evidence] | Use a disposable share in isolated scope. Capture and replay a reversible coverage change and verify the share and unrelated settings through restoration. |
+| Onboarded servers | Tenant-wide setter. Native save, module persistence, and restoration remain open. [Committed receipt][dlp-evidence] | Use a disposable onboarded server in isolated scope. Capture and replay one reversible setting change and verify the server configuration through restoration. |
+| Alert aggregation | The registry records the PolicyConfig read route. The setter acts tenant-wide and has no stream selector. Native save, module persistence, and restoration remain open. [Surface registry](build/metadata/purview-surface-registry.json#L2796) · [Committed receipt][dlp-evidence] | After the write freeze is lifted, use an approved isolated disposable tenant for the entire change and restoration. Use a disposable alert stream only as test input. Capture and replay a reversible aggregation setting, independently verify persistence, and confirm the full baseline after reversal. |
+
+[dlp-issue]: https://github.com/MSCloudInternals/PurviewInternals/issues/4
+[dlp-evidence]: build/purview-browser-qualification.md#endpoint-dlp-write-evidence-by-family
+[dlp-quarantine]: https://github.com/MSCloudInternals/PurviewInternals/issues/4#issuecomment-7248394611
+[dlp-payload]: https://github.com/MSCloudInternals/PurviewInternals/pull/58
+[dlp-readback]: https://github.com/MSCloudInternals/PurviewInternals/pull/59
+[dlp-paths]: https://github.com/MSCloudInternals/PurviewInternals/pull/60
+[dlp-caps]: https://github.com/MSCloudInternals/PurviewInternals/pull/61
+
+### Other lab follow-up
+
 - [ ] Seed and capture additional live tenant data where needed for the areas that still depend on sparse lab state, especially:
   - Communication Compliance policies and templates
   - eDiscovery cases / role mappings
   - Insider Risk policies and indicators
   - App retention policy evidence
-- [ ] Re-run destructive cleanup for lab-created Endpoint DLP artifacts once the remaining write-parity gap is resolved.
+- [ ] After the Endpoint DLP write freeze is lifted, reconcile any remaining disposable artifacts against the verified baseline before approved cleanup.
 
 ## Non-interactive follow-up
 
