@@ -54,20 +54,32 @@ Describe 'Set-PurviewConnectionSettings' {
         @{ Scenario = 'an explicit tenant with cookie priming'; SelectTenant = $true; Prime = $true }
         @{ Scenario = 'an omitted tenant with shared headers'; ShareHeaders = $true }
         @{ Scenario = 'a failed candidate after priming with shared headers'; FailValidation = $true; ShareHeaders = $true; Prime = $true }
+        @{ Scenario = 'a failed candidate with an empty original user agent'; FailValidation = $true; OriginalUserAgent = '' }
+        @{ Scenario = 'a failed candidate with a null original user agent'; FailValidation = $true; OriginalUserAgent = [NullString]::Value }
         @{ Scenario = 'a candidate that receives an HTML sign-in page with HTTP 200'; FailValidation = $true; ReturnHtml = $true }
         @{ Scenario = 'a shared-header candidate that fails before validation'; FailBeforeValidation = $true; ShareHeaders = $true; Prime = $true }
     ) {
         InModuleScope PurviewInternals -Parameters @{
             SelectTenant = [bool]$SelectTenant; FailValidation = [bool]$FailValidation
             ShareHeaders = [bool]$ShareHeaders; Prime = [bool]$Prime; FailBeforeValidation = [bool]$FailBeforeValidation; ReturnHtml = [bool]$ReturnHtml
+            OriginalUserAgent = ($OriginalUserAgent ?? 'fixture-original-agent')
         } {
-            param($SelectTenant, $FailValidation, $ShareHeaders, $Prime, $FailBeforeValidation, $ReturnHtml)
+            param($SelectTenant, $FailValidation, $ShareHeaders, $Prime, $FailBeforeValidation, $ReturnHtml, $OriginalUserAgent)
             $failed = $FailValidation -or $FailBeforeValidation
 
             $oldTenant = '11111111-1111-1111-1111-111111111111'
             $candidateTenant = '22222222-2222-2222-2222-222222222222'
             $previousSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             $script:fixtureCandidate = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $script:fixtureCandidate.UserAgent = $OriginalUserAgent
+            $originalSessionUserAgent = $script:fixtureCandidate.UserAgent
+            if ($OriginalUserAgent -is [NullString]) {
+                ($null -eq $originalSessionUserAgent) | Should -BeTrue
+            }
+            else {
+                [object]::Equals($originalSessionUserAgent, $OriginalUserAgent) | Should -BeTrue
+            }
+            $candidateUserAgent = 'fixture-candidate-agent'
             foreach ($session in @($previousSession, $script:fixtureCandidate)) {
                 if ($session -eq $previousSession -or -not $FailBeforeValidation) {
                     $session.Cookies.Add([Net.Cookie]::new('sccauth', 'synthetic-cookie', '/', 'purview.microsoft.com'))
@@ -89,6 +101,7 @@ Describe 'Set-PurviewConnectionSettings' {
                     Path = $path
                     Headers = [Collections.Generic.Dictionary[string,string]]::new($WebSession.Headers, [StringComparer]::OrdinalIgnoreCase)
                     UsedCandidate = [object]::ReferenceEquals($WebSession, $script:fixtureCandidate)
+                    UserAgent = $WebSession.UserAgent
                     UsedOriginalBag = [object]::ReferenceEquals($WebSession.Headers, $script:fixtureOriginalBag)
                     ActiveSessionPreserved = [object]::ReferenceEquals($script:purviewPortalSession, $script:fixturePreviousSession)
                     RetainedProfileVisible = (Get-PurviewConnection -Status).HasRetainedBrowserProfile
@@ -126,7 +139,7 @@ Describe 'Set-PurviewConnectionSettings' {
             $script:purviewRetainedBrowserProfile = $previousProfile
             $script:purviewAccessTokenCache = $previousCache
 
-            $parameters = @{ WebSession = $script:fixtureCandidate; ErrorAction = 'Stop' }
+            $parameters = @{ WebSession = $script:fixtureCandidate; UserAgent = $candidateUserAgent; ErrorAction = 'Stop' }
             if ($SelectTenant) { $parameters.TenantId = $candidateTenant }
             if ($failed) {
                 if ($FailBeforeValidation) {
@@ -143,6 +156,7 @@ Describe 'Set-PurviewConnectionSettings' {
                 [object]::ReferenceEquals($script:purviewConnectionRevision, $previousRevision) | Should -BeTrue
                 $script:purviewPortalHeaders['tenantid'] | Should -Be $oldTenant
                 $script:purviewPortalHeaders['x-tid'] | Should -Be $oldTenant
+                [object]::Equals($script:fixtureCandidate.UserAgent, $originalSessionUserAgent) | Should -BeTrue
             }
             else {
                 $connection = Connect-PurviewPortal @parameters
@@ -153,6 +167,7 @@ Describe 'Set-PurviewConnectionSettings' {
                 $connection.Username | Should -BeNullOrEmpty
                 (Get-PurviewConnection -Status).AccountVerification | Should -Be 'Unknown'
                 (Get-PurviewConnection -Status).ResourceTenantVerification | Should -Be 'Unknown'
+                $script:fixtureCandidate.UserAgent | Should -BeExactly $candidateUserAgent
             }
 
             $expectedPaths = @()
@@ -162,6 +177,7 @@ Describe 'Set-PurviewConnectionSettings' {
             ($script:fixtureValidationRequests.Path -join ',') | Should -Be ($expectedPaths -join ',')
             foreach ($probe in $script:fixtureValidationRequests) {
                 $probe.UsedCandidate | Should -BeTrue
+                $probe.UserAgent | Should -BeExactly $candidateUserAgent
                 $probe.ActiveSessionPreserved | Should -BeTrue
                 $probe.RetainedProfileVisible | Should -BeTrue
                 foreach ($headerName in @('tenantid', 'x-tid')) {
@@ -454,6 +470,7 @@ Describe 'Purview connection setup superseded by reconnect' {
         @{ Stage = 'CachedRoles'; FailTransport = $false; ReuseCandidate = $false; ExpectedSends = 'CachedRoles' }
         @{ Stage = 'CachedRoles'; FailTransport = $true; ReuseCandidate = $false; ExpectedSends = 'CachedRoles' }
         @{ Stage = 'CachedRoles'; FailTransport = $false; ReuseCandidate = $true; ExpectedSends = 'CachedRoles' }
+        @{ Stage = 'CachedRoles'; FailTransport = $true; ReuseCandidate = $true; ExpectedSends = 'CachedRoles' }
         @{ Stage = 'Metadata'; FailTransport = $false; ReuseCandidate = $false; ExpectedSends = 'CachedRoles,SpaAuthCode,Metadata' }
     ) {
         $manifest = Join-Path (Get-Module PurviewInternals).ModuleBase 'PurviewInternals.psd1'
