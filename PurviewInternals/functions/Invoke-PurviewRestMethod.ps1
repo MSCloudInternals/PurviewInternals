@@ -51,21 +51,26 @@ function Invoke-PurviewRestMethod {
         return Invoke-PurviewPortalRequest -Path $Path -Method $Method -Headers $Headers -Body $Body -ContentType $ContentType -WebSession $WebSession -RawResponse:$RawResponse
     }
 
+    $requestParams = @{
+        Method      = $Method
+        Headers     = $Headers
+        TenantId    = $TenantId
+        RawResponse = $RawResponse
+    }
+
+    foreach ($key in @($PSCmdlet.ParameterSetName, 'Body', 'ContentType')) {
+        if ($PSBoundParameters.ContainsKey($key)) {
+            $requestParams[$key] = $PSBoundParameters[$key]
+        }
+    }
+
     if ($resolvedSurface -eq 'Service') {
         if ($PSBoundParameters.ContainsKey('WebSession')) {
             throw 'Invoke-PurviewRestMethod does not accept -WebSession when -Surface Service is selected.'
         }
 
-        if ($PSCmdlet.ParameterSetName -eq 'Uri') {
-            return Invoke-PurviewServiceRequest -Uri $Uri -Method $Method -Headers $Headers -TenantId $TenantId -Body $Body -ContentType $ContentType -RawResponse:$RawResponse
-        }
-
-        return Invoke-PurviewServiceRequest -Path $Path -Method $Method -Headers $Headers -TenantId $TenantId -Body $Body -ContentType $ContentType -RawResponse:$RawResponse
+        return Invoke-PurviewServiceRequest @requestParams
     }
 
-    if ($PSCmdlet.ParameterSetName -eq 'Uri') {
-        return Invoke-PurviewProxyRequest -Uri $Uri -Method $Method -Headers $Headers -TenantId $TenantId -Body $Body -ContentType $ContentType -WebSession $WebSession -RawResponse:$RawResponse
-    }
-
-    return Invoke-PurviewProxyRequest -Path $Path -Method $Method -Headers $Headers -TenantId $TenantId -Body $Body -ContentType $ContentType -WebSession $WebSession -RawResponse:$RawResponse
+    return Invoke-PurviewProxyRequest @requestParams -WebSession $WebSession
 }
