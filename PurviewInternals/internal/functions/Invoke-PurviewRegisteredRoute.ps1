@@ -99,6 +99,10 @@ function Invoke-PurviewRegisteredRoute {
            return Invoke-PurviewPortalRequest @invokeParams
        }
        'Proxy' {
+           if ($Name -eq 'GetAuditEnabled') {
+               # Preserve singleton JSON arrays so status validation can reject them.
+               return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray)
+           }
            if ($Name -eq 'GetDlpSetting') {
                # Set-PolicyConfig echoes WhenChangedUTC as an opaque wire string.
                $invokeParams.PreserveJsonDateStrings = $true

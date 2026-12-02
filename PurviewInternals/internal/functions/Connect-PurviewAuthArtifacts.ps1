@@ -55,7 +55,7 @@ function Connect-PurviewAuthArtifactSet {
 
         Assert-PurviewConnectionNotDisconnected @ConnectionGuard
         try {
-            $null = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $session -MaximumRedirection 20 -Headers @{ Referer = 'https://purview.microsoft.com/' } -Debug:$false -Verbose:$false -ErrorAction Stop
+            $null = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $session -MaximumRedirection 20 -ConnectionTimeoutSeconds 20 -OperationTimeoutSeconds 20 -Headers @{ Referer = 'https://purview.microsoft.com/' } -Debug:$false -Verbose:$false -ErrorAction Stop
         }
         catch {
             Assert-PurviewConnectionNotDisconnected @ConnectionGuard
@@ -79,7 +79,7 @@ function Connect-PurviewAuthArtifactSet {
 
     Assert-PurviewConnectionNotDisconnected @ConnectionGuard
     try {
-        $null = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $session -MaximumRedirection 20 -Headers @{ Referer = 'https://purview.microsoft.com/' } -Debug:$false -Verbose:$false -ErrorAction Stop
+        $null = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $session -MaximumRedirection 20 -ConnectionTimeoutSeconds 20 -OperationTimeoutSeconds 20 -Headers @{ Referer = 'https://purview.microsoft.com/' } -Debug:$false -Verbose:$false -ErrorAction Stop
     }
     catch {
         Assert-PurviewConnectionNotDisconnected @ConnectionGuard

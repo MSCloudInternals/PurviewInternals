@@ -113,7 +113,7 @@ function Set-PurviewConnectionSettingsCore {
 
         Assert-PurviewConnectionNotDisconnected @ConnectionGuard
         try {
-            $null = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $Session -Headers @{ Referer = 'https://purview.microsoft.com/' } -Debug:$false -Verbose:$false -ErrorAction Stop
+            $null = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $Session -ConnectionTimeoutSeconds 20 -OperationTimeoutSeconds 20 -Headers @{ Referer = 'https://purview.microsoft.com/' } -Debug:$false -Verbose:$false -ErrorAction Stop
         }
         catch {
             Assert-PurviewConnectionNotDisconnected @ConnectionGuard
@@ -177,6 +177,7 @@ function Set-PurviewConnectionSettingsCore {
     # PowerShell merges request headers into WebRequestSession.Headers. Detach first
     # because even an independent session can share the active header dictionary.
     $originalSessionHeaders = $resolvedSession.Headers
+    $originalSessionUserAgent = $resolvedSession.UserAgent
     $headerComparer = if ($null -ne $originalSessionHeaders) {
         $originalSessionHeaders.Comparer
     }
@@ -226,6 +227,8 @@ function Set-PurviewConnectionSettingsCore {
                     'x-clientpkgversion' = $resolvedClientPackageVersion
                 }
                 SkipConnectionRefresh = $true
+                ConnectionTimeoutSeconds = 20
+                OperationTimeoutSeconds = 20
                 Debug = $false
                 Verbose = $false
             }
@@ -316,6 +319,7 @@ function Set-PurviewConnectionSettingsCore {
         $script:purviewPortalConnection = $connection
         $script:purviewConnectionIdentity = $null
         $script:purviewAccessTokenCache = @{}
+        $script:purviewAccessTokenCacheFingerprint = $null
         $script:purviewConnectionRevision = [object]::new()
         $connectionCommitted = $true
         return $connection
@@ -339,6 +343,8 @@ function Set-PurviewConnectionSettingsCore {
     finally {
         if (-not $connectionCommitted -and [object]::ReferenceEquals($resolvedSession.Headers, $candidateSessionHeaders)) {
             $resolvedSession.Headers = $originalSessionHeaders
+            # PowerShell coerces a plain $null to an empty string on assignment.
+            $resolvedSession.UserAgent = $originalSessionUserAgent ?? [NullString]::Value
         }
     }
 }

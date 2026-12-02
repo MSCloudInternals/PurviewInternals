@@ -7,11 +7,11 @@ function Get-PurviewDlpSetting {
 
     $headers = Get-PurviewEndpointDlpPageHeader -TenantId $TenantId
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
-    $endpointSetting = Get-PurviewEndpointDlpSetting -TenantId $TenantId
-    $applicationGroups = @(Get-PurviewEndpointDlpApplicationGroup -TenantId $TenantId)
-    $printerGroups = @(Get-PurviewEndpointDlpPrinterGroup -TenantId $TenantId)
-    $fileExtensionGroups = @(Get-PurviewEndpointDlpFileExtensionGroup -TenantId $TenantId)
-    $removableMediaGroups = @(Get-PurviewRemovableMediaGroup -TenantId $TenantId)
+    $endpointSetting = ConvertTo-PurviewEndpointDlpSetting -State $state
+    $applicationGroups = @(ConvertTo-PurviewEndpointDlpApplicationGroup -State $state)
+    $printerGroups = @(ConvertTo-PurviewEndpointDlpPrinterGroup -State $state)
+    $fileExtensionGroups = @(ConvertTo-PurviewEndpointDlpFileExtensionGroup -State $state)
+    $removableMediaGroups = @(ConvertTo-PurviewRemovableMediaGroup -State $state)
     $response = $state.Response
 
     if ($null -eq $response) {

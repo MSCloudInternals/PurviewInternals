@@ -54,20 +54,32 @@ Describe 'Set-PurviewConnectionSettings' {
         @{ Scenario = 'an explicit tenant with cookie priming'; SelectTenant = $true; Prime = $true }
         @{ Scenario = 'an omitted tenant with shared headers'; ShareHeaders = $true }
         @{ Scenario = 'a failed candidate after priming with shared headers'; FailValidation = $true; ShareHeaders = $true; Prime = $true }
+        @{ Scenario = 'a failed candidate with an empty original user agent'; FailValidation = $true; OriginalUserAgent = '' }
+        @{ Scenario = 'a failed candidate with a null original user agent'; FailValidation = $true; OriginalUserAgent = [NullString]::Value }
         @{ Scenario = 'a candidate that receives an HTML sign-in page with HTTP 200'; FailValidation = $true; ReturnHtml = $true }
         @{ Scenario = 'a shared-header candidate that fails before validation'; FailBeforeValidation = $true; ShareHeaders = $true; Prime = $true }
     ) {
         InModuleScope PurviewInternals -Parameters @{
             SelectTenant = [bool]$SelectTenant; FailValidation = [bool]$FailValidation
             ShareHeaders = [bool]$ShareHeaders; Prime = [bool]$Prime; FailBeforeValidation = [bool]$FailBeforeValidation; ReturnHtml = [bool]$ReturnHtml
+            OriginalUserAgent = ($OriginalUserAgent ?? 'fixture-original-agent')
         } {
-            param($SelectTenant, $FailValidation, $ShareHeaders, $Prime, $FailBeforeValidation, $ReturnHtml)
+            param($SelectTenant, $FailValidation, $ShareHeaders, $Prime, $FailBeforeValidation, $ReturnHtml, $OriginalUserAgent)
             $failed = $FailValidation -or $FailBeforeValidation
 
             $oldTenant = '11111111-1111-1111-1111-111111111111'
             $candidateTenant = '22222222-2222-2222-2222-222222222222'
             $previousSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             $script:fixtureCandidate = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $script:fixtureCandidate.UserAgent = $OriginalUserAgent
+            $originalSessionUserAgent = $script:fixtureCandidate.UserAgent
+            if ($OriginalUserAgent -is [NullString]) {
+                ($null -eq $originalSessionUserAgent) | Should -BeTrue
+            }
+            else {
+                [object]::Equals($originalSessionUserAgent, $OriginalUserAgent) | Should -BeTrue
+            }
+            $candidateUserAgent = 'fixture-candidate-agent'
             foreach ($session in @($previousSession, $script:fixtureCandidate)) {
                 if ($session -eq $previousSession -or -not $FailBeforeValidation) {
                     $session.Cookies.Add([Net.Cookie]::new('sccauth', 'synthetic-cookie', '/', 'purview.microsoft.com'))
@@ -89,6 +101,7 @@ Describe 'Set-PurviewConnectionSettings' {
                     Path = $path
                     Headers = [Collections.Generic.Dictionary[string,string]]::new($WebSession.Headers, [StringComparer]::OrdinalIgnoreCase)
                     UsedCandidate = [object]::ReferenceEquals($WebSession, $script:fixtureCandidate)
+                    UserAgent = $WebSession.UserAgent
                     UsedOriginalBag = [object]::ReferenceEquals($WebSession.Headers, $script:fixtureOriginalBag)
                     ActiveSessionPreserved = [object]::ReferenceEquals($script:purviewPortalSession, $script:fixturePreviousSession)
                     RetainedProfileVisible = (Get-PurviewConnection -Status).HasRetainedBrowserProfile
@@ -126,7 +139,7 @@ Describe 'Set-PurviewConnectionSettings' {
             $script:purviewRetainedBrowserProfile = $previousProfile
             $script:purviewAccessTokenCache = $previousCache
 
-            $parameters = @{ WebSession = $script:fixtureCandidate; ErrorAction = 'Stop' }
+            $parameters = @{ WebSession = $script:fixtureCandidate; UserAgent = $candidateUserAgent; ErrorAction = 'Stop' }
             if ($SelectTenant) { $parameters.TenantId = $candidateTenant }
             if ($failed) {
                 if ($FailBeforeValidation) {
@@ -143,6 +156,7 @@ Describe 'Set-PurviewConnectionSettings' {
                 [object]::ReferenceEquals($script:purviewConnectionRevision, $previousRevision) | Should -BeTrue
                 $script:purviewPortalHeaders['tenantid'] | Should -Be $oldTenant
                 $script:purviewPortalHeaders['x-tid'] | Should -Be $oldTenant
+                [object]::Equals($script:fixtureCandidate.UserAgent, $originalSessionUserAgent) | Should -BeTrue
             }
             else {
                 $connection = Connect-PurviewPortal @parameters
@@ -153,6 +167,7 @@ Describe 'Set-PurviewConnectionSettings' {
                 $connection.Username | Should -BeNullOrEmpty
                 (Get-PurviewConnection -Status).AccountVerification | Should -Be 'Unknown'
                 (Get-PurviewConnection -Status).ResourceTenantVerification | Should -Be 'Unknown'
+                $script:fixtureCandidate.UserAgent | Should -BeExactly $candidateUserAgent
             }
 
             $expectedPaths = @()
@@ -162,6 +177,7 @@ Describe 'Set-PurviewConnectionSettings' {
             ($script:fixtureValidationRequests.Path -join ',') | Should -Be ($expectedPaths -join ',')
             foreach ($probe in $script:fixtureValidationRequests) {
                 $probe.UsedCandidate | Should -BeTrue
+                $probe.UserAgent | Should -BeExactly $candidateUserAgent
                 $probe.ActiveSessionPreserved | Should -BeTrue
                 $probe.RetainedProfileVisible | Should -BeTrue
                 foreach ($headerName in @('tenantid', 'x-tid')) {
@@ -184,11 +200,19 @@ Describe 'Set-PurviewConnectionSettings' {
             $null = Invoke-PurviewPortalRequest -Path '/api/fixture' -SkipConnectionRefresh -ErrorAction Stop
             $activeRead = $script:fixtureValidationRequests[-1]
             $activeRead.Path | Should -Be '/api/fixture'
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter {
+                ([uri]$Uri).AbsolutePath -eq '/api/fixture' -and
+                    -not $PesterBoundParameters.ContainsKey('ConnectionTimeoutSeconds') -and
+                    -not $PesterBoundParameters.ContainsKey('OperationTimeoutSeconds')
+            }
             $activeRead.UsedCandidate | Should -Be (-not $failed)
             foreach ($headerName in @('tenantid', 'x-tid')) {
                 $activeRead.Headers.ContainsKey($headerName) | Should -Be ($failed -or $SelectTenant)
                 if ($failed) { $activeRead.Headers[$headerName] | Should -Be $oldTenant }
                 elseif ($SelectTenant) { $activeRead.Headers[$headerName] | Should -Be $candidateTenant }
+            }
+            Should -Invoke Invoke-WebRequest -Times $expectedPaths.Count -Exactly -ParameterFilter {
+                $ConnectionTimeoutSeconds -eq 20 -and $OperationTimeoutSeconds -eq 20
             }
         }
     }
@@ -454,6 +478,7 @@ Describe 'Purview connection setup superseded by reconnect' {
         @{ Stage = 'CachedRoles'; FailTransport = $false; ReuseCandidate = $false; ExpectedSends = 'CachedRoles' }
         @{ Stage = 'CachedRoles'; FailTransport = $true; ReuseCandidate = $false; ExpectedSends = 'CachedRoles' }
         @{ Stage = 'CachedRoles'; FailTransport = $false; ReuseCandidate = $true; ExpectedSends = 'CachedRoles' }
+        @{ Stage = 'CachedRoles'; FailTransport = $true; ReuseCandidate = $true; ExpectedSends = 'CachedRoles' }
         @{ Stage = 'Metadata'; FailTransport = $false; ReuseCandidate = $false; ExpectedSends = 'CachedRoles,SpaAuthCode,Metadata' }
     ) {
         $manifest = Join-Path (Get-Module PurviewInternals).ModuleBase 'PurviewInternals.psd1'
@@ -486,7 +511,7 @@ Describe 'Purview connection setup superseded by reconnect' {
 
                     $script:fixtureStage = $FixtureStage
                     $script:fixtureFailTransport = $FailTransport
-                    $script:fixtureWire = [System.Collections.Generic.List[string]]::new()
+                    $script:fixtureWire = [System.Collections.Generic.List[object]]::new()
                     $initial = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
                     $script:fixtureCandidate = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
                     $script:fixtureReplacement = if ($ReuseCandidate) {
@@ -536,7 +561,7 @@ Describe 'Purview connection setup superseded by reconnect' {
 
                     function script:Invoke-WebRequest {
                         [CmdletBinding()]
-                        param($Uri, $Method, $WebSession, $Headers, $MaximumRedirection)
+                        param($Uri, $Method, $WebSession, $Headers, $MaximumRedirection, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds)
 
                         $stage = switch -Wildcard ([string]$Uri) {
                             'https://purview.microsoft.com/' {
@@ -547,7 +572,11 @@ Describe 'Purview connection setup superseded by reconnect' {
                             'https://purview.microsoft.com/api/Auth/getToken*' { 'Metadata' }
                             default { throw 'Unexpected fixture transport.' }
                         }
-                        $script:fixtureWire.Add($stage)
+                        $script:fixtureWire.Add([pscustomobject]@{
+                            Stage = $stage
+                            ConnectionTimeoutSeconds = $ConnectionTimeoutSeconds
+                            OperationTimeoutSeconds = $OperationTimeoutSeconds
+                        })
                         if ($stage -eq $script:fixtureStage) {
                             Complete-FixtureReconnect
                             if ($stage -eq 'ArtifactBootstrap') {
@@ -588,7 +617,7 @@ Describe 'Purview connection setup superseded by reconnect' {
             $null = $runner.AddScript({
                 & $global:purviewSetupFixture {
                     [pscustomobject]@{
-                        Traffic = $script:fixtureWire -join ','
+                        Requests = $script:fixtureWire.ToArray()
                         ConnectionPreserved = [object]::ReferenceEquals($script:purviewPortalConnection, $script:fixtureWinner)
                         SessionPreserved = [object]::ReferenceEquals($script:purviewPortalSession, $script:fixtureReplacement)
                         HeadersPreserved = [object]::ReferenceEquals($script:purviewPortalHeaders, $script:fixtureWinnerHeaders)
@@ -612,7 +641,11 @@ Describe 'Purview connection setup superseded by reconnect' {
             $receipt.CachePreserved | Should -BeTrue
             $receipt.CurrentSelector | Should -BeExactly 'fixture-newer'
             $receipt.CurrentUserAgent | Should -BeExactly 'fixture-newer-agent'
-            $receipt.Traffic | Should -BeExactly $ExpectedSends
+            ($receipt.Requests.Stage -join ',') | Should -BeExactly $ExpectedSends
+            foreach ($request in $receipt.Requests) {
+                $request.ConnectionTimeoutSeconds | Should -Be 20
+                $request.OperationTimeoutSeconds | Should -Be 20
+            }
             $receipt.Continued | Should -BeFalse
             $fixtureOutput | Should -BeNullOrEmpty
             $fixtureError.FullyQualifiedErrorId | Should -BeLike 'PurviewPortalConnectionChanged*'

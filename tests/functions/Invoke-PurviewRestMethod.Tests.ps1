@@ -73,3 +73,49 @@ Describe 'Invoke-PurviewRestMethod' {
         }
     }
 }
+
+Describe 'Invoke-PurviewRestMethod surface selection' {
+    BeforeDiscovery {
+        $stableServiceRoutes = @(
+            Get-PurviewDiscoveryRoute -Surface Service -StableOnly |
+                Where-Object { $_.path.StartsWith('/') } |
+                ForEach-Object { @{ Name = $_.name; Path = $_.path; Method = $_.method } }
+        )
+    }
+
+    BeforeEach {
+        Mock Invoke-PurviewServiceRequest { 'Service' } -ModuleName PurviewInternals
+        Mock Invoke-PurviewProxyRequest { 'Proxy' } -ModuleName PurviewInternals
+        Mock Invoke-PurviewPortalRequest { 'Portal' } -ModuleName PurviewInternals
+    }
+
+    It 'routes stable registered Service path <Name> to Service in Auto' -ForEach $stableServiceRoutes {
+        $expectedPath = $Path
+        $expectedMethod = $Method
+        Invoke-PurviewRestMethod -Path $expectedPath -Method $expectedMethod -Surface Auto | Should -Be 'Service'
+        Should -Invoke Invoke-PurviewServiceRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $Path -eq $expectedPath -and $Method -eq $expectedMethod
+        }
+    }
+
+    It 'routes <Path> with <Surface> to <Dispatcher>' -TestCases @(
+        @{ Path = '/share/receivedShares/detached'; Surface = 'Auto'; Dispatcher = 'Service' }
+        @{ Path = '/share/receivedShares'; Surface = 'Auto'; Dispatcher = 'Proxy' }
+        @{ Path = '/share/receivedShares/detachedOther'; Surface = 'Auto'; Dispatcher = 'Proxy' }
+        @{ Path = '/share/receivedShares/detached/other'; Surface = 'Auto'; Dispatcher = 'Proxy' }
+        @{ Path = '/share/other'; Surface = 'Auto'; Dispatcher = 'Proxy' }
+        @{ Path = '/share/receivedShares/detached'; Surface = 'Proxy'; Dispatcher = 'Proxy' }
+        @{ Path = '/share/receivedShares/detached'; Surface = 'Portal'; Dispatcher = 'Portal' }
+        @{ Path = '/share/other'; Surface = 'Service'; Dispatcher = 'Service' }
+    ) {
+        Invoke-PurviewRestMethod -Path $Path -Surface $Surface | Should -Be $Dispatcher
+    }
+
+    It 'routes absolute URI <Uri> to <Dispatcher> in Auto' -TestCases @(
+        @{ Uri = 'https://api.purview-service.microsoft.com/share/receivedShares/detached'; Dispatcher = 'Service' }
+        @{ Uri = 'https://purview.microsoft.com/share/receivedShares/detached'; Dispatcher = 'Proxy' }
+        @{ Uri = 'https://purview.microsoft.com/api/Auth/getSpaAuthCode'; Dispatcher = 'Portal' }
+    ) {
+        Invoke-PurviewRestMethod -Uri $Uri -Surface Auto | Should -Be $Dispatcher
+    }
+}
