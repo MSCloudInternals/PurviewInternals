@@ -205,6 +205,26 @@ Get-PurviewAIRecommendation -Scenario Oversharing
 Get-PurviewAIBaselineSummary
 ```
 
+## Nodoc spec candidate exports
+
+`Get-PurviewNodocSpecCandidate -SpecPath <path>` reads local YAML. Without
+`-SpecPath`, the cmdlet looks for local nodoc checkouts at its default paths
+before falling back to the packaged JSON inventory. Both sources support
+`-Surface` filtering.
+
+| Inventory | Properties in export order | Provenance |
+| --- | --- | --- |
+| Local YAML | `SourceFile`, `Path`, `Surface`, `Family`, `OperationId`, `Summary`, `Confidence` | `SourceFile` is the full path to the YAML file. |
+| Packaged JSON | `source`, `path`, `surface`, `family`, `operationId`, `confidence` | `source` is an inventory name such as `nodoc-purview-portal`. |
+
+PowerShell property access is case-insensitive. Direct CSV and JSON exports
+retain each inventory's property names, casing, and order. The packaged
+inventory has no `Summary` field. Keeping the existing schemas preserves
+header- and key-sensitive consumers. Scripts combining both sources need to
+project explicit columns or keys and account for the two provenance fields.
+YAML rows are deduplicated by path and sorted by surface, family, and path.
+Packaged rows follow the JSON inventory order.
+
 ## Guardrails
 
 - nodoc specs are treated as helper inventories only, never as ground truth
