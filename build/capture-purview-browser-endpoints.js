@@ -92,37 +92,93 @@ async function dismissStartupDialogs(page) {
   });
 }
 
-async function clickGridRowAction(page, groupName, actionTitle) {
-  await page.evaluate(({ groupName: targetGroupName, actionTitle: targetActionTitle }) => {
-    const rowSelector = '[role="row"]';
-    const nameCells = Array.from(document.querySelectorAll('[role="gridcell"]')).filter(
-      (cell) => cell.textContent.trim() === targetGroupName && cell.closest(rowSelector)
+// Resolve the whole contract during each strict locator lookup, including after the trial click.
+function createMutationGridActionEngine() {
+  const gridSelector = '[role="grid"]';
+  const rowSelector = '[role="row"]';
+
+  function queryAll(root, selector) {
+    const { sectionLabel, groupName, actionTitle } = JSON.parse(decodeURIComponent(selector));
+    const grids = Array.from(root.querySelectorAll(gridSelector)).filter(
+      grid => !grid.hasAttribute('aria-labelledby') && grid.getAttribute('aria-label') === sectionLabel
     );
-    if (nameCells.length !== 1) {
-      throw new Error(`Expected one exact name cell for '${targetGroupName}', found ${nameCells.length}.`);
+    if (grids.length > 1) {
+      throw new Error('Ambiguous mutation grid.');
+    }
+    const [grid] = grids;
+    if (!grid) {
+      return [];
     }
 
-    const row = nameCells[0].closest(rowSelector);
-    const buttons = Array.from(row.querySelectorAll('button')).filter(
-      (button) => button.closest(rowSelector) === row
-        && (button.getAttribute('title') === targetActionTitle
-          || button.getAttribute('aria-label') === targetActionTitle)
+    const inGrid = selector => Array.from(grid.querySelectorAll(selector)).filter(
+      element => element.closest(gridSelector) === grid && element.closest(rowSelector)?.closest(gridSelector) === grid
     );
-    if (buttons.length !== 1) {
-      throw new Error(`Expected a unique '${targetActionTitle}' action for '${targetGroupName}', found ${buttons.length}.`);
+    const headers = inGrid('[role="columnheader"]');
+    const nameHeaders = headers.filter(header => /^(?:group )?name$/i.test(header.textContent.trim()));
+    const [nameHeader] = nameHeaders;
+    const nameIndex = nameHeader?.getAttribute('aria-colindex');
+    if (nameHeaders.length !== 1 || !/^[1-9][0-9]*$/.test(nameIndex ?? '')
+      || headers.some(header => header !== nameHeader && header.getAttribute('aria-colindex') === nameIndex)
+      || !isSingleColumn(nameHeader)) {
+      throw new Error('Unable to identify a unique name column in the mutation grid.');
+    }
+
+    const nameCells = inGrid('[role="gridcell"]').filter(cell => cell.getAttribute('aria-colindex') === nameIndex);
+    const matches = nameCells.filter(cell => cell.textContent.trim() === groupName);
+    if (matches.length > 1) {
+      throw new Error('Ambiguous exact name cell in the mutation grid.');
+    }
+    const [cell] = matches;
+    if (!cell) {
+      return [];
+    }
+
+    const row = cell.closest(rowSelector);
+    if (!isSingleColumn(cell) || nameCells.some(other => other !== cell && other.closest(rowSelector) === row)) {
+      throw new Error('Ambiguous name column in the matching row.');
+    }
+
+    const buttons = Array.from(row.querySelectorAll('button')).filter(
+      button => button.closest(gridSelector) === grid && button.closest(rowSelector) === row
+        && (button.getAttribute('title') === actionTitle || button.getAttribute('aria-label') === actionTitle)
+    );
+    if (buttons.length > 1) {
+      throw new Error('Ambiguous action in the matching row.');
     }
     const [button] = buttons;
-    const title = button.getAttribute('title');
-    const label = button.getAttribute('aria-label');
+    const title = button?.getAttribute('title');
+    const label = button?.getAttribute('aria-label');
     if (title && label && title !== label) {
-      throw new Error(`Conflicting labels on '${targetActionTitle}' action for '${targetGroupName}'.`);
+      throw new Error('Conflicting labels on the matching action.');
     }
+    return buttons;
+  }
 
-    button.click();
-  }, {
-    groupName,
-    actionTitle,
-  });
+  function isSingleColumn(element) {
+    const span = element.getAttribute('aria-colspan');
+    return span === null || span === '1';
+  }
+
+  return {
+    query: (root, selector) => queryAll(root, selector)[0] ?? null,
+    queryAll,
+  };
+}
+
+async function registerMutationGridActionSelector(selectors) {
+  await selectors.register('purview_mutation_action', createMutationGridActionEngine, { contentScript: true });
+}
+
+async function clickGridRowAction(page, sectionLabel, groupName, actionTitle, timeout = 5000) {
+  const selector = encodeURIComponent(JSON.stringify({ sectionLabel, groupName, actionTitle })).replace(/'/g, '%27');
+  const action = page.locator(`purview_mutation_action=${selector}`);
+  const deadline = performance.now() + timeout;
+  await action.click({ trial: true, timeout });
+  const remaining = Math.floor(deadline - performance.now());
+  if (remaining <= 0) {
+    throw new Error('Timed out before dispatching the mutation grid action.');
+  }
+  await action.click({ timeout: remaining });
 }
 
 async function confirmDeleteIfPrompted(page) {
@@ -237,7 +293,7 @@ async function executeFileExtensionGroupFlow({ page, flow, portalHost, mutationE
   const createResult = await collectMutationStepResult({ page, mutationEvents, startIndex: marker, action: 'create', groupName: createdName });
 
   marker = mutationEvents.length;
-  await clickGridRowAction(page, createdName, 'Edit');
+  await clickGridRowAction(page, flow.sectionLabel, createdName, 'Edit');
   await page.waitForTimeout(1200);
   dialog = page.locator(`[role="dialog"][aria-label="${flow.editDialogLabel}"]`);
   await addFileExtensionToDialog(page, dialog, extensionEditValue);
@@ -245,7 +301,7 @@ async function executeFileExtensionGroupFlow({ page, flow, portalHost, mutationE
   const editResult = await collectMutationStepResult({ page, mutationEvents, startIndex: marker, action: 'edit', groupName: createdName });
 
   marker = mutationEvents.length;
-  await clickGridRowAction(page, createdName, 'Delete');
+  await clickGridRowAction(page, flow.sectionLabel, createdName, 'Delete');
   await confirmDeleteIfPrompted(page);
   const deleteResult = await collectMutationStepResult({ page, mutationEvents, startIndex: marker, action: 'delete', groupName: createdName });
 
@@ -282,7 +338,7 @@ async function executePrinterGroupFlow({ page, flow, portalHost, mutationEvents 
   const createResult = await collectMutationStepResult({ page, mutationEvents, startIndex: marker, action: 'create', groupName: createdName });
 
   marker = mutationEvents.length;
-  await clickGridRowAction(page, createdName, 'Edit');
+  await clickGridRowAction(page, flow.sectionLabel, createdName, 'Edit');
   await page.waitForTimeout(1200);
   dialog = page.locator(`[role="dialog"][aria-label="${flow.editDialogLabel}"]`);
   await addPrinterToDialog(page, dialog, flow, editAliasValue, editPrinterName);
@@ -290,7 +346,7 @@ async function executePrinterGroupFlow({ page, flow, portalHost, mutationEvents 
   const editResult = await collectMutationStepResult({ page, mutationEvents, startIndex: marker, action: 'edit', groupName: createdName });
 
   marker = mutationEvents.length;
-  await clickGridRowAction(page, createdName, 'Delete');
+  await clickGridRowAction(page, flow.sectionLabel, createdName, 'Delete');
   await confirmDeleteIfPrompted(page);
   const deleteResult = await collectMutationStepResult({ page, mutationEvents, startIndex: marker, action: 'delete', groupName: createdName });
 
@@ -327,7 +383,7 @@ async function executeRemovableMediaGroupFlow({ page, flow, portalHost, mutation
   const createResult = await collectMutationStepResult({ page, mutationEvents, startIndex: marker, action: 'create', groupName: createdName });
 
   marker = mutationEvents.length;
-  await clickGridRowAction(page, createdName, 'Edit');
+  await clickGridRowAction(page, flow.sectionLabel, createdName, 'Edit');
   await page.waitForTimeout(1200);
   dialog = page.locator(`[role="dialog"][aria-label="${flow.editDialogLabel}"]`);
   await addRemovableMediaToDialog(page, dialog, flow, editAliasValue, editSerialValue);
@@ -335,7 +391,7 @@ async function executeRemovableMediaGroupFlow({ page, flow, portalHost, mutation
   const editResult = await collectMutationStepResult({ page, mutationEvents, startIndex: marker, action: 'edit', groupName: createdName });
 
   marker = mutationEvents.length;
-  await clickGridRowAction(page, createdName, 'Delete');
+  await clickGridRowAction(page, flow.sectionLabel, createdName, 'Delete');
   await confirmDeleteIfPrompted(page);
   const deleteResult = await collectMutationStepResult({ page, mutationEvents, startIndex: marker, action: 'delete', groupName: createdName });
 
@@ -580,5 +636,6 @@ module.exports = {
   getCaptureTimeoutMs,
   launchCaptureProfile,
   loadCaptureInputs,
+  registerMutationGridActionSelector,
   runPurviewBrowserCapture,
 };
