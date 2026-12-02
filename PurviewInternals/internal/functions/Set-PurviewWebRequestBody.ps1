@@ -14,7 +14,13 @@ function Set-PurviewWebRequestBody {
     }
 
     $body = $Options['Body']
-    $Request.Body = $body
+    if ($body -is [System.IO.FileInfo]) {
+        # Invoke-WebRequest resolves InFile as a PowerShell path.
+        $Request.InFile = [System.Management.Automation.WildcardPattern]::Escape($body.FullName)
+    }
+    else {
+        $Request.Body = $body
+    }
 
     $isRawContent = (
         $body -is [byte[]] -or $body -is [System.IO.Stream] -or
@@ -29,6 +35,9 @@ function Set-PurviewWebRequestBody {
     }
     elseif ($Request.Headers.ContainsKey('Content-Type')) {
         $contentType = $Request.Headers['Content-Type']
+    }
+    elseif ($Request['WebSession'] -and $Request.WebSession.Headers.ContainsKey('Content-Type')) {
+        $contentType = $Request.WebSession.Headers['Content-Type']
     }
     elseif (-not $isRawContent) {
         $contentType = 'application/json'
