@@ -94,23 +94,28 @@ async function dismissStartupDialogs(page) {
 
 async function clickGridRowAction(page, groupName, actionTitle) {
   await page.evaluate(({ groupName: targetGroupName, actionTitle: targetActionTitle }) => {
-    const rows = Array.from(document.querySelectorAll('[role="row"]'));
-    const row = rows.find((candidate) => (candidate.textContent || '').includes(targetGroupName));
-    if (!row) {
-      throw new Error(`Unable to find grid row for '${targetGroupName}'.`);
+    const rowSelector = '[role="row"]';
+    const nameCells = Array.from(document.querySelectorAll('[role="gridcell"]')).filter(
+      (cell) => cell.textContent.trim() === targetGroupName && cell.closest(rowSelector)
+    );
+    if (nameCells.length !== 1) {
+      throw new Error(`Expected one exact name cell for '${targetGroupName}', found ${nameCells.length}.`);
     }
 
-    let button = row.querySelector(`button[title="${targetActionTitle}"]`);
-    if (!button) {
-      button = row.querySelector(`button[aria-label="${targetActionTitle}"]`);
+    const row = nameCells[0].closest(rowSelector);
+    const buttons = Array.from(row.querySelectorAll('button')).filter(
+      (button) => button.closest(rowSelector) === row
+        && (button.getAttribute('title') === targetActionTitle
+          || button.getAttribute('aria-label') === targetActionTitle)
+    );
+    if (buttons.length !== 1) {
+      throw new Error(`Expected a unique '${targetActionTitle}' action for '${targetGroupName}', found ${buttons.length}.`);
     }
-    if (!button) {
-      const buttons = Array.from(row.querySelectorAll('button'));
-      const fallbackIndex = /^delete$/i.test(targetActionTitle) ? 1 : 0;
-      button = buttons[fallbackIndex];
-    }
-    if (!button) {
-      throw new Error(`Unable to find '${targetActionTitle}' action for '${targetGroupName}'.`);
+    const [button] = buttons;
+    const title = button.getAttribute('title');
+    const label = button.getAttribute('aria-label');
+    if (title && label && title !== label) {
+      throw new Error(`Conflicting labels on '${targetActionTitle}' action for '${targetGroupName}'.`);
     }
 
     button.click();
@@ -570,6 +575,7 @@ async function runPurviewBrowserCapture({ page, context }, inputs = loadCaptureI
 module.exports = {
   BROWSER_LAUNCH_TIMEOUT_MS,
   captureMutationResponse,
+  clickGridRowAction,
   collectMutationStepResult,
   getCaptureTimeoutMs,
   launchCaptureProfile,

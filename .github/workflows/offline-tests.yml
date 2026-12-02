@@ -87,7 +87,7 @@ jobs:
 
       - name: Run offline Node.js capture tests
         shell: bash
-        run: node --test tests/node/mutation-response.test.js tests/node/capture-deadline.test.js
+        run: node --test tests/node/*.test.js
 
       - name: Run synthetic Playwright tests
         shell: bash
