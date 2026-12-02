@@ -4,6 +4,8 @@ Start with the [project README](../README.md) for installation and a first conne
 
 ## Usage
 
+For proxy requests through `Invoke-PurviewRestMethod`, an explicit `-TenantId` supplies the default `tenantid` and `x-tid` headers. DI proxy requests also use that value to add a missing `tenantid` query parameter. Headers supplied through `-Headers` take precedence for the corresponding header.
+
 The write examples use `-WhatIf` to preview the planned tenant change. Some cmdlets read current state to prepare that preview and require a connection.
 
 If an admin write reports `PurviewAdminCommandOutcomeUnknown`, check the affected object or job in the Purview portal or with the matching `Get-Purview*` cmdlet before retrying. Use the client request ID in the error to correlate logs when available. The helper stops after an ambiguous failure and leaves the retry decision to the operator.
@@ -206,6 +208,26 @@ Get-PurviewAIRecommendation
 Get-PurviewAIRecommendation -Scenario Oversharing
 Get-PurviewAIBaselineSummary
 ```
+
+## Nodoc spec candidate exports
+
+`Get-PurviewNodocSpecCandidate -SpecPath <path>` reads local YAML. Without
+`-SpecPath`, the cmdlet looks for local nodoc checkouts at its default paths
+before falling back to the packaged JSON inventory. Both sources support
+`-Surface` filtering.
+
+| Inventory | Properties in export order | Provenance |
+| --- | --- | --- |
+| Local YAML | `SourceFile`, `Path`, `Surface`, `Family`, `OperationId`, `Summary`, `Confidence` | `SourceFile` is the full path to the YAML file. |
+| Packaged JSON | `source`, `path`, `surface`, `family`, `operationId`, `confidence` | `source` is an inventory name such as `nodoc-purview-portal`. |
+
+PowerShell property access is case-insensitive. Direct CSV and JSON exports
+retain each inventory's property names, casing, and order. The packaged
+inventory has no `Summary` field. Keeping the existing schemas preserves
+header- and key-sensitive consumers. Scripts combining both sources need to
+project explicit columns or keys and account for the two provenance fields.
+YAML rows are deduplicated by path and sorted by surface, family, and path.
+Packaged rows follow the JSON inventory order.
 
 ## Guardrails
 
