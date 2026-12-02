@@ -119,6 +119,9 @@ test('aborts a response body that stalls after headers arrive', async (t) => {
           return new Response(new ReadableStream({
             start(controller) {
               controller.enqueue(new Uint8Array([65]));
+              // Keep the fixture alive for the unref'ed deadline and fail if it never fires.
+              const watchdog = setTimeout(() => controller.error(new Error('Stalled body was not aborted')), 2000);
+              t.after(() => clearTimeout(watchdog));
               signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
             },
           }));
