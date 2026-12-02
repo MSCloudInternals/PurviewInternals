@@ -436,6 +436,104 @@ Describe 'Purview discovery tooling' {
         }
     }
 
+    It 'isolates explicit <Mode> inputs and restores the environment after child exit <ExitCode>' -TestCases @(
+        @{ Mode = 'storage'; ExitCode = 0 }
+        @{ Mode = 'storage'; ExitCode = 7 }
+        @{ Mode = 'profile'; ExitCode = 0 }
+        @{ Mode = 'profile'; ExitCode = 7 }
+    ) {
+        $runtimeRoot = Join-Path $TestDrive 'runtime'
+        $profilePath = Join-Path $TestDrive 'disposable-profile'
+        $inheritedProfilePath = Join-Path $TestDrive 'inherited-profile'
+        $storagePath = Join-Path $TestDrive 'storage-state.json'
+        $null = New-Item -Path (Join-Path $runtimeRoot 'node_modules\playwright'), $profilePath, $inheritedProfilePath -ItemType Directory -Force
+        '{"cookies":[],"origins":[]}' | Set-Content -LiteralPath $storagePath -Encoding utf8
+
+        $inherited = @{
+            NODE_PATH                         = ''
+            PURVIEW_PLAYWRIGHT_STORAGE        = Join-Path $TestDrive 'inherited-storage.json'
+            PURVIEW_PLAYWRIGHT_METADATA       = ''
+            PURVIEW_DISCOVERY_PLAN            = 'inherited-discovery-plan'
+            PURVIEW_CAPTURE_PLAN              = 'inherited-capture-plan'
+            PURVIEW_CAPTURE_OUTPUT            = $null
+            PURVIEW_BROWSER_CHANNEL           = 'inherited-channel'
+            PURVIEW_BROWSER_HEADED            = 'inherited-headed'
+            PURVIEW_CAPTURE_INCLUDE_MUTATIONS = 'inherited-mutation-setting'
+            PURVIEW_BROWSER_USER_DATA_DIR     = $inheritedProfilePath
+            PURVIEW_BROWSER_PROFILE_DIRECTORY = 'InheritedProfile'
+        }
+        $original = @{}
+        $seeded = @{}
+        $childEnvironment = @{}
+        $previousExitCode = Get-Variable -Name LASTEXITCODE -Scope Global -ValueOnly -ErrorAction Ignore
+        foreach ($name in $inherited.Keys) {
+            $original[$name] = [Environment]::GetEnvironmentVariable($name)
+        }
+
+        function npx {
+            foreach ($name in $inherited.Keys) {
+                $childEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
+            }
+            $global:LASTEXITCODE = $ExitCode
+        }
+
+        try {
+            foreach ($name in $inherited.Keys) {
+                Set-Item -LiteralPath "Env:$name" -Value $inherited[$name]
+                $seeded[$name] = [Environment]::GetEnvironmentVariable($name)
+            }
+
+            $captureArguments = @{
+                PlanIds      = @('portal-bootstrap')
+                TenantId     = '11111111-1111-1111-1111-111111111111'
+                ArtifactRoot = Join-Path $TestDrive 'isolated-artifacts'
+                RuntimeRoot  = $runtimeRoot
+            }
+            if ($Mode -eq 'profile') {
+                $captureArguments.BrowserUserDataDir = $profilePath
+                $captureArguments.BrowserProfileDirectory = 'ExplicitProfile'
+            }
+            else {
+                $captureArguments.StorageStatePath = $storagePath
+            }
+
+            $runnerPath = Join-Path $PSScriptRoot '..\..\build\run-purview-browser-capture.ps1'
+            if ($ExitCode -eq 0) {
+                $null = & $runnerPath @captureArguments
+            }
+            else {
+                { & $runnerPath @captureArguments } | Should -Throw "*failed with exit code $ExitCode*"
+            }
+
+            $childEnvironment.Count | Should -Be $inherited.Count
+            if ($Mode -eq 'profile') {
+                ($null -eq $childEnvironment.PURVIEW_PLAYWRIGHT_STORAGE) | Should -BeTrue
+                $childEnvironment.PURVIEW_BROWSER_USER_DATA_DIR | Should -Be $profilePath
+                $childEnvironment.PURVIEW_BROWSER_PROFILE_DIRECTORY | Should -Be 'ExplicitProfile'
+            }
+            else {
+                $childEnvironment.PURVIEW_PLAYWRIGHT_STORAGE | Should -Be $storagePath
+                ($null -eq $childEnvironment.PURVIEW_BROWSER_USER_DATA_DIR) | Should -BeTrue
+                ($null -eq $childEnvironment.PURVIEW_BROWSER_PROFILE_DIRECTORY) | Should -BeTrue
+            }
+            foreach ($name in $inherited.Keys) {
+                $restored = [Environment]::GetEnvironmentVariable($name)
+                ($seeded[$name] -ceq $restored) | Should -BeTrue -Because "$name should be restored exactly"
+            }
+        }
+        finally {
+            foreach ($name in $inherited.Keys) {
+                Set-Item -LiteralPath "Env:$name" -Value $original[$name]
+            }
+            if ($null -eq $previousExitCode) {
+                Remove-Variable -Name LASTEXITCODE -Scope Global -ErrorAction Ignore
+            }
+            else {
+                $global:LASTEXITCODE = $previousExitCode
+            }
+        }
+    }
+
     It 'runs the capture workflow against an existing browser user-data directory' {
         $artifactRoot = Join-Path $TestDrive 'artifacts'
         $runtimeRoot = Join-Path $TestDrive 'runtime'

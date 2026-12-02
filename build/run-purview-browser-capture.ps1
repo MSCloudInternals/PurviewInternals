@@ -120,7 +120,6 @@ $specPath = Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\tests\playwri
 $configPath = Resolve-Path -LiteralPath (Join-Path $PSScriptRoot 'playwright.discovery.config.js')
 $specCliPath = 'purview-browser-capture\.spec\.js$'
 $configCliPath = 'build/playwright.discovery.config.js'
-$previousNodePath = $env:NODE_PATH
 
 $null = New-Item -Path $resolvedArtifactRoot -ItemType Directory -Force
 
@@ -151,28 +150,45 @@ if ([string]::IsNullOrWhiteSpace($resolvedStorageStatePath)) {
 
 & (Join-Path $PSScriptRoot 'export-purview-discovery-plan.ps1') -PlanIds $PlanIds -TenantId $TenantId -ClientVersion $ClientVersion -DiscoveryPlanPath $discoveryPlanPath -CapturePlanPath $capturePlanPath | Out-Null
 
+$captureEnvironment = @{
+    NODE_PATH                         = $null
+    PURVIEW_PLAYWRIGHT_STORAGE        = $resolvedStorageStatePath
+    PURVIEW_PLAYWRIGHT_METADATA       = $resolvedMetadataPath
+    PURVIEW_DISCOVERY_PLAN            = $discoveryPlanPath
+    PURVIEW_CAPTURE_PLAN              = $capturePlanPath
+    PURVIEW_CAPTURE_OUTPUT            = $resolvedOutputPath
+    PURVIEW_BROWSER_CHANNEL           = $BrowserChannel
+    PURVIEW_BROWSER_HEADED            = if ($Headed) { '1' } else { '0' }
+    PURVIEW_CAPTURE_INCLUDE_MUTATIONS = if ($ExecuteMutationFlows) { '1' } else { '0' }
+    PURVIEW_BROWSER_USER_DATA_DIR      = $resolvedBrowserUserDataDir
+    PURVIEW_BROWSER_PROFILE_DIRECTORY = $null
+}
+
+$previousEnvironment = @{}
+foreach ($name in $captureEnvironment.Keys) {
+    $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
+}
+
+if ($resolvedBrowserUserDataDir) {
+    $captureEnvironment.PURVIEW_BROWSER_PROFILE_DIRECTORY = $BrowserProfileDirectory
+}
+elseif ([string]::IsNullOrWhiteSpace($StorageStatePath)) {
+    # Keep the existing profile fallback for storage state generated from cookie inputs.
+    $captureEnvironment.PURVIEW_BROWSER_USER_DATA_DIR = $previousEnvironment.PURVIEW_BROWSER_USER_DATA_DIR
+    $captureEnvironment.PURVIEW_BROWSER_PROFILE_DIRECTORY = $previousEnvironment.PURVIEW_BROWSER_PROFILE_DIRECTORY
+}
+
 try {
     $runtime = Initialize-PurviewPlaywrightCaptureRuntime -RuntimeRoot $RuntimeRoot
-    $env:NODE_PATH = if ([string]::IsNullOrWhiteSpace($previousNodePath)) {
+    $captureEnvironment.NODE_PATH = if ([string]::IsNullOrWhiteSpace($previousEnvironment.NODE_PATH)) {
         $runtime.NodeModulesPath
     }
     else {
-        "$($runtime.NodeModulesPath);$previousNodePath"
+        "$($runtime.NodeModulesPath);$($previousEnvironment.NODE_PATH)"
     }
 
-    if (-not [string]::IsNullOrWhiteSpace($resolvedStorageStatePath)) {
-        $env:PURVIEW_PLAYWRIGHT_STORAGE = $resolvedStorageStatePath
-    }
-    $env:PURVIEW_PLAYWRIGHT_METADATA = $resolvedMetadataPath
-    $env:PURVIEW_DISCOVERY_PLAN = $discoveryPlanPath
-    $env:PURVIEW_CAPTURE_PLAN = $capturePlanPath
-    $env:PURVIEW_CAPTURE_OUTPUT = $resolvedOutputPath
-    $env:PURVIEW_BROWSER_CHANNEL = $BrowserChannel
-    $env:PURVIEW_BROWSER_HEADED = if ($Headed) { '1' } else { '0' }
-    $env:PURVIEW_CAPTURE_INCLUDE_MUTATIONS = if ($ExecuteMutationFlows) { '1' } else { '0' }
-    if (-not [string]::IsNullOrWhiteSpace($resolvedBrowserUserDataDir)) {
-        $env:PURVIEW_BROWSER_USER_DATA_DIR = $resolvedBrowserUserDataDir
-        $env:PURVIEW_BROWSER_PROFILE_DIRECTORY = $BrowserProfileDirectory
+    foreach ($name in $captureEnvironment.Keys) {
+        Set-Item -LiteralPath "Env:$name" -Value $captureEnvironment[$name]
     }
 
     Push-Location -LiteralPath $repoRoot
@@ -200,25 +216,7 @@ try {
     }
 }
 finally {
-    if ([string]::IsNullOrWhiteSpace($previousNodePath)) {
-        Remove-Item Env:NODE_PATH -ErrorAction SilentlyContinue
-    }
-    else {
-        $env:NODE_PATH = $previousNodePath
-    }
-
-    foreach ($variableName in @(
-            'PURVIEW_PLAYWRIGHT_STORAGE',
-            'PURVIEW_PLAYWRIGHT_METADATA',
-            'PURVIEW_DISCOVERY_PLAN',
-            'PURVIEW_CAPTURE_PLAN',
-            'PURVIEW_CAPTURE_OUTPUT',
-            'PURVIEW_BROWSER_CHANNEL',
-            'PURVIEW_BROWSER_HEADED',
-            'PURVIEW_CAPTURE_INCLUDE_MUTATIONS',
-            'PURVIEW_BROWSER_USER_DATA_DIR',
-            'PURVIEW_BROWSER_PROFILE_DIRECTORY'
-        )) {
-        Remove-Item ("Env:{0}" -f $variableName) -ErrorAction SilentlyContinue
+    foreach ($name in $previousEnvironment.Keys) {
+        Set-Item -LiteralPath "Env:$name" -Value $previousEnvironment[$name]
     }
 }
