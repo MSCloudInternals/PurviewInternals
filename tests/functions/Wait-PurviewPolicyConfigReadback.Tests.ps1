@@ -99,3 +99,57 @@ Describe 'Endpoint DLP PolicyConfig write confirmation' {
         }
     }
 }
+
+Describe 'Endpoint DLP PolicyConfig write preflight' {
+    BeforeEach {
+        Mock Get-PurviewEndpointDlpPageHeader { @{} } -ModuleName PurviewInternals
+        Mock Invoke-PurviewAdminApiCommand {} -ModuleName PurviewInternals
+    }
+
+    It 'rejects <Scenario> before dispatch' -ForEach @(
+        @{ Scenario = 'an empty ResultData envelope'; Response = '{"ResultData":[]}' }
+        @{ Scenario = 'an empty value envelope'; Response = '{"value":[]}' }
+        @{ Scenario = 'a null ResultData payload'; Response = '{"ResultData":null}' }
+        @{ Scenario = 'a null entry'; Response = '{"value":[null]}' }
+        @{ Scenario = 'a scalar entry'; Response = '{"ResultData":[42]}' }
+        @{ Scenario = 'an empty object entry'; Response = '{"value":[{}]}' }
+        @{ Scenario = 'a metadata-only entry'; Response = '{"ResultData":[{"@odata.context":"fixture"}]}' }
+    ) {
+        $fixture = $Response | ConvertFrom-Json
+        Mock Invoke-PurviewRegisteredRoute { $fixture }.GetNewClosure() -ModuleName PurviewInternals
+
+        $failure = $null
+        try {
+            Set-PurviewEndpointDlpAuditFileActivitySetting -Enabled $true -TenantId 'tenant-test' -Confirm:$false
+        }
+        catch {
+            $failure = $_
+        }
+
+        Should -Invoke Invoke-PurviewAdminApiCommand -Times 0 -Exactly -ModuleName PurviewInternals
+        $failure.Exception.Message | Should -BeExactly 'Purview PolicyConfig did not include a settings record.'
+    }
+
+    It 'dispatches from <Scenario>' -ForEach @(
+        @{ Scenario = 'a wrapped record with an explicit empty PSWS list'; Response = '{"ResultData":[{"EndpointDlpGlobalSettingsPsws":[]}]}' }
+        @{ Scenario = 'a bare record with an explicit empty PSWS list'; Response = '{"EndpointDlpGlobalSettingsPsws":[]}' }
+        @{ Scenario = 'a value record with a legacy JSON list'; Response = '{"value":[{"EndpointDlpGlobalSettings":"[{\"Setting\":\"NetworkShareCoverage\",\"Value\":\"true\"}]"}]}'; Legacy = $true }
+    ) {
+        $fixture = $Response | ConvertFrom-Json
+        Mock Invoke-PurviewRegisteredRoute { $fixture }.GetNewClosure() -ModuleName PurviewInternals
+
+        Set-PurviewEndpointDlpAuditFileActivitySetting -Enabled $true -TenantId 'tenant-test' -Confirm:$false
+
+        Should -Invoke Invoke-PurviewAdminApiCommand -Times 1 -Exactly -ModuleName PurviewInternals -ParameterFilter {
+            $CmdletName -eq 'Set-PolicyConfig' -and
+            @($Parameters.EndpointDlpGlobalSettingsPsws | ConvertFrom-Json |
+                Where-Object { $_.Setting -eq 'AuditFileActivity' -and $_.Value -eq 'true' }).Count -eq 1
+        }
+        if ($Legacy) {
+            Should -Invoke Invoke-PurviewAdminApiCommand -Times 1 -Exactly -ModuleName PurviewInternals -ParameterFilter {
+                @($Parameters.EndpointDlpGlobalSettingsPsws | ConvertFrom-Json |
+                    Where-Object { $_.Setting -eq 'NetworkShareCoverage' -and $_.Value -eq 'true' }).Count -eq 1
+            }
+        }
+    }
+}
