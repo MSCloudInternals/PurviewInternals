@@ -6,6 +6,10 @@ function Get-PurviewAuditSearchSummary {
     .PARAMETER ContinuationToken
     The opaque token returned by the preceding page. Omit it to summarize the first page.
 
+    .PARAMETER PageSize
+    The requested number of rows per page. Defaults to 150. Use the same size
+    as the preceding page when supplying its continuation token.
+
     .PARAMETER InputObject
     A page returned by Get-PurviewAuditSearchResult. Each input page is summarized
     locally, with no further Purview request.
@@ -22,6 +26,10 @@ function Get-PurviewAuditSearchSummary {
 
         [Parameter(ParameterSetName = 'Request', Position = 1)]
         [string]$ContinuationToken,
+
+        [Parameter(ParameterSetName = 'Request')]
+        [ValidateRange(1, [int]::MaxValue)]
+        [int]$PageSize,
 
         [Parameter(Mandatory, ValueFromPipeline, ParameterSetName = 'CapturedPage')]
         [object]$InputObject

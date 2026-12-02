@@ -1,7 +1,88 @@
+Describe 'Purview audit enabled status' {
+    BeforeEach {
+        $module = Get-Module PurviewInternals
+        $previousSession = & $module { $script:purviewPortalSession }
+        & $module { $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new() }
+        Mock Get-PurviewAuditPageHeader -ModuleName PurviewInternals { @{} }
+        Mock Get-PurviewPortalContextHeaders -ModuleName PurviewInternals { @{} }
+        Mock Test-PurviewConnectionRefreshRequired -ModuleName PurviewInternals { $false }
+        Mock Invoke-WebRequest -ModuleName PurviewInternals {
+            [pscustomobject]@{ Headers = @{ 'Content-Type' = 'application/json' }; Content = $BodyFixture }
+        }
+    }
+
+    AfterEach {
+        & $module {
+            param($Session)
+            $script:purviewPortalSession.Dispose()
+            $script:purviewPortalSession = $Session
+        } $previousSession
+    }
+
+    It 'returns a boolean for <BodyFixture>' -ForEach @(
+        @{ BodyFixture = 'false'; Expected = $false }
+        @{ BodyFixture = '" FaLsE "'; Expected = $false }
+        @{ BodyFixture = 'true'; Expected = $true }
+        @{ BodyFixture = '"true"'; Expected = $true }
+    ) {
+        $status = Get-PurviewAuditStatus -TenantId 'synthetic-tenant'
+        $status | Should -BeOfType ([bool])
+        $status | Should -Be $Expected
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+    }
+
+    It 'rejects malformed status <BodyFixture>' -ForEach @(
+        @{ BodyFixture = 'null' }
+        @{ BodyFixture = '"synthetic-invalid-status"' }
+        @{ BodyFixture = '{"enabled":true}' }
+        @{ BodyFixture = '1' }
+        @{ BodyFixture = '[true]' }
+    ) {
+        { Get-PurviewAuditStatus -TenantId 'synthetic-tenant' } |
+            Should -Throw -ErrorId 'PurviewAuditStatusResponseInvalid*' -ExpectedMessage 'Purview did not return a usable audit enabled status.'
+    }
+
+    It 'stops the overview before search and emits no verdict for malformed status' {
+        $BodyFixture = '{"enabled":true}'
+        Mock Get-PurviewAdminAuditLogConfig -ModuleName PurviewInternals { [pscustomobject]@{ UnifiedAuditLogIngestionEnabled = $true } }
+        Mock Get-PurviewAuditSearchResult -ModuleName PurviewInternals { [pscustomobject]@{ Records = @() } }
+
+        $output = [System.Collections.Generic.List[object]]::new()
+        { Get-PurviewAuditOverview -TenantId 'synthetic-tenant' -ErrorAction Ignore | ForEach-Object { $output.Add($_) } } |
+            Should -Throw -ErrorId 'PurviewAuditStatusResponseInvalid*'
+        $output | Should -BeNullOrEmpty
+        Should -Invoke Get-PurviewAuditSearchResult -ModuleName PurviewInternals -Exactly -Times 0
+    }
+}
+
 Describe 'Purview audit search history paging' {
     BeforeEach {
         Mock Get-PurviewAuditPageHeader -ModuleName PurviewInternals { @{} }
         Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { throw 'Unexpected audit history request.' }
+    }
+
+    It 'forwards named page size and the exact positional token in one <Wrapper> request' -ForEach @(
+        @{ Wrapper = 'Get-PurviewAuditSearchSummary'; PositionalArguments = @('synthetic-tenant', 'Ab+/%2b==') }
+        @{ Wrapper = 'Get-PurviewAuditEventAggregate'; PositionalArguments = @('User', 1, 'synthetic-tenant', 'Ab+/%2b==') }
+    ) {
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{ pageResult = @([pscustomobject]@{ searchUser = 'synthetic-user' }); pageSize = 1 }
+        } -ParameterFilter {
+            $Name -eq 'GetAuditLogSearch' -and $TenantId -eq 'synthetic-tenant' -and
+            $PlaceholderValues.PageSize -eq 1 -and $Headers['x-ms-continuationtoken'] -ceq 'Ab+/%2b=='
+        }
+
+        @(& $Wrapper @PositionalArguments -PageSize 1) | Should -HaveCount 1
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 1
+    }
+
+    It 'rejects invalid or positional page sizes before a route call' {
+        foreach ($wrapper in 'Get-PurviewAuditSearchSummary', 'Get-PurviewAuditEventAggregate') {
+            { & $wrapper -PageSize 0 } | Should -Throw -ErrorId 'ParameterArgumentValidationError*'
+        }
+        { Get-PurviewAuditSearchSummary 'synthetic-tenant' 'token' 1 } | Should -Throw -ErrorId 'PositionalParameterNotFound*'
+        { Get-PurviewAuditEventAggregate User 1 'synthetic-tenant' 'token' 1 } | Should -Throw -ErrorId 'PositionalParameterNotFound*'
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 0
     }
 
     It 'round-trips the opaque token on the same route and keeps per-page metadata' {
@@ -114,6 +195,7 @@ Describe 'Purview audit search history paging' {
         { Get-PurviewAuditSearchSummary -InputObject $invalid } | Should -Throw '*page returned by Get-PurviewAuditSearchResult*'
         { $invalid | Get-PurviewAuditSearchSummary } | Should -Throw '*page returned by Get-PurviewAuditSearchResult*'
         { Get-PurviewAuditSearchSummary -InputObject $emptyPage -TenantId 'synthetic-tenant' } | Should -Throw
+        { Get-PurviewAuditSearchSummary -InputObject $emptyPage -PageSize 1 } | Should -Throw
 
         $summary = $emptyPage | Get-PurviewAuditSearchSummary
         $summary.RecordCount | Should -Be 0
