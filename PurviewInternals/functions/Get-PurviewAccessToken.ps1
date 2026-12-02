@@ -8,16 +8,24 @@ function Get-PurviewAccessToken {
         [string]$ServiceType
     )
 
-    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $guard = @{
+        Epoch = $script:purviewDisconnectEpoch
+        ConnectionRevision = $script:purviewConnectionRevision
+    }
     if (-not $script:purviewAccessTokenCache) {
         $script:purviewAccessTokenCache = @{}
     }
 
     $cacheKey = '{0}|{1}' -f $Resource, $ServiceType
-    $cachedToken = $script:purviewAccessTokenCache[$cacheKey]
-    if ($cachedToken -and $cachedToken.ExpiresOnUtc -is [datetime] -and $cachedToken.ExpiresOnUtc -gt (Get-Date).ToUniversalTime().AddMinutes(5)) {
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
-        return $cachedToken
+    $fingerprint = Get-PurviewIdentityCookieFingerprint -WebSession $script:purviewPortalSession -BrokerOnly
+    $cachedEntry = $script:purviewAccessTokenCache[$cacheKey]
+    if ($cachedEntry -is [hashtable] -and $fingerprint -and $fingerprint -ceq $cachedEntry.CookieFingerprint) {
+        $cachedToken = $cachedEntry.TokenRecord
+        if ($cachedToken.ExpiresOnUtc -is [datetime] -and
+            $cachedToken.ExpiresOnUtc -gt (Get-Date).ToUniversalTime().AddMinutes(5)) {
+            Assert-PurviewConnectionNotDisconnected @guard
+            return $cachedToken
+        }
     }
 
     $path = '/api/Auth/getToken?resource={0}' -f [uri]::EscapeDataString($Resource)
@@ -25,9 +33,9 @@ function Get-PurviewAccessToken {
         $path += '&serviceType={0}' -f [uri]::EscapeDataString($ServiceType)
     }
 
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
-    $response = Invoke-PurviewPortalRequest -Path $path
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+    Assert-PurviewConnectionNotDisconnected @guard
+    $response = Invoke-PurviewPortalRequest -Path $path -ConnectionGuard $guard
+    Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
     $tokenMetadata = Get-PurviewJwtTokenDetail -AccessToken $response.Token
 
     $tokenRecord = [pscustomobject]@{
@@ -41,7 +49,13 @@ function Get-PurviewAccessToken {
         ExpiresOnUtc = $tokenMetadata.ExpiresOnUtc
     }
 
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
-    $script:purviewAccessTokenCache[$cacheKey] = $tokenRecord
+    $currentFingerprint = Get-PurviewIdentityCookieFingerprint -WebSession $script:purviewPortalSession -BrokerOnly
+    Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
+    if ($fingerprint -and $fingerprint -ceq $currentFingerprint) {
+        $script:purviewAccessTokenCache[$cacheKey] = @{
+            CookieFingerprint = $fingerprint
+            TokenRecord = $tokenRecord
+        }
+    }
     return $tokenRecord
 }

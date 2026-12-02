@@ -47,9 +47,11 @@ Describe 'initial Purview cmdlets' {
         }
     }
 
-    It 'reuses cached token metadata for the same resource and service type' {
+    It 'reuses cached token metadata for the same broker cookie, resource and service type' {
         InModuleScope PurviewInternals {
             $script:purviewAccessTokenCache = @{}
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $script:purviewPortalSession.Cookies.Add([System.Net.Cookie]::new('sccauth', 'fixture-broker-cookie', '/api/Auth', 'purview.microsoft.com'))
             $script:tokenCallCount = 0
 
             Mock Invoke-PurviewPortalRequest {
@@ -65,6 +67,9 @@ Describe 'initial Purview cmdlets' {
 
             $first.AccessToken | Should -Be $second.AccessToken
             $script:tokenCallCount | Should -Be 1
+            $first.PSObject.Properties.Name -join ',' | Should -BeExactly 'Resource,ServiceType,AccessToken,NotAfter,TenantId,Audience,Username,ExpiresOnUtc'
+            $second.PSObject.Properties.Name -join ',' | Should -BeExactly 'Resource,ServiceType,AccessToken,NotAfter,TenantId,Audience,Username,ExpiresOnUtc'
+            $null = Disconnect-PurviewPortal
         }
     }
 

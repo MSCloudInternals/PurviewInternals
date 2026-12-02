@@ -1,13 +1,23 @@
 function Get-PurviewIdentityCookieFingerprint {
-    param([Microsoft.PowerShell.Commands.WebRequestSession]$WebSession)
+    param(
+        [Microsoft.PowerShell.Commands.WebRequestSession]$WebSession,
+        [switch]$BrokerOnly
+    )
 
-    $proxyCookie = $WebSession.Cookies.GetCookies([uri]'https://purview.microsoft.com/apiproxy/cpm/v1.0/ApplicationUserContext')['sccauth']
+    if (-not $WebSession) { return }
+
     $brokerCookie = $WebSession.Cookies.GetCookies([uri]'https://purview.microsoft.com/api/Auth/getToken')['sccauth']
-    if (-not $proxyCookie -or -not $brokerCookie -or
-        [string]::IsNullOrWhiteSpace($proxyCookie.Value) -or $proxyCookie.Value -cne $brokerCookie.Value) {
+    if (-not $brokerCookie -or [string]::IsNullOrWhiteSpace($brokerCookie.Value)) {
         return
     }
-    [Convert]::ToBase64String([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($proxyCookie.Value)))
+    $brokerCookieValue = $brokerCookie.Value
+    if (-not $BrokerOnly) {
+        $proxyCookie = $WebSession.Cookies.GetCookies([uri]'https://purview.microsoft.com/apiproxy/cpm/v1.0/ApplicationUserContext')['sccauth']
+        if (-not $proxyCookie -or $proxyCookie.Value -cne $brokerCookieValue) {
+            return
+        }
+    }
+    [Convert]::ToBase64String([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($brokerCookieValue)))
 }
 
 function Get-PurviewSessionIdentityEvidence {
