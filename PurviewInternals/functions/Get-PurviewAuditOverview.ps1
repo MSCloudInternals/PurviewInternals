@@ -6,12 +6,12 @@ function Get-PurviewAuditOverview {
     )
 
     $config = Get-PurviewAdminAuditLogConfig -TenantId $TenantId
-    $auditEnabled = Get-PurviewAuditStatus -TenantId $TenantId
+    $auditEnabled = Get-PurviewAuditStatus -TenantId $TenantId -ErrorAction Stop
     $searchResult = Get-PurviewAuditSearchResult -TenantId $TenantId
     $searchSummary = ConvertTo-PurviewAuditSearchSummary -SearchResult $searchResult
 
     return [pscustomobject]@{
-        AuditEnabled                  = [bool]$auditEnabled
+        AuditEnabled                  = $auditEnabled
         UnifiedAuditLogEnabled        = [bool]$config.UnifiedAuditLogIngestionEnabled
         UnifiedAuditLogFirstOptInDate = $config.UnifiedAuditLogFirstOptInDate
         SearchTotalCount              = $searchResult.TotalCount
