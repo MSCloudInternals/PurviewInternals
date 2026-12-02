@@ -10,7 +10,7 @@ function Get-PurviewDevice {
     The requested number of devices per page, before local filtering. The default is 50.
 
     .PARAMETER MaxPages
-    The maximum number of pages to request, starting at PageIndex. The default is 1. An empty page or a repeated set of machine IDs ends the scan early.
+    The maximum number of pages to request, starting at PageIndex. The default is 1. An empty or repeated page ends the scan early. Repeats are detected by machine IDs when all rows have them, or by full rows when an ID is missing.
 
     .EXAMPLE
     Get-PurviewDevice -ActiveOnly -MaxPages 5
@@ -55,6 +55,28 @@ function Get-PurviewDevice {
 
     $route = Get-PurviewRegisteredRoute -Name 'GetPurviewDevice'
     $headers = Get-PurviewDevicePageHeader -TenantId $TenantId
+    function ConvertTo-OrderedDeviceValue ($Value) {
+        if ($Value -is [pscustomobject]) {
+            $properties = $Value.PSObject.Properties
+            [string[]]$names = @($properties | ForEach-Object Name)
+            [array]::Sort($names, [System.StringComparer]::Ordinal)
+            $ordered = [System.Collections.Specialized.OrderedDictionary]::new([System.StringComparer]::Ordinal)
+            foreach ($name in $names) {
+                $ordered[$name] = ConvertTo-OrderedDeviceValue $properties[$name].Value
+            }
+            return $ordered
+        }
+
+        if ($Value -is [array]) {
+            return ,@(foreach ($item in $Value) {
+                ,(ConvertTo-OrderedDeviceValue $item)
+            })
+        }
+
+        return $Value
+    }
+
+    $seenIncompletePages = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     $seenPages = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $devices = for ($offset = 0; $offset -lt $MaxPages; $offset++) {
         $index = $PageIndex + $offset
@@ -86,10 +108,20 @@ function Get-PurviewDevice {
             $machineIds = @($page.SenseMachineId | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Sort-Object)
             if ($machineIds.Count -eq $page.Count) {
                 $pageKey = ConvertTo-Json -InputObject $machineIds -Compress
-                if (-not $seenPages.Add($pageKey)) {
-                    Write-Warning "Purview device inventory repeated a page at index $index. Results may be incomplete."
-                    break
+                $isNewPage = $seenPages.Add($pageKey)
+            }
+            else {
+                [string[]]$rows = foreach ($device in $page) {
+                    ConvertTo-Json -InputObject (ConvertTo-OrderedDeviceValue $device) -Depth 100 -Compress
                 }
+                [array]::Sort($rows, [System.StringComparer]::Ordinal)
+                $pageKey = ConvertTo-Json -InputObject $rows -Compress
+                $isNewPage = $seenIncompletePages.Add($pageKey)
+            }
+
+            if (-not $isNewPage) {
+                Write-Warning "Purview device inventory repeated a page at index $index. Results may be incomplete."
+                break
             }
         }
 
