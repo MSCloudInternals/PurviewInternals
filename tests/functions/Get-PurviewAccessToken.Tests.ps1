@@ -1,0 +1,178 @@
+Describe 'Get-PurviewAccessToken cache sign-in binding' {
+    BeforeEach {
+        InModuleScope PurviewInternals {
+            $null = Disconnect-PurviewPortal
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $script:fixtureBrokerCookieUri = [uri]'https://purview.microsoft.com/api/Auth/getToken'
+            $script:purviewPortalSession.Cookies.Add([System.Net.Cookie]::new('sccauth', 'fixture-cookie-a', '/api/Auth', 'purview.microsoft.com'))
+            Mock Invoke-WebRequest { throw 'Unexpected synthetic transport call.' }
+            Mock Invoke-PurviewPortalRequest {
+                [pscustomobject]@{ Token = 'synthetic-broker-token'; NotAfter = 3600 }
+            }
+            Mock Get-PurviewJwtTokenDetail {
+                [pscustomobject]@{ ExpiresOnUtc = [datetime]::UtcNow.AddHours(1) }
+            }
+        }
+    }
+
+    AfterEach {
+        $null = Disconnect-PurviewPortal
+    }
+
+    It 'misses after the broker cookie is <Change>' -ForEach @(
+        @{ Change = 'replaced' }
+        @{ Change = 'expired' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Change = $Change } {
+            param($Change)
+
+            $null = Get-PurviewAccessToken -Resource 'https://example.test/'
+            $cookie = $script:purviewPortalSession.Cookies.GetCookies($script:fixtureBrokerCookieUri)['sccauth']
+            if ($Change -eq 'replaced') {
+                $cookie.Value = 'fixture-cookie-b'
+            }
+            else {
+                $cookie.Expired = $true
+            }
+            $null = Get-PurviewAccessToken -Resource 'https://example.test/'
+            Should -Invoke Invoke-PurviewPortalRequest -Exactly -Times 2
+            if ($Change -eq 'expired') {
+                $null = Get-PurviewAccessToken -Resource 'https://example.test/'
+                Should -Invoke Invoke-PurviewPortalRequest -Exactly -Times 3
+            }
+        }
+    }
+
+    It 'does not cache a token when the broker cookie changes during issuance' {
+        InModuleScope PurviewInternals {
+            Mock Invoke-PurviewPortalRequest {
+                $script:purviewPortalSession.Cookies.GetCookies($script:fixtureBrokerCookieUri)['sccauth'].Value = 'fixture-cookie-b'
+                [pscustomobject]@{ Token = 'synthetic-broker-token'; NotAfter = 3600 }
+            }
+
+            $result = Get-PurviewAccessToken -Resource 'https://example.test/'
+            $result.AccessToken | Should -Be 'synthetic-broker-token'
+            $script:purviewAccessTokenCache.Count | Should -Be 0
+            $null = Get-PurviewAccessToken -Resource 'https://example.test/'
+            Should -Invoke Invoke-PurviewPortalRequest -Exactly -Times 2
+        }
+    }
+
+    It 'does not refill the cache after a reconnect reuses the same session and cookie' {
+        InModuleScope PurviewInternals {
+            $session = $script:purviewPortalSession
+            $session.Cookies.Add([System.Net.Cookie]::new('sccauth', 'fixture-cookie-a', '/', 'purview.microsoft.com'))
+            $session.Cookies.Add([System.Net.Cookie]::new('XSRF-TOKEN', 'fixture-xsrf', '/', 'purview.microsoft.com'))
+            $null = Connect-PurviewPortal -WebSession $session -SkipValidation
+
+            Mock Get-PurviewJwtTokenDetail {
+                $null = Connect-PurviewPortal -WebSession $script:purviewPortalSession -SkipValidation
+                [pscustomobject]@{ ExpiresOnUtc = [datetime]::UtcNow.AddHours(1) }
+            }
+
+            { Get-PurviewAccessToken -Resource 'https://example.test/' } | Should -Throw '*active Purview portal connection changed*'
+            [object]::ReferenceEquals($script:purviewPortalSession, $session) | Should -BeTrue
+            $script:purviewAccessTokenCache.Count | Should -Be 0
+        }
+    }
+
+    It 'invalidates all resources after a fingerprint change observed <At>' -ForEach @(
+        @{ At = 'before issuance' }
+        @{ At = 'after successful issuance' }
+        @{ At = 'after dispatch before token parsing restores the cookie' }
+        @{ At = 'after failed issuance' }
+        @{ At = 'when the cookie disappears' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ At = $At } {
+            param($At)
+            $null = Get-PurviewAccessToken -Resource 'https://example.test/x'
+            $cookie = $script:purviewPortalSession.Cookies.GetCookies($script:fixtureBrokerCookieUri)['sccauth']
+            if ($At -eq 'before issuance') {
+                $cookie.Value = 'fixture-cookie-b'
+            }
+            if ($At -eq 'when the cookie disappears') {
+                $cookie.Expired = $true
+            }
+
+            Mock Invoke-PurviewPortalRequest {
+                $script:purviewPortalSession.Cookies.GetCookies($script:fixtureBrokerCookieUri)['sccauth'].Value = 'fixture-cookie-b'
+                [pscustomobject]@{ Token = 'synthetic-broker-token'; NotAfter = 3600 }
+            } -ParameterFilter { $Path -like '*%2Fsuccess' }
+            Mock Invoke-PurviewPortalRequest {
+                $script:purviewPortalSession.Cookies.GetCookies($script:fixtureBrokerCookieUri)['sccauth'].Value = 'fixture-cookie-b'
+                throw 'Synthetic broker failure.'
+            } -ParameterFilter { $Path -like '*%2Ffailure' }
+
+            switch ($At) {
+                'after successful issuance' { $null = Get-PurviewAccessToken -Resource 'https://example.test/success' }
+                'after dispatch before token parsing restores the cookie' {
+                    Mock Get-PurviewJwtTokenDetail {
+                        $script:purviewPortalSession.Cookies.GetCookies($script:fixtureBrokerCookieUri)['sccauth'].Value = 'fixture-cookie-a'
+                        [pscustomobject]@{ ExpiresOnUtc = [datetime]::UtcNow.AddHours(1) }
+                    }
+                    $null = Get-PurviewAccessToken -Resource 'https://example.test/success'
+                    $script:purviewAccessTokenCache.Count | Should -Be 0
+                }
+                'after failed issuance' {
+                    { Get-PurviewAccessToken -Resource 'https://example.test/failure' } | Should -Throw '*Synthetic broker failure*'
+                }
+                default { $null = Get-PurviewAccessToken -Resource 'https://example.test/y' }
+            }
+            $script:purviewPortalSession.Cookies.Add([System.Net.Cookie]::new('sccauth', 'fixture-cookie-a', '/api/Auth', 'purview.microsoft.com'))
+
+            $null = Get-PurviewAccessToken -Resource 'https://example.test/x'
+            Should -Invoke Invoke-PurviewPortalRequest -Exactly -Times 3
+        }
+    }
+
+    It 'bypasses the cache for disagreeing broker cookies with <Comparison> values and resumes reuse when they agree' -ForEach @(
+        @{ Comparison = 'linguistically different'; AlternateValue = 'fixture-cookie-b' }
+        @{ Comparison = 'linguistically equal'; AlternateValue = 'fixture-cookie-a' + [char]0x00AD }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Comparison = $Comparison; AlternateValue = $AlternateValue } {
+            param($Comparison, $AlternateValue)
+
+            $session = $script:purviewPortalSession
+            $null = Get-PurviewAccessToken -Resource 'https://example.test/x'
+            $session.Cookies.Add([System.Net.Cookie]::new('sccauth', $AlternateValue, '/', 'purview.microsoft.com'))
+            $identityCookieValue = $session.Cookies.GetCookies($script:fixtureBrokerCookieUri)['sccauth'].Value
+            if ($Comparison -eq 'linguistically equal') {
+                $rootCookieValue = $session.Cookies.GetCookies('https://purview.microsoft.com/')['sccauth'].Value
+                ($identityCookieValue -ceq $rootCookieValue) | Should -BeTrue
+                [string]::Equals($identityCookieValue, $rootCookieValue, [StringComparison]::Ordinal) | Should -BeFalse
+                $identityCookieValue = $rootCookieValue
+            }
+            $session.Cookies.Add([System.Net.Cookie]::new('sccauth', $identityCookieValue, '/apiproxy', 'purview.microsoft.com'))
+            Get-PurviewIdentityCookieFingerprint -WebSession $session | Should -Not -BeNullOrEmpty
+            $null = Get-PurviewAccessToken -Resource 'https://example.test/x'
+            $null = Get-PurviewAccessToken -Resource 'https://example.test/x'
+            $script:purviewAccessTokenCache.Count | Should -Be 0
+            Should -Invoke Invoke-PurviewPortalRequest -Exactly -Times 3
+
+            $session.Cookies.GetCookies('https://purview.microsoft.com/')['sccauth'].Value = 'fixture-cookie-a'
+            $null = Get-PurviewAccessToken -Resource 'https://example.test/x'
+            $null = Get-PurviewAccessToken -Resource 'https://example.test/x'
+            Should -Invoke Invoke-PurviewPortalRequest -Exactly -Times 4
+        }
+    }
+
+    It 'preserves a replacement connection cache when the previous issuance fails' {
+        InModuleScope PurviewInternals {
+            $replacement = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $replacement.Cookies.Add([System.Net.Cookie]::new('sccauth', 'fixture-cookie-b', '/', 'purview.microsoft.com'))
+            $replacement.Cookies.Add([System.Net.Cookie]::new('XSRF-TOKEN', 'fixture-xsrf', '/', 'purview.microsoft.com'))
+            $script:fixtureReplacementSession = $replacement
+            Mock Invoke-PurviewPortalRequest {
+                $null = Connect-PurviewPortal -WebSession $script:fixtureReplacementSession -SkipValidation
+                $null = Get-PurviewAccessToken -Resource 'https://example.test/winner'
+                throw 'Synthetic broker failure on the previous connection.'
+            } -ParameterFilter { $Path -like '*%2Floser' }
+
+            { Get-PurviewAccessToken -Resource 'https://example.test/loser' } | Should -Throw '*Synthetic broker failure on the previous connection*'
+            [object]::ReferenceEquals($script:purviewPortalSession, $replacement) | Should -BeTrue
+            $null = Get-PurviewAccessToken -Resource 'https://example.test/winner'
+            $script:purviewAccessTokenCache.Count | Should -Be 1
+            Should -Invoke Invoke-PurviewPortalRequest -Exactly -Times 2
+        }
+    }
+}

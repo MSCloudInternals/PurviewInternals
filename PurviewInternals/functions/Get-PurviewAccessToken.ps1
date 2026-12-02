@@ -8,15 +8,20 @@ function Get-PurviewAccessToken {
         [string]$ServiceType
     )
 
-    $disconnectEpoch = $script:purviewDisconnectEpoch
-    if (-not $script:purviewAccessTokenCache) {
-        $script:purviewAccessTokenCache = @{}
+    $guard = @{
+        Epoch = $script:purviewDisconnectEpoch
+        ConnectionRevision = $script:purviewConnectionRevision
     }
 
     $cacheKey = '{0}|{1}' -f $Resource, $ServiceType
-    $cachedToken = $script:purviewAccessTokenCache[$cacheKey]
-    if ($cachedToken -and $cachedToken.ExpiresOnUtc -is [datetime] -and $cachedToken.ExpiresOnUtc -gt (Get-Date).ToUniversalTime().AddMinutes(5)) {
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+    Assert-PurviewConnectionNotDisconnected @guard
+    Update-PurviewAccessTokenCacheFingerprint
+    $cache = $script:purviewAccessTokenCache
+    $cachedToken = $cache[$cacheKey]
+    if ($script:purviewAccessTokenCacheFingerprint -and $cachedToken -and
+        $cachedToken.ExpiresOnUtc -is [datetime] -and
+        $cachedToken.ExpiresOnUtc -gt (Get-Date).ToUniversalTime().AddMinutes(5)) {
+        Assert-PurviewConnectionNotDisconnected @guard
         return $cachedToken
     }
 
@@ -25,23 +30,34 @@ function Get-PurviewAccessToken {
         $path += '&serviceType={0}' -f [uri]::EscapeDataString($ServiceType)
     }
 
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
-    $response = Invoke-PurviewPortalRequest -Path $path
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
-    $tokenMetadata = Get-PurviewJwtTokenDetail -AccessToken $response.Token
+    Assert-PurviewConnectionNotDisconnected @guard
+    try {
+        $response = Invoke-PurviewPortalRequest -Path $path -ConnectionGuard $guard
+        Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
+        Update-PurviewAccessTokenCacheFingerprint
+        $tokenMetadata = Get-PurviewJwtTokenDetail -AccessToken $response.Token
 
-    $tokenRecord = [pscustomobject]@{
-        Resource     = $Resource
-        ServiceType  = $ServiceType
-        AccessToken  = $response.Token
-        NotAfter     = $response.NotAfter
-        TenantId     = $tokenMetadata.TenantId
-        Audience     = $tokenMetadata.Audience
-        Username     = $tokenMetadata.Username
-        ExpiresOnUtc = $tokenMetadata.ExpiresOnUtc
+        $tokenRecord = [pscustomobject]@{
+            Resource     = $Resource
+            ServiceType  = $ServiceType
+            AccessToken  = $response.Token
+            NotAfter     = $response.NotAfter
+            TenantId     = $tokenMetadata.TenantId
+            Audience     = $tokenMetadata.Audience
+            Username     = $tokenMetadata.Username
+            ExpiresOnUtc = $tokenMetadata.ExpiresOnUtc
+        }
+    }
+    finally {
+        if ([object]::ReferenceEquals($guard.Epoch, $script:purviewDisconnectEpoch) -and
+            [object]::ReferenceEquals($guard.ConnectionRevision, $script:purviewConnectionRevision)) {
+            Update-PurviewAccessTokenCacheFingerprint
+        }
     }
 
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
-    $script:purviewAccessTokenCache[$cacheKey] = $tokenRecord
+    Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
+    if ($script:purviewAccessTokenCacheFingerprint -and [object]::ReferenceEquals($cache, $script:purviewAccessTokenCache)) {
+        $cache[$cacheKey] = $tokenRecord
+    }
     return $tokenRecord
 }
