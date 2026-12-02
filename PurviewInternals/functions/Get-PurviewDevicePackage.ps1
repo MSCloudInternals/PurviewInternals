@@ -16,41 +16,35 @@ function Get-PurviewDevicePackage {
     }
 
     $headers = Get-PurviewDevicePackagePageHeader -PackageType $PackageType -TenantId $TenantId
-    $response = [string](Invoke-PurviewRegisteredRoute -Name $routeName -Headers $headers -TenantId $TenantId)
-    $segments = [string[]]@()
-    if (-not [string]::IsNullOrWhiteSpace($response)) {
-        $lastSeparatorIndex = $response.LastIndexOf(';')
-        if ($lastSeparatorIndex -gt 0) {
-            $penultimateSeparatorIndex = $response.LastIndexOf(';', $lastSeparatorIndex - 1)
-            if ($penultimateSeparatorIndex -gt 0) {
-                $segments = @(
-                    $response.Substring(0, $penultimateSeparatorIndex)
-                    $response.Substring($penultimateSeparatorIndex + 1, $lastSeparatorIndex - $penultimateSeparatorIndex - 1)
-                    $response.Substring($lastSeparatorIndex + 1)
-                )
-            }
-        }
+    $response = Invoke-PurviewRegisteredRoute -Name $routeName -Headers $headers -TenantId $TenantId
+    $invalidDescriptor = 'Purview returned an unrecognized package descriptor.'
+    if ($response -isnot [string]) {
+        throw $invalidDescriptor
     }
 
-    $downloadUri = if ($segments.Count -ge 1 -and -not [string]::IsNullOrWhiteSpace($segments[0])) {
-        [uri]$segments[0]
-    }
-    else {
-        $null
-    }
-
-    $generatedAt = if ($segments.Count -ge 2 -and -not [string]::IsNullOrWhiteSpace($segments[1])) {
-        [datetime]::Parse($segments[1], [System.Globalization.CultureInfo]::InvariantCulture)
-    }
-    else {
-        $null
+    # The download URL can contain semicolons.
+    $lastSeparatorIndex = $response.LastIndexOf(';')
+    if ($lastSeparatorIndex -le 0) {
+        throw $invalidDescriptor
     }
 
-    $downloadTokenKind = if ($segments.Count -ge 3 -and -not [string]::IsNullOrWhiteSpace($segments[2])) {
-        [int]$segments[2]
+    $penultimateSeparatorIndex = $response.LastIndexOf(';', $lastSeparatorIndex - 1)
+    if ($penultimateSeparatorIndex -le 0) {
+        throw $invalidDescriptor
     }
-    else {
-        $null
+
+    $downloadUrl = $response.Substring(0, $penultimateSeparatorIndex)
+    $timestamp = $response.Substring($penultimateSeparatorIndex + 1, $lastSeparatorIndex - $penultimateSeparatorIndex - 1)
+    $tokenKind = $response.Substring($lastSeparatorIndex + 1)
+    $culture = [System.Globalization.CultureInfo]::InvariantCulture
+    $downloadUri = $null
+    $generatedAt = [datetime]::MinValue
+    $downloadTokenKind = 0
+    if (-not [uri]::TryCreate($downloadUrl, [System.UriKind]::Absolute, [ref]$downloadUri) -or
+        $downloadUri.Scheme -notin 'http', 'https' -or -not $downloadUri.IsWellFormedOriginalString() -or
+        -not [datetime]::TryParse($timestamp, $culture, [System.Globalization.DateTimeStyles]::None, [ref]$generatedAt) -or
+        -not [int]::TryParse($tokenKind, [System.Globalization.NumberStyles]::Integer, $culture, [ref]$downloadTokenKind)) {
+        throw $invalidDescriptor
     }
 
     return [pscustomobject][ordered]@{
