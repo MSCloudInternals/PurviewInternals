@@ -151,6 +151,7 @@ function Get-PurviewPolicyConfigState {
     }
 
     $endpointSettings = @()
+    $hasWritableEndpointDlpSettings = $false
     $pswsProperty = $record.PSObject.Properties['EndpointDlpGlobalSettingsPsws']
     $fallbackProperty = $record.PSObject.Properties['EndpointDlpGlobalSettings']
     if ($null -ne $pswsProperty -or $null -ne $fallbackProperty) {
@@ -163,17 +164,23 @@ function Get-PurviewPolicyConfigState {
             if ($fallbackSettings -is [System.Collections.IList]) {
                 $settingsRows = $fallbackSettings
             }
-            elseif (-not [string]::IsNullOrWhiteSpace([string]$fallbackSettings)) {
-                if ($fallbackSettings -isnot [string] -or -not $fallbackSettings.TrimStart().StartsWith('[')) {
+            elseif ($null -ne $fallbackSettings) {
+                if ($fallbackSettings -isnot [string]) {
                     throw $unreadableSettings
                 }
-                $settingsRows = ConvertFrom-Json -InputObject $fallbackSettings -Depth 100 -NoEnumerate -ErrorAction Stop
+                if (-not [string]::IsNullOrWhiteSpace($fallbackSettings)) {
+                    if (-not $fallbackSettings.TrimStart().StartsWith('[')) {
+                        throw $unreadableSettings
+                    }
+                    $settingsRows = ConvertFrom-Json -InputObject $fallbackSettings -Depth 100 -NoEnumerate -ErrorAction Stop
+                }
             }
         }
 
         if ($settingsRows -isnot [System.Collections.IList]) {
             throw $unreadableSettings
         }
+        $hasWritableEndpointDlpSettings = $settingsRows.Count -eq 0
         foreach ($row in $settingsRows) {
             if ($usePsws -and $row -is [string] -and $row.TrimStart().StartsWith('{')) {
                 $row = ConvertFrom-PurviewJsonValue -Value $row
@@ -184,9 +191,11 @@ function Get-PurviewPolicyConfigState {
 
             # Native payloads can include empty object placeholders.
             $setting = $row.PSObject.Properties['Setting'].Value
-            if (@($row.PSObject.Properties).Count -gt 0 -and
-                ($setting -isnot [string] -or [string]::IsNullOrWhiteSpace($setting))) {
-                throw $unreadableSettings
+            if (@($row.PSObject.Properties).Count -gt 0) {
+                if ($setting -isnot [string] -or [string]::IsNullOrWhiteSpace($setting)) {
+                    throw $unreadableSettings
+                }
+                $hasWritableEndpointDlpSettings = $true
             }
             $endpointSettings += $row
         }
@@ -201,6 +210,7 @@ function Get-PurviewPolicyConfigState {
         Response               = $response
         Record                 = $record
         EndpointDlpSettings    = @($endpointSettings)
+        HasWritableEndpointDlpSettings = $hasWritableEndpointDlpSettings
         ApplicationGroups      = @($applicationGroups)
         PrinterGroups          = @($printerGroups)
         RemovableMediaGroups   = @($removableMediaGroups)

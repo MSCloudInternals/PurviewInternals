@@ -2148,6 +2148,7 @@ Describe 'initial Purview cmdlets' {
                     ResultData = @([pscustomobject]@{
                         WhenChangedUTC = '2026-01-02T03:04:05.1200000Z'
                         SiteGroupsPsws = @()
+                        EndpointDlpGlobalSettingsPsws = @()
                     })
                 }
             }
@@ -2287,7 +2288,12 @@ Describe 'initial Purview cmdlets' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewFileQuarantinePageHeader { @{} }
             Mock Invoke-PurviewRegisteredRoute {
-                [pscustomobject]@{ ResultData = @([pscustomobject]@{ SiteGroupsPsws = @() }) }
+                [pscustomobject]@{
+                    ResultData = @([pscustomobject]@{
+                        SiteGroupsPsws = @()
+                        EndpointDlpGlobalSettingsPsws = @()
+                    })
+                }
             }
             Mock Invoke-PurviewAdminApiCommand { throw 'Unexpected write.' }
 
@@ -2737,7 +2743,7 @@ Describe 'initial Purview cmdlets' {
                             DlpNetworkShareGroups        = '{"groups":[]}'
                             DlpExtensionGroups           = '{"groups":[]}'
                             SiteGroupsPsws               = @()
-                            EndpointDlpGlobalSettingsPsws = @('{}')
+                            EndpointDlpGlobalSettingsPsws = @()
                         }
                     )
                 }
@@ -3083,7 +3089,7 @@ Describe 'initial Purview cmdlets' {
                             DlpNetworkShareGroups        = '{"groups":[]}'
                             DlpExtensionGroups           = '{"groups":[]}'
                             SiteGroupsPsws               = @()
-                            EndpointDlpGlobalSettingsPsws = @('{}')
+                            EndpointDlpGlobalSettingsPsws = @()
                         }
                     )
                 }
@@ -3816,6 +3822,7 @@ Describe 'initial Purview cmdlets' {
                     SiteGroupsPsws               = @()
                 }
                 EndpointDlpSettings = @()
+                HasWritableEndpointDlpSettings = $true
                 ApplicationGroups   = @()
                 PrinterGroups       = @()
                 RemovableMediaGroups = @()

@@ -137,6 +137,9 @@ Describe 'Endpoint DLP PolicyConfig write preflight' {
         @{ Scenario = 'mixed valid and null PSWS rows'; Response = '{"EndpointDlpGlobalSettingsPsws":["{\"Setting\":\"NetworkShareCoverage\",\"Value\":\"true\"}",null]}' }
         @{ Scenario = 'mixed valid and malformed PSWS rows'; Response = '{"EndpointDlpGlobalSettingsPsws":["{\"Setting\":\"NetworkShareCoverage\",\"Value\":\"true\"}","not a settings row"]}' }
         @{ Scenario = 'a malformed legacy list'; Response = '{"EndpointDlpGlobalSettingsPsws":null,"EndpointDlpGlobalSettings":"[null]"}' }
+        @{ Scenario = 'an object legacy field alongside explicit empty PSWS'; Response = '{"EndpointDlpGlobalSettingsPsws":[],"EndpointDlpGlobalSettings":{}}' }
+        @{ Scenario = 'a site-only record'; Response = '{"ResultData":[{"SiteGroupsPsws":[]}]}' }
+        @{ Scenario = 'a placeholder-only list'; Response = '{"EndpointDlpGlobalSettingsPsws":["{}"]}' }
     ) {
         $fixture = $Response | ConvertFrom-Json
         Mock Invoke-PurviewRegisteredRoute { $fixture }.GetNewClosure() -ModuleName PurviewInternals
@@ -153,12 +156,63 @@ Describe 'Endpoint DLP PolicyConfig write preflight' {
         $failure.Exception.Message | Should -BeExactly 'Purview PolicyConfig did not include a readable endpoint DLP settings list.'
     }
 
+    It 'rejects <Scenario> for the existing audit activity target' -ForEach @(
+        @{ Scenario = 'a missing value'; Rows = '[{"Setting":"AuditFileActivity"}]' }
+        @{ Scenario = 'a null value'; Rows = '[{"Setting":"AuditFileActivity","Value":null}]' }
+        @{ Scenario = 'a non-Boolean string'; Rows = '[{"Setting":"AuditFileActivity","Value":"unknown"}]' }
+        @{ Scenario = 'a numeric value'; Rows = '[{"Setting":"AuditFileActivity","Value":0}]' }
+        @{ Scenario = 'an array value'; Rows = '[{"Setting":"AuditFileActivity","Value":[false]}]' }
+        @{ Scenario = 'a malformed duplicate'; Rows = '[{"Setting":"AuditFileActivity","Value":false},{"Setting":"AuditFileActivity","Value":"unknown"}]' }
+    ) {
+        $fixture = ('{"EndpointDlpGlobalSettingsPsws":' + $Rows + '}') | ConvertFrom-Json
+        Mock Invoke-PurviewRegisteredRoute { $fixture }.GetNewClosure() -ModuleName PurviewInternals
+
+        $failure = $null
+        try {
+            Set-PurviewEndpointDlpAuditFileActivitySetting -Enabled $true -TenantId 'tenant-test' -Confirm:$false
+        }
+        catch {
+            $failure = $_
+        }
+
+        Should -Invoke Invoke-PurviewAdminApiCommand -Times 0 -Exactly -ModuleName PurviewInternals
+        $failure.Exception.Message | Should -BeExactly 'Purview PolicyConfig included an invalid Boolean value for AuditFileActivity.'
+    }
+
+    It 'reads <Scenario> without treating it as a writable baseline' -ForEach @(
+        @{ Scenario = 'a site-only record'; Response = '{"ResultData":[{"SiteGroupsPsws":[]}]}' }
+        @{ Scenario = 'a placeholder-only list'; Response = '{"ResultData":[{"EndpointDlpGlobalSettingsPsws":["{}"]}]}' }
+    ) {
+        $fixture = $Response | ConvertFrom-Json
+        Mock Invoke-PurviewRegisteredRoute { $fixture }.GetNewClosure() -ModuleName PurviewInternals
+
+        $result = Get-PurviewEndpointDlpSetting -TenantId 'tenant-test'
+
+        $result.SettingCount | Should -Be 0
+        $result.Raw | Should -Be $fixture.ResultData[0]
+    }
+
+    It 'preserves unrelated settings and a placeholder alongside a usable row' {
+        Mock Invoke-PurviewRegisteredRoute {
+            '{"EndpointDlpGlobalSettingsPsws":[{},{"Setting":"FixtureSetting","Value":{"nested":[1,null]}}]}' | ConvertFrom-Json
+        } -ModuleName PurviewInternals
+
+        Set-PurviewEndpointDlpAuditFileActivitySetting -Enabled $true -TenantId 'tenant-test' -Confirm:$false
+
+        Should -Invoke Invoke-PurviewAdminApiCommand -Times 1 -Exactly -ModuleName PurviewInternals -ParameterFilter {
+            $Parameters.EndpointDlpGlobalSettingsPsws -ccontains '{}' -and
+            $Parameters.EndpointDlpGlobalSettingsPsws -ccontains '{"Setting":"FixtureSetting","Value":{"nested":[1,null]}}'
+        }
+    }
+
     It 'dispatches from <Scenario>' -ForEach @(
         @{ Scenario = 'a wrapped record with an explicit empty PSWS list'; Response = '{"ResultData":[{"EndpointDlpGlobalSettingsPsws":[]}]}' }
         @{ Scenario = 'a bare record with an explicit empty PSWS list'; Response = '{"EndpointDlpGlobalSettingsPsws":[]}' }
         @{ Scenario = 'a value record with null PSWS and a legacy JSON list'; Response = '{"value":[{"EndpointDlpGlobalSettingsPsws":null,"EndpointDlpGlobalSettings":"[{\"Setting\":\"NetworkShareCoverage\",\"Value\":\"true\"}]"}]}'; Legacy = $true }
         @{ Scenario = 'a record with null PSWS and a native legacy array'; Response = '{"EndpointDlpGlobalSettingsPsws":null,"EndpointDlpGlobalSettings":[{"Setting":"NetworkShareCoverage","Value":"true"}]}'; Legacy = $true }
         @{ Scenario = 'a record with an explicitly empty legacy JSON list'; Response = '{"EndpointDlpGlobalSettingsPsws":null,"EndpointDlpGlobalSettings":"[]"}' }
+        @{ Scenario = 'a native Boolean target'; Response = '{"EndpointDlpGlobalSettingsPsws":[{"Setting":"AuditFileActivity","Value":false}]}' }
+        @{ Scenario = 'a wrapped Boolean string target'; Response = '{"ResultData":[{"EndpointDlpGlobalSettingsPsws":["{\"Setting\":\"AuditFileActivity\",\"Value\":\"False\"}","{}"]}]}' }
     ) {
         $fixture = $Response | ConvertFrom-Json
         Mock Invoke-PurviewRegisteredRoute { $fixture }.GetNewClosure() -ModuleName PurviewInternals
