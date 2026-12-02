@@ -6,12 +6,20 @@ function Get-PurviewIdentityCookieFingerprint {
 
     if (-not $WebSession) { return }
 
-    $brokerCookie = $WebSession.Cookies.GetCookies([uri]'https://purview.microsoft.com/api/Auth/getToken')['sccauth']
+    $brokerCookies = $WebSession.Cookies.GetCookies([uri]'https://purview.microsoft.com/api/Auth/getToken')
+    $brokerCookie = $brokerCookies['sccauth']
     if (-not $brokerCookie -or [string]::IsNullOrWhiteSpace($brokerCookie.Value)) {
         return
     }
     $brokerCookieValue = $brokerCookie.Value
-    if (-not $BrokerOnly) {
+    if ($BrokerOnly) {
+        foreach ($cookie in $brokerCookies) {
+            if ($cookie.Name -eq 'sccauth' -and $cookie.Value -cne $brokerCookieValue) {
+                return
+            }
+        }
+    }
+    else {
         $proxyCookie = $WebSession.Cookies.GetCookies([uri]'https://purview.microsoft.com/apiproxy/cpm/v1.0/ApplicationUserContext')['sccauth']
         if (-not $proxyCookie -or $proxyCookie.Value -cne $brokerCookieValue) {
             return

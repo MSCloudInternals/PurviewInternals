@@ -316,6 +316,7 @@ function Set-PurviewConnectionSettingsCore {
         $script:purviewPortalConnection = $connection
         $script:purviewConnectionIdentity = $null
         $script:purviewAccessTokenCache = @{}
+        $script:purviewAccessTokenCacheFingerprint = $null
         $script:purviewConnectionRevision = [object]::new()
         $connectionCommitted = $true
         return $connection

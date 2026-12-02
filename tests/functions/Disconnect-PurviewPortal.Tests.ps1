@@ -45,12 +45,10 @@ Describe 'Disconnect-PurviewPortal' {
             $expectedSource = @{ Browser = 'BrowserCookies'; Manual = 'PortalCookies'; WebSession = 'WebSession' }[$Mode]
             $connected.Source | Should -Be $expectedSource
             $script:purviewPortalHeaders['X-Old-Fixture'] = 'old header'
-            $script:purviewAccessTokenCache['https://example.test/|'] = @{
-                CookieFingerprint = Get-PurviewIdentityCookieFingerprint -WebSession $script:purviewPortalSession -BrokerOnly
-                TokenRecord = [pscustomobject]@{
-                    AccessToken = 'old token fixture'
-                    ExpiresOnUtc = [datetime]::UtcNow.AddHours(1)
-                }
+            Update-PurviewAccessTokenCacheFingerprint
+            $script:purviewAccessTokenCache['https://example.test/|'] = [pscustomobject]@{
+                AccessToken = 'old token fixture'
+                ExpiresOnUtc = [datetime]::UtcNow.AddHours(1)
             }
             (Get-PurviewAccessToken -Resource 'https://example.test/').AccessToken | Should -Be 'old token fixture'
 
@@ -221,12 +219,10 @@ Describe 'Purview disconnect during request dispatch' {
             $session.Cookies.Add([System.Net.Cookie]::new('sccauth', 'old synthetic session', '/', 'purview.microsoft.com'))
             $session.Cookies.Add([System.Net.Cookie]::new('XSRF-TOKEN', 'old synthetic xsrf', '/', 'purview.microsoft.com'))
             $null = Connect-PurviewPortal -WebSession $session -TenantId '11111111-1111-1111-1111-111111111111' -SkipValidation
-            $script:purviewAccessTokenCache['https://api.purview-service.microsoft.com/|73c2949e-da2d-457a-9607-fcc665198967'] = @{
-                CookieFingerprint = Get-PurviewIdentityCookieFingerprint -WebSession $session -BrokerOnly
-                TokenRecord = [pscustomobject]@{
-                    AccessToken = 'old synthetic authorization'
-                    ExpiresOnUtc = [datetime]::UtcNow.AddHours(1)
-                }
+            Update-PurviewAccessTokenCacheFingerprint
+            $script:purviewAccessTokenCache['https://api.purview-service.microsoft.com/|73c2949e-da2d-457a-9607-fcc665198967'] = [pscustomobject]@{
+                AccessToken = 'old synthetic authorization'
+                ExpiresOnUtc = [datetime]::UtcNow.AddHours(1)
             }
             $script:serializedDisconnectFixture = $false
             $body = [pscustomobject]@{}

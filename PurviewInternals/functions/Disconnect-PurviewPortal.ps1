@@ -12,6 +12,7 @@ function Disconnect-PurviewPortal {
     $script:purviewRetainedBrowserProfile = $null
     $script:purviewPortalHeaders = @{}
     $script:purviewAccessTokenCache = @{}
+    $script:purviewAccessTokenCacheFingerprint = $null
 
     return [pscustomobject]@{
         PSTypeName   = 'PurviewPortal.DisconnectResult'
