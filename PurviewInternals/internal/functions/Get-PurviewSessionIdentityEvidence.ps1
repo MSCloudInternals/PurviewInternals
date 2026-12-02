@@ -14,7 +14,8 @@ function Get-PurviewIdentityCookieFingerprint {
     $brokerCookieValue = $brokerCookie.Value
     if ($BrokerOnly) {
         foreach ($cookie in $brokerCookies) {
-            if ($cookie.Name -eq 'sccauth' -and $cookie.Value -cne $brokerCookieValue) {
+            if ($cookie.Name -eq 'sccauth' -and
+                -not [string]::Equals($cookie.Value, $brokerCookieValue, [StringComparison]::Ordinal)) {
                 return
             }
         }

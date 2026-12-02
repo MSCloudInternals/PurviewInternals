@@ -125,12 +125,23 @@ Describe 'Get-PurviewAccessToken cache sign-in binding' {
         }
     }
 
-    It 'bypasses the cache for disagreeing broker cookies and resumes reuse when values agree' {
-        InModuleScope PurviewInternals {
+    It 'bypasses the cache for disagreeing broker cookies with <Comparison> values and resumes reuse when they agree' -ForEach @(
+        @{ Comparison = 'linguistically different'; AlternateValue = 'fixture-cookie-b' }
+        @{ Comparison = 'linguistically equal'; AlternateValue = 'fixture-cookie-a' + [char]0x00AD }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Comparison = $Comparison; AlternateValue = $AlternateValue } {
+            param($Comparison, $AlternateValue)
+
             $session = $script:purviewPortalSession
             $null = Get-PurviewAccessToken -Resource 'https://example.test/x'
-            $session.Cookies.Add([System.Net.Cookie]::new('sccauth', 'fixture-cookie-b', '/', 'purview.microsoft.com'))
+            $session.Cookies.Add([System.Net.Cookie]::new('sccauth', $AlternateValue, '/', 'purview.microsoft.com'))
             $identityCookieValue = $session.Cookies.GetCookies($script:fixtureBrokerCookieUri)['sccauth'].Value
+            if ($Comparison -eq 'linguistically equal') {
+                $rootCookieValue = $session.Cookies.GetCookies('https://purview.microsoft.com/')['sccauth'].Value
+                ($identityCookieValue -ceq $rootCookieValue) | Should -BeTrue
+                [string]::Equals($identityCookieValue, $rootCookieValue, [StringComparison]::Ordinal) | Should -BeFalse
+                $identityCookieValue = $rootCookieValue
+            }
             $session.Cookies.Add([System.Net.Cookie]::new('sccauth', $identityCookieValue, '/apiproxy', 'purview.microsoft.com'))
             Get-PurviewIdentityCookieFingerprint -WebSession $session | Should -Not -BeNullOrEmpty
             $null = Get-PurviewAccessToken -Resource 'https://example.test/x'
