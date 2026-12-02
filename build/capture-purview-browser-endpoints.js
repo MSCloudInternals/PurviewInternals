@@ -96,6 +96,7 @@ async function dismissStartupDialogs(page) {
 function createMutationGridActionEngine() {
   const gridSelector = '[role="grid"]';
   const rowSelector = '[role="row"]';
+  const nestedStructure = '[role~="grid"], [role~="row"], tr';
 
   function queryAll(root, selector) {
     const { sectionLabel, groupName, actionTitle } = JSON.parse(decodeURIComponent(selector));
@@ -119,7 +120,7 @@ function createMutationGridActionEngine() {
     const nameIndex = nameHeader?.getAttribute('aria-colindex');
     if (nameHeaders.length !== 1 || !/^[1-9][0-9]*$/.test(nameIndex ?? '')
       || headers.some(header => header !== nameHeader && header.getAttribute('aria-colindex') === nameIndex)
-      || !isSingleColumn(nameHeader)) {
+      || !isSingleColumn(nameHeader) || nameHeader.querySelector(nestedStructure)) {
       throw new Error('Unable to identify a unique name column in the mutation grid.');
     }
 
@@ -134,7 +135,8 @@ function createMutationGridActionEngine() {
     }
 
     const row = cell.closest(rowSelector);
-    if (!isSingleColumn(cell) || nameCells.some(other => other !== cell && other.closest(rowSelector) === row)) {
+    if (!isSingleColumn(cell) || cell.querySelector(nestedStructure)
+      || nameCells.some(other => other !== cell && other.closest(rowSelector) === row)) {
       throw new Error('Ambiguous name column in the matching row.');
     }
 
@@ -270,7 +272,20 @@ async function addRemovableMediaToDialog(page, dialog, flow, aliasValue, serialV
   await page.waitForTimeout(600);
 }
 
-async function executeFileExtensionGroupFlow({ page, flow, portalHost, mutationEvents }) {
+async function submitMutationCreate(dialog, outputPath, sectionLabel, groupName) {
+  const receiptPath = `${outputPath}.recovery.jsonl`;
+  ensureParentDirectory(receiptPath);
+  const receipt = fs.openSync(receiptPath, 'a', 0o600);
+  try {
+    fs.writeFileSync(receipt, JSON.stringify({ groupName, sectionLabel }) + '\n');
+    fs.fsyncSync(receipt);
+  } finally {
+    fs.closeSync(receipt);
+  }
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+}
+
+async function executeFileExtensionGroupFlow({ page, flow, portalHost, mutationEvents, outputPath }) {
   const createdName = `${flow.groupNamePrefix || 'Copilot FileExt'} ${Date.now()}`;
   const extensionValue = createMutationValue(flow.itemValuePrefix || 'copilotui').toLowerCase();
   const extensionEditValue = createMutationValue(flow.itemValuePrefix || 'copilotui', 'edit').toLowerCase();
@@ -289,7 +304,7 @@ async function executeFileExtensionGroupFlow({ page, flow, portalHost, mutationE
   let dialog = page.locator(`[role="dialog"][aria-label="${flow.createDialogLabel}"]`);
   await dialog.getByLabel('Group name', { exact: true }).fill(createdName);
   await addFileExtensionToDialog(page, dialog, extensionValue);
-  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await submitMutationCreate(dialog, outputPath, flow.sectionLabel, createdName);
   const createResult = await collectMutationStepResult({ page, mutationEvents, startIndex: marker, action: 'create', groupName: createdName });
 
   marker = mutationEvents.length;
@@ -313,7 +328,7 @@ async function executeFileExtensionGroupFlow({ page, flow, portalHost, mutationE
   };
 }
 
-async function executePrinterGroupFlow({ page, flow, portalHost, mutationEvents }) {
+async function executePrinterGroupFlow({ page, flow, portalHost, mutationEvents, outputPath }) {
   const createdName = `${flow.groupNamePrefix || 'Copilot Printer'} ${Date.now()}`;
   const aliasValue = createMutationValue(flow.aliasPrefix || 'CopilotPrinter');
   const printerName = `${flow.printerNamePrefix || 'Copilot Friendly Printer'} ${Date.now()}`;
@@ -334,7 +349,7 @@ async function executePrinterGroupFlow({ page, flow, portalHost, mutationEvents 
   let dialog = page.locator(`[role="dialog"][aria-label="${flow.createDialogLabel}"]`);
   await dialog.getByLabel('Group name', { exact: true }).fill(createdName);
   await addPrinterToDialog(page, dialog, flow, aliasValue, printerName);
-  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await submitMutationCreate(dialog, outputPath, flow.sectionLabel, createdName);
   const createResult = await collectMutationStepResult({ page, mutationEvents, startIndex: marker, action: 'create', groupName: createdName });
 
   marker = mutationEvents.length;
@@ -358,7 +373,7 @@ async function executePrinterGroupFlow({ page, flow, portalHost, mutationEvents 
   };
 }
 
-async function executeRemovableMediaGroupFlow({ page, flow, portalHost, mutationEvents }) {
+async function executeRemovableMediaGroupFlow({ page, flow, portalHost, mutationEvents, outputPath }) {
   const createdName = `${flow.groupNamePrefix || 'Copilot USB'} ${Date.now()}`;
   const aliasValue = `${flow.aliasPrefix || 'Copilot USB'} ${Date.now()}`;
   const serialValue = createMutationValue(flow.serialNumberPrefix || 'COPILOT-USB');
@@ -379,7 +394,7 @@ async function executeRemovableMediaGroupFlow({ page, flow, portalHost, mutation
   let dialog = page.locator(`[role="dialog"][aria-label="${flow.createDialogLabel}"]`);
   await dialog.getByLabel('Group name', { exact: true }).fill(createdName);
   await addRemovableMediaToDialog(page, dialog, flow, aliasValue, serialValue);
-  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await submitMutationCreate(dialog, outputPath, flow.sectionLabel, createdName);
   const createResult = await collectMutationStepResult({ page, mutationEvents, startIndex: marker, action: 'create', groupName: createdName });
 
   marker = mutationEvents.length;
@@ -403,14 +418,14 @@ async function executeRemovableMediaGroupFlow({ page, flow, portalHost, mutation
   };
 }
 
-async function executeMutationFlow({ page, flow, portalHost, mutationEvents }) {
+async function executeMutationFlow({ page, flow, portalHost, mutationEvents, outputPath }) {
   switch (flow.flowType) {
     case 'FileExtensionGroup':
-      return executeFileExtensionGroupFlow({ page, flow, portalHost, mutationEvents });
+      return executeFileExtensionGroupFlow({ page, flow, portalHost, mutationEvents, outputPath });
     case 'PrinterGroup':
-      return executePrinterGroupFlow({ page, flow, portalHost, mutationEvents });
+      return executePrinterGroupFlow({ page, flow, portalHost, mutationEvents, outputPath });
     case 'RemovableMediaGroup':
-      return executeRemovableMediaGroupFlow({ page, flow, portalHost, mutationEvents });
+      return executeRemovableMediaGroupFlow({ page, flow, portalHost, mutationEvents, outputPath });
     default:
       throw new Error(`Unsupported Purview mutation flow type '${flow.flowType}'.`);
   }
@@ -612,6 +627,7 @@ async function runPurviewBrowserCapture({ page, context }, inputs = loadCaptureI
         flow,
         portalHost,
         mutationEvents,
+        outputPath,
       }));
     }
   }

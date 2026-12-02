@@ -8,6 +8,13 @@ const sectionLabel = 'Fixture groups';
 const groupName = "Fixture's group";
 const edit = '<button id="edit" title="Edit" aria-label="Edit">Edit</button>';
 const remove = '<button id="delete" aria-label="Delete">Delete</button>';
+const nestedWrongColumn = `<div role="grid" aria-label="Nested fixture groups">
+  <div role="row">
+    <div role="gridcell" aria-colindex="2"></div>
+    <div role="gridcell" aria-colindex="1">${groupName}</div>
+    <div role="gridcell" aria-colindex="3"><button id="nested-delete" title="Delete"></button></div>
+  </div>
+</div>`;
 const headers = `<div role="row">
   <div role="columnheader" aria-colindex="1">Description</div>
   <div role="columnheader" aria-colindex="2">Group name</div>
@@ -62,6 +69,22 @@ test('times out when the exact text exists only in a non-name cell or a differen
   await loadGrid(page, grid(row('Another group', edit, groupName)) + grid(row(groupName, edit), 'Other groups'));
 
   await expect(click(page, 'Edit', 350)).rejects.toThrow(/TimeoutError|Timeout .* exceeded/);
+  expect(await clicks(page)).toEqual([]);
+});
+
+test('clicks neither Delete when only a nested grid’s wrong column supplies the parent name text', async ({ page }) => {
+  await loadGrid(page, grid(row(nestedWrongColumn, remove)));
+
+  const outcome = await click(page, 'Delete').catch(error => error);
+  expect(await clicks(page)).toEqual([]);
+  expect(outcome).toBeInstanceOf(Error);
+  expect(outcome.message).toMatch(/Ambiguous name column/);
+});
+
+test('rejects exact text from a native row nested in the name cell', async ({ page }) => {
+  await loadGrid(page, grid(row(`<table><tbody><tr><td>${groupName}</td></tr></tbody></table>`, remove)));
+
+  await expect(click(page, 'Delete')).rejects.toThrow(/Ambiguous name column/);
   expect(await clicks(page)).toEqual([]);
 });
 
@@ -123,12 +146,13 @@ test('clicks when the exact row appears within the action deadline', async ({ pa
   expect(await clicks(page)).toEqual(['edit']);
 });
 
-for (const [label, markup, error] of [
-  ['row', row(groupName, remove), /Ambiguous exact name cell/],
-  ['action', '<button aria-label="Edit"></button>', /Ambiguous action/],
+for (const [label, target, position, markup, error] of [
+  ['row uniqueness', '[role="grid"]', 'beforeend', row(groupName, remove), /Ambiguous exact name cell/],
+  ['action uniqueness', '#delete', 'afterend', '<button aria-label="Delete"></button>', /Ambiguous action/],
+  ['name cell ownership', '[role="gridcell"][aria-colindex="2"]', null, nestedWrongColumn, /Ambiguous name column/],
 ]) {
-  test(`re-checks ${label} uniqueness after the trial click`, async ({ page }) => {
-    await loadGrid(page, grid(row(groupName, edit)));
+  test(`re-checks ${label} after the trial click`, async ({ page }) => {
+    await loadGrid(page, grid(row(groupName, remove)));
     const changingPage = {
       locator(selector) {
         const action = page.locator(selector);
@@ -136,17 +160,21 @@ for (const [label, markup, error] of [
           async click(options) {
             await action.click(options);
             if (options.trial) {
-              await page.evaluate(({ label, markup }) => {
-                const container = label === 'row' ? document.querySelector('[role="grid"]') : document.querySelector('#edit').parentElement;
-                container.insertAdjacentHTML('beforeend', markup);
-              }, { label, markup });
+              await page.evaluate(({ target, position, markup }) => {
+                const element = document.querySelector(target);
+                if (position) {
+                  element.insertAdjacentHTML(position, markup);
+                } else {
+                  element.innerHTML = markup;
+                }
+              }, { target, position, markup });
             }
           },
         };
       },
     };
 
-    await expect(click(changingPage)).rejects.toThrow(error);
+    await expect(click(changingPage, 'Delete')).rejects.toThrow(error);
     expect(await clicks(page)).toEqual([]);
   });
 }
