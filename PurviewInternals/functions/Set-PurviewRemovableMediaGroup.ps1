@@ -84,7 +84,7 @@ function Set-PurviewRemovableMediaGroup {
 
     $updatedGroup = [ordered]@{
         groupName      = $Name
-        removableMedia = $normalizedRemovableMedia
+        removableMedia = @($normalizedRemovableMedia)
     }
 
     if ($matchingGroups.Count -eq 1 -and $matchingGroups[0].PSObject.Properties.Name -contains 'groupId' -and -not [string]::IsNullOrWhiteSpace([string]$matchingGroups[0].groupId)) {
