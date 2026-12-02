@@ -18,6 +18,8 @@ param(
 
 . (Join-Path $PSScriptRoot 'PurviewSurfaceRegistry.ps1')
 
+$PlanIds = ConvertTo-PurviewCapturePlanIds -PlanIds $PlanIds
+
 $repositoryRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
 $discoveryPlan = Export-PurviewDiscoveryPlan -OutputPath $DiscoveryPlanPath -RepositoryRoot $repositoryRoot -PlanIds $PlanIds -TenantId $TenantId
 $capturePlan = Export-PurviewBrowserCapturePlan -OutputPath $CapturePlanPath -RepositoryRoot $repositoryRoot -PlanIds $PlanIds -TenantId $TenantId -ClientVersion $ClientVersion

@@ -85,9 +85,9 @@ jobs:
         shell: bash
         run: npm ci --prefix .github/offline-browser-capture --ignore-scripts --no-audit --no-fund
 
-      - name: Run mutation-response tests
+      - name: Run offline Node.js capture tests
         shell: bash
-        run: node --test tests/node/mutation-response.test.js
+        run: node --test tests/node/mutation-response.test.js tests/node/capture-deadline.test.js
 
       - name: Run synthetic Playwright tests
         shell: bash

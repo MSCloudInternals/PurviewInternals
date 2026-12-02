@@ -232,6 +232,20 @@ function Get-PurviewSurfacePlaceholderValues {
     return $values
 }
 
+function ConvertTo-PurviewCapturePlanIds {
+    param(
+        [AllowEmptyCollection()]
+        [string[]]$PlanIds
+    )
+
+    # pwsh -File passes a comma-separated selection as a single array element.
+    if ($null -ne $PlanIds -and $PlanIds.Count -gt 0) {
+        $PlanIds = @($PlanIds -split ',' | ForEach-Object { $_.Trim() })
+    }
+
+    return ,$PlanIds
+}
+
 function Get-PurviewSurfacePlanRecords {
     param(
         [Parameter(Mandatory)]
@@ -242,8 +256,13 @@ function Get-PurviewSurfacePlanRecords {
     )
 
     $plans = @($Registry.PlaywrightPlans)
-    if (-not $PlanIds -or $PlanIds.Count -eq 0) {
+    if ($null -eq $PlanIds -or $PlanIds.Count -eq 0) {
         return $plans
+    }
+
+    $unknownPlanIds = @($PlanIds | Where-Object { $_ -notin $plans.Id })
+    if ($unknownPlanIds.Count -gt 0) {
+        throw "Unknown Purview plan ID(s): '$($unknownPlanIds -join "', '")'."
     }
 
     return @($plans | Where-Object { $_.Id -in $PlanIds })
