@@ -84,7 +84,7 @@ function Remove-PurviewEndpointDlpUnallowedApplication {
         } -Matches {
             param($actual)
 
-            Test-PurviewEndpointDlpUnallowedEntryReadback -Record $actual.Raw -Actual $actual.UnallowedApps -Requested @($matchedApplications) -Removed
+            Test-PurviewEndpointDlpUnallowedEntryReadback -Record $actual.Raw -Requested @($matchedApplications) -Removed
         }
         if ($PassThru) {
             return $saved.UnallowedApps
