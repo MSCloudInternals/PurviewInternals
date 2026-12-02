@@ -37,9 +37,9 @@ function New-PurviewInformationBarrierPolicy {
         if (-not [string]::IsNullOrWhiteSpace($errorMessage)) {
             throw "Creating Information Barriers policy '$Name' failed. $errorMessage"
         }
-    }
 
-    if ($PassThru) {
-        return Get-PurviewInformationBarrierPolicy -TenantId $TenantId -Name $Name | Where-Object { $_.Name -eq $Name -or $_.DisplayName -eq $Name } | Select-Object -First 1
+        if ($PassThru) {
+            return Get-PurviewInformationBarrierPolicy -TenantId $TenantId -Name $Name | Where-Object { $_.Name -eq $Name -or $_.DisplayName -eq $Name } | Select-Object -First 1
+        }
     }
 }

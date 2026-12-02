@@ -4,6 +4,8 @@ Start with the [project README](../README.md) for installation and a first conne
 
 ## Usage
 
+For proxy requests through `Invoke-PurviewRestMethod`, an explicit `-TenantId` supplies the default `tenantid` and `x-tid` headers. DI proxy requests also use that value to add a missing `tenantid` query parameter. Headers supplied through `-Headers` take precedence for the corresponding header.
+
 The write examples use `-WhatIf` to preview the planned tenant change. Some cmdlets read current state to prepare that preview and require a connection.
 
 If an admin write reports `PurviewAdminCommandOutcomeUnknown`, check the affected object or job in the Purview portal or with the matching `Get-Purview*` cmdlet before retrying. Use the client request ID in the error to correlate logs when available. The helper stops after an ambiguous failure and leaves the retry decision to the operator.
@@ -33,6 +35,8 @@ Confirm the signed-in account and selected organization in the Purview portal be
 During reconnect, an explicit `-TenantId` supplies the tenant routing headers for priming and validation. Omitting it leaves those headers unset for these requests. Purview copies the candidate's other session headers into a separate dictionary before either request and preserves the original dictionary's comparer. A successful reconnect keeps the detached dictionary and any request headers PowerShell added to it. A failed reconnect restores the original candidate dictionary. Other sessions that shared the original dictionary keep their headers. Account and resource-tenant verification require independent evidence.
 
 Use `Get-Help Connect-PurviewPortal -Full` for connection options and examples. Run `Get-PurviewConnection -VerifyIdentity` after normal connection validation to corroborate the account and active resource tenant through the exact portal session. Compare them with the expected account and approved resource tenant for the task, including when the browser signs in automatically. The cmdlet compares the Compliance Manager principal with Graph `/me` and checks the tenant route against Graph `/organization`, using a portal-issued token. The verification result contains the two verdicts and local connection flags. `Get-PurviewConnection -Status` returns cached verdicts without sending requests when the sign-in cookie fingerprint matches and the other current-session checks pass. It reports both verdicts as `Unknown` while the fingerprint differs and leaves the cached evidence in place. A refresh, connection replacement, or disconnect clears the cached evidence, and a workload-specific tenant override needs separate verification. For a supervised Parrot sign-in, follow the [browser qualification handoff](../build/purview-browser-qualification.md).
+
+When optional tenant discovery leaves the tenant ID unavailable, automatic refresh for that reason waits five minutes while the current connection and sign-in match the attempt. Missing required session state, including XSRF on requests that require it, still triggers an immediate refresh attempt. Run `Update-PurviewConnectionSettings` to refresh explicitly at any time.
 
 Run `Disconnect-PurviewPortal` to clear this PowerShell session's active module connection, request headers and cached access tokens. It returns only `WasConnected`, which is true if the module held a portal session. Repeating the command reports false. `Get-PurviewConnection` then returns no connection. Reconnect before running commands that use the active session.
 
@@ -204,6 +208,26 @@ Get-PurviewAIRecommendation
 Get-PurviewAIRecommendation -Scenario Oversharing
 Get-PurviewAIBaselineSummary
 ```
+
+## Nodoc spec candidate exports
+
+`Get-PurviewNodocSpecCandidate -SpecPath <path>` reads local YAML. Without
+`-SpecPath`, the cmdlet looks for local nodoc checkouts at its default paths
+before falling back to the packaged JSON inventory. Both sources support
+`-Surface` filtering.
+
+| Inventory | Properties in export order | Provenance |
+| --- | --- | --- |
+| Local YAML | `SourceFile`, `Path`, `Surface`, `Family`, `OperationId`, `Summary`, `Confidence` | `SourceFile` is the full path to the YAML file. |
+| Packaged JSON | `source`, `path`, `surface`, `family`, `operationId`, `confidence` | `source` is an inventory name such as `nodoc-purview-portal`. |
+
+PowerShell property access is case-insensitive. Direct CSV and JSON exports
+retain each inventory's property names, casing, and order. The packaged
+inventory has no `Summary` field. Keeping the existing schemas preserves
+header- and key-sensitive consumers. Scripts combining both sources need to
+project explicit columns or keys and account for the two provenance fields.
+YAML rows are deduplicated by path and sorted by surface, family, and path.
+Packaged rows follow the JSON inventory order.
 
 ## Guardrails
 

@@ -14,22 +14,37 @@ function Get-PurviewAuditEventAggregate {
     .PARAMETER ContinuationToken
     The opaque token returned by the preceding history page for the same tenant.
     Omit it to aggregate the first page.
+
+    .PARAMETER PageSize
+    The requested number of rows per page. Defaults to 150. Use the same size
+    as the preceding page when supplying its continuation token.
     #>
-    [CmdletBinding()]
+    [CmdletBinding(PositionalBinding = $false)]
     [OutputType([object[]])]
     param(
+        [Parameter(Position = 0)]
         [ValidateSet('Operation', 'Workload', 'User')]
         [string]$By = 'Operation',
 
+        [Parameter(Position = 1)]
         [ValidateRange(1, 500)]
         [int]$Top = 10,
 
+        [Parameter(Position = 2)]
         [string]$TenantId,
 
-        [string]$ContinuationToken = ''
+        [Parameter(Position = 3)]
+        [string]$ContinuationToken = '',
+
+        [ValidateRange(1, [int]::MaxValue)]
+        [int]$PageSize
     )
 
-    $searchResult = Get-PurviewAuditSearchResult -TenantId $TenantId -ContinuationToken $ContinuationToken
+    $searchParams = @{ TenantId = $TenantId; ContinuationToken = $ContinuationToken }
+    if ($PSBoundParameters.ContainsKey('PageSize')) {
+        $searchParams.PageSize = $PageSize
+    }
+    $searchResult = Get-PurviewAuditSearchResult @searchParams
     $records = if ($searchResult.PSObject.Properties['Records']) { @($searchResult.Records) } else { @() }
 
     $projectedRecords = foreach ($record in $records) {

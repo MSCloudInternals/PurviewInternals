@@ -37,9 +37,9 @@ function New-PurviewAdaptiveScope {
         if (-not [string]::IsNullOrWhiteSpace($errorMessage)) {
             throw "Creating adaptive scope '$Name' failed. $errorMessage"
         }
-    }
 
-    if ($PassThru) {
-        return Get-PurviewAdaptiveScope -TenantId $TenantId -Name $Name | Where-Object { $_.Name -eq $Name -or $_.DisplayName -eq $Name } | Select-Object -First 1
+        if ($PassThru) {
+            return Get-PurviewAdaptiveScope -TenantId $TenantId -Name $Name | Where-Object { $_.Name -eq $Name -or $_.DisplayName -eq $Name } | Select-Object -First 1
+        }
     }
 }

@@ -52,10 +52,10 @@ function Get-PurviewCatalogTypeDefinition {
                 RelationshipCategory       = if ($item.PSObject.Properties['relationshipCategory']) { $item.relationshipCategory } else { $null }
                 RelationshipLabel          = if ($item.PSObject.Properties['relationshipLabel']) { $item.relationshipLabel } else { $null }
                 Searchable                 = if ($item.PSObject.Properties['searchable']) { [bool]$item.searchable } else { $null }
-                AttributeCount             = @($item.attributeDefs).Count
-                RelationshipAttributeCount = @($item.relationshipAttributeDefs).Count
-                BusinessAttributeCount     = @($item.businessAttributeDefs).Count
-                EnumValueCount             = @($item.elementDefs).Count
+                AttributeCount             = @($item.attributeDefs ?? @()).Count
+                RelationshipAttributeCount = @($item.relationshipAttributeDefs ?? @()).Count
+                BusinessAttributeCount     = @($item.businessAttributeDefs ?? @()).Count
+                EnumValueCount             = @($item.elementDefs ?? @()).Count
                 Raw                        = $item
             }
         }

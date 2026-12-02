@@ -108,6 +108,10 @@ function Invoke-PurviewProxyRequest {
             $mergedHeaders[$entry.Key] = $entry.Value
         }
     }
+    if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
+        $mergedHeaders['tenantid'] = $resolvedTenantId
+        $mergedHeaders['x-tid'] = $resolvedTenantId
+    }
     if ($Headers) {
         foreach ($entry in @($Headers.GetEnumerator())) {
             $mergedHeaders[$entry.Key] = $entry.Value
