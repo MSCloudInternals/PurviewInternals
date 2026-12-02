@@ -24,7 +24,13 @@ function Invoke-PurviewPortalRequest {
 
         [switch]$SkipConnectionRefresh,
 
-        [switch]$RawResponse
+        [switch]$RawResponse,
+
+        [ValidateRange(1, [int]::MaxValue)]
+        [int]$ConnectionTimeoutSeconds,
+
+        [ValidateRange(1, [int]::MaxValue)]
+        [int]$OperationTimeoutSeconds
     )
 
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:purviewPortalSession }
@@ -100,6 +106,13 @@ function Invoke-PurviewPortalRequest {
         WebSession  = $resolvedSession
         Headers     = $mergedHeaders
         ErrorAction = 'Stop'
+    }
+
+    if ($PSBoundParameters.ContainsKey('ConnectionTimeoutSeconds')) {
+        $invokeParams.ConnectionTimeoutSeconds = $ConnectionTimeoutSeconds
+    }
+    if ($PSBoundParameters.ContainsKey('OperationTimeoutSeconds')) {
+        $invokeParams.OperationTimeoutSeconds = $OperationTimeoutSeconds
     }
 
     if ($PSBoundParameters.ContainsKey('Body')) {

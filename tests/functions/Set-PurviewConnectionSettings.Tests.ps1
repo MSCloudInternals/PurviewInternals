@@ -200,11 +200,19 @@ Describe 'Set-PurviewConnectionSettings' {
             $null = Invoke-PurviewPortalRequest -Path '/api/fixture' -SkipConnectionRefresh -ErrorAction Stop
             $activeRead = $script:fixtureValidationRequests[-1]
             $activeRead.Path | Should -Be '/api/fixture'
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter {
+                ([uri]$Uri).AbsolutePath -eq '/api/fixture' -and
+                    -not $PesterBoundParameters.ContainsKey('ConnectionTimeoutSeconds') -and
+                    -not $PesterBoundParameters.ContainsKey('OperationTimeoutSeconds')
+            }
             $activeRead.UsedCandidate | Should -Be (-not $failed)
             foreach ($headerName in @('tenantid', 'x-tid')) {
                 $activeRead.Headers.ContainsKey($headerName) | Should -Be ($failed -or $SelectTenant)
                 if ($failed) { $activeRead.Headers[$headerName] | Should -Be $oldTenant }
                 elseif ($SelectTenant) { $activeRead.Headers[$headerName] | Should -Be $candidateTenant }
+            }
+            Should -Invoke Invoke-WebRequest -Times $expectedPaths.Count -Exactly -ParameterFilter {
+                $ConnectionTimeoutSeconds -eq 20 -and $OperationTimeoutSeconds -eq 20
             }
         }
     }
@@ -503,7 +511,7 @@ Describe 'Purview connection setup superseded by reconnect' {
 
                     $script:fixtureStage = $FixtureStage
                     $script:fixtureFailTransport = $FailTransport
-                    $script:fixtureWire = [System.Collections.Generic.List[string]]::new()
+                    $script:fixtureWire = [System.Collections.Generic.List[object]]::new()
                     $initial = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
                     $script:fixtureCandidate = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
                     $script:fixtureReplacement = if ($ReuseCandidate) {
@@ -553,7 +561,7 @@ Describe 'Purview connection setup superseded by reconnect' {
 
                     function script:Invoke-WebRequest {
                         [CmdletBinding()]
-                        param($Uri, $Method, $WebSession, $Headers, $MaximumRedirection)
+                        param($Uri, $Method, $WebSession, $Headers, $MaximumRedirection, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds)
 
                         $stage = switch -Wildcard ([string]$Uri) {
                             'https://purview.microsoft.com/' {
@@ -564,7 +572,11 @@ Describe 'Purview connection setup superseded by reconnect' {
                             'https://purview.microsoft.com/api/Auth/getToken*' { 'Metadata' }
                             default { throw 'Unexpected fixture transport.' }
                         }
-                        $script:fixtureWire.Add($stage)
+                        $script:fixtureWire.Add([pscustomobject]@{
+                            Stage = $stage
+                            ConnectionTimeoutSeconds = $ConnectionTimeoutSeconds
+                            OperationTimeoutSeconds = $OperationTimeoutSeconds
+                        })
                         if ($stage -eq $script:fixtureStage) {
                             Complete-FixtureReconnect
                             if ($stage -eq 'ArtifactBootstrap') {
@@ -605,7 +617,7 @@ Describe 'Purview connection setup superseded by reconnect' {
             $null = $runner.AddScript({
                 & $global:purviewSetupFixture {
                     [pscustomobject]@{
-                        Traffic = $script:fixtureWire -join ','
+                        Requests = $script:fixtureWire.ToArray()
                         ConnectionPreserved = [object]::ReferenceEquals($script:purviewPortalConnection, $script:fixtureWinner)
                         SessionPreserved = [object]::ReferenceEquals($script:purviewPortalSession, $script:fixtureReplacement)
                         HeadersPreserved = [object]::ReferenceEquals($script:purviewPortalHeaders, $script:fixtureWinnerHeaders)
@@ -629,7 +641,11 @@ Describe 'Purview connection setup superseded by reconnect' {
             $receipt.CachePreserved | Should -BeTrue
             $receipt.CurrentSelector | Should -BeExactly 'fixture-newer'
             $receipt.CurrentUserAgent | Should -BeExactly 'fixture-newer-agent'
-            $receipt.Traffic | Should -BeExactly $ExpectedSends
+            ($receipt.Requests.Stage -join ',') | Should -BeExactly $ExpectedSends
+            foreach ($request in $receipt.Requests) {
+                $request.ConnectionTimeoutSeconds | Should -Be 20
+                $request.OperationTimeoutSeconds | Should -Be 20
+            }
             $receipt.Continued | Should -BeFalse
             $fixtureOutput | Should -BeNullOrEmpty
             $fixtureError.FullyQualifiedErrorId | Should -BeLike 'PurviewPortalConnectionChanged*'
