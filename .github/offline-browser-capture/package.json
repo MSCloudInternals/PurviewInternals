@@ -1,0 +1,7 @@
+{
+  "name": "purview-internals-offline-tests",
+  "private": true,
+  "devDependencies": {
+    "playwright": "1.65.1"
+  }
+}
