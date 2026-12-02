@@ -3,7 +3,7 @@ const path = require('path');
 
 const BROWSER_LAUNCH_TIMEOUT_MS = 30000;
 const ROUTE_NAVIGATION_TIMEOUT_MS = 30000;
-const REPLAY_TIMEOUT_MS = 30000;
+const DEFAULT_REPLAY_TIMEOUT_MS = 20000;
 const CAPTURE_OVERHEAD_MS = 10000;
 const MUTATION_TIMEOUT_MS = 600000;
 
@@ -11,14 +11,22 @@ function routeWaitMs(route) {
   return route.WaitMs || 2000;
 }
 
+function replayTimeoutMs({ TimeoutMs }) {
+  return Number.isInteger(TimeoutMs) && TimeoutMs > 0 && TimeoutMs <= 2147483647
+    ? TimeoutMs
+    : DEFAULT_REPLAY_TIMEOUT_MS;
+}
+
 function getCaptureTimeoutMs({ capturePlan, discoveryPlan, includeMutationFlows }) {
   const navigationMs = (discoveryPlan.Routes || []).reduce(
     (total, route) => total + ROUTE_NAVIGATION_TIMEOUT_MS + routeWaitMs(route), 0,
   );
-  const requestCount = Object.values(capturePlan.Requests || {}).flat().length;
+  const replayMs = Object.values(capturePlan.Requests || {}).flat().reduce(
+    (total, request) => total + replayTimeoutMs(request), 0,
+  );
   const mutationMs = includeMutationFlows && capturePlan.MutationFlows?.length ? MUTATION_TIMEOUT_MS : 0;
   return BROWSER_LAUNCH_TIMEOUT_MS + CAPTURE_OVERHEAD_MS
-    + navigationMs + requestCount * REPLAY_TIMEOUT_MS + mutationMs;
+    + navigationMs + replayMs + mutationMs;
 }
 
 async function launchCaptureProfile(chromium, userDataDir, options) {
@@ -521,7 +529,7 @@ async function runPurviewBrowserCapture({ page, context }, inputs = loadCaptureI
       }, {
         baseUrl: portalOrigin,
         requestDefinition: request,
-        timeoutMs: REPLAY_TIMEOUT_MS,
+        timeoutMs: replayTimeoutMs(request),
       });
 
       executedRequests.push({

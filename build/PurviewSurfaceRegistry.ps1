@@ -232,6 +232,20 @@ function Get-PurviewSurfacePlaceholderValues {
     return $values
 }
 
+function ConvertTo-PurviewCapturePlanIds {
+    param(
+        [AllowEmptyCollection()]
+        [string[]]$PlanIds
+    )
+
+    # pwsh -File passes a comma-separated selection as a single array element.
+    if ($null -ne $PlanIds -and $PlanIds.Count -gt 0) {
+        $PlanIds = @($PlanIds -split ',' | ForEach-Object { $_.Trim() })
+    }
+
+    return ,$PlanIds
+}
+
 function Get-PurviewSurfacePlanRecords {
     param(
         [Parameter(Mandatory)]

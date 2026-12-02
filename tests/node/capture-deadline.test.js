@@ -13,7 +13,10 @@ function captureInputs(planId) {
   return {
     discoveryPlan: { Routes: routes.map(route => ({ WaitMs: route.waitMs ?? 3000 })) },
     capturePlan: {
-      Requests: { replay: plans.flatMap(plan => plan.groups.flatMap(group => group.requests)) },
+      Requests: {
+        replay: plans.flatMap(plan => plan.groups.flatMap(group =>
+          group.requests.map(request => ({ TimeoutMs: request.timeoutMs ?? 20000 })))),
+      },
     },
   };
 }
@@ -21,16 +24,25 @@ function captureInputs(planId) {
 test('budgets the default capture from all route waits, navigations and replays', () => {
   const inputs = captureInputs();
   const waits = inputs.discoveryPlan.Routes.reduce((sum, route) => sum + route.WaitMs, 0);
+  const replayMs = inputs.capturePlan.Requests.replay.reduce((sum, request) => sum + request.TimeoutMs, 0);
   assert.ok(waits > 120000);
   assert.equal(getCaptureTimeoutMs(inputs),
-    40000 + waits + 30000 * (inputs.discoveryPlan.Routes.length + inputs.capturePlan.Requests.replay.length));
+    40000 + waits + 30000 * inputs.discoveryPlan.Routes.length + replayMs);
 });
 
 test('budgets only the selected route and its replay requests for a one-route capture', () => {
   const inputs = captureInputs('portal-bootstrap');
   assert.equal(inputs.discoveryPlan.Routes.length, 1);
-  assert.equal(getCaptureTimeoutMs(inputs),
-    40000 + 3000 + 30000 * (1 + inputs.capturePlan.Requests.replay.length));
+  assert.equal(getCaptureTimeoutMs(inputs), 128000);
+});
+
+test('uses a finite fallback for omitted and invalid replay timeouts', () => {
+  const requests = [{}, { TimeoutMs: 0 }, { TimeoutMs: -1 }, { TimeoutMs: '1000' },
+    { TimeoutMs: Infinity }, { TimeoutMs: 1.5 }, { TimeoutMs: 2147483648 }];
+  assert.equal(getCaptureTimeoutMs({
+    discoveryPlan: {},
+    capturePlan: { Requests: { replay: requests } },
+  }), 40000 + 20000 * requests.length);
 });
 
 test('accounts for fallback waits and adds the mutation budget only for opted-in flows', () => {
@@ -64,7 +76,7 @@ test('applies the navigation limit and shares the replay limit across both fetch
         document: { cookie: '' },
         crypto: { randomUUID: () => 'fixture-id' },
         AbortSignal: { timeout(ms) {
-          assert.equal(ms, 30000);
+          assert.equal(ms, 1250);
           return signal;
         } },
         async fetch(url, options) {
@@ -78,7 +90,7 @@ test('applies the navigation limit and shares the replay limit across both fetch
   await runPurviewBrowserCapture({ page }, {
     capturePlan: {
       PortalHost: 'portal.example.test',
-      Requests: { replay: [{ Path: 'https://service.example.test/items' }] },
+      Requests: { replay: [{ Path: 'https://service.example.test/items', TimeoutMs: 1250 }] },
     },
     discoveryPlan: { Routes: [{}] },
     outputPath: path.join(root, 'capture.json'),
@@ -86,4 +98,41 @@ test('applies the navigation limit and shares the replay limit across both fetch
   assert.equal(new URL(fetchCalls[0]).pathname, '/api/Auth/getToken');
   assert.equal(fetchCalls[1], 'https://service.example.test/items');
   assert.equal(fetchCalls.length, 2);
+});
+
+test('aborts a response body that stalls after headers arrive', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'purview-capture-deadline-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const outputPath = path.join(root, 'capture.json');
+  const page = {
+    on() {},
+    async evaluate(callback, args) {
+      return vm.runInNewContext(`(${callback})(args)`, {
+        args,
+        URL,
+        AbortSignal,
+        window: {},
+        document: { cookie: '' },
+        crypto: { randomUUID: () => 'fixture-id' },
+        async fetch(url, { signal }) {
+          assert.equal(url, 'https://portal.example.test/stalled');
+          return new Response(new ReadableStream({
+            start(controller) {
+              controller.enqueue(new Uint8Array([65]));
+              signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+            },
+          }));
+        },
+      });
+    },
+  };
+  await assert.rejects(runPurviewBrowserCapture({ page }, {
+    capturePlan: {
+      PortalHost: 'portal.example.test',
+      Requests: { replay: [{ Path: '/stalled', TimeoutMs: 25 }] },
+    },
+    discoveryPlan: {},
+    outputPath,
+  }), { name: 'TimeoutError' });
+  assert.equal(fs.existsSync(outputPath), false);
 });

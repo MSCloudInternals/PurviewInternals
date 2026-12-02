@@ -2,6 +2,7 @@ Describe 'Purview capture plan CLI' {
     BeforeAll {
         $pwsh = (Get-Process -Id $PID).Path
         $exporter = Join-Path $PSScriptRoot '../../build/export-purview-discovery-plan.ps1'
+        $wrapper = Join-Path $PSScriptRoot '../../build/run-purview-browser-capture.ps1'
     }
 
     BeforeEach {
@@ -44,5 +45,16 @@ Describe 'Purview capture plan CLI' {
         } | Should -Throw '*Unknown Purview plan ID*unknown-one*'
         Test-Path -LiteralPath $discoveryPath | Should -BeFalse
         Test-Path -LiteralPath $capturePath | Should -BeFalse
+    }
+
+    It 'rejects an unknown wrapper CLI ID before requiring auth or creating the artifact directory' {
+        $artifactRoot = Join-Path $TestDrive "artifacts-$artifactId"
+        $runtimeRoot = Join-Path $TestDrive "runtime-$artifactId"
+        $output = & $pwsh -NoProfile -File $wrapper -PlanIds unknown-one -ArtifactRoot $artifactRoot -RuntimeRoot $runtimeRoot 2>&1
+
+        $LASTEXITCODE | Should -Not -Be 0
+        $output -join ' ' | Should -Match 'Unknown Purview plan ID.*unknown-one'
+        Test-Path -LiteralPath $artifactRoot | Should -BeFalse
+        Test-Path -LiteralPath $runtimeRoot | Should -BeFalse
     }
 }

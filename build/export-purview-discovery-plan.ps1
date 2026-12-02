@@ -18,10 +18,7 @@ param(
 
 . (Join-Path $PSScriptRoot 'PurviewSurfaceRegistry.ps1')
 
-# pwsh -File passes a comma-separated selection as a single array element.
-if ($PlanIds.Count -gt 0) {
-    $PlanIds = @($PlanIds -split ',' | ForEach-Object { $_.Trim() })
-}
+$PlanIds = ConvertTo-PurviewCapturePlanIds -PlanIds $PlanIds
 
 $repositoryRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
 $discoveryPlan = Export-PurviewDiscoveryPlan -OutputPath $DiscoveryPlanPath -RepositoryRoot $repositoryRoot -PlanIds $PlanIds -TenantId $TenantId
