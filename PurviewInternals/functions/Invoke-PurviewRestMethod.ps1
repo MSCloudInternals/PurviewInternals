@@ -32,6 +32,9 @@ function Invoke-PurviewRestMethod {
         if ($pathOrUri -match '^https://api\.purview-service\.microsoft\.com/' -or $pathOrUri -match '^/account\b' -or $pathOrUri -match '^/provisioning\b' -or $pathOrUri -match '^/api/gateway/' -or $pathOrUri -match '^/catalog/api/') {
             $resolvedSurface = 'Service'
         }
+        elseif ($pathOrUri -match '^/share/receivedShares/detached(?:\?|\z)') {
+            $resolvedSurface = 'Service'
+        }
         elseif ($pathOrUri -match '/api/' -and $pathOrUri -notmatch '/apiproxy/') {
             $resolvedSurface = 'Portal'
         }
