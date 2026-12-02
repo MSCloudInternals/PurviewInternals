@@ -84,7 +84,7 @@ function Remove-PurviewEndpointDlpUnallowedBrowser {
         } -Matches {
             param($actual)
 
-            Test-PurviewEndpointDlpUnallowedEntryReadback -Record $actual.Raw -Actual $actual.UnallowedBrowsers -Requested @($matchedBrowsers) -Removed
+            Test-PurviewEndpointDlpUnallowedEntryReadback -Record $actual.Raw -Requested @($matchedBrowsers) -Removed
         }
         if ($PassThru) {
             return $saved.UnallowedBrowsers
