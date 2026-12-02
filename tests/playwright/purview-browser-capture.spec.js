@@ -1,6 +1,12 @@
 const { test } = require('playwright/test');
 const { chromium } = require('playwright');
-const { launchCaptureProfile, runPurviewBrowserCapture } = require('../../build/capture-purview-browser-endpoints');
+const {
+  BROWSER_LAUNCH_TIMEOUT_MS,
+  getCaptureTimeoutMs,
+  launchCaptureProfile,
+  loadCaptureInputs,
+  runPurviewBrowserCapture,
+} = require('../../build/capture-purview-browser-endpoints');
 
 async function createPurviewCaptureSession() {
   const browserChannel = process.env.PURVIEW_BROWSER_CHANNEL || 'msedge';
@@ -13,6 +19,7 @@ async function createPurviewCaptureSession() {
     const context = await launchCaptureProfile(chromium, browserUserDataDir, {
       channel: browserChannel,
       headless: !headed,
+      timeout: BROWSER_LAUNCH_TIMEOUT_MS,
       ignoreHTTPSErrors: true,
       args: [
         `--profile-directory=${browserProfileDirectory}`,
@@ -29,6 +36,7 @@ async function createPurviewCaptureSession() {
   const browser = await chromium.launch({
     channel: browserChannel,
     headless: !headed,
+    timeout: BROWSER_LAUNCH_TIMEOUT_MS,
   });
   const context = await browser.newContext({
     ignoreHTTPSErrors: true,
@@ -39,10 +47,11 @@ async function createPurviewCaptureSession() {
 }
 
 test('captures authenticated Purview browser activity', async () => {
-  test.setTimeout(process.env.PURVIEW_CAPTURE_INCLUDE_MUTATIONS === '1' ? 600000 : 120000);
+  const inputs = loadCaptureInputs();
+  test.setTimeout(getCaptureTimeoutMs(inputs));
   const session = await createPurviewCaptureSession();
   try {
-    await runPurviewBrowserCapture({ page: session.page, context: session.context });
+    await runPurviewBrowserCapture(session, inputs);
   }
   finally {
     await session.context.close();
