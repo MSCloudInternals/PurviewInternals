@@ -71,7 +71,7 @@ function Update-PurviewConnectionSettings {
     Assert-PurviewConnectionNotDisconnected @connectionGuard
     $script:purviewConnectionIdentity = $null
     try {
-        $homeResponse = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $session -Headers @{ Referer = 'https://purview.microsoft.com/' } -ErrorAction Stop -Debug:$false -Verbose:$false
+        $homeResponse = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $session -ConnectionTimeoutSeconds 20 -OperationTimeoutSeconds 20 -Headers @{ Referer = 'https://purview.microsoft.com/' } -ErrorAction Stop -Debug:$false -Verbose:$false
     }
     catch {
         Assert-PurviewConnectionNotDisconnected @connectionGuard
@@ -109,7 +109,7 @@ function Update-PurviewConnectionSettings {
         }
         Assert-PurviewConnectionNotDisconnected @connectionGuard
         try {
-            $tokenResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F' -WebSession $session -ConnectionGuard $connectionGuard -SkipConnectionRefresh -Debug:$false -Verbose:$false
+            $tokenResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F' -WebSession $session -ConnectionGuard $connectionGuard -SkipConnectionRefresh -ConnectionTimeoutSeconds 20 -OperationTimeoutSeconds 20 -Debug:$false -Verbose:$false
             if ($tokenResponse -and $tokenResponse.Token) {
                 $tokenMetadata = Get-PurviewJwtTokenDetail -AccessToken $tokenResponse.Token
                 if (-not $resolvedTenantId) {

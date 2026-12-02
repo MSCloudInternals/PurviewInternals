@@ -113,7 +113,7 @@ function Set-PurviewConnectionSettingsCore {
 
         Assert-PurviewConnectionNotDisconnected @ConnectionGuard
         try {
-            $null = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $Session -Headers @{ Referer = 'https://purview.microsoft.com/' } -Debug:$false -Verbose:$false -ErrorAction Stop
+            $null = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $Session -ConnectionTimeoutSeconds 20 -OperationTimeoutSeconds 20 -Headers @{ Referer = 'https://purview.microsoft.com/' } -Debug:$false -Verbose:$false -ErrorAction Stop
         }
         catch {
             Assert-PurviewConnectionNotDisconnected @ConnectionGuard
@@ -227,6 +227,8 @@ function Set-PurviewConnectionSettingsCore {
                     'x-clientpkgversion' = $resolvedClientPackageVersion
                 }
                 SkipConnectionRefresh = $true
+                ConnectionTimeoutSeconds = 20
+                OperationTimeoutSeconds = 20
                 Debug = $false
                 Verbose = $false
             }

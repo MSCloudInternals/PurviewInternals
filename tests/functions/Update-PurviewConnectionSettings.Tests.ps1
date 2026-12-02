@@ -53,7 +53,7 @@ Describe 'Purview refresh diagnostics' {
                     function script:Find-PurviewSessionCookie { [pscustomobject]@{ Value = 'synthetic-cookie' } }
                     function script:Invoke-WebRequest {
                         [CmdletBinding()]
-                        param($Uri, $Method, $WebSession, $Headers)
+                        param($Uri, $Method, $WebSession, $Headers, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds)
 
                         Write-Debug $WebSession.Headers['Authorization']
                         if ($Uri -eq 'https://purview.microsoft.com/') {
@@ -88,17 +88,21 @@ Describe 'Purview refresh diagnostics' {
                 & $module {
                     $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
                     $script:purviewPortalHeaders = @{}
-                    $script:metadataRequestCount = 0
+                    $script:refreshRequests = [System.Collections.Generic.List[object]]::new()
                     function script:Find-PurviewSessionCookie { [pscustomobject]@{ Value = 'synthetic-cookie' } }
                     function script:Invoke-WebRequest {
                         [CmdletBinding()]
-                        param($Uri, $Method, $WebSession, $Headers)
+                        param($Uri, $Method, $WebSession, $Headers, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds)
 
+                        $script:refreshRequests.Add([pscustomobject]@{
+                            Path = ([uri]$Uri).AbsolutePath
+                            ConnectionTimeoutSeconds = $ConnectionTimeoutSeconds
+                            OperationTimeoutSeconds = $OperationTimeoutSeconds
+                        })
                         if ($Uri -eq 'https://purview.microsoft.com/') {
                             return [pscustomobject]@{ Content = '{"client-version":"1.0.9988.1"}' }
                         }
                         if ($Uri -like 'https://purview.microsoft.com/api/Auth/getToken?*') {
-                            $script:metadataRequestCount++
                             Write-Debug 'synthetic-refresh-broker-debug-canary'
                             Write-Verbose 'synthetic-refresh-broker-verbose-canary'
                             throw [TimeoutException]::new('synthetic-refresh-broker-error-canary')
@@ -107,13 +111,18 @@ Describe 'Purview refresh diagnostics' {
                     }
                 }
                 Update-PurviewConnectionSettings -Debug -Verbose
-                & $module { $script:metadataRequestCount }
+                & $module { $script:refreshRequests.ToArray() }
             }).AddArgument($manifest)
 
             $result = @($runner.Invoke())
-            $result | Should -HaveCount 2
+            $result | Should -HaveCount 3
             $result[0].ClientVersion | Should -BeExactly '1.0.9988.1'
-            $result[1] | Should -Be 1
+            $requests = $result[1..2]
+            ($requests.Path -join ',') | Should -BeExactly '/,/api/Auth/getToken'
+            foreach ($request in $requests) {
+                $request.ConnectionTimeoutSeconds | Should -Be 20
+                $request.OperationTimeoutSeconds | Should -Be 20
+            }
             $runner.Streams.Error | Should -HaveCount 0
             $verbose = $runner.Streams.Verbose.Message -join ' '
             $verbose | Should -Match 'The optional Purview connection metadata refresh failed'
@@ -220,7 +229,7 @@ Describe 'Purview refresh during reconnect' {
                     $null = Connect-PurviewPortal -WebSession $first -SkipValidation
                     function script:Invoke-WebRequest {
                         [CmdletBinding()]
-                        param($Uri, $Method, $WebSession, $Headers)
+                        param($Uri, $Method, $WebSession, $Headers, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds)
 
                         $script:fixtureReadPaths.Add([string]$Uri)
                         if ($Uri -eq 'https://purview.microsoft.com/') {
@@ -314,7 +323,7 @@ Describe 'Refresh request connection binding' {
                     }
                     function script:Invoke-WebRequest {
                         [CmdletBinding()]
-                        param($Uri, $Method, $WebSession, $Headers)
+                        param($Uri, $Method, $WebSession, $Headers, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds)
 
                         if ($Uri -eq 'https://purview.microsoft.com/') {
                             $script:wireCalls.Add('home')
