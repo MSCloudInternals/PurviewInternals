@@ -304,7 +304,7 @@ Describe 'Refresh request connection binding' {
                         $null = Connect-PurviewPortal -WebSession $script:fixtureReplacement -TenantId 'fixture-replacement' -ClientVersion '1.0.2222.0' -SkipValidation
                     }
                     function script:Test-PurviewConnectionRefreshRequired {
-                        param($WebSession)
+                        param($WebSession, [switch]$RequireXsrfCookie)
                         $script:predicateCalls++
                         if ($script:boundary -eq 'Predicate') { Set-PurviewBindingFixtureReplacement }
                         return [bool]$script:needsRefresh
@@ -403,4 +403,191 @@ Describe 'Refresh request connection binding' {
         }
         finally { $runner.Dispose() }
     }
+}
+
+Describe 'Implicit Purview tenant discovery retry' {
+    It 'backs off across portal and proxy reads after <DiscoveryOutcome>' -TestCases @(
+        @{ DiscoveryOutcome = 'an empty response' }
+        @{ DiscoveryOutcome = 'a transport failure' }
+    ) {
+        param($DiscoveryOutcome)
+
+        InModuleScope PurviewInternals -Parameters @{ DiscoveryOutcome = $DiscoveryOutcome } {
+            param($DiscoveryOutcome)
+
+            $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $session.Cookies.Add([System.Net.Cookie]::new('sccauth', 'fixture-auth', '/', 'purview.microsoft.com'))
+            $session.Cookies.Add([System.Net.Cookie]::new('XSRF-TOKEN', 'fixture-xsrf', '/', 'purview.microsoft.com'))
+            $script:retryTestNow = [datetime]::new(2026, 1, 1, 12, 0, 0, [DateTimeKind]::Utc)
+            $script:retryTestFailHome = $false
+            Mock Get-Date { $script:retryTestNow }
+            Mock Invoke-WebRequest { throw 'Unexpected fixture request.' }
+            Mock Invoke-WebRequest {
+                if ($script:retryTestFailHome) {
+                    throw [TimeoutException]::new('Synthetic home refresh timeout.')
+                }
+                [pscustomobject]@{ Content = '{"client-version":"1.0.9999.1"}' }
+            } -ParameterFilter { $Uri -eq 'https://purview.microsoft.com/' }
+            Mock Invoke-WebRequest {
+                if ($DiscoveryOutcome -eq 'a transport failure') {
+                    throw [TimeoutException]::new('Synthetic discovery timeout.')
+                }
+                [pscustomobject]@{ Content = '{}'; Headers = @{ 'Content-Type' = 'application/json' } }
+            } -ParameterFilter { $Uri -like 'https://purview.microsoft.com/api/Auth/getToken?*' }
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{ Content = '{"cachedRoles":{"fixtureRole":true}}'; Headers = @{ 'Content-Type' = 'application/json' } }
+            } -ParameterFilter { $Uri -like 'https://purview.microsoft.com/api/v2/auth/GetCachedRoles?*' }
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{ Content = '{"OsPlatforms":["fixture-platform"]}'; Headers = @{ 'Content-Type' = 'application/json' } }
+            } -ParameterFilter { $Uri -like 'https://purview.microsoft.com/apiproxy/*' }
+
+            try {
+                $connection = Connect-PurviewPortal -WebSession $session -SkipValidation
+                (Get-PurviewCachedRole).cachedRoles.fixtureRole | Should -BeTrue
+                Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter { $Uri -like '*/api/Auth/getToken?*' }
+
+                $script:retryTestNow = $script:retryTestNow.AddSeconds(299)
+                (Get-PurviewDeviceFilter).OsPlatforms | Should -Be 'fixture-platform'
+                Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter { $Uri -like '*/api/Auth/getToken?*' }
+                Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter { $Uri -eq 'https://purview.microsoft.com/' }
+                $connection.TenantId | Should -BeNullOrEmpty
+                $connection.SupportsProxyTenantInjection | Should -BeFalse
+                Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter {
+                    $Uri -like '*/apiproxy/*' -and $Uri -notlike '*tenantid=*' -and
+                        -not $Headers.ContainsKey('tenantid') -and -not $Headers.ContainsKey('x-tid')
+                }
+
+                $script:retryTestNow = $script:retryTestNow.AddSeconds(1)
+                $previousRefresh = $connection.RefreshedAt
+                $script:retryTestFailHome = $true
+                { Get-PurviewCachedRole -ErrorAction Stop } | Should -Throw -ErrorId 'PurviewConnectionRefreshFailed*'
+                $connection.RefreshedAt | Should -Be $previousRefresh
+                $script:retryTestFailHome = $false
+                $null = Get-PurviewCachedRole
+                Should -Invoke Invoke-WebRequest -Exactly -Times 2 -ParameterFilter { $Uri -like '*/api/Auth/getToken?*' }
+
+                $null = Update-PurviewConnectionSettings
+                Should -Invoke Invoke-WebRequest -Exactly -Times 3 -ParameterFilter { $Uri -like '*/api/Auth/getToken?*' }
+
+                $connection.ClientPackageVersion = $null
+                $null = Get-PurviewCachedRole
+                $connection.ClientPackageVersion | Should -Not -BeNullOrEmpty
+                Should -Invoke Invoke-WebRequest -Exactly -Times 4 -ParameterFilter { $Uri -like '*/api/Auth/getToken?*' }
+
+                $null = Connect-PurviewPortal -WebSession $session -SkipValidation
+                [object]::ReferenceEquals($script:purviewPortalSession, $session) | Should -BeTrue
+                $null = Get-PurviewCachedRole
+                Should -Invoke Invoke-WebRequest -Exactly -Times 5 -ParameterFilter { $Uri -like '*/api/Auth/getToken?*' }
+            }
+            finally {
+                $null = Disconnect-PurviewPortal
+                Remove-Variable retryTestNow, retryTestFailHome -Scope Script
+            }
+        }
+    }
+
+    It 'refreshes only the affected path after <Change>' -TestCases @(
+        @{ Change = 'XSRF expiry' }
+        @{ Change = 'sign-in replacement before a proxy read' }
+        @{ Change = 'sign-in replacement before a portal read' }
+        @{ Change = 'sign-in replacement during discovery' }
+        @{ Change = 'parent-domain conflict before retry check' }
+        @{ Change = 'parent-domain conflict when recording' }
+        @{ Change = 'soft-hyphen conflict before retry check' }
+        @{ Change = 'soft-hyphen conflict when recording' }
+        @{ Change = 'broker path conflict when recording' }
+        @{ Change = 'proxy path conflict before retry check' }
+        @{ Change = 'matching parent-domain and path cookies' }
+    ) {
+        param($Change)
+
+        InModuleScope PurviewInternals -Parameters @{ Change = $Change } {
+            param($Change)
+
+            $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $session.Cookies.Add([System.Net.Cookie]::new('sccauth', 'fixture-sign-in-a', '/', 'purview.microsoft.com'))
+            $session.Cookies.Add([System.Net.Cookie]::new('XSRF-TOKEN', 'fixture-xsrf-a', '/', 'purview.microsoft.com'))
+            $now = [datetime]::new(2026, 1, 1, 12, 0, 0, [DateTimeKind]::Utc)
+            Mock Get-Date { $now }
+            Mock Invoke-WebRequest { throw 'Unexpected fixture request.' }
+            Mock Invoke-WebRequest {
+                $WebSession.Cookies.Add([System.Net.Cookie]::new('XSRF-TOKEN', 'fixture-xsrf-renewed', '/', 'purview.microsoft.com'))
+                [pscustomobject]@{ Content = '{}' }
+            } -ParameterFilter { $Uri.AbsolutePath -eq '/' }
+            Mock Invoke-WebRequest {
+                if ($Change -eq 'sign-in replacement during discovery') {
+                    $WebSession.Cookies.Add([System.Net.Cookie]::new('sccauth', 'fixture-sign-in-b', '/', 'purview.microsoft.com'))
+                }
+                [pscustomobject]@{ Content = '{}'; Headers = @{ 'Content-Type' = 'application/json' } }
+            } -ParameterFilter { $Uri.AbsolutePath -eq '/api/Auth/getToken' }
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{ Content = '{"cachedRoles":{"fixtureRole":true}}'; Headers = @{ 'Content-Type' = 'application/json' } }
+            } -ParameterFilter { $Uri.AbsolutePath -eq '/api/v2/auth/GetCachedRoles' }
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{ Content = '{"OsPlatforms":["fixture-platform"]}'; Headers = @{ 'Content-Type' = 'application/json' } }
+            } -ParameterFilter { $Uri.AbsolutePath -like '/apiproxy/*' }
+
+            try {
+                $connection = Connect-PurviewPortal -WebSession $session -SkipValidation
+                $revision = $script:purviewConnectionRevision
+                $extraCookie = switch -Wildcard ($Change) {
+                    'parent-domain conflict*' { [System.Net.Cookie]::new('sccauth', 'fixture-conflict', '/', '.microsoft.com') }
+                    'soft-hyphen conflict*' { [System.Net.Cookie]::new('sccauth', "fixture-sign-in-`u{00AD}a", '/', '.microsoft.com') }
+                    'broker path conflict*' { [System.Net.Cookie]::new('sccauth', 'fixture-conflict', '/api/Auth', 'purview.microsoft.com') }
+                    'proxy path conflict*' { [System.Net.Cookie]::new('sccauth', 'fixture-conflict', '/apiproxy/cpm', 'purview.microsoft.com') }
+                }
+                if ($Change -like '*when recording') {
+                    $session.Cookies.Add($extraCookie)
+                }
+                (Get-PurviewCachedRole).cachedRoles.fixtureRole | Should -BeTrue
+                Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter { $Uri.AbsolutePath -eq '/api/Auth/getToken' }
+
+                if ($Change -like '*when recording') {
+                    $extraCookie.Expired = $true
+                    $session.Cookies.Add($extraCookie)
+                }
+                elseif ($Change -like '*before retry check') {
+                    $session.Cookies.Add($extraCookie)
+                }
+                elseif ($Change -eq 'matching parent-domain and path cookies') {
+                    $session.Cookies.Add([System.Net.Cookie]::new('sccauth', 'fixture-sign-in-a', '/', '.microsoft.com'))
+                    $session.Cookies.Add([System.Net.Cookie]::new('sccauth', 'fixture-sign-in-a', '/api/Auth', 'purview.microsoft.com'))
+                    $null = Update-PurviewConnectionSettings
+                }
+
+                if ($Change -eq 'XSRF expiry') {
+                    $session.Cookies.GetCookies([uri]'https://purview.microsoft.com/')['XSRF-TOKEN'].Expired = $true
+                    (Get-PurviewCachedRole).cachedRoles.fixtureRole | Should -BeTrue
+                    Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter { $Uri.AbsolutePath -eq '/' }
+                }
+                elseif ($Change -like 'sign-in replacement before*') {
+                    $session.Cookies.Add([System.Net.Cookie]::new('sccauth', 'fixture-sign-in-b', '/', 'purview.microsoft.com'))
+                }
+
+                if ($Change -eq 'sign-in replacement before a portal read') {
+                    (Get-PurviewCachedRole).cachedRoles.fixtureRole | Should -BeTrue
+                    Should -Invoke Invoke-WebRequest -Exactly -Times 2 -ParameterFilter { $Uri.AbsolutePath -eq '/api/Auth/getToken' }
+                }
+
+                (Get-PurviewDeviceFilter -ErrorAction Stop).OsPlatforms | Should -Be 'fixture-platform'
+                (Get-PurviewCachedRole).cachedRoles.fixtureRole | Should -BeTrue
+                # With a persistent conflict, even the proxy header and dispatch checks retry independently.
+                $expectedRefreshes = if ($Change -like '*before retry check') { 4 } else { 2 }
+                Should -Invoke Invoke-WebRequest -Exactly -Times $expectedRefreshes -ParameterFilter { $Uri.AbsolutePath -eq '/' }
+                Should -Invoke Invoke-WebRequest -Exactly -Times $expectedRefreshes -ParameterFilter { $Uri.AbsolutePath -eq '/api/Auth/getToken' }
+                Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter {
+                    $Uri.AbsolutePath -like '/apiproxy/*' -and $Headers['x-xsrf-token'] -eq 'fixture-xsrf-renewed' -and
+                        -not $Headers.ContainsKey('tenantid') -and -not $Headers.ContainsKey('x-tid')
+                }
+                [object]::ReferenceEquals($script:purviewPortalSession, $session) | Should -BeTrue
+                [object]::ReferenceEquals($script:purviewConnectionRevision, $revision) | Should -BeTrue
+                $connection.TenantId | Should -BeNullOrEmpty
+                $connection.SupportsProxyTenantInjection | Should -BeFalse
+            }
+            finally {
+                $null = Disconnect-PurviewPortal
+            }
+        }
+    }
+
 }
