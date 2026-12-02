@@ -26,7 +26,9 @@ function Invoke-PurviewProxyRequest {
 
         [switch]$PreserveJsonArray,
 
-        [switch]$PreserveJsonDateStrings
+        [switch]$PreserveJsonDateStrings,
+
+        [ref]$ParsedJsonContent
     )
 
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:purviewPortalSession }
@@ -216,10 +218,12 @@ function Invoke-PurviewProxyRequest {
     }
 
     $result = $content
+    $jsonParsed = $false
     if ($contentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($content)) {
         try {
             $dateKind = if ($PreserveJsonDateStrings) { 'String' } else { 'Default' }
             $result = $content | ConvertFrom-Json -Depth 50 -NoEnumerate:$PreserveJsonArray -DateKind $dateKind
+            $jsonParsed = $true
         }
         catch {
             $result = $content
@@ -227,6 +231,10 @@ function Invoke-PurviewProxyRequest {
     }
 
     Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
+    if ($jsonParsed -and $ParsedJsonContent) {
+        $ParsedJsonContent.Value = $content
+    }
+
     # Keep empty arrays and single null elements distinct from a null response.
     if ($PreserveJsonArray -and $result -is [array]) {
         return ,$result

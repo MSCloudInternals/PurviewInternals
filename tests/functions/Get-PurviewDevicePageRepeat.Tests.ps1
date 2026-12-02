@@ -65,3 +65,46 @@ Describe 'Get-PurviewDevice page repeats' {
         Should -Invoke Invoke-PurviewProxyRequest -ModuleName PurviewInternals -Exactly -Times 2
     }
 }
+
+Describe 'Get-PurviewDevice HTTP page repeats' {
+    BeforeEach {
+        InModuleScope PurviewInternals {
+            $script:previousDeviceRepeatSession = $script:purviewPortalSession
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+        }
+        Mock Get-PurviewDevicePageHeader -ModuleName PurviewInternals { @{} }
+        Mock Test-PurviewConnectionRefreshRequired -ModuleName PurviewInternals { $false }
+        Mock Invoke-WebRequest -ModuleName PurviewInternals {
+            $content = switch -Wildcard ($Uri) {
+                '*pageIndex=1' { '[{"ComputerDnsName":"shared","LastSeen":"2026-05-30T01:00:00+01:00"}]' }
+                '*pageIndex=2' { '{"value":[{"LastSeen":"2026-05-30T02:00:00+02:00","ComputerDnsName":"shared"}]}' }
+                '*pageIndex=3' { '[{"ComputerDnsName":"shared","LastSeen":"2026-05-30T02:00:00+02:00"}]' }
+                default { throw 'Unexpected device page request.' }
+            }
+            [pscustomobject]@{
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = $content
+            }
+        }
+    }
+
+    AfterEach {
+        InModuleScope PurviewInternals {
+            $script:purviewPortalSession.Dispose()
+            $script:purviewPortalSession = $script:previousDeviceRepeatSession
+            Remove-Variable previousDeviceRepeatSession -Scope Script
+        }
+    }
+
+    It 'distinguishes wire timestamp strings for the same instant and keeps the existing output types' {
+        $devices = @(Get-PurviewDevice -MaxPages 4 -WarningVariable warnings -WarningAction SilentlyContinue)
+
+        $devices.Name | Should -Be @('shared', 'shared')
+        ($warnings -join ' ') | Should -Match 'repeated a page at index 3'
+        foreach ($device in $devices) {
+            $device.LastSeen | Should -BeOfType ([datetime])
+            $device.Raw.LastSeen | Should -BeOfType ([datetime])
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 3
+    }
+}

@@ -58,7 +58,7 @@ function Get-PurviewDevice {
     function ConvertTo-OrderedDeviceValue ($Value) {
         if ($Value -is [pscustomobject]) {
             $properties = $Value.PSObject.Properties
-            [string[]]$names = @($properties | ForEach-Object Name)
+            [string[]]$names = @(foreach ($property in $properties) { $property.Name })
             [array]::Sort($names, [System.StringComparer]::Ordinal)
             $ordered = [System.Collections.Specialized.OrderedDictionary]::new([System.StringComparer]::Ordinal)
             foreach ($name in $names) {
@@ -81,7 +81,8 @@ function Get-PurviewDevice {
     $devices = for ($offset = 0; $offset -lt $MaxPages; $offset++) {
         $index = $PageIndex + $offset
         $query = 'lookingBackInDays={0}&pageSize={1}&pageIndex={2}' -f $LookingBackInDays, $PageSize, $index
-        $response = Invoke-PurviewProxyRequest -Path ('{0}?{1}' -f ([string]$route.path), $query) -Method ([string]$route.method) -Headers $headers -TenantId $TenantId -PreserveJsonArray
+        $jsonContent = $null
+        $response = Invoke-PurviewProxyRequest -Path ('{0}?{1}' -f ([string]$route.path), $query) -Method ([string]$route.method) -Headers $headers -TenantId $TenantId -PreserveJsonArray -ParsedJsonContent ([ref]$jsonContent)
         $page = $response
         if ($null -ne $response -and $response.PSObject.Properties['value']) {
             if ($response.value -isnot [array] -or $null -ne $response.error) {
@@ -111,12 +112,22 @@ function Get-PurviewDevice {
                 $isNewPage = $seenPages.Add($pageKey)
             }
             else {
-                [string[]]$rows = foreach ($device in $page) {
+                $comparisonPage = $page
+                if ($null -ne $jsonContent) {
+                    # Compare wire timestamp strings while keeping the usual parsed values in the output.
+                    $comparisonPage = ConvertFrom-Json -InputObject $jsonContent -Depth 50 -NoEnumerate -DateKind String
+                    if ($response.PSObject.Properties['value']) {
+                        $comparisonPage = $comparisonPage.value
+                    }
+                }
+                [string[]]$rows = foreach ($device in $comparisonPage) {
                     ConvertTo-Json -InputObject (ConvertTo-OrderedDeviceValue $device) -Depth 100 -Compress
                 }
                 [array]::Sort($rows, [System.StringComparer]::Ordinal)
-                $pageKey = ConvertTo-Json -InputObject $rows -Compress
-                $isNewPage = $seenIncompletePages.Add($pageKey)
+                # Compact JSON rows escape literal newlines, so the separator preserves row boundaries.
+                $pageBytes = [System.Text.Encoding]::UTF8.GetBytes($rows -join "`n")
+                $pageDigest = [System.Security.Cryptography.SHA256]::HashData($pageBytes)
+                $isNewPage = $seenIncompletePages.Add([Convert]::ToHexString($pageDigest))
             }
 
             if (-not $isNewPage) {

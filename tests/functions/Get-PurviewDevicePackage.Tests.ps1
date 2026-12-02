@@ -35,3 +35,63 @@ Describe 'Get-PurviewDevicePackage descriptor validation' {
         $package.Raw | Should -BeExactly 'https://example.test/package?token=part;part;05/30/2026 07:24:29;1001'
     }
 }
+
+Describe 'Get-PurviewDevicePackage HTTP response shape' {
+    BeforeEach {
+        InModuleScope PurviewInternals {
+            $script:previousDevicePackageSession = $script:purviewPortalSession
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+        }
+        Mock Get-PurviewDevicePackagePageHeader -ModuleName PurviewInternals { @{} }
+        Mock Test-PurviewConnectionRefreshRequired -ModuleName PurviewInternals { $false }
+        Mock Invoke-WebRequest -ModuleName PurviewInternals {
+            $content = switch -Wildcard ($Uri) {
+                '*packageType=?&mgmtTool=4' { '["https://example.test/?token=synthetic-private-value;05/30/2026 07:24:29;1001"]' }
+                default { throw 'Unexpected device package request.' }
+            }
+            [pscustomobject]@{
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = $content
+            }
+        }
+    }
+
+    AfterEach {
+        InModuleScope PurviewInternals {
+            $script:purviewPortalSession.Dispose()
+            $script:purviewPortalSession = $script:previousDevicePackageSession
+            Remove-Variable previousDevicePackageSession -Scope Script
+        }
+    }
+
+    It 'rejects a singleton descriptor array on the <PackageType> route' -ForEach @(
+        @{ PackageType = 'Onboarding'; WireType = 0 }
+        @{ PackageType = 'Offboarding'; WireType = 1 }
+    ) {
+        $failure = { Get-PurviewDevicePackage -PackageType $PackageType } |
+            Should -Throw '*unrecognized package descriptor*' -PassThru
+
+        $failure.Exception.Message | Should -Not -Match 'synthetic-private-value'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $Uri -like "*packageType=$WireType&mgmtTool=4"
+        }
+    }
+
+    It 'accepts a scalar <ContentType> descriptor on the <PackageType> route' -ForEach @(
+        @{ PackageType = 'Onboarding'; ContentType = 'application/json'; Body = '"https://example.test/package;05/30/2026 07:24:29;1001"' }
+        @{ PackageType = 'Offboarding'; ContentType = 'text/plain'; Body = 'https://example.test/package;05/30/2026 07:24:29;1001' }
+    ) {
+        Mock Invoke-WebRequest -ModuleName PurviewInternals {
+            [pscustomobject]@{
+                Headers = @{ 'Content-Type' = $ContentType }
+                Content = $Body
+            }
+        }
+
+        $package = Get-PurviewDevicePackage -PackageType $PackageType
+        $package.PackageType | Should -Be $PackageType
+        $package.DownloadUri.AbsoluteUri | Should -BeExactly 'https://example.test/package'
+        $package.GeneratedAt | Should -Be ([datetime]'2026-05-30T07:24:29')
+        $package.DownloadTokenKind | Should -Be 1001
+    }
+}
