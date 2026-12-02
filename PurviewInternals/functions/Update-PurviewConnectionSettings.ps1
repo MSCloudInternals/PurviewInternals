@@ -101,7 +101,12 @@ function Update-PurviewConnectionSettings {
     $resolvedTenantId = if ($script:purviewPortalConnection) { [string]$script:purviewPortalConnection.TenantId } else { $null }
     $resolvedUsername = if ($script:purviewPortalConnection) { [string]$script:purviewPortalConnection.Username } else { $null }
 
+    $tenantDiscoveryFingerprint = $null
     if (-not $resolvedTenantId -or -not $resolvedUsername) {
+        if ($null -ne $connectionGuard.ConnectionRevision -and [string]::IsNullOrWhiteSpace($resolvedTenantId)) {
+            # Bind the attempt to the sign-in that sends discovery, even if the response rotates it.
+            $tenantDiscoveryFingerprint = Get-PurviewTenantDiscoveryCookieFingerprint -WebSession $session
+        }
         Assert-PurviewConnectionNotDisconnected @connectionGuard
         try {
             $tokenResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F' -WebSession $session -ConnectionGuard $connectionGuard -SkipConnectionRefresh -Debug:$false -Verbose:$false
@@ -161,6 +166,16 @@ function Update-PurviewConnectionSettings {
         $script:purviewPortalConnection.Username = $resolvedUsername
         $script:purviewPortalConnection.RefreshedAt = $refreshedAt
         $script:purviewPortalConnection.SupportsProxyTenantInjection = (-not [string]::IsNullOrWhiteSpace($resolvedTenantId))
+    }
+
+    # Only defer optional discovery after the required refresh has committed.
+    $script:purviewTenantDiscoveryRetry = if ($tenantDiscoveryFingerprint -and
+        [string]::IsNullOrWhiteSpace($resolvedTenantId)) {
+        @{
+            ConnectionRevision = $connectionGuard.ConnectionRevision
+            CookieFingerprint  = $tenantDiscoveryFingerprint
+            AttemptedAtUtc     = $refreshedAt.ToUniversalTime()
+        }
     }
 
     return $script:purviewPortalConnection
