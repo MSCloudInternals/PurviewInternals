@@ -242,8 +242,13 @@ function Get-PurviewSurfacePlanRecords {
     )
 
     $plans = @($Registry.PlaywrightPlans)
-    if (-not $PlanIds -or $PlanIds.Count -eq 0) {
+    if ($null -eq $PlanIds -or $PlanIds.Count -eq 0) {
         return $plans
+    }
+
+    $unknownPlanIds = @($PlanIds | Where-Object { $_ -notin $plans.Id })
+    if ($unknownPlanIds.Count -gt 0) {
+        throw "Unknown Purview plan ID(s): '$($unknownPlanIds -join "', '")'."
     }
 
     return @($plans | Where-Object { $_.Id -in $PlanIds })

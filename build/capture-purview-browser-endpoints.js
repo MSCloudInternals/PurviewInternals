@@ -1,6 +1,26 @@
 const fs = require('fs');
 const path = require('path');
 
+const BROWSER_LAUNCH_TIMEOUT_MS = 30000;
+const ROUTE_NAVIGATION_TIMEOUT_MS = 30000;
+const REPLAY_TIMEOUT_MS = 30000;
+const CAPTURE_OVERHEAD_MS = 10000;
+const MUTATION_TIMEOUT_MS = 600000;
+
+function routeWaitMs(route) {
+  return route.WaitMs || 2000;
+}
+
+function getCaptureTimeoutMs({ capturePlan, discoveryPlan, includeMutationFlows }) {
+  const navigationMs = (discoveryPlan.Routes || []).reduce(
+    (total, route) => total + ROUTE_NAVIGATION_TIMEOUT_MS + routeWaitMs(route), 0,
+  );
+  const requestCount = Object.values(capturePlan.Requests || {}).flat().length;
+  const mutationMs = includeMutationFlows && capturePlan.MutationFlows?.length ? MUTATION_TIMEOUT_MS : 0;
+  return BROWSER_LAUNCH_TIMEOUT_MS + CAPTURE_OVERHEAD_MS
+    + navigationMs + requestCount * REPLAY_TIMEOUT_MS + mutationMs;
+}
+
 async function launchCaptureProfile(chromium, userDataDir, options) {
   try {
     return await chromium.launchPersistentContext(userDataDir, options);
@@ -349,7 +369,7 @@ async function selectPersistentCapturePage(context, portalOrigin) {
   return portalPages[0] || await context.newPage();
 }
 
-async function runPurviewBrowserCapture({ page, context }) {
+function loadCaptureInputs() {
   const capturePlanPath = process.env.PURVIEW_CAPTURE_PLAN;
   const discoveryPlanPath = process.env.PURVIEW_DISCOVERY_PLAN;
   const outputPath = process.env.PURVIEW_CAPTURE_OUTPUT;
@@ -358,13 +378,20 @@ async function runPurviewBrowserCapture({ page, context }) {
     throw new Error('Missing one or more required Purview Playwright environment variables.');
   }
 
-  const capturePlan = readJson(capturePlanPath);
-  const discoveryPlan = readJson(discoveryPlanPath);
+  return {
+    capturePlan: readJson(capturePlanPath),
+    discoveryPlan: readJson(discoveryPlanPath),
+    outputPath,
+    includeMutationFlows: process.env.PURVIEW_CAPTURE_INCLUDE_MUTATIONS === '1',
+  };
+}
+
+async function runPurviewBrowserCapture({ page, context }, inputs = loadCaptureInputs()) {
+  const { capturePlan, discoveryPlan, outputPath, includeMutationFlows } = inputs;
   const portalHost = capturePlan.PortalHost || discoveryPlan.PortalHost || 'purview.microsoft.com';
   const portalOrigin = `https://${portalHost}`;
   page = page || await selectPersistentCapturePage(context, portalOrigin);
   const trackedPrefixes = discoveryPlan.TrackedPrefixes || ['/api/', '/apiproxy/'];
-  const includeMutationFlows = process.env.PURVIEW_CAPTURE_INCLUDE_MUTATIONS === '1';
   const mutationFlows = capturePlan.MutationFlows || [];
   const observedNetwork = [];
   const mutationEvents = [];
@@ -392,8 +419,8 @@ async function runPurviewBrowserCapture({ page, context }) {
   const visitedRoutes = [];
   for (const route of discoveryPlan.Routes || []) {
     const navigationTarget = new URL(route.Route || '/', route.EntryUri || `${portalOrigin}/`).toString();
-    await page.goto(navigationTarget, { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(route.WaitMs || 2000);
+    await page.goto(navigationTarget, { waitUntil: 'domcontentloaded', timeout: ROUTE_NAVIGATION_TIMEOUT_MS });
+    await page.waitForTimeout(routeWaitMs(route));
     visitedRoutes.push({
       name: route.Name,
       url: navigationTarget,
@@ -404,7 +431,9 @@ async function runPurviewBrowserCapture({ page, context }) {
   const requestGroups = capturePlan.Requests || {};
   for (const [groupName, requests] of Object.entries(requestGroups)) {
     for (const request of requests) {
-      const requestResult = await page.evaluate(async ({ baseUrl, requestDefinition }) => {
+      const requestResult = await page.evaluate(async ({ baseUrl, requestDefinition, timeoutMs }) => {
+        // Share one deadline across token acquisition, replay, and response body reads.
+        const signal = AbortSignal.timeout(timeoutMs);
         const serviceTokenCache = window.__purviewServiceTokenCache || {};
         window.__purviewServiceTokenCache = serviceTokenCache;
         const targetUrl = /^https?:\/\//i.test(requestDefinition.Path)
@@ -440,6 +469,7 @@ async function runPurviewBrowserCapture({ page, context }) {
             const tokenResponse = await fetch(tokenEndpoint.toString(), {
               method: 'GET',
               credentials: 'include',
+              signal,
               headers: {
                 Accept: 'application/json, text/plain, */*',
                 'x-xsrf-token': headers['x-xsrf-token'] || (xsrfCookie ? decodeURIComponent(xsrfCookie.split('=').slice(1).join('=')) : '')
@@ -464,6 +494,7 @@ async function runPurviewBrowserCapture({ page, context }) {
           method: requestDefinition.Method || 'GET',
           headers,
           credentials: isPortalOrigin ? 'include' : 'omit',
+          signal,
         };
 
         if (requestDefinition.Body !== undefined) {
@@ -490,6 +521,7 @@ async function runPurviewBrowserCapture({ page, context }) {
       }, {
         baseUrl: portalOrigin,
         requestDefinition: request,
+        timeoutMs: REPLAY_TIMEOUT_MS,
       });
 
       executedRequests.push({
@@ -528,8 +560,11 @@ async function runPurviewBrowserCapture({ page, context }) {
 }
 
 module.exports = {
+  BROWSER_LAUNCH_TIMEOUT_MS,
   captureMutationResponse,
   collectMutationStepResult,
+  getCaptureTimeoutMs,
   launchCaptureProfile,
+  loadCaptureInputs,
   runPurviewBrowserCapture,
 };
