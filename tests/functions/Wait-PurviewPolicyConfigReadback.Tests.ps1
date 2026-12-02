@@ -4,10 +4,11 @@ Describe 'Endpoint DLP PolicyConfig write confirmation' {
         @{ Command = 'Set-PurviewEndpointDlpUnallowedApplication'; Setting = 'UnallowedApp'; Remove = $false; Scenario = 'delayed persistence'; MatchAt = 3 }
         @{ Command = 'Remove-PurviewEndpointDlpUnallowedBrowser'; Setting = 'UnallowedBrowser'; Remove = $true; Scenario = 'delayed persistence on the last attempt'; MatchAt = 5 }
         @{ Command = 'Remove-PurviewEndpointDlpUnallowedApplication'; Setting = 'UnallowedApp'; Remove = $true; Scenario = 'persistent stale readback'; MatchAt = 6 }
-        @{ Command = 'Remove-PurviewEndpointDlpUnallowedBrowser'; Setting = 'UnallowedBrowser'; Remove = $true; Scenario = 'empty envelope before an explicitly empty settings list'; MatchAt = 2; EmptyEnvelope = $true }
+        @{ Command = 'Remove-PurviewEndpointDlpUnallowedBrowser'; Setting = 'UnallowedBrowser'; Remove = $true; Scenario = 'empty envelope before an explicitly empty settings list'; MatchAt = 2; TransientResponse = '{"ResultData":[]}' }
+        @{ Command = 'Remove-PurviewEndpointDlpUnallowedBrowser'; Setting = 'UnallowedBrowser'; Remove = $true; Scenario = 'a null settings row before an explicitly empty settings list'; MatchAt = 2; TransientResponse = '{"ResultData":[{"EndpointDlpGlobalSettingsPsws":[null]}]}' }
         @{ Command = 'Set-PurviewEndpointDlpUnallowedApplication'; Setting = 'UnallowedApp'; Remove = $false; Scenario = 'a stale duplicate before the confirmed row'; MatchAt = 2; Duplicate = $true }
     ) {
-        InModuleScope PurviewInternals -Parameters @{ Command = $Command; Setting = $Setting; Remove = $Remove; MatchAt = $MatchAt; EmptyEnvelope = $EmptyEnvelope; Duplicate = $Duplicate } {
+        InModuleScope PurviewInternals -Parameters @{ Command = $Command; Setting = $Setting; Remove = $Remove; MatchAt = $MatchAt; TransientResponse = $TransientResponse; Duplicate = $Duplicate } {
             $previousSession = $script:purviewPortalSession
             $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             try {
@@ -15,7 +16,7 @@ Describe 'Endpoint DLP PolicyConfig write confirmation' {
                 $script:policyConfigReadbacks = 0
                 $script:policyConfigMatchAt = $MatchAt
                 $script:policyConfigRemove = $Remove
-                $script:policyConfigEmptyEnvelope = $EmptyEnvelope
+                $script:policyConfigTransientResponse = $TransientResponse
                 $script:policyConfigDuplicate = $Duplicate
                 $script:policyConfigRow = @{
                     Setting = $Setting
@@ -32,11 +33,11 @@ Describe 'Endpoint DLP PolicyConfig write confirmation' {
                         $script:policyConfigReadbacks++
                     }
                     $persisted = $script:policyConfigReadbacks -ge $script:policyConfigMatchAt
-                    if ($script:policyConfigEmptyEnvelope -and $script:policyConfigPostSent -and -not $persisted) {
-                        return [pscustomobject]@{ ResultData = @() }
+                    if ($script:policyConfigTransientResponse -and $script:policyConfigPostSent -and -not $persisted) {
+                        return $script:policyConfigTransientResponse | ConvertFrom-Json
                     }
                     $rows = @(
-                        if (-not $script:policyConfigEmptyEnvelope) {
+                        if (-not $script:policyConfigTransientResponse) {
                             '{"Setting":"AuditFileActivity","Value":"true"}'
                         }
                         if ($persisted -xor $script:policyConfigRemove) {
@@ -130,10 +131,34 @@ Describe 'Endpoint DLP PolicyConfig write preflight' {
         $failure.Exception.Message | Should -BeExactly 'Purview PolicyConfig did not include a settings record.'
     }
 
+    It 'rejects <Scenario> before dispatch' -ForEach @(
+        @{ Scenario = 'null PSWS settings'; Response = '{"ResultData":[{"EndpointDlpGlobalSettingsPsws":null}]}' }
+        @{ Scenario = 'a null PSWS row'; Response = '{"value":[{"EndpointDlpGlobalSettingsPsws":[null]}]}' }
+        @{ Scenario = 'mixed valid and null PSWS rows'; Response = '{"EndpointDlpGlobalSettingsPsws":["{\"Setting\":\"NetworkShareCoverage\",\"Value\":\"true\"}",null]}' }
+        @{ Scenario = 'mixed valid and malformed PSWS rows'; Response = '{"EndpointDlpGlobalSettingsPsws":["{\"Setting\":\"NetworkShareCoverage\",\"Value\":\"true\"}","not a settings row"]}' }
+        @{ Scenario = 'a malformed legacy list'; Response = '{"EndpointDlpGlobalSettingsPsws":null,"EndpointDlpGlobalSettings":"[null]"}' }
+    ) {
+        $fixture = $Response | ConvertFrom-Json
+        Mock Invoke-PurviewRegisteredRoute { $fixture }.GetNewClosure() -ModuleName PurviewInternals
+
+        $failure = $null
+        try {
+            Set-PurviewEndpointDlpAuditFileActivitySetting -Enabled $true -TenantId 'tenant-test' -Confirm:$false
+        }
+        catch {
+            $failure = $_
+        }
+
+        Should -Invoke Invoke-PurviewAdminApiCommand -Times 0 -Exactly -ModuleName PurviewInternals
+        $failure.Exception.Message | Should -BeExactly 'Purview PolicyConfig did not include a readable endpoint DLP settings list.'
+    }
+
     It 'dispatches from <Scenario>' -ForEach @(
         @{ Scenario = 'a wrapped record with an explicit empty PSWS list'; Response = '{"ResultData":[{"EndpointDlpGlobalSettingsPsws":[]}]}' }
         @{ Scenario = 'a bare record with an explicit empty PSWS list'; Response = '{"EndpointDlpGlobalSettingsPsws":[]}' }
-        @{ Scenario = 'a value record with a legacy JSON list'; Response = '{"value":[{"EndpointDlpGlobalSettings":"[{\"Setting\":\"NetworkShareCoverage\",\"Value\":\"true\"}]"}]}'; Legacy = $true }
+        @{ Scenario = 'a value record with null PSWS and a legacy JSON list'; Response = '{"value":[{"EndpointDlpGlobalSettingsPsws":null,"EndpointDlpGlobalSettings":"[{\"Setting\":\"NetworkShareCoverage\",\"Value\":\"true\"}]"}]}'; Legacy = $true }
+        @{ Scenario = 'a record with null PSWS and a native legacy array'; Response = '{"EndpointDlpGlobalSettingsPsws":null,"EndpointDlpGlobalSettings":[{"Setting":"NetworkShareCoverage","Value":"true"}]}'; Legacy = $true }
+        @{ Scenario = 'a record with an explicitly empty legacy JSON list'; Response = '{"EndpointDlpGlobalSettingsPsws":null,"EndpointDlpGlobalSettings":"[]"}' }
     ) {
         $fixture = $Response | ConvertFrom-Json
         Mock Invoke-PurviewRegisteredRoute { $fixture }.GetNewClosure() -ModuleName PurviewInternals
