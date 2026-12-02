@@ -28,9 +28,9 @@ function New-PurviewInformationBarrierSegment {
         if (-not [string]::IsNullOrWhiteSpace($errorMessage)) {
             throw "Creating Information Barriers segment '$Name' failed. $errorMessage"
         }
-    }
 
-    if ($PassThru) {
-        return Get-PurviewInformationBarrierSegment -TenantId $TenantId -Name $Name | Where-Object { $_.Name -eq $Name -or $_.DisplayName -eq $Name } | Select-Object -First 1
+        if ($PassThru) {
+            return Get-PurviewInformationBarrierSegment -TenantId $TenantId -Name $Name | Where-Object { $_.Name -eq $Name -or $_.DisplayName -eq $Name } | Select-Object -First 1
+        }
     }
 }

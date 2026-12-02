@@ -108,6 +108,10 @@ function Invoke-PurviewProxyRequest {
             $mergedHeaders[$entry.Key] = $entry.Value
         }
     }
+    if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
+        $mergedHeaders['tenantid'] = $resolvedTenantId
+        $mergedHeaders['x-tid'] = $resolvedTenantId
+    }
     if ($Headers) {
         foreach ($entry in @($Headers.GetEnumerator())) {
             $mergedHeaders[$entry.Key] = $entry.Value
@@ -160,20 +164,7 @@ function Invoke-PurviewProxyRequest {
         $invokeParams.Debug = $false
     }
 
-    if ($PSBoundParameters.ContainsKey('Body')) {
-        if ($PSBoundParameters.ContainsKey('ContentType')) {
-            $invokeParams.ContentType = $ContentType
-            $invokeParams.Body = $Body
-        }
-        elseif ($Body -is [string]) {
-            $invokeParams.ContentType = 'application/json'
-            $invokeParams.Body = $Body
-        }
-        else {
-            $invokeParams.ContentType = 'application/json'
-            $invokeParams.Body = $Body | ConvertTo-Json -Depth 20
-        }
-    }
+    Set-PurviewWebRequestBody -Request $invokeParams -Options $PSBoundParameters
 
     $response = $null
     $dispatchStarted = $false

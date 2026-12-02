@@ -28,7 +28,7 @@ function Get-PurviewPortalRequestHeader {
     }
 
     if ($usesActiveSession -and -not $WebSession) {
-        $refreshRequired = Test-PurviewConnectionRefreshRequired -WebSession $resolvedSession
+        $refreshRequired = Test-PurviewConnectionRefreshRequired -WebSession $resolvedSession -RequireXsrfCookie
         Assert-PurviewConnectionNotDisconnected @connectionGuard
         if ($refreshRequired) {
             $null = Update-PurviewConnectionSettings

@@ -68,6 +68,13 @@ function Initialize-PurviewPlaywrightCaptureRuntime {
 }
 
 $repoRoot = [string](Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..'))
+. (Join-Path $PSScriptRoot 'PurviewSurfaceRegistry.ps1')
+$PlanIds = ConvertTo-PurviewCapturePlanIds -PlanIds $PlanIds
+if ($null -ne $PlanIds -and $PlanIds.Count -gt 0) {
+    $registry = Get-PurviewSurfaceRegistry -RepositoryRoot $repoRoot
+    $null = Get-PurviewSurfacePlanRecords -Registry $registry -PlanIds $PlanIds
+}
+
 $resolvedArtifactRoot = if ([System.IO.Path]::IsPathRooted($ArtifactRoot)) {
     $ArtifactRoot
 }

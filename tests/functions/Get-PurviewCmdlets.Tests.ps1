@@ -1011,70 +1011,55 @@ Describe 'initial Purview cmdlets' {
         }
     }
 
-    It 'returns DLP settings through the registry-backed route' {
+    It 'projects DLP settings and groups from one PolicyConfig snapshot' {
         InModuleScope PurviewInternals {
-            $response = [pscustomobject]@{
-                value = @(
-                    [pscustomobject]@{
-                        Name = 'Settings'
-                        LabelScheme = 'Legacy'
-                    }
-                )
-            }
-
             Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
-            Mock Get-PurviewPolicyConfigState {
-                [pscustomobject]@{
-                    Response = $response
-                    Record   = $response.value[0]
+            $script:dlpSnapshotReads = 0
+            Mock Invoke-PurviewRegisteredRoute {
+                $script:dlpSnapshotReads++
+                $record = if ($script:dlpSnapshotReads -eq 1) {
+                    [pscustomobject]@{
+                        Revision                      = 'first'
+                        EndpointDlpGlobalSettingsPsws = @(
+                            '{"Value":"true","Setting":"AdvancedClassificationEnabled"}'
+                            '{"Value":"42","Setting":"DailyBandwidthLimitInMB"}'
+                        )
+                        DlpAppGroupsPsws              = @('{"Name":"Apps","Apps":[{"Name":"Editor","FfeEnabled":"true"}]}')
+                        DlpPrinterGroupsPsws          = @('{"groupName":"Printers","printers":[{"alias":"Office","usbPrinter":"true"}]}')
+                        DlpExtensionGroupsPsws        = @('{"groupName":"Extensions","extensions":["txt"]}')
+                        DlpRemovableMediaGroupsPsws   = @('{"groupName":"Media","removableMedia":[{"alias":"USB"}]}')
+                    }
                 }
-            }
-            Mock Get-PurviewEndpointDlpSetting {
-                [pscustomobject]@{
-                    SettingCount = 3
+                else {
+                    [pscustomobject]@{
+                        Revision                      = 'second'
+                        EndpointDlpGlobalSettingsPsws = @('{"Value":"false","Setting":"AdvancedClassificationEnabled"}')
+                    }
                 }
-            }
-            Mock Get-PurviewEndpointDlpApplicationGroup {
-                @(
-                    [pscustomobject]@{
-                        Name = 'Cloud Storage'
-                    }
-                )
-            }
-            Mock Get-PurviewEndpointDlpPrinterGroup {
-                @(
-                    [pscustomobject]@{
-                        Name = 'Corp Printers'
-                    }
-                )
-            }
-            Mock Get-PurviewEndpointDlpFileExtensionGroup {
-                @(
-                    [pscustomobject]@{
-                        Name = 'Engineering Files'
-                    }
-                )
-            }
-            Mock Get-PurviewRemovableMediaGroup {
-                @(
-                    [pscustomobject]@{
-                        Name = 'Allowed USB'
-                    }
-                )
+
+                [pscustomobject]@{ value = @($record) }
             }
 
-            $result = Get-PurviewDlpSetting
-            $result.value[0].Name | Should -Be 'Settings'
-            $result.value[0].LabelScheme | Should -Be 'Legacy'
-            $result.EndpointDlpSetting.SettingCount | Should -Be 3
+            $result = Get-PurviewDlpSetting -TenantId 'test-tenant'
+            $result.value[0].Revision | Should -Be 'first'
+            $result.RawPolicyConfig.Revision | Should -Be 'first'
+            $result.EndpointDlpSetting.Raw.Revision | Should -Be 'first'
+            $result.EndpointDlpSetting.SettingCount | Should -Be 2
+            $result.EndpointDlpSetting.AdvancedClassificationEnabled | Should -BeTrue
+            $result.EndpointDlpSetting.DailyBandwidthLimitInMb | Should -Be 42
             $result.ApplicationGroupCount | Should -Be 1
-            $result.ApplicationGroups[0].Name | Should -Be 'Cloud Storage'
+            $result.ApplicationGroups[0].Applications[0].FastFileEnumerationEnabled | Should -BeTrue
             $result.PrinterGroupCount | Should -Be 1
-            $result.PrinterGroups[0].Name | Should -Be 'Corp Printers'
+            $result.PrinterGroups[0].Printers[0].UsbPrinter | Should -BeTrue
             $result.FileExtensionGroupCount | Should -Be 1
-            $result.FileExtensionGroups[0].Name | Should -Be 'Engineering Files'
+            $result.FileExtensionGroups[0].Extensions[0] | Should -Be 'txt'
             $result.RemovableMediaGroupCount | Should -Be 1
-            $result.RemovableMediaGroups[0].Name | Should -Be 'Allowed USB'
+            $result.RemovableMediaGroups[0].RemovableMedia[0].Alias | Should -Be 'USB'
+            Should -Invoke Invoke-PurviewRegisteredRoute -Exactly -Times 1 -ParameterFilter {
+                $Name -eq 'GetDlpSetting' -and $TenantId -eq 'test-tenant' -and
+                    $Headers['x-clientpage'] -eq 'settings_appview@scc-runtime'
+            }
+            $script:dlpSnapshotReads | Should -Be 1
         }
     }
 
