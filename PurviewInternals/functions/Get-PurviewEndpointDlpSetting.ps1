@@ -18,8 +18,13 @@ function Get-PurviewEndpointDlpSetting {
 
         $normalizedValue = $setting.Value
         if ($normalizedValue -is [string]) {
+            $numericValue = 0
             if ($normalizedValue -match '^(true|false)$') {
                 $normalizedValue = [bool]::Parse($normalizedValue)
+            }
+            elseif ($settingName -in 'DailyBandwidthLimitInMB', 'TraceFolderSizeLimitInMB', 'TraceFileRetentionInDays' -and
+                [int]::TryParse($normalizedValue, [ref]$numericValue)) {
+                $normalizedValue = $numericValue
             }
             elseif ($normalizedValue -match '^-?\d+$') {
                 $normalizedValue = [int]$normalizedValue
