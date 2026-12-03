@@ -150,56 +150,7 @@ function Get-PurviewPolicyConfigState {
         }
     }
 
-    $endpointSettings = @()
-    $hasWritableEndpointDlpSettings = $false
-    $pswsProperty = $record.PSObject.Properties['EndpointDlpGlobalSettingsPsws']
-    $fallbackProperty = $record.PSObject.Properties['EndpointDlpGlobalSettings']
-    if ($null -ne $pswsProperty -or $null -ne $fallbackProperty) {
-        $unreadableSettings = 'Purview PolicyConfig did not include a readable endpoint DLP settings list.'
-        $pswsSettings = $pswsProperty.Value
-        $fallbackSettings = $fallbackProperty.Value
-        $usePsws = $null -ne $pswsSettings -and @($pswsSettings).Count -gt 0
-        $settingsRows = $pswsSettings
-        if (-not $usePsws) {
-            if ($fallbackSettings -is [System.Collections.IList]) {
-                $settingsRows = $fallbackSettings
-            }
-            elseif ($null -ne $fallbackSettings) {
-                if ($fallbackSettings -isnot [string]) {
-                    throw $unreadableSettings
-                }
-                if (-not [string]::IsNullOrWhiteSpace($fallbackSettings)) {
-                    if (-not $fallbackSettings.TrimStart().StartsWith('[')) {
-                        throw $unreadableSettings
-                    }
-                    $settingsRows = ConvertFrom-Json -InputObject $fallbackSettings -Depth 100 -NoEnumerate -ErrorAction Stop
-                }
-            }
-        }
-
-        if ($settingsRows -isnot [System.Collections.IList]) {
-            throw $unreadableSettings
-        }
-        $hasWritableEndpointDlpSettings = $settingsRows.Count -eq 0
-        foreach ($row in $settingsRows) {
-            if ($usePsws -and $row -is [string] -and $row.TrimStart().StartsWith('{')) {
-                $row = ConvertFrom-PurviewJsonValue -Value $row
-            }
-            if ($row -isnot [pscustomobject]) {
-                throw $unreadableSettings
-            }
-
-            # Native payloads can include empty object placeholders.
-            $setting = $row.PSObject.Properties['Setting'].Value
-            if (@($row.PSObject.Properties).Count -gt 0) {
-                if ($setting -isnot [string] -or [string]::IsNullOrWhiteSpace($setting)) {
-                    throw $unreadableSettings
-                }
-                $hasWritableEndpointDlpSettings = $true
-            }
-            $endpointSettings += $row
-        }
-    }
+    $endpointSettings = ConvertFrom-PurviewEndpointDlpSettingsRecord -Record $record
 
     $printerGroups = & $getGroupCollection -PswsProperty 'DlpPrinterGroupsPsws' -GroupedProperty 'DlpPrinterGroups' -CollectionProperty 'printers'
     $removableMediaGroups = & $getGroupCollection -PswsProperty 'DlpRemovableMediaGroupsPsws' -GroupedProperty 'DlpRemovableMediaGroups' -CollectionProperty 'removableMedia'
@@ -209,8 +160,8 @@ function Get-PurviewPolicyConfigState {
     return [pscustomobject][ordered]@{
         Response               = $response
         Record                 = $record
-        EndpointDlpSettings    = @($endpointSettings)
-        HasWritableEndpointDlpSettings = $hasWritableEndpointDlpSettings
+        EndpointDlpSettings    = $endpointSettings.Rows
+        HasWritableEndpointDlpSettings = $endpointSettings.IsUsable
         ApplicationGroups      = @($applicationGroups)
         PrinterGroups          = @($printerGroups)
         RemovableMediaGroups   = @($removableMediaGroups)
