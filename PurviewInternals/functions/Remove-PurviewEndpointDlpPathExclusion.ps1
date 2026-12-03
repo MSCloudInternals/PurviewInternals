@@ -69,7 +69,7 @@ function Remove-PurviewEndpointDlpPathExclusion {
         $updatedSettings.Add($setting)
     }
 
-    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings)
+    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings) -ClearPlaceholderOnlyEndpointDlpSettings
 
     if ($PSCmdlet.ShouldProcess((@($matchedPaths) -join ', '), "Remove Purview endpoint DLP $($platformMetadata.Platform) path exclusions")) {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
