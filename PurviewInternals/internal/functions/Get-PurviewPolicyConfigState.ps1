@@ -186,6 +186,7 @@ function Get-PurviewPolicyConfigState {
 
     $endpointSettings = @()
     $pswsSettings = $record.PSObject.Properties['EndpointDlpGlobalSettingsPsws']
+    $fallbackSettings = $record.PSObject.Properties['EndpointDlpGlobalSettings'].Value
     if ($null -ne $pswsSettings -and $null -ne $pswsSettings.Value -and @($pswsSettings.Value).Count -gt 0) {
         foreach ($item in @($pswsSettings.Value)) {
             $parsedItem = ConvertFrom-PurviewJsonValue -Value $item
@@ -194,8 +195,11 @@ function Get-PurviewPolicyConfigState {
             }
         }
     }
-    elseif ($record.PSObject.Properties.Name -contains 'EndpointDlpGlobalSettings' -and -not [string]::IsNullOrWhiteSpace([string]$record.EndpointDlpGlobalSettings)) {
-        $endpointSettings = @(ConvertFrom-PurviewJsonValue -Value $record.EndpointDlpGlobalSettings)
+    elseif ($fallbackSettings -is [System.Collections.IList]) {
+        $endpointSettings = @($fallbackSettings)
+    }
+    elseif (-not [string]::IsNullOrWhiteSpace([string]$fallbackSettings)) {
+        $endpointSettings = @(ConvertFrom-PurviewJsonValue -Value $fallbackSettings)
     }
 
     $printerGroups = & $getGroupCollection -PswsProperty 'DlpPrinterGroupsPsws' -GroupedProperty 'DlpPrinterGroups' -CollectionProperty 'printers'

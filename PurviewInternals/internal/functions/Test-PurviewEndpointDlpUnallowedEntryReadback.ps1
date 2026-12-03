@@ -9,12 +9,7 @@ function Test-PurviewEndpointDlpUnallowedEntryReadback {
         [switch]$Removed
     )
 
-    $psws = $Record.PSObject.Properties['EndpointDlpGlobalSettingsPsws'].Value
-    $fallback = $Record.PSObject.Properties['EndpointDlpGlobalSettings'].Value
-    $hasSettings = $psws -is [System.Collections.IList] -or
-        $fallback -is [System.Collections.IList] -or
-        ($fallback -is [string] -and $fallback.TrimStart().StartsWith('['))
-    if (-not $hasSettings) {
+    if (-not (Test-PurviewEndpointDlpSettingsRecord -Record $Record)) {
         return $false
     }
 
