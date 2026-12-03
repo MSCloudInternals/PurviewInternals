@@ -2122,8 +2122,14 @@ Describe 'initial Purview cmdlets' {
 
     It 'updates endpoint always-on diagnostics storage through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
+            $script:lastEndpointDlpMutation = $null
             Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
+                if ($script:lastEndpointDlpMutation) {
+                    return [pscustomobject]@{ ResultData = @([pscustomobject]@{
+                        EndpointDlpGlobalSettingsPsws = $script:lastEndpointDlpMutation.EndpointDlpGlobalSettingsPsws
+                    }) }
+                }
                 [pscustomobject]@{
                     ResultData = @(
                         [pscustomobject]@{
@@ -2146,13 +2152,6 @@ Describe 'initial Purview cmdlets' {
             } -ParameterFilter { $Name -eq 'GetDlpSetting' }
             Mock Invoke-PurviewAdminApiCommand {
                 $script:lastEndpointDlpMutation = $Parameters
-            }
-            Mock Get-PurviewEndpointDlpSetting {
-                [pscustomobject]@{
-                    TraceEventMonitoringEnabled = $true
-                    TraceFileRetentionInDays    = 90
-                    TraceFolderSizeLimitInMb    = 1024
-                }
             }
 
             Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting -MaximumStoragePerDeviceInMb 1100 -Confirm:$false
