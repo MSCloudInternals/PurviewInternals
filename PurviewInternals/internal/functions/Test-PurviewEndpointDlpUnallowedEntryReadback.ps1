@@ -40,8 +40,13 @@ function Test-PurviewEndpointDlpUnallowedEntryReadback {
 
     foreach ($entry in $Requested) {
         $byName = @($Actual | Where-Object { [string]$_.Raw.Value -eq [string]$entry.Value })
-        $matchingExecutable = @($byName | Where-Object { [string]$_.Raw.Executable -eq [string]$entry.Executable })
-        if ($byName.Count -ne 1 -or $matchingExecutable.Count -ne 1) {
+        if ($byName.Count -ne 1) {
+            return $false
+        }
+
+        $row = $byName[0].Raw
+        if ($row.Value -isnot [string] -or $row.Executable -isnot [string] -or
+            $row.Executable -ne $entry.Executable) {
             return $false
         }
     }
