@@ -1022,7 +1022,7 @@ Describe 'initial Purview cmdlets' {
                         Revision                      = 'first'
                         EndpointDlpGlobalSettingsPsws = @(
                             '{"Value":"true","Setting":"AdvancedClassificationEnabled"}'
-                            '{"Value":"42","Setting":"DailyBandwidthLimitInMB"}'
+                            '{"Value":" +0042 ","Setting":"DailyBandwidthLimitInMB"}'
                         )
                         DlpAppGroupsPsws              = @('{"Name":"Apps","Apps":[{"Name":"Editor","FfeEnabled":"true"}]}')
                         DlpPrinterGroupsPsws          = @('{"groupName":"Printers","printers":[{"alias":"Office","usbPrinter":"true"}]}')
@@ -1046,6 +1046,7 @@ Describe 'initial Purview cmdlets' {
             $result.EndpointDlpSetting.Raw.Revision | Should -Be 'first'
             $result.EndpointDlpSetting.SettingCount | Should -Be 2
             $result.EndpointDlpSetting.AdvancedClassificationEnabled | Should -BeTrue
+            $result.EndpointDlpSetting.DailyBandwidthLimitInMb | Should -BeOfType ([int])
             $result.EndpointDlpSetting.DailyBandwidthLimitInMb | Should -Be 42
             $result.ApplicationGroupCount | Should -Be 1
             $result.ApplicationGroups[0].Applications[0].FastFileEnumerationEnabled | Should -BeTrue
@@ -1074,7 +1075,7 @@ Describe 'initial Purview cmdlets' {
                             EndpointDlpGlobalSettingsPsws = @(
                                 '{"Value":"true","Setting":"AdvancedClassificationEnabled"}',
                                 '{"Value":"true","Setting":"AuditFileActivity"}',
-                                '{"Value":"1000","Setting":"DailyBandwidthLimitInMB"}',
+                                '{"Value":" +01000 ","Setting":"DailyBandwidthLimitInMB"}',
                                 '{"Value":"1","Setting":"CustomBusinessJustificationNotification"}',
                                 '{"Value":"C:\\Temp","Setting":"PathExclusion"}',
                                 '{"Value":"false","Setting":"serverDlpEnabled"}',
@@ -1095,6 +1096,7 @@ Describe 'initial Purview cmdlets' {
             $result = Get-PurviewEndpointDlpSetting
             $result.AdvancedClassificationEnabled | Should -BeTrue
             $result.AuditFileActivityEnabled | Should -BeTrue
+            $result.DailyBandwidthLimitInMb | Should -BeOfType ([int])
             $result.DailyBandwidthLimitInMb | Should -Be 1000
             $result.BusinessJustificationModeId | Should -Be 1
             $result.BusinessJustificationMode | Should -Be 'ShowDefaultOptionsAndCustomTextBox'
