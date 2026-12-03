@@ -24,6 +24,11 @@ function Get-PurviewPolicyConfigMutationParameter {
         [object[]]$EndpointDlpSettings
     )
 
+        # Set-PolicyConfig carries the endpoint list even for group and quarantine edits.
+        if (-not $State.HasWritableEndpointDlpSettings) {
+            throw 'Purview PolicyConfig did not include a readable endpoint DLP settings list.'
+        }
+
         $resolvedApplicationGroups = if ($PSBoundParameters.ContainsKey('ApplicationGroups')) { @($ApplicationGroups) } else { @($State.ApplicationGroups) }
         $resolvedPrinterGroups = if ($PSBoundParameters.ContainsKey('PrinterGroups')) { @($PrinterGroups) } else { @($State.PrinterGroups) }
         $resolvedRemovableMediaGroups = if ($PSBoundParameters.ContainsKey('RemovableMediaGroups')) { @($RemovableMediaGroups) } else { @($State.RemovableMediaGroups) }

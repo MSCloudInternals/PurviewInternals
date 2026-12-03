@@ -24,8 +24,13 @@ function Set-PurviewEndpointDlpAuditFileActivitySetting {
 
     foreach ($setting in $existingSettings) {
         if ($setting.PSObject.Properties.Name -contains 'Setting' -and [string]$setting.Setting -eq $settingName) {
+            $baselineValue = $setting.PSObject.Properties['Value'].Value
+            if ($baselineValue -isnot [bool] -and
+                -not ($baselineValue -is [string] -and $baselineValue -match '\A(?:true|false)\z')) {
+                throw 'Purview PolicyConfig included an invalid Boolean value for AuditFileActivity.'
+            }
             if (-not $settingUpdated) {
-                $currentValue = [string]$setting.Value
+                $currentValue = [string]$baselineValue
 
                 $updatedSetting = [ordered]@{}
                 foreach ($property in @($setting.PSObject.Properties)) {
