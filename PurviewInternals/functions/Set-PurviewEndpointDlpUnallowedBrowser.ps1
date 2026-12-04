@@ -50,7 +50,6 @@ function Set-PurviewEndpointDlpUnallowedBrowser {
         $remainingBrowsersByName[$browserName] = $requestedBrowsersByName[$browserName]
     }
 
-    $emittedBrowserNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($setting in $existingSettings) {
         if ($null -eq $setting -or -not ($setting.PSObject.Properties.Name -contains 'Setting') -or [string]::IsNullOrWhiteSpace([string]$setting.Setting)) {
             $updatedSettings.Add($setting)
@@ -66,16 +65,15 @@ function Set-PurviewEndpointDlpUnallowedBrowser {
         if ($remainingBrowsersByName.Contains($existingName)) {
             $updatedSettings.Add($remainingBrowsersByName[$existingName])
             $remainingBrowsersByName.Remove($existingName)
-            $null = $emittedBrowserNames.Add($existingName)
             continue
         }
 
-        if ($emittedBrowserNames.Contains($existingName)) {
+        # Only normalize duplicate rows for a name in this request.
+        if ($requestedBrowsersByName.Contains($existingName)) {
             continue
         }
 
         $updatedSettings.Add($setting)
-        $null = $emittedBrowserNames.Add($existingName)
     }
 
     foreach ($browserName in $remainingBrowsersByName.Keys) {

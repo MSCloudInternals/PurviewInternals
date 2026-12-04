@@ -252,6 +252,7 @@ Describe 'A public Purview write with an unknown outcome' {
                         ResultData = @([pscustomobject]@{
                             WhenChangedUTC = '2026-01-02T03:04:05Z'
                             SiteGroupsPsws = @()
+                            EndpointDlpGlobalSettingsPsws = @()
                             SpoQuarantineFileSettings = [pscustomobject]@{
                                 SpoQuarantineLocation = 'https://example.test/old'
                                 SpoQuarantineText = 'synthetic-message'

@@ -21,8 +21,15 @@ function Get-PurviewPolicyConfigMutationParameter {
         [object[]]$FileExtensionGroups,
 
         [AllowNull()]
-        [object[]]$EndpointDlpSettings
+        [object[]]$EndpointDlpSettings,
+
+        [switch]$ClearPlaceholderOnlyEndpointDlpSettings
     )
+
+        # Set-PolicyConfig carries the endpoint list even for group and quarantine edits.
+        if (-not $State.HasWritableEndpointDlpSettings) {
+            throw 'Purview PolicyConfig did not include a readable endpoint DLP settings list.'
+        }
 
         $resolvedApplicationGroups = if ($PSBoundParameters.ContainsKey('ApplicationGroups')) { @($ApplicationGroups) } else { @($State.ApplicationGroups) }
         $resolvedPrinterGroups = if ($PSBoundParameters.ContainsKey('PrinterGroups')) { @($PrinterGroups) } else { @($State.PrinterGroups) }
@@ -30,6 +37,11 @@ function Get-PurviewPolicyConfigMutationParameter {
         $resolvedNetworkShareGroups = if ($PSBoundParameters.ContainsKey('NetworkShareGroups')) { @($NetworkShareGroups) } else { @($State.NetworkShareGroups) }
         $resolvedFileExtensionGroups = if ($PSBoundParameters.ContainsKey('FileExtensionGroups')) { @($FileExtensionGroups) } else { @($State.FileExtensionGroups) }
         $resolvedEndpointDlpSettings = if ($PSBoundParameters.ContainsKey('EndpointDlpSettings')) { @($EndpointDlpSettings) } else { @($State.EndpointDlpSettings) }
+
+        # A placeholder-only list cannot confirm removal of the last named setting.
+        if ($ClearPlaceholderOnlyEndpointDlpSettings -and -not ($resolvedEndpointDlpSettings | Where-Object Setting)) {
+            $resolvedEndpointDlpSettings = @()
+        }
 
         $parameters = @{
             DlpAppGroupsPsws            = @($resolvedApplicationGroups | ForEach-Object { ConvertTo-PurviewPolicyConfigApplicationGroupPswsString -InputObject $_ })
