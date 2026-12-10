@@ -50,6 +50,7 @@
         'Get-PurviewComplianceManagerAutomation',
         'Get-PurviewComplianceManagerOverview',
         'Get-PurviewConnection',
+        'Get-PurviewCopilotDataShareSetting',
         'Get-PurviewDataSecurityOverview',
         'Get-PurviewDataConnector',
         'Get-PurviewDataConnectorStatus',

@@ -110,6 +110,10 @@ function Invoke-PurviewRegisteredRoute {
                # Set-PolicyConfig echoes WhenChangedUTC as an opaque wire string.
                $invokeParams.PreserveJsonDateStrings = $true
            }
+           if ($Name -eq 'GetCopilotDataShareSettings') {
+               # Optional settings maps can contain opaque strings.
+               $invokeParams.PreserveJsonDateStrings = $true
+           }
            if ($Name -in 'GetPurviewDeviceOnboardingPackage', 'GetPurviewDeviceOffboardingPackage') {
                # Keep singleton arrays intact so the package cmdlet can reject them.
                return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray)
