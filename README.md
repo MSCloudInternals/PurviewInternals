@@ -86,6 +86,7 @@ Disconnect-PurviewPortal
 | `Get-PurviewCopilotDataShareSetting` | Read the Security Copilot data-sharing settings payload from the Purview portal. |
 | `Get-PurviewDevice` | Query endpoint device inventory with bounded paging. |
 | `Get-PurviewDeviceHealth` | Retrieve endpoint device health counts. |
+| `Get-PurviewEndpointDlpMachineStatusHistory` | Retrieve aggregate Endpoint DLP machine counts over time. |
 | `Get-PurviewDlpCompliancePolicy` | List DLP compliance policies. |
 | `Get-PurviewSensitivityLabel` | List sensitivity labels. |
 | `Get-PurviewRetentionPolicy` | List retention policies. |

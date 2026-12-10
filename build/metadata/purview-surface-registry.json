@@ -3753,6 +3753,16 @@
       "evidence": "portal-live-capture"
     },
     {
+      "name": "GetPurviewEndpointDlpMachineStatusHistory",
+      "surface": "Proxy",
+      "family": "edlp",
+      "method": "GET",
+      "path": "/edlp/dlpInternalApi/api/cloud/dlp/machines/summaryStatus",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
       "name": "GetPurviewDeviceUpdatedCountLast1Day",
       "surface": "Proxy",
       "family": "mtp",
