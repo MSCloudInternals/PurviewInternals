@@ -5,7 +5,8 @@ function Get-PurviewClassificationType {
     .PARAMETER Types
     Optional classification type names, sent as the comma-separated types query parameter.
     .OUTPUTS
-    An array of service definitions, including the original TagRecords arrays and their fields.
+    An array of ordered hashtables. JSON objects, including nested TagRecords
+    entries, use case-sensitive keys. JSON arrays remain arrays.
     #>
     [CmdletBinding()]
     [OutputType([object[]])]
@@ -27,6 +28,12 @@ function Get-PurviewClassificationType {
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewClassificationType' -TenantId $TenantId -Headers $headers -PlaceholderValues @{ TypesQuery = $query }
     if ($response -isnot [array]) {
         throw 'Purview GetTypesV2 returned an unexpected response. Expected an array of classification definitions.'
+    }
+
+    foreach ($definition in $response) {
+        if ($definition -isnot [System.Collections.IDictionary]) {
+            throw 'Purview GetTypesV2 returned an unexpected response. Expected each classification definition to be an object.'
+        }
     }
 
     return ,$response

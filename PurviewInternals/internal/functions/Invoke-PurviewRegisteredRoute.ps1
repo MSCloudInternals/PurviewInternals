@@ -101,6 +101,7 @@ function Invoke-PurviewRegisteredRoute {
        'Proxy' {
            if ($Name -eq 'GetPurviewClassificationType') {
                $invokeParams.PreserveJsonDateStrings = $true
+               $invokeParams.JsonAsHashtable = $true
            }
            if ($Name -in 'GetAuditEnabled', 'GetPurviewClassificationType') {
                # Keep the top-level JSON shape for validation by the caller.

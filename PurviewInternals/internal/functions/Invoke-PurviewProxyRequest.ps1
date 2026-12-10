@@ -28,6 +28,8 @@ function Invoke-PurviewProxyRequest {
 
         [switch]$PreserveJsonDateStrings,
 
+        [switch]$JsonAsHashtable,
+
         [ref]$ParsedJsonContent
     )
 
@@ -213,7 +215,7 @@ function Invoke-PurviewProxyRequest {
     if ($contentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($content)) {
         try {
             $dateKind = if ($PreserveJsonDateStrings) { 'String' } else { 'Default' }
-            $result = $content | ConvertFrom-Json -Depth 50 -NoEnumerate:$PreserveJsonArray -DateKind $dateKind
+            $result = $content | ConvertFrom-Json -Depth 50 -NoEnumerate:$PreserveJsonArray -DateKind $dateKind -AsHashtable:$JsonAsHashtable
             $jsonParsed = $true
         }
         catch {

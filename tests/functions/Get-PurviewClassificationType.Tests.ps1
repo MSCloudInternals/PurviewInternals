@@ -69,4 +69,32 @@ Describe 'Get-PurviewClassificationType through the registered Proxy route' {
         $wireBody = '{}'
         { Get-PurviewClassificationType } | Should -Throw '*Expected an array of classification definitions*'
     }
+
+    It 'rejects <Shape> before emitting any definitions' -ForEach @(
+        @{ Shape = 'a null entry'; WireBody = '[null]' }
+        @{ Shape = 'a numeric entry'; WireBody = '[42]' }
+        @{ Shape = 'a string entry'; WireBody = '["synthetic"]' }
+        @{ Shape = 'a nested array entry'; WireBody = '[[]]' }
+        @{ Shape = 'an object followed by null'; WireBody = '[{},null]' }
+    ) {
+        $emitted = [System.Collections.Generic.List[object]]::new()
+        { Get-PurviewClassificationType | ForEach-Object { $emitted.Add($_) } } |
+            Should -Throw '*Expected each classification definition to be an object*'
+        $emitted.Count | Should -Be 0
+    }
+
+    It 'accepts definitions with optional fields absent and preserves case-distinct tag extension keys' {
+        $wireBody = '[{},{"TagRecords":[{"Extension":{"X":1,"x":2}}]}]'
+        $definitions = Get-PurviewClassificationType
+
+        $definitions.Count | Should -Be 2
+        ($definitions[0] -is [System.Management.Automation.OrderedHashtable]) | Should -BeTrue
+        $definitions[0].Count | Should -Be 0
+        $tags = $definitions[1]['TagRecords']
+        ($tags -is [array]) | Should -BeTrue
+        $tags.Count | Should -Be 1
+        $extension = $tags[0]['Extension']
+        $extension['X'] | Should -Be 1
+        $extension['x'] | Should -Be 2
+    }
 }
