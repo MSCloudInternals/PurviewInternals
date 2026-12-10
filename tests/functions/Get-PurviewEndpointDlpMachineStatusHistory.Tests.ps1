@@ -46,19 +46,23 @@ Describe 'Get-PurviewEndpointDlpMachineStatusHistory proxy dispatch' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
     }
 
-    It 'omits unsupplied bounds for <Case> and emits no records for an empty array' -ForEach @(
-        @{ Case = 'no bounds'; Bounds = @{}; Query = '' }
-        @{ Case = 'lookback only'; Bounds = @{ LookingBackInDays = 1 }; Query = '?lookingBackInDays=1' }
-        @{ Case = 'cutoff only'; Bounds = @{ LastPolicyUpdateTime = '2026-10-29T00:00:00Z' }; Query = '?lastPolicyUpdateTime=2026-10-29T00%3A00%3A00.0000000%2B00%3A00' }
-    ) {
+    It 'rejects a missing cutoff before preparing or dispatching a request' {
+        Mock Get-PurviewDeviceHealthPageHeader -ModuleName PurviewInternals { throw 'Unexpected header preparation.' }
+
+        { Get-PurviewEndpointDlpMachineStatusHistory -LookingBackInDays 7 } |
+            Should -Throw '*Specify -LastPolicyUpdateTime*' -ErrorId 'PurviewEndpointDlpMachineStatusHistoryMissingCutoff,Get-PurviewEndpointDlpMachineStatusHistory'
+        Should -Invoke Get-PurviewDeviceHealthPageHeader -ModuleName PurviewInternals -Exactly -Times 0
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It 'omits an unsupplied lookback and emits no records for an empty array' {
         Mock Invoke-WebRequest -ModuleName PurviewInternals {
             [pscustomobject]@{ Headers = @{ 'Content-Type' = 'application/json' }; Content = '[]' }
         } -ParameterFilter { $Method -eq 'Get' }
 
-        @(Get-PurviewEndpointDlpMachineStatusHistory @Bounds) | Should -HaveCount 0
-        $expectedUri = 'https://purview.microsoft.com/apiproxy/edlp/dlpInternalApi/api/cloud/dlp/machines/summaryStatus' + $Query
+        @(Get-PurviewEndpointDlpMachineStatusHistory -LastPolicyUpdateTime '2026-10-29T00:00:00Z') | Should -HaveCount 0
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
-            $Uri -ceq $expectedUri -and
+            $Uri -ceq 'https://purview.microsoft.com/apiproxy/edlp/dlpInternalApi/api/cloud/dlp/machines/summaryStatus?lastPolicyUpdateTime=2026-10-29T00%3A00%3A00.0000000%2B00%3A00' -and
             $Headers['tenantid'] -eq 'connected-tenant' -and $Headers['x-tid'] -eq 'connected-tenant'
         }
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
@@ -72,7 +76,7 @@ Describe 'Get-PurviewEndpointDlpMachineStatusHistory proxy dispatch' {
             }
         } -ParameterFilter { $Method -eq 'Get' }
 
-        $history = @(Get-PurviewEndpointDlpMachineStatusHistory)
+        $history = @(Get-PurviewEndpointDlpMachineStatusHistory -LastPolicyUpdateTime '2026-10-29T00:00:00Z')
         $history | Should -HaveCount 1
         $history[0].TotalCount | Should -BeOfType ([System.Numerics.BigInteger])
         $history[0].TotalCount | Should -Be ([System.Numerics.BigInteger]::Parse('9223372036854775808'))
@@ -94,7 +98,7 @@ Describe 'Get-PurviewEndpointDlpMachineStatusHistory proxy dispatch' {
             }
             Mock Invoke-WebRequest { $fixtureResponse }
             $emitted = [System.Collections.Generic.List[object]]::new()
-            { Get-PurviewEndpointDlpMachineStatusHistory | ForEach-Object { $emitted.Add($_) } } |
+            { Get-PurviewEndpointDlpMachineStatusHistory -LastPolicyUpdateTime '2026-10-29T00:00:00Z' | ForEach-Object { $emitted.Add($_) } } |
                 Should -Throw $ExpectedError
             $emitted | Should -HaveCount 0
             Should -Invoke Invoke-WebRequest -Exactly -Times 1

@@ -9,16 +9,18 @@ function Get-PurviewEndpointDlpMachineStatusHistory {
 
     .PARAMETER LookingBackInDays
     The requested lookback window in days. Omitted from the request by default.
+    Live behavior with the lookback omitted remains unverified.
 
     .PARAMETER LastPolicyUpdateTime
-    The policy-update cutoff as a date and time. Include an explicit offset
-    when supplying a string. Omitted from the request by default.
+    The policy-update cutoff as a date and time. Supply this parameter explicitly
+    for every request. Omitting it terminates the command before transport without
+    prompting. Include an explicit offset when supplying a string.
 
     .PARAMETER TenantId
     The tenant selector. Defaults to the connected tenant.
 
     .EXAMPLE
-    Get-PurviewEndpointDlpMachineStatusHistory -LookingBackInDays 7
+    Get-PurviewEndpointDlpMachineStatusHistory -LookingBackInDays 7 -LastPolicyUpdateTime '2026-10-29T00:00:00Z'
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
@@ -30,6 +32,13 @@ function Get-PurviewEndpointDlpMachineStatusHistory {
         [string]$TenantId
     )
 
+    if (-not $PSBoundParameters.ContainsKey('LastPolicyUpdateTime')) {
+        $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new(
+            [System.ArgumentException]::new('Specify -LastPolicyUpdateTime to request Endpoint DLP machine status history.'),
+            'PurviewEndpointDlpMachineStatusHistoryMissingCutoff', 'InvalidArgument', $null
+        ))
+    }
+
     $route = Get-PurviewRegisteredRoute -Name 'GetPurviewEndpointDlpMachineStatusHistory'
     $path = [string]$route.path
     $culture = [System.Globalization.CultureInfo]::InvariantCulture
@@ -37,13 +46,9 @@ function Get-PurviewEndpointDlpMachineStatusHistory {
         if ($PSBoundParameters.ContainsKey('LookingBackInDays')) {
             'lookingBackInDays=' + $LookingBackInDays.ToString($culture)
         }
-        if ($PSBoundParameters.ContainsKey('LastPolicyUpdateTime')) {
-            'lastPolicyUpdateTime=' + [uri]::EscapeDataString($LastPolicyUpdateTime.ToString('o', $culture))
-        }
+        'lastPolicyUpdateTime=' + [uri]::EscapeDataString($LastPolicyUpdateTime.ToString('o', $culture))
     )
-    if ($query.Count -gt 0) {
-        $path += '?' + ($query -join '&')
-    }
+    $path += '?' + ($query -join '&')
 
     $headers = Get-PurviewDeviceHealthPageHeader -TenantId $TenantId
     $response = Invoke-PurviewProxyRequest -Path $path -Method ([string]$route.method) -Headers $headers -TenantId $TenantId -PreserveJsonArray -PreserveJsonDateStrings
