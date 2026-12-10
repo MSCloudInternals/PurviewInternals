@@ -82,6 +82,8 @@ Describe 'Get-PurviewEndpointDlpMachineStatusHistory proxy dispatch' {
         @{ Case = 'an object in place of an array'; Json = '{"TimeLabel":"Oct 30","TotalCount":4}'; ErrorText = '*unexpected response shape*' }
         @{ Case = 'a null entry'; Json = '[null]'; ErrorText = '*invalid time bucket*' }
         @{ Case = 'a fractional count after a valid bucket'; Json = '[{"TimeLabel":"Oct 30","TotalCount":4},{"TimeLabel":"Oct 31","TotalCount":1.5}]'; ErrorText = '*invalid time bucket*' }
+        @{ Case = 'a lowercase TimeLabel key after a valid bucket'; Json = '[{"TimeLabel":"Oct 30","TotalCount":4},{"timelabel":"Oct 31","TotalCount":5}]'; ErrorText = '*invalid time bucket*' }
+        @{ Case = 'a lowercase TotalCount key after a valid bucket'; Json = '[{"TimeLabel":"Oct 30","TotalCount":4},{"TimeLabel":"Oct 31","totalcount":5}]'; ErrorText = '*invalid time bucket*' }
         @{ Case = 'a missing count'; Json = '[{"TimeLabel":"Oct 30"}]'; ErrorText = '*invalid time bucket*' }
     ) {
         InModuleScope PurviewInternals -Parameters @{ FixtureJson = $Json; ExpectedError = $ErrorText } {

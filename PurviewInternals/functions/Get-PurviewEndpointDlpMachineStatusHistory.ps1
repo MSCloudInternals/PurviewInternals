@@ -52,7 +52,15 @@ function Get-PurviewEndpointDlpMachineStatusHistory {
     }
 
     $buckets = foreach ($bucket in $response) {
-        if ($bucket -isnot [pscustomobject] -or $bucket.TimeLabel -isnot [string] -or
+        [string[]]$propertyNames = @(
+            if ($bucket -is [pscustomobject]) {
+                $bucket.PSObject.Properties.Name
+            }
+        )
+        # String equality in Array.IndexOf is ordinal. PowerShell member lookup is case-insensitive.
+        if ([array]::IndexOf($propertyNames, 'TimeLabel') -lt 0 -or
+            [array]::IndexOf($propertyNames, 'TotalCount') -lt 0 -or
+            $bucket.TimeLabel -isnot [string] -or
             ($bucket.TotalCount -isnot [long] -and $bucket.TotalCount -isnot [System.Numerics.BigInteger])) {
             throw [System.IO.InvalidDataException]::new('Purview Endpoint DLP machine status history returned an invalid time bucket.')
         }
