@@ -101,6 +101,7 @@ Get-PurviewDataConnectorStatus -TenantName 'Contoso'
 Get-PurviewDevice
 Get-PurviewDeviceFilter
 Get-PurviewDeviceHealth
+Get-PurviewEndpointDlpMachineStatusHistory -LookingBackInDays 7
 Get-PurviewDevice -ActiveOnly -OsPlatform Windows11 -MaxPages 5
 Get-PurviewDevicePackage
 Get-PurviewDevicePackage -PackageType Offboarding
@@ -208,6 +209,19 @@ Get-PurviewAIRecommendation
 Get-PurviewAIRecommendation -Scenario Oversharing
 Get-PurviewAIBaselineSummary
 ```
+
+## Endpoint DLP machine status history
+
+`Get-PurviewEndpointDlpMachineStatusHistory` returns the Endpoint DLP service's
+`TimeLabel` string and integer `TotalCount` for each bucket in response order.
+An empty array yields no records. `Get-PurviewDeviceHealth` reports separate MTP
+point counts for the standard device health windows.
+
+Supply `-LookingBackInDays` and/or `-LastPolicyUpdateTime` to pass those bounds
+through to the history route. Each bound is omitted by default. A policy cutoff
+such as `2026-10-29T00:00:00Z` includes an explicit time zone. Both query names
+were seen during retained portal navigation. Standalone behavior when either
+bound is omitted, tenant availability, and minimum roles remain unverified.
 
 ## Nodoc spec candidate exports
 

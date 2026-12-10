@@ -59,6 +59,7 @@ Describe 'PurviewInternals module' {
             'Get-PurviewEndpointDlpEvidenceCollectionSetting',
             'Get-PurviewEndpointDlpFileExtensionGroup',
             'Get-PurviewEndpointDlpJustInTimeProtectionSetting',
+            'Get-PurviewEndpointDlpMachineStatusHistory',
             'Get-PurviewEndpointDlpNetworkShareCoverageSetting',
             'Get-PurviewEndpointDlpOnDemandDiagnosticsSetting',
             'Get-PurviewEndpointDlpOnboardedServerSetting',

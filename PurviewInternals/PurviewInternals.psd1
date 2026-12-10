@@ -56,6 +56,7 @@
         'Get-PurviewDevice',
         'Get-PurviewDeviceFilter',
         'Get-PurviewDeviceHealth',
+        'Get-PurviewEndpointDlpMachineStatusHistory',
         'Get-PurviewDevicePackage',
         'Get-PurviewReceivedShare',
         'Get-PurviewDlpAlertAggregationSetting',
