@@ -99,8 +99,11 @@ function Invoke-PurviewRegisteredRoute {
            return Invoke-PurviewPortalRequest @invokeParams
        }
        'Proxy' {
-           if ($Name -eq 'GetAuditEnabled') {
-               # Preserve singleton JSON arrays so status validation can reject them.
+           if ($Name -eq 'GetPurviewClassificationType') {
+               $invokeParams.PreserveJsonDateStrings = $true
+           }
+           if ($Name -in 'GetAuditEnabled', 'GetPurviewClassificationType') {
+               # Keep the top-level JSON shape for validation by the caller.
                return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray)
            }
            if ($Name -eq 'GetDlpSetting') {

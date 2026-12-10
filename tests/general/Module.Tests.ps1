@@ -24,6 +24,7 @@ Describe 'PurviewInternals module' {
             'Get-PurviewCachedRole',
             'Get-PurviewCatalogOverview',
             'Get-PurviewCatalogTypeDefinition',
+            'Get-PurviewClassificationType',
             'Get-PurviewCollectionPermission',
             'Get-PurviewCommunicationComplianceOverview',
             'Get-PurviewCommunicationComplianceNoticeTemplate',
