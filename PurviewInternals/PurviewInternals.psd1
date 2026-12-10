@@ -64,6 +64,7 @@
         'Get-PurviewDlpCompliancePolicy',
         'Get-PurviewDlpAlertInsight',
         'Get-PurviewDlpComplianceRule',
+        'Get-PurviewDlpEdmSchema',
         'Get-PurviewDlpFileQuarantineSetting',
         'Get-PurviewFileQuarantineSite',
         'Get-PurviewEndpointDlpApplicationGroup',

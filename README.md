@@ -86,6 +86,7 @@ Disconnect-PurviewPortal
 | `Get-PurviewDevice` | Query endpoint device inventory with bounded paging. |
 | `Get-PurviewDeviceHealth` | Retrieve endpoint device health counts. |
 | `Get-PurviewDlpCompliancePolicy` | List DLP compliance policies. |
+| `Get-PurviewDlpEdmSchema` | Inspect the directory response for DLP Exact Data Match schemas. |
 | `Get-PurviewSensitivityLabel` | List sensitivity labels. |
 | `Get-PurviewRetentionPolicy` | List retention policies. |
 | `Get-PurviewEDiscoveryCase` | List or filter eDiscovery cases. |
