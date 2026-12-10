@@ -33,6 +33,7 @@ Describe 'PurviewInternals module' {
             'Get-PurviewComplianceManagerAutomation',
             'Get-PurviewComplianceManagerOverview',
             'Get-PurviewConnection',
+            'Get-PurviewCopilotDataShareSetting',
             'Get-PurviewDataConnector',
             'Get-PurviewDataConnectorStatus',
             'Get-PurviewDataSecurityOverview',

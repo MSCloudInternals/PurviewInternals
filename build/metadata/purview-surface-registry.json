@@ -4409,6 +4409,16 @@
       "evidence": "portal-live-capture"
     },
     {
+      "name": "GetCopilotDataShareSettings",
+      "surface": "Proxy",
+      "family": "medeina",
+      "method": "GET",
+      "path": "/medeina/settings/datashare",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "retained-native-portal-evidence-reviewed-20261030"
+    },
+    {
       "name": "GetPurviewForAISetting",
       "surface": "Proxy",
       "family": "di",

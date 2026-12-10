@@ -83,6 +83,7 @@ Disconnect-PurviewPortal
 | `Disconnect-PurviewPortal` | Clear the active module connection and cached tokens. |
 | `Get-PurviewAuditSearchResult` | Read one page of audit search history. |
 | `Get-PurviewAuditSearchSummary` | Summarize audit search jobs, including from a page already in memory. |
+| `Get-PurviewCopilotDataShareSetting` | Read the Security Copilot data-sharing settings payload from the Purview portal. |
 | `Get-PurviewDevice` | Query endpoint device inventory with bounded paging. |
 | `Get-PurviewDeviceHealth` | Retrieve endpoint device health counts. |
 | `Get-PurviewEndpointDlpMachineStatusHistory` | Retrieve aggregate Endpoint DLP machine counts over time. |
