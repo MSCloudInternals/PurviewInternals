@@ -42,7 +42,7 @@ Describe 'Get-PurviewMipSavedQuery' {
         $result[0].Extension -is [array] | Should -BeTrue
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
             $Method -eq 'GET' -and $null -eq $Body -and
-                $Uri -ceq 'https://purview.microsoft.com/apiproxy/di/find/MIPSavedQuery?tenantid=fixture-tenant' -and
+                $Uri -ceq 'https://purview.microsoft.com/apiproxy/di/find/MIPSavedQuery?tenantId=fixture-tenant' -and
                 $Headers['x-tid'] -eq 'fixture-tenant'
         }
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
@@ -51,7 +51,7 @@ Describe 'Get-PurviewMipSavedQuery' {
     It 'encodes optional inputs for a single request with the explicit tenant' {
         $null = Get-PurviewMipSavedQuery -TenantId 'explicit-tenant' -PageSize 1 -Filter "Name eq 'A&B#C+%'"
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
-            $Uri -ceq 'https://purview.microsoft.com/apiproxy/di/find/MIPSavedQuery?PageSize=1&Filter=Name%20eq%20%27A%26B%23C%2B%25%27&tenantid=explicit-tenant' -and
+            $Uri -ceq 'https://purview.microsoft.com/apiproxy/di/find/MIPSavedQuery?PageSize=1&Filter=Name%20eq%20%27A%26B%23C%2B%25%27&tenantId=explicit-tenant' -and
                 $Headers['x-tid'] -eq 'explicit-tenant'
         }
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1

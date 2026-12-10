@@ -42,7 +42,7 @@ Describe 'Get-PurviewDlpEdmSchema' {
         $result[0].Extension -is [array] | Should -BeTrue
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
             $Method -eq 'GET' -and $null -eq $Body -and
-                $Uri -ceq 'https://purview.microsoft.com/apiproxy/di/find/DlpEdmSchema?tenantid=fixture-tenant' -and
+                $Uri -ceq 'https://purview.microsoft.com/apiproxy/di/find/DlpEdmSchema?tenantId=fixture-tenant' -and
                 $Headers['x-tid'] -eq 'fixture-tenant'
         }
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1

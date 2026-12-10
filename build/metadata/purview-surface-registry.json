@@ -3361,6 +3361,7 @@
       "family": "di",
       "method": "GET",
       "path": "/di/find/DlpEdmSchema",
+      "tenantQueryParameterName": "tenantId",
       "confidence": "high",
       "stable": false,
       "evidence": "nodoc-retained-portal-envelope"
@@ -3391,6 +3392,7 @@
       "family": "di",
       "method": "GET",
       "path": "/di/find/MIPSavedQuery{QuerySuffix}",
+      "tenantQueryParameterName": "tenantId",
       "defaultPlaceholderValues": {
         "QuerySuffix": ""
       },
