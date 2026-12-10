@@ -60,11 +60,14 @@ function Invoke-PurviewPageRequest {
     }
 
     $invokeParams = @{
-        Uri         = $requestUri
-        Method      = $Method
-        WebSession  = $resolvedSession
-        Headers     = if ($Headers) { $Headers } else { @{} }
-        ErrorAction = 'Stop'
+        Uri                = $requestUri
+        Method             = $Method
+        WebSession         = $resolvedSession
+        Headers            = if ($Headers) { $Headers } else { @{} }
+        # Check returned HTTP statuses ourselves so the web cmdlet does not publish a raw HTTP error.
+        # Ignore also allows the response through after a nonterminating redirect-limit error.
+        ErrorAction        = 'Ignore'
+        SkipHttpErrorCheck = $true
     }
 
     if ($PSBoundParameters.ContainsKey('Body')) {
@@ -82,20 +85,30 @@ function Invoke-PurviewPageRequest {
         }
     }
 
+    $response = $null
+    $dispatchFailure = $null
     Assert-PurviewConnectionNotDisconnected @connectionGuard
     try {
         $dispatchUtc = [datetime]::UtcNow
         $response = Invoke-WebRequest @invokeParams
     }
     catch {
-        Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
+        $dispatchFailure = $_
+    }
 
-        # The original web error can retain the URI, request, response, and body.
+    Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
+    $failedResponse = if ($dispatchFailure.Exception -is [Microsoft.PowerShell.Commands.HttpResponseException]) {
+        $dispatchFailure.Exception.Response
+    }
+    elseif ($response -is [Microsoft.PowerShell.Commands.WebResponseObject] -and -not $response.BaseResponse.IsSuccessStatusCode) {
+        $response.BaseResponse
+    }
+    if ($dispatchFailure -or $failedResponse -or $null -eq $response) {
+        # Native transport errors can still reach PowerShell's error collections.
+        # Keep the error raised by this adapter free of the original error and response.
         $message = "Purview page request failed for $Method."
         $diagnostics = @{ DispatchUtc = $dispatchUtc }
-        if ($_.Exception -is [Microsoft.PowerShell.Commands.HttpResponseException] -and
-            $null -ne $_.Exception.Response) {
-            $failedResponse = $_.Exception.Response
+        if ($failedResponse) {
             $statusCode = [int]$failedResponse.StatusCode
             if ($statusCode -ge 100 -and $statusCode -le 599) {
                 $diagnostics.StatusCode = $statusCode
@@ -134,7 +147,6 @@ function Invoke-PurviewPageRequest {
         )
     }
 
-    Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
     if ($RawResponse) {
         return $response
     }
