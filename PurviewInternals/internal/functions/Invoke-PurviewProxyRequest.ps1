@@ -14,6 +14,9 @@ function Invoke-PurviewProxyRequest {
 
         [string]$TenantId,
 
+        [ValidateSet('tenantid', 'tenantId', IgnoreCase = $false)]
+        [string]$TenantQueryParameterName = 'tenantid',
+
         $Body,
 
         [string]$ContentType,
@@ -98,7 +101,7 @@ function Invoke-PurviewProxyRequest {
 
     if ($resolvedTenantId -and $requestUri -match '/apiproxy/di/' -and $requestUri -notmatch '(^|[?&])tenantid=') {
         $separator = if ($requestUri.Contains('?')) { '&' } else { '?' }
-        $requestUri = '{0}{1}tenantid={2}' -f $requestUri, $separator, [uri]::EscapeDataString($resolvedTenantId)
+        $requestUri = '{0}{1}{2}={3}' -f $requestUri, $separator, $TenantQueryParameterName, [uri]::EscapeDataString($resolvedTenantId)
     }
 
     $mergedHeaders = @{}
