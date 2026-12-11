@@ -352,7 +352,42 @@ In bounded controls, the native path still returned HTTP 200 when given the modu
 
 In the signed-in ShareMyLabs browser, two exact-shape Activity/Any requests returned HTTP 200 and five records each. Both requests used the same month-long UTC window. The second request reused the watermark from the first response, and the pages had zero record overlap. Both responses indicated more pages.
 
-The PowerShell attempt at the pinned PR head timed out during sign-in, before dispatching an Activity Explorer request. Interactive sign-in is pending. The browser result demonstrates continuation for that browser session and query. The stock PowerShell transport and live terminal-page handling remain unverified by this run.
+An earlier PowerShell attempt timed out during sign-in. A later stock PowerShell run at the exact published pin `fe35c9d4a2664e8e1eb3c02999efe16078b64c8a` verified the ShareMyLabs identity and received HTTP 400 on page one. The browser control for the exact UTC window `2026-11-27T20:40:04.001Z` through `2026-11-28T23:59:59.999Z` returned 10 distinct records across two pages, with page two terminal. Stock PowerShell page-one success and terminal-page handling remain unqualified, and the cause of HTTP 400 remains open.
+
+#### Bounded diagnostic probe
+
+On the approved host and tenant, use a clean checkout at the exact reviewed local candidate SHA and a dedicated profile. Load the module manifest from that checkout in a fresh PowerShell process. Use the stock connection and require the expected account and tenant to pass portal and Graph identity verification. Use the recorded browser control for comparison. After identity verification, make one public Activity Explorer page-one call, then stop regardless of outcome.
+
+```powershell
+$startUtc = [datetimeoffset]::Parse('2026-11-27T20:40:04.001Z').UtcDateTime
+$endUtc = [datetimeoffset]::Parse('2026-11-28T23:59:59.999Z').UtcDateTime
+try {
+    $page = Search-PurviewActivityExplorer -StartTime $startUtc -EndTime $endUtc -PageSize 5 -AsPage -ErrorAction Stop
+    [pscustomobject]@{
+        RecordCount = $page.Records.Count
+        LastPage = -not $page.HasMorePages
+        HasContinuation = $null -ne $page.NextPageParameters
+    }
+}
+catch {
+    if ($_.FullyQualifiedErrorId -match '^PurviewPageRequestFailed(,|$)') {
+        $data = $_.Exception.Data
+        [pscustomobject]@{
+            DispatchUtc = $data['DispatchUtc']
+            StatusCode = $data['StatusCode']
+            ResponseMediaType = $data['ResponseMediaType']
+            ResponseCorrelationHeaderNames = $data['ResponseCorrelationHeaderNames']
+        }
+    }
+    else {
+        'The probe stopped without an adapter diagnostic.'
+    }
+}
+```
+
+For an HTTP error returned by the stock web cmdlet, the adapter raises `PurviewPageRequestFailed`. Record the method and the route path without its query. From the caught exception's `Data`, copy only `DispatchUtc`, `StatusCode`, `ResponseMediaType` when present, and `ResponseCorrelationHeaderNames` (names only). The media type is limited to JSON, problem JSON, HTML, plain text, or `other`. For a successful page, record only the count, terminal state, and continuation presence. The public page object does not expose the native terminal watermark. Share the exact candidate SHA and identity verification booleans with the outcome.
+
+The native error-collection redaction was verified for returned HTTP errors. A pure transport failure can still leave a native PowerShell error in caller error collections, even though the adapter raises a sanitized error. Keep error collections, exception objects, request and response content, tenant and account identifiers, cookies, tokens, watermark values, and correlation header values out of the shared receipt. A page-one result from this single probe leaves the separate two-page qualification gate open.
 
 #### Fleet-only live gate
 
