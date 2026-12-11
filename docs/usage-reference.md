@@ -303,6 +303,65 @@ Token-bearing requests go only to the Purview audit history endpoint. If a reque
 
 **Pending live comparison.** With the same verified account and tenant and approved delegated Graph audit-read permissions, select one existing portal-created job visible in module history. Read the Graph query list through any returned next links. Check for an ID match when exposed on both sides, corroborate a candidate by name and search criteria, and check whether the corresponding Graph row exposes creator and creation time. Record field presence and match outcomes, including inconclusive matches. The prior Graph list attempt returned HTTP 403, leaving visibility unresolved. This comparison requires only reads of existing jobs. [List permissions](https://learn.microsoft.com/en-us/graph/api/security-auditcoreroot-list-auditlogqueries?view=graph-rest-1.0#permissions) · [Lab receipt](../build/purview-browser-qualification.md#november-25-2026-lab-results)
 
+## Activity Explorer paging
+
+`Search-PurviewActivityExplorer` emits individual records from one request by default. Add `-AsPage` to receive a single page object and use its `NextPageParameters` to resume.
+
+```powershell
+$page = Search-PurviewActivityExplorer -AsPage
+$page.Records
+while ($page.HasMorePages) {
+    $next = $page.NextPageParameters
+    $page = Search-PurviewActivityExplorer @next
+    $page.Records
+}
+```
+
+The next-page parameters carry the resolved tenant, UTC time window, page size, and opaque watermark. The initial call defaults the end to the current UTC time and the start to one day before that end. Splatting the parameters reuses those same times on later calls. Manual callers can still pass `-WaterMark` with the original tenant, window, and page size.
+
+The Activity Explorer response uses the Boolean `LastPage` to signal termination. A terminal response can still contain a nonempty `WaterMark`. The page object sets `HasMorePages` to false and clears `NextPageParameters` when `LastPage` is true.
+
+Use only the cursor captured from a successful nonterminal response to the same query. If a resume throws, keep the last successful page and its continuation parameters. Microsoft documents the same `LastPage` check for the separate Security & Compliance PowerShell cmdlet `Export-ActivityExplorerData`. Its documented 120-second `PageCookie` lifetime applies to that cmdlet. The portal watermark lifetime remains unknown. [Microsoft Learn](https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/export-activityexplorerdata?view=exchange-ps#-pagecookie)
+
+### Activity Explorer paging diagnostics
+
+Run the synthetic cases from the repository root with PowerShell 7.6.6 and Pester 6.2.0. The request and header builder are mocked for these cases, so the run requires no portal connection.
+
+```powershell
+Import-Module ./PurviewInternals/PurviewInternals.psd1 -Force
+Import-Module Pester -RequiredVersion 6.2.0
+$config = [PesterConfiguration]::Default
+$config.Run.Path = './tests/functions/Get-PurviewCmdlets.Tests.ps1'
+$config.Filter.FullName = '*Activity Explorer*'
+$config.Output.Verbosity = 'Normal'
+$config.Run.Exit = $true
+Invoke-Pester -Configuration $config
+```
+
+The initial mock checks POST to `/apiproxy/di/search/LabelAnalyticsActivityData` with a synthetic tenant, UTC range, `StoreType=DataInsightsKusto`, the AnalyticsSettings referer and client header inputs, the Activity/Any filter, CreationTime descending sort, page size, and an empty watermark. The second request must preserve the query and send the exact synthetic cursor returned by page one. The cases also cover terminal pages with a nonempty watermark or no records, failures before and after a successful page, and malformed envelopes.
+
+#### Recorded Windows observations
+
+The controlled native browser run used the verified owner and tenant and UTC window `2026-11-27T09:00:00.000Z` through `2026-11-29T08:59:59.999Z`. Native Refresh returned HTTP 200 and 10 records at page size 100. At page size five, the first POST returned HTTP 200, five of ten records, and `LastPage=false`. Reusing its exact watermark returned HTTP 200, five of ten records, and `LastPage=true`. Both responses had nonempty watermarks. Each page contained five unique record identities and full-record fingerprints, with zero overlap across pages. [Issue #2](https://github.com/MSCloudInternals/PurviewInternals/issues/2)
+
+The public `-AsPage` call at `89c2ae9` used the same window and page size five. Identity verification passed. The first dispatch sent an empty watermark and a 283-byte UTF-8 JSON body with the expected parsed filter and sort. The session held route-scoped cookies and the XSRF header matched the decoded scoped XSRF cookie. The response was HTTP 400 over HTTP/1.1 with `text/html` on the original route. The command yielded no page or continuation. The guarded `-UseBrowserContext` candidate at `4648516` also received HTTP 400 on page one.
+
+In bounded controls, the native path still returned HTTP 200 when given the module referer and both client headers together, when given the generated compact JSON bytes, and in a separate control with percent-encoded timestamp colons. The JSON-byte control regenerated browser tracing fields and had different cookies. The URI control preserved body bytes, Cookie and Referer, with regenerated tracing fields. Adding Origin alone to the older deployed module request still returned HTTP 400. The published candidate also returned HTTP 400 `text/html` after negotiating HTTP/2. The first-dispatch failure remains unexplained.
+
+#### ShareMyLabs browser observation
+
+In the signed-in ShareMyLabs browser, two exact-shape Activity/Any requests returned HTTP 200 and five records each. Both requests used the same month-long UTC window. The second request reused the watermark from the first response, and the pages had zero record overlap. Both responses indicated more pages.
+
+The PowerShell attempt at the pinned PR head timed out during sign-in, before dispatching an Activity Explorer request. Interactive sign-in is pending. The browser result demonstrates continuation for that browser session and query. The stock PowerShell transport and live terminal-page handling remain unverified by this run.
+
+#### Fleet-only live gate
+
+Live qualification remains open for an explicitly approved Fleet operator, on the approved Fleet host and tenant with a clean checkout at the exact public PR SHA and a dedicated profile. Verify the Windows account and expected tenant independently and require verified portal and Graph identities before dispatch. Use one bounded native Refresh to confirm six to ten matching synthetic records in a fixed UTC window before dispatching any public request. Then use the same window for one stock public `-AsPage` read at page size five. Require a successful first public page with records and continuation, then make one second public call using that exact continuation. Qualify only if both public requests return HTTP 200 JSON, both pages contain records with distinct identities within and across pages, and page two reports terminal with no continuation. Stop on a mismatch, failure, or unusable page.
+
+Record the candidate SHA, verification booleans, method and route shape, status, media type, protocol, record counts, overlap count, and `LastPage` and watermark-presence facts. Keep tenant and account identifiers, cursor values, cookies, tokens, correlation values, request and response bodies, activity records, and exception objects out of the shared receipt.
+
+If the native control succeeds and the same-shape public page-one request still returns HTTP 400, retain the dispatch UTC and request ID privately for Microsoft support correlation. Report only the sanitized failure reason on the public issue.
+
 ## Tests
 
 Run the focused and full offline suites in separate PowerShell processes. Both suites use Pester 6.2.0 locally and in CI.
