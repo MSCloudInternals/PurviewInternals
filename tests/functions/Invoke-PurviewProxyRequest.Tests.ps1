@@ -27,7 +27,7 @@ Describe 'Invoke-PurviewProxyRequest' {
 
             $dispatch = Invoke-PurviewProxyRequest -Path '/di/find/PolicyConfig?limit=1' -SkipConnectionRefresh -RawResponse @Options
 
-            $dispatch.Uri | Should -Be "https://purview.microsoft.com/apiproxy/di/find/PolicyConfig?limit=1&tenantid=$QueryTenant"
+            $dispatch.Uri | Should -BeExactly "https://purview.microsoft.com/apiproxy/di/find/PolicyConfig?limit=1&tenantid=$QueryTenant"
             $dispatch.Headers['tenantid'] | Should -Be $TenantHeader
             $dispatch.Headers['x-tid'] | Should -Be $XTid
             $dispatch.Headers['x-clientpage'] | Should -Be 'synthetic-page'
