@@ -101,6 +101,7 @@ Get-PurviewDataConnectorStatus -TenantName 'Contoso'
 Get-PurviewDevice
 Get-PurviewDeviceFilter
 Get-PurviewDeviceHealth
+Get-PurviewEndpointDlpMachineStatusHistory -LookingBackInDays 7 -LastPolicyUpdateTime '2026-10-29T00:00:00Z'
 Get-PurviewDevice -ActiveOnly -OsPlatform Windows11 -MaxPages 5
 Get-PurviewDevicePackage
 Get-PurviewDevicePackage -PackageType Offboarding
@@ -208,6 +209,24 @@ Get-PurviewAIRecommendation
 Get-PurviewAIRecommendation -Scenario Oversharing
 Get-PurviewAIBaselineSummary
 ```
+
+## Endpoint DLP machine status history
+
+`Get-PurviewEndpointDlpMachineStatusHistory` returns the Endpoint DLP service's
+`TimeLabel` string and integer `TotalCount` for each bucket in response order.
+An empty array yields no records. `Get-PurviewDeviceHealth` reports separate MTP
+point counts for the standard device health windows.
+
+Supply `-LastPolicyUpdateTime` explicitly for every request. A value such as
+`2026-10-29T00:00:00Z` includes a time zone. The cmdlet stops before transport
+if the cutoff is omitted. In Share My Labs, the seven-day request with an
+explicit cutoff returned one typed bucket. The same lookback without a cutoff
+returned HTTP 400. These observations qualify the cmdlet's supported request
+shape. Service-wide requiredness, tenant availability, and minimum roles remain
+unverified.
+
+`-LookingBackInDays` remains optional. The cmdlet omits the query parameter
+when it is unsupplied. Live behavior with the lookback omitted remains unverified.
 
 ## Nodoc spec candidate exports
 
