@@ -3356,6 +3356,17 @@
       "evidence": "portal-live-capture"
     },
     {
+      "name": "GetDlpEdmSchemas",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/DlpEdmSchema",
+      "tenantQueryParameterName": "tenantId",
+      "confidence": "high",
+      "stable": false,
+      "evidence": "nodoc-retained-portal-envelope"
+    },
+    {
       "name": "GetDlpSensitiveInformationType",
       "surface": "Proxy",
       "family": "di",

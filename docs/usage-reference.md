@@ -210,6 +210,34 @@ Get-PurviewAIRecommendation -Scenario Oversharing
 Get-PurviewAIBaselineSummary
 ```
 
+## DLP Exact Data Match schema diagnostics
+
+`Get-PurviewDlpEdmSchema` sends one directory GET with the portal's exact
+`tenantId` query parameter. It defaults to the connected tenant. The getter
+opts into the unstable route and returns the envelope as decoded by the
+standard proxy adapter. Inspect individual fields locally, for example:
+
+```powershell
+$edm = Get-PurviewDlpEdmSchema
+[pscustomobject]@{
+    ResultDataIsNull = $null -eq $edm.ResultData
+    HasErrorData     = $null -ne $edm.ErrorData
+    LastPage         = $edm.LastPage
+}
+```
+
+The corrected stock candidate returned null `ResultData`, object
+`ErrorData`, and `LastPage = $true`. A separate signed-in portal observation
+showed HTTP 200 JSON with both counts at -1, `LastPage = $true`, and
+`ErrorData` present. These observations qualify the request and diagnostic
+envelope. Populated schema structure, business status semantics, and
+continuation behavior remain unverified.
+
+The returned envelope can contain tenant-specific service data, including in
+`ErrorData` and extension fields. Share only redacted diagnostics and omit
+raw payloads, tenant identifiers, and request headers from public logs and
+issues.
+
 ## Endpoint DLP machine status history
 
 `Get-PurviewEndpointDlpMachineStatusHistory` returns the Endpoint DLP service's

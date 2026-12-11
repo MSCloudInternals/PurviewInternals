@@ -49,6 +49,7 @@ Describe 'PurviewInternals module' {
             'Get-PurviewDlpAlertInsight',
             'Get-PurviewDlpCompliancePolicy',
             'Get-PurviewDlpComplianceRule',
+            'Get-PurviewDlpEdmSchema',
             'Get-PurviewDlpFileQuarantineSetting',
             'Get-PurviewFileQuarantineSite',
             'Get-PurviewEndpointDlpApplicationGroup',

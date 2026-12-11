@@ -99,14 +99,17 @@ function Invoke-PurviewRegisteredRoute {
            return Invoke-PurviewPortalRequest @invokeParams
        }
        'Proxy' {
-           if ($Name -eq 'GetPurviewClassificationType') {
-               $invokeParams.PreserveJsonDateStrings = $true
-               $invokeParams.JsonAsHashtable = $true
+           if ($route.PSObject.Properties['tenantQueryParameterName']) {
+               $invokeParams.TenantQueryParameterName = [string]$route.tenantQueryParameterName
            }
-           if ($Name -in 'GetAuditEnabled', 'GetPurviewClassificationType') {
-               # Keep the top-level JSON shape for validation by the caller.
+           if ($Name -eq 'GetAuditEnabled') {
+               # Preserve singleton JSON arrays so status validation can reject them.
                return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray)
            }
+            if ($Name -eq 'GetPurviewClassificationType') {
+                # Keep the top-level JSON shape for validation by the caller.
+                return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray -PreserveJsonDateStrings -JsonAsHashtable)
+            }
            if ($Name -eq 'GetDlpSetting') {
                # Set-PolicyConfig echoes WhenChangedUTC as an opaque wire string.
                $invokeParams.PreserveJsonDateStrings = $true
