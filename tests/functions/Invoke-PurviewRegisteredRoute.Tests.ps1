@@ -5,6 +5,14 @@ Describe 'Invoke-PurviewRegisteredRoute' {
         }
     }
 
+    It 'requires the unstable override for the EDM diagnostics route' {
+        InModuleScope PurviewInternals {
+            Mock Invoke-PurviewProxyRequest { throw 'Unexpected proxy dispatch' }
+            { Invoke-PurviewRegisteredRoute -Name 'GetDlpEdmSchemas' } | Should -Throw '*not marked stable*'
+            Should -Invoke Invoke-PurviewProxyRequest -Times 0 -Exactly
+        }
+    }
+
     It 'dispatches stable proxy registry routes without requiring the unstable override' {
         InModuleScope PurviewInternals {
             Mock Invoke-PurviewProxyRequest {
@@ -14,7 +22,8 @@ Describe 'Invoke-PurviewRegisteredRoute' {
             } -ParameterFilter {
                 $Path -eq '/di/find/DlpCompliancePolicy' -and
                 $Method -eq 'GET' -and
-                $TenantId -eq '11111111-1111-1111-1111-111111111111'
+                $TenantId -eq '11111111-1111-1111-1111-111111111111' -and
+                [string]::IsNullOrEmpty($TenantQueryParameterName)
             }
 
             $result = Invoke-PurviewRegisteredRoute -Name 'GetDlpCompliancePolicy' -TenantId '11111111-1111-1111-1111-111111111111'

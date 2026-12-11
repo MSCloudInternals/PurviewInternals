@@ -99,6 +99,9 @@ function Invoke-PurviewRegisteredRoute {
            return Invoke-PurviewPortalRequest @invokeParams
        }
        'Proxy' {
+           if ($route.PSObject.Properties['tenantQueryParameterName']) {
+               $invokeParams.TenantQueryParameterName = [string]$route.tenantQueryParameterName
+           }
            if ($Name -eq 'GetAuditEnabled') {
                # Preserve singleton JSON arrays so status validation can reject them.
                return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray)
