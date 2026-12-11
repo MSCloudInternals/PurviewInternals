@@ -60,11 +60,14 @@ function Invoke-PurviewPageRequest {
     }
 
     $invokeParams = @{
-        Uri         = $requestUri
-        Method      = $Method
-        WebSession  = $resolvedSession
-        Headers     = if ($Headers) { $Headers } else { @{} }
-        ErrorAction = 'Stop'
+        Uri                = $requestUri
+        Method             = $Method
+        WebSession         = $resolvedSession
+        Headers            = if ($Headers) { $Headers } else { @{} }
+        # Check returned HTTP statuses ourselves so the web cmdlet does not publish a raw HTTP error.
+        # Ignore also allows the response through after a nonterminating redirect-limit error.
+        ErrorAction        = 'Ignore'
+        SkipHttpErrorCheck = $true
     }
 
     if ($PSBoundParameters.ContainsKey('Body')) {
@@ -82,16 +85,68 @@ function Invoke-PurviewPageRequest {
         }
     }
 
+    $response = $null
+    $dispatchFailure = $null
     Assert-PurviewConnectionNotDisconnected @connectionGuard
     try {
+        $dispatchUtc = [datetime]::UtcNow
         $response = Invoke-WebRequest @invokeParams
     }
     catch {
-        Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
-        throw "Purview page request failed for $Method $requestUri. $($_.Exception.Message)"
+        $dispatchFailure = $_
     }
 
     Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
+    $failedResponse = if ($dispatchFailure.Exception -is [Microsoft.PowerShell.Commands.HttpResponseException]) {
+        $dispatchFailure.Exception.Response
+    }
+    elseif ($response -is [Microsoft.PowerShell.Commands.WebResponseObject] -and -not $response.BaseResponse.IsSuccessStatusCode) {
+        $response.BaseResponse
+    }
+    if ($dispatchFailure -or $failedResponse -or $null -eq $response) {
+        # Native transport errors can still reach PowerShell's error collections.
+        # Keep the error raised by this adapter free of the original error and response.
+        $message = "Purview page request failed for $Method."
+        $diagnostics = @{ DispatchUtc = $dispatchUtc }
+        if ($failedResponse) {
+            $statusCode = [int]$failedResponse.StatusCode
+            if ($statusCode -ge 100 -and $statusCode -le 599) {
+                $diagnostics.StatusCode = $statusCode
+                $message += " HTTP $statusCode."
+            }
+
+            $contentHeaders = $failedResponse.Content.Headers.NonValidated
+            $contentTypes = [System.Net.Http.Headers.HeaderStringValues]::new()
+            if ($contentHeaders.TryGetValues('Content-Type', [ref]$contentTypes)) {
+                $diagnostics.ResponseMediaType = 'other'
+                $parsedType = $null
+                if ($contentTypes.Count -eq 1 -and
+                    [System.Net.Http.Headers.MediaTypeHeaderValue]::TryParse($contentTypes.ToString(), [ref]$parsedType)) {
+                    $mediaType = $parsedType.MediaType.ToLowerInvariant()
+                    if ($mediaType -in 'application/json', 'application/problem+json', 'text/html', 'text/plain') {
+                        $diagnostics.ResponseMediaType = $mediaType
+                    }
+                }
+            }
+
+            $correlationHeaderNames = 'request-id', 'x-ms-request-id', 'x-ms-correlation-id', 'x-ms-correlation-request-id'
+            $diagnostics.ResponseCorrelationHeaderNames = [string[]]@(foreach ($name in $correlationHeaderNames) {
+                if ($failedResponse.Headers.NonValidated.Contains($name)) {
+                    $name
+                }
+            })
+        }
+
+        $exception = [System.InvalidOperationException]::new($message)
+        foreach ($name in $diagnostics.Keys) {
+            $exception.Data[$name] = $diagnostics[$name]
+        }
+        $ErrorActionPreference = 'Stop'
+        throw [System.Management.Automation.ErrorRecord]::new(
+            $exception, 'PurviewPageRequestFailed', 'InvalidOperation', $null
+        )
+    }
+
     if ($RawResponse) {
         return $response
     }
