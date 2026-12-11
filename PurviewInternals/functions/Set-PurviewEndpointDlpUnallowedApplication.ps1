@@ -73,7 +73,6 @@ function Set-PurviewEndpointDlpUnallowedApplication {
         $remainingApplicationsByName[$applicationName] = $requestedApplicationsByName[$applicationName]
     }
 
-    $emittedApplicationNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($setting in $existingSettings) {
         if ($null -eq $setting -or -not ($setting.PSObject.Properties.Name -contains 'Setting') -or [string]::IsNullOrWhiteSpace([string]$setting.Setting)) {
             $updatedSettings.Add($setting)
@@ -89,16 +88,15 @@ function Set-PurviewEndpointDlpUnallowedApplication {
         if ($remainingApplicationsByName.Contains($existingName)) {
             $updatedSettings.Add($remainingApplicationsByName[$existingName])
             $remainingApplicationsByName.Remove($existingName)
-            $null = $emittedApplicationNames.Add($existingName)
             continue
         }
 
-        if ($emittedApplicationNames.Contains($existingName)) {
+        # Only normalize duplicate rows for a name in this request.
+        if ($requestedApplicationsByName.Contains($existingName)) {
             continue
         }
 
         $updatedSettings.Add($setting)
-        $null = $emittedApplicationNames.Add($existingName)
     }
 
     foreach ($applicationName in $remainingApplicationsByName.Keys) {

@@ -9,22 +9,44 @@ function Get-PurviewPolicyConfigState {
 
     $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpSetting' -TenantId $TenantId -Headers $Headers
     $record = $null
+    $responseProperties = $response.PSObject.Properties.Name
+    $hasResultData = $responseProperties -contains 'ResultData'
+    $hasValue = $responseProperties -contains 'value'
 
-    if ($response -and $response.PSObject.Properties.Name -contains 'ResultData' -and @($response.ResultData).Count -gt 0) {
+    if ($hasResultData -and @($response.ResultData).Count -gt 0) {
         $record = @($response.ResultData)[0]
     }
-    elseif ($response -and $response.PSObject.Properties.Name -contains 'value' -and @($response.value).Count -gt 0) {
+    elseif ($hasValue -and @($response.value).Count -gt 0) {
         $record = @($response.value)[0]
     }
-    elseif ($response -is [System.Collections.IEnumerable] -and $response -isnot [string]) {
-        $record = @($response)[0]
-    }
-    else {
-        $record = $response
+    elseif (-not ($hasResultData -or $hasValue)) {
+        $record = if ($response -is [System.Collections.IEnumerable] -and $response -isnot [string]) {
+            @($response)[0]
+        }
+        else {
+            $response
+        }
     }
 
     if ($null -eq $record) {
         throw 'Purview PolicyConfig did not include a settings record.'
+    }
+
+    if ($hasResultData -or $hasValue) {
+        # Any known settings property identifies a record, including an explicitly empty list.
+        $settingsProperties = @(
+            'EndpointDlpGlobalSettingsPsws', 'EndpointDlpGlobalSettings'
+            'DlpAppGroupsPsws', 'DlpAppGroups'
+            'DlpPrinterGroupsPsws', 'DlpPrinterGroups'
+            'DlpRemovableMediaGroupsPsws', 'DlpRemovableMediaGroups'
+            'DlpNetworkShareGroupsPsws', 'DlpNetworkShareGroups'
+            'DlpExtensionGroupsPsws', 'DlpExtensionGroups'
+            'SiteGroupsPsws', 'SpoQuarantineFileSettings'
+            'IsUserBaseDlpAlertAggregationEnabled', 'AggregationTimeWindowForDlpAlerts'
+        )
+        if (-not ($record.PSObject.Properties.Name | Where-Object { $_ -in $settingsProperties })) {
+            throw 'Purview PolicyConfig did not include a settings record.'
+        }
     }
 
     $convertGroupRecord = {
@@ -128,19 +150,7 @@ function Get-PurviewPolicyConfigState {
         }
     }
 
-    $endpointSettings = @()
-    $pswsSettings = $record.PSObject.Properties['EndpointDlpGlobalSettingsPsws']
-    if ($null -ne $pswsSettings -and $null -ne $pswsSettings.Value -and @($pswsSettings.Value).Count -gt 0) {
-        foreach ($item in @($pswsSettings.Value)) {
-            $parsedItem = ConvertFrom-PurviewJsonValue -Value $item
-            if ($null -ne $parsedItem) {
-                $endpointSettings += $parsedItem
-            }
-        }
-    }
-    elseif ($record.PSObject.Properties.Name -contains 'EndpointDlpGlobalSettings' -and -not [string]::IsNullOrWhiteSpace([string]$record.EndpointDlpGlobalSettings)) {
-        $endpointSettings = @(ConvertFrom-PurviewJsonValue -Value $record.EndpointDlpGlobalSettings)
-    }
+    $endpointSettings = ConvertFrom-PurviewEndpointDlpSettingsRecord -Record $record
 
     $printerGroups = & $getGroupCollection -PswsProperty 'DlpPrinterGroupsPsws' -GroupedProperty 'DlpPrinterGroups' -CollectionProperty 'printers'
     $removableMediaGroups = & $getGroupCollection -PswsProperty 'DlpRemovableMediaGroupsPsws' -GroupedProperty 'DlpRemovableMediaGroups' -CollectionProperty 'removableMedia'
@@ -150,7 +160,8 @@ function Get-PurviewPolicyConfigState {
     return [pscustomobject][ordered]@{
         Response               = $response
         Record                 = $record
-        EndpointDlpSettings    = @($endpointSettings)
+        EndpointDlpSettings    = $endpointSettings.Rows
+        HasWritableEndpointDlpSettings = $endpointSettings.IsUsable
         ApplicationGroups      = @($applicationGroups)
         PrinterGroups          = @($printerGroups)
         RemovableMediaGroups   = @($removableMediaGroups)
