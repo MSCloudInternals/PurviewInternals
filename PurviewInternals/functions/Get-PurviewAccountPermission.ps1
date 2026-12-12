@@ -26,8 +26,17 @@ function Get-PurviewAccountPermission {
         'x-clientpkgversion' = ''
     }
 
+    if ($response.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject] -or
+        $null -ne $response.error -or $null -ne $response.ErrorData -or
+        -not [string]::IsNullOrWhiteSpace([string]$response.ErrorMessage)) {
+        throw 'Purview returned an invalid account permission response.'
+    }
+
     $permissions = foreach ($permissionAction in $requestedActions) {
         $permission = $response.PSObject.Properties[$permissionAction]
+        if ($null -ne $permission -and $permission.Value.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) {
+            throw 'Purview returned an invalid entry in the account permission response.'
+        }
         [pscustomobject]@{
             Action        = $permissionAction
             Allowed       = ($null -ne $permission)

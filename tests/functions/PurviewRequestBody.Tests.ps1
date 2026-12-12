@@ -7,7 +7,11 @@ Describe 'Portal, Service, and Proxy request bodies at the web boundary' {
             [pscustomobject]@{
                 StatusCode = 200
                 Headers    = @{ 'Content-Type' = 'application/json' }
-                Content    = '{"value":[]}'
+                Content    = switch ($Uri.AbsolutePath) {
+                    '/account/features' { '{"features":{}}' }
+                    '/api/gateway/actions/collections/me' { '{}' }
+                    default { '{"value":[]}' }
+                }
                 Request    = $PesterBoundParameters
             }
         }

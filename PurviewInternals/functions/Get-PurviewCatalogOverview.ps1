@@ -10,6 +10,8 @@ function Get-PurviewCatalogOverview {
         'x-ms-useragent' = 'Purview'
     }
 
+    Assert-PurviewCatalogSearchResponse -Response $response
+
     return [pscustomobject][ordered]@{
         TotalCount        = [int]$response.'@search.count'
         CountApproximate  = [bool]$response.'@search.count.approximate'

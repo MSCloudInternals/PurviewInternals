@@ -29,6 +29,8 @@ function Search-PurviewCatalog {
         'x-ms-useragent' = 'Purview'
     }
 
+    Assert-PurviewCatalogSearchResponse -Response $response
+
     return [pscustomobject][ordered]@{
         Keyword            = $Keyword
         Limit              = $Limit
