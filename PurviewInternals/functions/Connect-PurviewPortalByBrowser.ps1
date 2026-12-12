@@ -100,34 +100,14 @@ function Connect-PurviewPortalByBrowser {
         [switch]$SkipValidation
     )
 
-    $connectionGuard = @{
-        Epoch = $script:purviewDisconnectEpoch
-        ConnectionRevision = $script:purviewConnectionRevision
+    $launch = @{
+        Username = $Username
+        TimeoutSeconds = $TimeoutSeconds
+        BrowserPath = $BrowserPath
+        ProfilePath = $ProfilePath
+        ResetProfile = $ResetProfile
+        PrivateSession = $PrivateSession
+        UserAgent = $UserAgent
     }
-    $DebugPreference = 'SilentlyContinue'
-    $browserAuth = Invoke-PurviewBrowserAuthentication -Username $Username -TimeoutSeconds $TimeoutSeconds -BrowserPath $BrowserPath -ProfilePath $ProfilePath -ResetProfile:$ResetProfile -PrivateSession:$PrivateSession -UserAgent $UserAgent
-    try {
-        Assert-PurviewConnectionNotDisconnected @connectionGuard
-        $connection = Connect-PurviewAuthArtifactSet -EstsAuthCookieValue $browserAuth.EstsAuthCookieValue -SccAuthCookieValue $browserAuth.SccAuthCookieValue -Cookies $browserAuth.Cookies -BrowserPath $browserAuth.BrowserPath -BrowserProfilePath $browserAuth.ProfilePath -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $UserAgent -SkipValidation:$SkipValidation -FailureLabel 'Browser sign-in' -ConnectionGuard $connectionGuard
-        # The successful setter advances the revision. A disconnect still invalidates its result.
-        Assert-PurviewConnectionNotDisconnected -Epoch $connectionGuard.Epoch
-    }
-    catch [OperationCanceledException] {
-        $ErrorActionPreference = 'Stop'
-        throw $_
-    }
-
-    if ($connection -and [object]::ReferenceEquals($connection, $script:purviewPortalConnection) -and
-        $browserAuth.BrowserPath -and [System.IO.Path]::IsPathFullyQualified($browserAuth.BrowserPath) -and
-        $browserAuth.ProfilePath -and [System.IO.Path]::IsPathFullyQualified($browserAuth.ProfilePath)) {
-        $script:purviewRetainedBrowserProfile = @{
-            Connection = $connection
-            WebSession = $script:purviewPortalSession
-            BrowserPath = [string]$browserAuth.BrowserPath
-            ProfilePath = [string]$browserAuth.ProfilePath
-        }
-        $connection.HasRetainedBrowserProfile = $true
-    }
-
-    return Copy-PurviewJsonValue -Value $connection
+    return Connect-PurviewBrowserSession -Launch $launch -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $UserAgent -SkipValidation:$SkipValidation
 }

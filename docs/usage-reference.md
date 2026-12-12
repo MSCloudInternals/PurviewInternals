@@ -39,6 +39,18 @@ When the request fails before a response arrives, the page error can contain onl
 
 Admin writes use a fresh PowerShell web session to prevent inherited retries. The module carries forward cookies, headers, the proxy object, credentials, certificates, and the user agent. PowerShell keeps some custom session settings internal, including proxy bypass, TLS protocol, and connection timeout. Those settings can differ on the fresh session.
 
+### Visible SSO and session reset
+
+For a tenant-specific sign-in, use `Connect-PurviewPortal -SSO -Visible -TenantId $expectedTenant` with a nonzero tenant GUID. Use a new empty dedicated directory with `-ProfilePath` or let the module choose its separate SsoProfile directory. Close other windows using that directory. On macOS, supply both `-BrowserPath` and `-ProfilePath`. The visible browser can ask for interaction. Success does not establish OS broker use.
+
+The tenant in the launch URL selects a route. Before publishing the connection, the module uses the candidate session's portal-issued Graph token to check the ID of the single organization returned by Graph. This checks the resource tenant. It supplies no membership list. The flow requires a portal sign-in and has no headless mode, ESTS-only fallback or validation bypass. Its default browser timeout is 180 seconds. Ordinary Browser keeps its 300-second default.
+
+After connecting, compare the account and tenant in `Get-PurviewConnection` with independently known values. Check both verdicts from `Get-PurviewConnection -VerifyIdentity`. Stop if either is unknown or mismatched. The visible flow reports `BrowserSsoVisible` and `BrowserCookies`.
+
+`Connect-PurviewPortal -ResetWebSession` validates a separate session using the active Purview root sign-in and XSRF cookies. On success it replaces the connection and clears retained browser access without deleting the profile. It reports `ResetWebSession` and `WebSession`. Repeat the account, tenant and identity checks after reset. A superseding connection or disconnect cancels pending publication.
+
+### Browser lifecycle
+
 `-TimeoutSeconds` is a single monotonic budget for browser setup, launch, local DevTools calls, sign-in polling, and any startup recovery. An empty poll remains pending. Explicit cancellation ends the attempt. A refused connection from the previously reached DevTools endpoint also ends the attempt and reports that the endpoint became unavailable. Recovery uses only time left in the original budget.
 
 Browser launch and profile operations are synchronous OS calls. Their elapsed time counts toward the deadline. If one returns after expiry, the module goes straight to cleanup. Browser cleanup has separate bounded waits. Portal connection validation follows browser sign-in. The module reports fixed phases, outcomes, and elapsed time. PowerShell error history and external traces can still retain details from underlying failures.

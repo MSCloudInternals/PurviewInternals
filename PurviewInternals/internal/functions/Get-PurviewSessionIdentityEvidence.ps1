@@ -95,22 +95,12 @@ function Get-PurviewSessionIdentityEvidence {
         return $evidence
     }
 
-    $graphRequest = @{
-        Authentication = 'Bearer'
-        Token = $graphToken
-        MaximumRedirection = 0
-        TimeoutSec = 20
-        Debug = $false
-        Verbose = $false
-        ErrorAction = 'Stop'
-    }
     try {
         Assert-PurviewConnectionNotDisconnected @ConnectionGuard
         if ($modulePrincipal -ne [guid]::Empty) {
             try {
-                $user = Invoke-RestMethod -Uri 'https://graph.microsoft.com/v1.0/me?$select=id' @graphRequest
-                $graphPrincipal = [guid]::Empty
-                if ([guid]::TryParse([string]$user.id, [ref]$graphPrincipal) -and $graphPrincipal -ne [guid]::Empty) {
+                $graphPrincipal = Get-PurviewGraphIdentityId -Resource me -GraphToken $graphToken -ConnectionGuard $ConnectionGuard
+                if ($graphPrincipal) {
                     $evidence.AccountVerification = if ($graphPrincipal -eq $modulePrincipal) { 'Verified' } else { 'Mismatch' }
                 }
             }
@@ -122,10 +112,8 @@ function Get-PurviewSessionIdentityEvidence {
         Assert-PurviewConnectionNotDisconnected @ConnectionGuard
         if ($hasTenantRoute) {
             try {
-                $organizations = Invoke-RestMethod -Uri 'https://graph.microsoft.com/v1.0/organization?$select=id' @graphRequest
-                $organizationId = [guid]::Empty
-                if ($organizations.value -is [array] -and $organizations.value.Count -eq 1 -and
-                    [guid]::TryParse([string]$organizations.value[0].id, [ref]$organizationId) -and $organizationId -ne [guid]::Empty) {
+                $organizationId = Get-PurviewGraphIdentityId -Resource organization -GraphToken $graphToken -ConnectionGuard $ConnectionGuard
+                if ($organizationId) {
                     $evidence.ResourceTenantVerification = if ($organizationId -eq $tenantId) { 'Verified' } else { 'Mismatch' }
                 }
             }
@@ -138,5 +126,38 @@ function Get-PurviewSessionIdentityEvidence {
     }
     finally {
         $graphToken.Dispose()
+    }
+}
+
+function Get-PurviewGraphIdentityId {
+    [CmdletBinding()]
+    [OutputType([guid])]
+    param(
+        [Parameter(Mandatory)][ValidateSet('me', 'organization')][string]$Resource,
+        [Parameter(Mandatory)][securestring]$GraphToken,
+        [Parameter(Mandatory)][hashtable]$ConnectionGuard
+    )
+
+    $graphRequest = @{
+        Authentication = 'Bearer'
+        Token = $graphToken
+        MaximumRedirection = 0
+        TimeoutSec = 20
+        Debug = $false
+        Verbose = $false
+        ErrorAction = 'Stop'
+    }
+    Assert-PurviewConnectionNotDisconnected @ConnectionGuard
+    $response = Invoke-RestMethod -Uri ('https://graph.microsoft.com/v1.0/{0}?$select=id' -f $Resource) @graphRequest
+    Assert-PurviewConnectionNotDisconnected @ConnectionGuard
+    if ($Resource -eq 'organization') {
+        if ($response -is [array] -or $response.value -isnot [array] -or $response.value.Count -ne 1) { return }
+        if ($response.'@odata.nextLink' -or $response.value[0] -is [array]) { return }
+        $response = $response.value[0]
+    }
+    $id = $response.id
+    $parsed = [guid]::Empty
+    if (($id -is [string] -or $id -is [guid]) -and [guid]::TryParse($id, [ref]$parsed) -and $parsed -ne [guid]::Empty) {
+        return $parsed
     }
 }

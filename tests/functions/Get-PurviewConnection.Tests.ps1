@@ -287,7 +287,8 @@ Describe 'Purview connection command help' {
         $examples | Should -Match ($CommandName + ' -PrivateSession')
 
         $command = Get-Command $CommandName -Module PurviewInternals
-        foreach ($name in 'SSO', 'Passkey', 'KeyFilePath') {
+        $command.Parameters.ContainsKey('SSO') | Should -Be ($CommandName -eq 'Connect-PurviewPortal')
+        foreach ($name in 'Passkey', 'KeyFilePath', 'EstsAuthCookieValue', 'SecureEstsAuthCookieValue', 'Xsrf', 'SkipTenantSelection', 'Browser') {
             $command.Parameters.ContainsKey($name) | Should -BeFalse
         }
     }
@@ -295,7 +296,8 @@ Describe 'Purview connection command help' {
     It 'keeps Browser as the default and lists the two existing alternate inputs' {
         $command = Get-Command Connect-PurviewPortal -Module PurviewInternals
         $command.DefaultParameterSet | Should -Be 'Browser'
-        ($command.ParameterSets.Name -join ',') | Should -Be 'Browser,Manual,WebSession'
+        (($command.ParameterSets.Name | Sort-Object) -join ',') | Should -Be 'Browser,Manual,ResetWebSession,SSO,WebSession'
+        (Get-Command Set-PurviewConnectionSettings).Parameters.ContainsKey('Xsrf') | Should -BeFalse
         $manual = $command.ParameterSets | Where-Object Name -eq 'Manual'
         $webSession = $command.ParameterSets | Where-Object Name -eq 'WebSession'
         ($manual.Parameters | Where-Object Name -eq 'SccAuth').IsMandatory | Should -BeTrue

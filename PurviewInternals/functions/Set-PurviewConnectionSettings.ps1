@@ -75,8 +75,22 @@ function Set-PurviewConnectionSettingsCore {
 
         [switch]$SkipValidation,
 
-        [hashtable]$ConnectionGuard
+        [Parameter(Mandatory, ParameterSetName = 'ResetWebSession')]
+        [switch]$ResetWebSession,
+
+        [hashtable]$ConnectionGuard,
+
+        [switch]$VerifySsoTenant,
+
+        [hashtable]$FailureContext
     )
+
+    function Stop-PurviewCookieInput {
+        param([string]$Message)
+
+        if ($FailureContext) { $FailureContext.InputError = $Message }
+        throw $Message
+    }
 
     function ConvertTo-PlainTextValue {
         param(
@@ -94,6 +108,42 @@ function Set-PurviewConnectionSettingsCore {
         }
 
         return [string]$Value
+    }
+
+    function Test-PurviewPortalCookieValue {
+        param([string]$Value, [switch]$XsrfHeader)
+
+        # CookieContainer errors can quote the input. Check cookie octets first.
+        if ([string]::IsNullOrWhiteSpace($Value) -or $Value.Length -gt [Net.CookieContainer]::DefaultCookieLengthLimit -or
+            $Value -cmatch '[^\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]') {
+            return $false
+        }
+        return -not ($XsrfHeader -and [uri]::UnescapeDataString($Value) -match '[\x00-\x1f\x7f]')
+    }
+
+    function Copy-PurviewPortalAuthCookie {
+        param([Microsoft.PowerShell.Commands.WebRequestSession]$Session)
+
+        # Never canonicalize a fallback cookie into the source session.
+        $jar = [Net.CookieContainer]::new()
+        foreach ($name in 'sccauth', 'XSRF-TOKEN') {
+            $cookie = Find-PurviewSessionCookie -WebSession $Session -Name $name
+            if (-not $cookie -or $cookie.Domain -notin 'purview.microsoft.com', '.purview.microsoft.com' -or
+                $cookie.Path -ne '/' -or $cookie.Port -or
+                -not (Test-PurviewPortalCookieValue -Value $cookie.Value -XsrfHeader:($name -eq 'XSRF-TOKEN'))) {
+                Stop-PurviewCookieInput "Reset requires a valid Purview root $name cookie. Reconnect with Connect-PurviewPortal."
+            }
+            $copy = [Net.Cookie]::new($name, $cookie.Value, '/')
+            $copy.HttpOnly = $cookie.HttpOnly
+            $copy.Secure = $cookie.Secure
+            $copy.Expires = $cookie.Expires
+            $jar.Add([uri]'https://purview.microsoft.com/', $copy)
+        }
+        # A more specific path can override the root sign-in on broker or proxy requests.
+        if (-not (Get-PurviewTenantDiscoveryCookieFingerprint -WebSession $Session)) {
+            Stop-PurviewCookieInput 'Reset requires an unambiguous Purview sign-in. Reconnect with Connect-PurviewPortal.'
+        }
+        return $jar
     }
 
     function Initialize-PurviewPortalCookieState {
@@ -128,13 +178,33 @@ function Set-PurviewConnectionSettingsCore {
             ConnectionRevision = $script:purviewConnectionRevision
         }
     }
+    $explicitCookies = $ResetWebSession
+    if ($PSCmdlet.ParameterSetName -eq 'ResetWebSession') {
+        $ErrorActionPreference = 'Stop'
+        if (-not $ResetWebSession) { Stop-PurviewCookieInput 'Specify -ResetWebSession to reset the portal session.' }
+        $active = $script:purviewPortalSession
+        $current = $script:purviewPortalConnection
+        if (-not $active -or -not $current) {
+            Stop-PurviewCookieInput 'Not connected to the Purview portal. Run Connect-PurviewPortal first.'
+        }
+        $TenantId = $current.TenantId
+        $ClientVersion = $current.ClientVersion
+        $UserAgent = (Get-PurviewSessionDefault -WebSession $active).UserAgent
+        $AuthSource = 'WebSession'
+        $AuthFlow = 'ResetWebSession'
+    }
     $resolvedUserAgent = if (-not [string]::IsNullOrWhiteSpace($UserAgent)) { $UserAgent } else { Get-PurviewDefaultUserAgent }
     $resolvedClientVersion = if (-not [string]::IsNullOrWhiteSpace($ClientVersion)) { $ClientVersion } else { '1.0.2774.1' }
     $resolvedClientPackageVersion = '1.1.722.14'
     $resolvedSession = $null
     $reusePreparedSession = $false
 
-    if ($PSCmdlet.ParameterSetName -eq 'WebSession') {
+    if ($ResetWebSession) {
+        if ($current.ClientPackageVersion) { $resolvedClientPackageVersion = $current.ClientPackageVersion }
+        $resolvedSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+        $resolvedSession.Cookies = Copy-PurviewPortalAuthCookie -Session $active
+    }
+    elseif ($PSCmdlet.ParameterSetName -eq 'WebSession') {
         $activeSession = $script:purviewPortalSession
         if ($null -ne $activeSession -and (
                 [object]::ReferenceEquals($WebSession, $activeSession) -or
@@ -227,6 +297,7 @@ function Set-PurviewConnectionSettingsCore {
             }
             $validationStage = 'CachedRoles'
             $cachedRolesResponse = Invoke-PurviewPortalRequest -Path '/api/v2/auth/GetCachedRoles?refreshCache=false' -RawResponse @validationRequest
+            if (($explicitCookies -or $VerifySsoTenant) -and [int]$cachedRolesResponse.StatusCode -notin 200..299) { throw 'Unexpected validation status.' }
             $validationResults.Add([pscustomobject]@{
                     Name       = 'GetCachedRoles'
                     Path       = '/api/v2/auth/GetCachedRoles?refreshCache=false'
@@ -236,6 +307,7 @@ function Set-PurviewConnectionSettingsCore {
             Assert-PurviewConnectionNotDisconnected @connectionGuard
             $validationStage = 'SpaAuthCode'
             $spaAuthCodeResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getSpaAuthCode' -RawResponse @validationRequest
+            if (($explicitCookies -or $VerifySsoTenant) -and [int]$spaAuthCodeResponse.StatusCode -notin 200..299) { throw 'Unexpected validation status.' }
             $validationResults.Add([pscustomobject]@{
                     Name       = 'GetSpaAuthCode'
                     Path       = '/api/Auth/getSpaAuthCode'
@@ -244,8 +316,35 @@ function Set-PurviewConnectionSettingsCore {
 
             Assert-PurviewConnectionNotDisconnected @connectionGuard
             $validationStage = $null
+            if ($VerifySsoTenant) {
+                $validationStage = 'ResourceTenant'
+                $validationRequest.RequireJsonObject = $true
+                $candidateFingerprint = Get-PurviewIdentityCookieFingerprint -WebSession $resolvedSession
+                if (-not $candidateFingerprint) { throw 'Missing candidate identity.' }
+                Assert-PurviewConnectionNotDisconnected @connectionGuard
+            }
             try {
                 $tokenResponse = Invoke-PurviewPortalRequest -Path '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F' @validationRequest
+                if ($VerifySsoTenant) {
+                    Assert-PurviewConnectionNotDisconnected @connectionGuard
+                    if ($candidateFingerprint -cne (Get-PurviewIdentityCookieFingerprint -WebSession $resolvedSession)) {
+                        throw 'Candidate identity changed during token acquisition.'
+                    }
+                    $token = $tokenResponse.Token
+                    if ($tokenResponse -is [array] -or $token -isnot [string] -or [string]::IsNullOrWhiteSpace($token)) {
+                        throw 'Missing broker evidence.'
+                    }
+                    $graphToken = ConvertTo-SecureString -String $token -AsPlainText -Force
+                    try {
+                        $organizationId = Get-PurviewGraphIdentityId -Resource organization -GraphToken $graphToken -ConnectionGuard $connectionGuard
+                    }
+                    finally { $graphToken.Dispose() }
+                    if (-not $organizationId -or $organizationId -ne [guid]$TenantId) {
+                        throw 'Resource tenant could not be confirmed.'
+                    }
+                    # Graph proved the tenant. Decoding an opaque token for user metadata remains optional.
+                    $validationStage = $null
+                }
                 if ($tokenResponse -and $tokenResponse.Token) {
                     $tokenMetadata = Get-PurviewJwtTokenDetail -AccessToken $tokenResponse.Token
                     if (-not $resolvedTenantId) {
@@ -264,6 +363,7 @@ function Set-PurviewConnectionSettingsCore {
             }
             catch {
                 Assert-PurviewConnectionNotDisconnected @connectionGuard
+                if ($validationStage) { throw }
                 $validationResults.Add([pscustomobject]@{
                         Name       = 'GetToken'
                         Path       = '/api/Auth/getToken?resource=https%3A%2F%2Fgraph.microsoft.com%2F'
@@ -273,6 +373,12 @@ function Set-PurviewConnectionSettingsCore {
             }
         }
 
+        if ($ResetWebSession) {
+            $validationStage = 'PortalCookies'
+            # Validation can rotate or expire cookies and set unrelated ones.
+            $resolvedSession.Cookies = Copy-PurviewPortalAuthCookie -Session $resolvedSession
+            $validationStage = $null
+        }
         $connection = [pscustomobject]@{
             PortalHost                 = 'purview.microsoft.com'
             TenantId                   = $resolvedTenantId
@@ -302,15 +408,40 @@ function Set-PurviewConnectionSettingsCore {
             $portalHeaders['tenantid'] = $resolvedTenantId
             $portalHeaders['x-tid'] = $resolvedTenantId
         }
+        $nextRevision = [object]::new()
+        $identity = $null
+        if ($VerifySsoTenant -and -not $SkipValidation) {
+            $identity = @{
+                Connection = $connection
+                Session = $resolvedSession
+                Revision = $nextRevision
+                RefreshedAt = $connection.RefreshedAt
+                TenantId = $resolvedTenantId
+                CookieFingerprint = $candidateFingerprint
+                AccountVerification = 'Unknown'
+                ResourceTenantVerification = 'Verified'
+            }
+        }
+        # Registration can fail or change the candidate. Check identity after it
+        # returns, then check ownership immediately before publishing.
+        Register-PurviewActiveSessionHeader -Active $resolvedSession
+        if ($identity) {
+            $validationStage = 'ResourceTenant'
+            if ($candidateFingerprint -cne (Get-PurviewIdentityCookieFingerprint -WebSession $resolvedSession)) {
+                throw 'Candidate identity changed.'
+            }
+            $validationStage = $null
+        }
+        Assert-PurviewConnectionNotDisconnected @connectionGuard
         $script:purviewPortalSession = $resolvedSession
-        Register-PurviewActiveSessionHeader
         $script:purviewPortalHeaders = $portalHeaders
         $script:purviewRetainedBrowserProfile = $null
         $script:purviewPortalConnection = $connection
-        $script:purviewConnectionIdentity = $null
+        $script:purviewConnectionIdentity = $identity
         $script:purviewAccessTokenCache = @{}
         $script:purviewAccessTokenCacheFingerprint = $null
-        $script:purviewConnectionRevision = [object]::new()
+        if ($ResetWebSession) { $script:purviewTenantDiscoveryRetry = $null }
+        $script:purviewConnectionRevision = $nextRevision
         $connectionCommitted = $true
         return $connection
     }
@@ -323,6 +454,7 @@ function Set-PurviewConnectionSettingsCore {
             throw $_
         }
         if ($validationStage) {
+            if ($FailureContext) { $FailureContext.ValidationStage = $validationStage }
             throw [System.Management.Automation.ErrorRecord]::new(
                 [InvalidOperationException]::new("Purview connection validation failed at $validationStage. Reconnect and try again."),
                 'PurviewConnectionValidationFailed', 'ConnectionError', $null

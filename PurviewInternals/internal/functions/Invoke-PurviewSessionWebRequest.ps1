@@ -11,7 +11,7 @@ $script:purviewHeaderOwners = [Runtime.CompilerServices.ConditionalWeakTable[
 ]]::new()
 
 function Register-PurviewActiveSessionHeader {
-    $active = $script:purviewPortalSession
+    param([Microsoft.PowerShell.Commands.WebRequestSession]$Active = $script:purviewPortalSession)
     if ($null -eq $active -or $null -eq $active.Headers) { return }
 
     $owner = $null

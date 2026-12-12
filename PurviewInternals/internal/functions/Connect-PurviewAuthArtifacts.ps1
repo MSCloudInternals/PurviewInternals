@@ -91,3 +91,68 @@ function Connect-PurviewAuthArtifactSet {
     Assert-PurviewConnectionNotDisconnected @ConnectionGuard
     return Set-PurviewConnectionSettingsCore -ConnectionGuard $ConnectionGuard -WebSession $session -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource 'BrowserEstsCookie' -AuthFlow 'BrowserSignIn'
 }
+
+function Invoke-PurviewIsolatedConnection {
+    [CmdletBinding()]
+    param(
+        [hashtable]$Settings,
+        [switch]$BrowserSession
+    )
+
+    $guard = $Settings.ConnectionGuard
+    $attempt = {
+        [CmdletBinding()]
+        param()
+        Assert-PurviewConnectionNotDisconnected @guard
+        Set-PurviewConnectionSettingsCore @Settings -FailureContext $result
+    }
+
+    # A normal nested pipeline forwards even caught errors to the caller's
+    # -ErrorVariable. Invoke in the same runspace with a separate error pipe.
+    $result = @{
+        Connection = $null
+        ValidationStage = $null
+        InputError = $null
+    }
+    $null = {
+        $history = $global:Error
+        $previous = if ($history.Count) { $history[0] }
+        $attemptErrors = $null
+        try {
+            $result.Connection = & $attempt -ErrorAction Stop -ErrorVariable attemptErrors
+        }
+        catch {
+            # Only core-selected diagnostics cross the boundary. Never forward
+            # exception text, targets or inner exceptions from the transport.
+            $result.Connection = $null
+        }
+        finally {
+            # Only remove records captured by this invocation, by identity.
+            # Include handled optional probes even when the connection succeeded.
+            $captured = [Collections.Generic.HashSet[object]]::new([Collections.Generic.ReferenceEqualityComparer]::Instance)
+            foreach ($record in $attemptErrors) { $null = $captured.Add($record) }
+            $index = 0
+            while ($index -lt $history.Count -and -not [object]::ReferenceEquals($history[$index], $previous)) {
+                if ($captured.Contains($history[$index])) {
+                    $history.RemoveAt($index)
+                }
+                else { $index++ }
+            }
+        }
+    }.InvokeReturnAsIs()
+
+    if ($null -eq $result.Connection) {
+        Assert-PurviewConnectionNotDisconnected @guard
+        if ($result.ValidationStage) {
+            throw [System.Management.Automation.ErrorRecord]::new(
+                [InvalidOperationException]::new("Purview connection validation failed at $($result.ValidationStage). Reconnect and try again."),
+                'PurviewConnectionValidationFailed', 'ConnectionError', $null
+            )
+        }
+        if ($result.InputError) { throw $result.InputError }
+        throw 'Purview portal session setup failed.'
+    }
+    # Browser session ownership is registered by reference before returning a copy.
+    if ($BrowserSession) { return $result.Connection }
+    return Copy-PurviewJsonValue -Value $result.Connection
+}
