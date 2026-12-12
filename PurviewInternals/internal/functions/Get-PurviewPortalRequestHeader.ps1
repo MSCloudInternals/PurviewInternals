@@ -35,15 +35,7 @@ function Get-PurviewPortalRequestHeader {
         }
     }
 
-    $resolvedTenantId = if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
-        $TenantId
-    }
-    elseif ($script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['TenantId']) {
-        [string]$script:purviewPortalConnection.TenantId
-    }
-    else {
-        $null
-    }
+    $resolvedTenantId = Resolve-PurviewSessionTenantId -WebSession $resolvedSession -TenantId $TenantId
 
     $resolvedClientPackageVersion = if (-not [string]::IsNullOrWhiteSpace($ClientPackageVersion)) {
         $ClientPackageVersion

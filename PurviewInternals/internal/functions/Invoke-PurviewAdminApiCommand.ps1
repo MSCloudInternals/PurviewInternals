@@ -29,15 +29,7 @@ function Invoke-PurviewAdminApiCommand {
         throw 'No Purview portal session is available. Run Connect-PurviewPortal first or provide -WebSession.'
     }
 
-    $resolvedTenantId = if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
-        $TenantId
-    }
-    elseif ($script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['TenantId']) {
-        [string]$script:purviewPortalConnection.TenantId
-    }
-    else {
-        $null
-    }
+    $resolvedTenantId = Resolve-PurviewSessionTenantId -WebSession $resolvedSession -TenantId $TenantId
 
     if ([string]::IsNullOrWhiteSpace($resolvedTenantId)) {
         throw 'No Purview tenant ID is available. Run Connect-PurviewPortal first or provide -TenantId.'
@@ -81,18 +73,7 @@ function Invoke-PurviewAdminApiCommand {
     $writeSession = $null
     if (-not $isRead) {
         # PowerShell stores transport options on the session, including retries from earlier requests.
-        $writeSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
-        $writeSession.Cookies = $resolvedSession.Cookies
-        $writeSession.UserAgent = $resolvedSession.UserAgent
-        $writeSession.Proxy = $resolvedSession.Proxy
-        $writeSession.Credentials = $resolvedSession.Credentials
-        $writeSession.UseDefaultCredentials = $resolvedSession.UseDefaultCredentials
-        $writeSession.Certificates = $resolvedSession.Certificates
-        foreach ($key in $resolvedSession.Headers.Keys) {
-            $writeSession.Headers[$key] = $resolvedSession.Headers[$key]
-        }
-        $writeSession.MaximumRetryCount = 0
-        $writeSession.MaximumRedirection = 0
+        $writeSession = Copy-PurviewSessionForSingleAttempt -WebSession $resolvedSession
         $invokeParams.WebSession = $writeSession
         $invokeParams.MaximumRedirection = 0
         $invokeParams.MaximumRetryCount = 0
@@ -110,7 +91,7 @@ function Invoke-PurviewAdminApiCommand {
     try {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
         $dispatchStarted = $true
-        $response = Invoke-WebRequest @invokeParams
+        $response = Invoke-PurviewSessionWebRequest -Request $invokeParams
         if (-not $isRead) {
             $statusCode = [int]$response.StatusCode
             if ($statusCode -lt 200 -or $statusCode -ge 300) {

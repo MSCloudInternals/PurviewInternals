@@ -28,6 +28,7 @@ function Set-PurviewWebRequestBody {
         $body -is [System.Xml.XmlNode]
     )
 
+    $sessionHeaders = if ($Request['WebSession']) { (Get-PurviewSessionDefault -WebSession $Request.WebSession).Headers }
     $contentType = $null
     if ($Options.ContainsKey('ContentType')) {
         $contentType = $Options['ContentType']
@@ -36,8 +37,8 @@ function Set-PurviewWebRequestBody {
     elseif ($Request.Headers.ContainsKey('Content-Type')) {
         $contentType = $Request.Headers['Content-Type']
     }
-    elseif ($Request['WebSession'] -and $Request.WebSession.Headers.ContainsKey('Content-Type')) {
-        $contentType = $Request.WebSession.Headers['Content-Type']
+    elseif ($sessionHeaders -and $sessionHeaders.ContainsKey('Content-Type')) {
+        $contentType = $sessionHeaders['Content-Type']
     }
     elseif (-not $isRawContent) {
         $contentType = 'application/json'

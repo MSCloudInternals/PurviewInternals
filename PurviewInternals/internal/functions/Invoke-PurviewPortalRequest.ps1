@@ -12,6 +12,8 @@ function Invoke-PurviewPortalRequest {
 
         [hashtable]$Headers,
 
+        [string]$TenantId,
+
         $Body,
 
         [string]$ContentType,
@@ -48,14 +50,6 @@ function Invoke-PurviewPortalRequest {
     }
     Assert-PurviewConnectionNotDisconnected @connectionGuard
 
-    if ($usesActiveSession -and -not $SkipConnectionRefresh) {
-        $refreshRequired = Test-PurviewConnectionRefreshRequired -WebSession $resolvedSession
-        Assert-PurviewConnectionNotDisconnected @connectionGuard
-        if ($refreshRequired) {
-            $null = Update-PurviewConnectionSettings
-        }
-    }
-
     $requestUri = if ($PSCmdlet.ParameterSetName -eq 'Uri') {
         $Uri
     }
@@ -66,22 +60,35 @@ function Invoke-PurviewPortalRequest {
         'https://purview.microsoft.com/{0}' -f $Path
     }
 
+    $queryTenant = Get-PurviewRequestTenantQuery -RequestUri $requestUri -TenantId $TenantId
+    if ($queryTenant) {
+        $TenantId = $queryTenant
+    }
+
+    if ($usesActiveSession -and -not $SkipConnectionRefresh) {
+        $refreshRequired = Test-PurviewConnectionRefreshRequired -WebSession $resolvedSession
+        Assert-PurviewConnectionNotDisconnected @connectionGuard
+        if ($refreshRequired) {
+            $null = Update-PurviewConnectionSettings
+        }
+    }
+
     if ($ValidationHeaders) {
-        # An omitted candidate tenant must not inherit the active connection's selector.
         $mergedHeaders = Get-PurviewPortalContextHeaders -Mode Portal -ClientVersion $ValidationHeaders['client-version']
-        $mergedHeaders.Remove('tenantid')
-        $mergedHeaders.Remove('x-tid')
-        $headerOverrides = $ValidationHeaders
+        foreach ($entry in $ValidationHeaders.GetEnumerator()) {
+            $mergedHeaders[$entry.Key] = $entry.Value
+        }
     }
     else {
-        $mergedHeaders = Get-PurviewPortalContextHeaders -Mode Portal
-        $headerOverrides = $script:purviewPortalHeaders
+        $mergedHeaders = Get-PurviewPortalContextHeaders -Mode Portal -UseActiveSession:$usesActiveSession
+        if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
+            $mergedHeaders['tenantid'] = $TenantId
+            $mergedHeaders['x-tid'] = $TenantId
+        }
     }
-    foreach ($override in @($headerOverrides, $Headers)) {
-        if ($override) {
-            foreach ($entry in $override.GetEnumerator()) {
-                $mergedHeaders[$entry.Key] = $entry.Value
-            }
+    if ($Headers) {
+        foreach ($entry in $Headers.GetEnumerator()) {
+            $mergedHeaders[$entry.Key] = $entry.Value
         }
     }
 
@@ -89,7 +96,7 @@ function Invoke-PurviewPortalRequest {
         $mergedHeaders['request-id'] = '|{0}.{1}' -f ([guid]::NewGuid().ToString('N')), ([guid]::NewGuid().ToString('N'))
     }
 
-    if (-not $mergedHeaders.ContainsKey('x-clientpkgversion') -and $script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['ClientPackageVersion']) {
+    if ($usesActiveSession -and -not $mergedHeaders.ContainsKey('x-clientpkgversion') -and $script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['ClientPackageVersion']) {
         $mergedHeaders['x-clientpkgversion'] = [string]$script:purviewPortalConnection.ClientPackageVersion
     }
 
@@ -119,7 +126,7 @@ function Invoke-PurviewPortalRequest {
 
     Assert-PurviewConnectionNotDisconnected @connectionGuard
     try {
-        $response = Invoke-WebRequest @invokeParams
+        $response = Invoke-PurviewSessionWebRequest -Request $invokeParams
     }
     catch {
         Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch

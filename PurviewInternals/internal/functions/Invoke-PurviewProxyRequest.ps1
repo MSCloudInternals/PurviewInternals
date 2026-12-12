@@ -50,14 +50,6 @@ function Invoke-PurviewProxyRequest {
         $connectionGuard.ConnectionRevision = $script:purviewConnectionRevision
     }
 
-    if ($usesActiveSession -and -not $SkipConnectionRefresh) {
-        $refreshRequired = Test-PurviewConnectionRefreshRequired -WebSession $resolvedSession
-        Assert-PurviewConnectionNotDisconnected @connectionGuard
-        if ($refreshRequired) {
-            $null = Update-PurviewConnectionSettings
-        }
-    }
-
     $resolvedPath = if ($PSCmdlet.ParameterSetName -eq 'Uri') {
         $null
     }
@@ -93,35 +85,35 @@ function Invoke-PurviewProxyRequest {
         'https://purview.microsoft.com/{0}' -f $resolvedPath
     }
 
-    $resolvedTenantId = if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
-        $TenantId
+    # Graph continuation queries are opaque and cannot select the routing tenant.
+    $queryTenant = if (-not $GraphContinuation) {
+        Get-PurviewRequestTenantQuery -RequestUri $requestUri -TenantId $TenantId
     }
-    elseif ($script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['TenantId']) {
-        [string]$script:purviewPortalConnection.TenantId
-    }
-    else {
-        $null
+    if ($queryTenant) {
+        $TenantId = $queryTenant
     }
 
-    if ($resolvedTenantId -and ([uri]$requestUri).AbsolutePath -match '^/apiproxy/di/' -and
-        $requestUri -notmatch '(^|[?&])tenantid=') {
-        $separator = if ($requestUri.Contains('?')) { '&' } else { '?' }
-        $requestUri = '{0}{1}{2}={3}' -f $requestUri, $separator, $TenantQueryParameterName, [uri]::EscapeDataString($resolvedTenantId)
-    }
-
-    $mergedHeaders = @{}
-    foreach ($entry in @((Get-PurviewPortalContextHeaders -Mode Proxy -TenantId $resolvedTenantId).GetEnumerator())) {
-        $mergedHeaders[$entry.Key] = $entry.Value
-    }
-    if ($script:purviewPortalHeaders) {
-        foreach ($entry in @($script:purviewPortalHeaders.GetEnumerator())) {
-            $mergedHeaders[$entry.Key] = $entry.Value
+    if ($usesActiveSession -and -not $SkipConnectionRefresh) {
+        $refreshRequired = Test-PurviewConnectionRefreshRequired -WebSession $resolvedSession
+        Assert-PurviewConnectionNotDisconnected @connectionGuard
+        if ($refreshRequired) {
+            $null = Update-PurviewConnectionSettings
         }
     }
+
+    $mergedHeaders = Get-PurviewPortalContextHeaders -Mode Proxy -UseActiveSession:$usesActiveSession
     if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
-        $mergedHeaders['tenantid'] = $resolvedTenantId
-        $mergedHeaders['x-tid'] = $resolvedTenantId
+        $mergedHeaders['tenantid'] = $TenantId
+        $mergedHeaders['x-tid'] = $TenantId
     }
+    $resolvedTenantId = $mergedHeaders['tenantid']
+    if ($resolvedTenantId -and -not $queryTenant -and ([uri]$requestUri).AbsolutePath -match '^/apiproxy/di/') {
+        $parts = $requestUri.Split('#', 2)
+        $separator = if ($parts[0].Contains('?')) { '&' } else { '?' }
+        $parts[0] = '{0}{1}{2}={3}' -f $parts[0], $separator, $TenantQueryParameterName, [uri]::EscapeDataString($resolvedTenantId)
+        $requestUri = $parts -join '#'
+    }
+
     if ($Headers) {
         foreach ($entry in @($Headers.GetEnumerator())) {
             $mergedHeaders[$entry.Key] = $entry.Value
@@ -155,17 +147,7 @@ function Invoke-PurviewProxyRequest {
 
     if ($hasAuditContinuation -or $GraphContinuation) {
         # The web cmdlet stores headers and redirect settings on its session.
-        $continuationSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
-        $continuationSession.Cookies = $resolvedSession.Cookies
-        $continuationSession.UserAgent = $resolvedSession.UserAgent
-        $continuationSession.Proxy = $resolvedSession.Proxy
-        $continuationSession.Credentials = $resolvedSession.Credentials
-        $continuationSession.UseDefaultCredentials = $resolvedSession.UseDefaultCredentials
-        $continuationSession.Certificates = $resolvedSession.Certificates
-        foreach ($key in $resolvedSession.Headers.Keys) {
-            $continuationSession.Headers[$key] = $resolvedSession.Headers[$key]
-        }
-        $continuationSession.MaximumRedirection = 0
+        $continuationSession = Copy-PurviewSessionForSingleAttempt -WebSession $resolvedSession
         $invokeParams.WebSession = $continuationSession
         $invokeParams.MaximumRedirection = 0
         $invokeParams.MaximumRetryCount = 0
@@ -183,7 +165,7 @@ function Invoke-PurviewProxyRequest {
     try {
         Assert-PurviewConnectionNotDisconnected @connectionGuard
         $dispatchStarted = $true
-        $response = Invoke-WebRequest @invokeParams
+        $response = Invoke-PurviewSessionWebRequest -Request $invokeParams
         if (($hasAuditContinuation -or $GraphContinuation) -and ([int]$response.StatusCode -lt 200 -or [int]$response.StatusCode -ge 300)) {
             throw 'Purview did not return a successful continuation response.'
         }

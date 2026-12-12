@@ -3,6 +3,7 @@ function Disconnect-PurviewPortal {
     [OutputType('PurviewPortal.DisconnectResult')]
     param()
 
+    Register-PurviewActiveSessionHeader
     $wasConnected = $null -ne $script:purviewPortalSession
     $script:purviewDisconnectEpoch = [object]::new()
     $script:purviewConnectionRevision = $null

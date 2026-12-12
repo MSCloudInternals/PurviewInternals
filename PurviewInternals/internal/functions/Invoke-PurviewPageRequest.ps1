@@ -90,7 +90,7 @@ function Invoke-PurviewPageRequest {
     Assert-PurviewConnectionNotDisconnected @connectionGuard
     try {
         $dispatchUtc = [datetime]::UtcNow
-        $response = Invoke-WebRequest @invokeParams
+        $response = Invoke-PurviewSessionWebRequest -Request $invokeParams
     }
     catch {
         $dispatchFailure = $_

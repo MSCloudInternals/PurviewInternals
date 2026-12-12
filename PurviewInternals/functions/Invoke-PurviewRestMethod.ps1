@@ -47,6 +47,7 @@ function Invoke-PurviewRestMethod {
     $requestParams = @{
         Method      = $Method
         Headers     = $Headers
+        TenantId    = $TenantId
         RawResponse = $RawResponse
     }
 
@@ -60,7 +61,6 @@ function Invoke-PurviewRestMethod {
         return Invoke-PurviewPortalRequest @requestParams -WebSession $WebSession
     }
 
-    $requestParams.TenantId = $TenantId
     if ($resolvedSurface -eq 'Service') {
         if ($PSBoundParameters.ContainsKey('WebSession')) {
             throw 'Invoke-PurviewRestMethod does not accept -WebSession when -Surface Service is selected.'

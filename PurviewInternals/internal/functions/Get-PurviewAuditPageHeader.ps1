@@ -9,15 +9,7 @@ function Get-PurviewAuditPageHeader {
         [Microsoft.PowerShell.Commands.WebRequestSession]$WebSession
     )
 
-    $resolvedTenantId = if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
-        $TenantId
-    }
-    elseif ($script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['TenantId']) {
-        [string]$script:purviewPortalConnection.TenantId
-    }
-    else {
-        $null
-    }
+    $resolvedTenantId = Resolve-PurviewSessionTenantId -WebSession $WebSession -TenantId $TenantId
 
     $refererPath = '/audit/auditsearch'
     if (-not [string]::IsNullOrWhiteSpace($resolvedTenantId)) {

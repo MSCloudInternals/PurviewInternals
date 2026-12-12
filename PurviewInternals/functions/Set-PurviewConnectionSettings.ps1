@@ -114,7 +114,7 @@ function Set-PurviewConnectionSettingsCore {
 
         Assert-PurviewConnectionNotDisconnected @ConnectionGuard
         try {
-            $null = Invoke-WebRequest -Uri 'https://purview.microsoft.com/' -Method Get -WebSession $Session -ConnectionTimeoutSeconds 20 -OperationTimeoutSeconds 20 -Headers @{ Referer = 'https://purview.microsoft.com/' } -Debug:$false -Verbose:$false -ErrorAction Stop
+            Invoke-PurviewCookiePrimingRequest -WebSession $Session
         }
         catch {
             Assert-PurviewConnectionNotDisconnected @ConnectionGuard
@@ -179,20 +179,8 @@ function Set-PurviewConnectionSettingsCore {
     # because even an independent session can share the active header dictionary.
     $originalSessionHeaders = $resolvedSession.Headers
     $originalSessionUserAgent = $resolvedSession.UserAgent
-    $headerComparer = if ($null -ne $originalSessionHeaders) {
-        $originalSessionHeaders.Comparer
-    }
-    else {
-        [StringComparer]::OrdinalIgnoreCase
-    }
-    $candidateSessionHeaders = [System.Collections.Generic.Dictionary[string,string]]::new($headerComparer)
-    if ($null -ne $originalSessionHeaders) {
-        foreach ($header in $originalSessionHeaders.GetEnumerator()) {
-            if ($header.Key -notin @('tenantid', 'x-tid')) {
-                $candidateSessionHeaders[$header.Key] = $header.Value
-            }
-        }
-    }
+    $defaults = Get-PurviewSessionDefault -WebSession $resolvedSession
+    $candidateSessionHeaders = Copy-PurviewSessionHeader -Defaults $defaults -Overrides @{ tenantid = $null; 'x-tid' = $null }
     if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
         $candidateSessionHeaders['tenantid'] = $TenantId
         $candidateSessionHeaders['x-tid'] = $TenantId
@@ -315,6 +303,7 @@ function Set-PurviewConnectionSettingsCore {
             $portalHeaders['x-tid'] = $resolvedTenantId
         }
         $script:purviewPortalSession = $resolvedSession
+        Register-PurviewActiveSessionHeader
         $script:purviewPortalHeaders = $portalHeaders
         $script:purviewRetainedBrowserProfile = $null
         $script:purviewPortalConnection = $connection
