@@ -186,7 +186,9 @@ function Invoke-PurviewAdminApiCommand {
             ($result.ResultStatus -is [string] -and $result.ResultStatus -in 'Failed', 'Failure', 'Error') -or
             ($result.ErrorMessage -is [string] -and -not [string]::IsNullOrWhiteSpace($result.ErrorMessage)) -or
             ($result.ErrorData -is [string] -and -not [string]::IsNullOrWhiteSpace($result.ErrorData)) -or
-            ($result.ErrorData.ErrorMessage -is [string] -and -not [string]::IsNullOrWhiteSpace($result.ErrorData.ErrorMessage))
+            ($result.ErrorData.ErrorMessage -is [string] -and -not [string]::IsNullOrWhiteSpace($result.ErrorData.ErrorMessage)) -or
+            ($result.error.code -is [string] -and -not [string]::IsNullOrWhiteSpace($result.error.code)) -or
+            ($result.error.message -is [string] -and -not [string]::IsNullOrWhiteSpace($result.error.message))
         )) {
         $exception = [System.InvalidOperationException]::new('Purview reported that Set-PolicyConfig failed.')
         $ErrorActionPreference = 'Stop'

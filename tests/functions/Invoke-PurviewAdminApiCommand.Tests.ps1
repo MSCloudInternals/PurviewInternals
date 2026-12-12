@@ -113,6 +113,7 @@ Describe 'Invoke-PurviewAdminApiCommand' {
             @{ Case = 'top-level error message'; Content = '{"ErrorMessage":"synthetic-private-detail"}' }
             @{ Case = 'string error data'; Content = '{"ErrorData":"synthetic-private-detail"}' }
             @{ Case = 'structured error data'; Content = '{"ErrorData":{"ErrorMessage":"synthetic-private-detail"}}' }
+            @{ Case = 'OData error'; Content = '{"error":{"code":"InvalidArgument","message":"synthetic-private-detail"},"value":[]}' }
         ) {
             Mock Invoke-WebRequest -ModuleName PurviewInternals {
                 [pscustomobject]@{
