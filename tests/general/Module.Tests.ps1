@@ -96,6 +96,7 @@ Describe 'PurviewInternals module' {
             'New-PurviewAdaptiveScope',
             'New-PurviewInformationBarrierPolicy',
             'New-PurviewInformationBarrierSegment',
+            'Get-PurviewMipSavedQuery',
             'Get-PurviewNodocSpecCandidate',
             'Get-PurviewOcrSetting',
             'Get-PurviewPremiumUsage',

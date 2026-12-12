@@ -94,6 +94,7 @@ Disconnect-PurviewPortal
 | `Get-PurviewEndpointDlpMachineStatusHistory` | Retrieve aggregate Endpoint DLP machine counts over time. |
 | `Get-PurviewDlpCompliancePolicy` | List DLP compliance policies. |
 | `Get-PurviewDlpEdmSchema` | Inspect the directory response for DLP Exact Data Match schemas. [Usage example](docs/usage-reference.md#dlp-exact-data-match-schema-diagnostics). |
+| `Get-PurviewMipSavedQuery` | Inspect the directory response for Content Explorer saved queries. |
 | `Get-PurviewSensitivityLabel` | List sensitivity labels. |
 | `Get-PurviewRetentionPolicy` | List retention policies. |
 | `Get-PurviewEDiscoveryCase` | List or filter eDiscovery cases. |

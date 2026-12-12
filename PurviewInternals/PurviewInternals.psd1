@@ -110,6 +110,7 @@
         'Get-PurviewInsiderRiskPolicyScoringDefault',
         'Get-PurviewInsiderRiskTenantStatus',
         'Get-PurviewJournalRule',
+        'Get-PurviewMipSavedQuery',
         'Get-PurviewNodocSpecCandidate',
         'Get-PurviewOcrSetting',
         'Get-PurviewPremiumUsage',
