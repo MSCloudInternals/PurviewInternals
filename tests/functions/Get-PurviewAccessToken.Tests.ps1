@@ -19,6 +19,25 @@ Describe 'Get-PurviewAccessToken cache sign-in binding' {
         $null = Disconnect-PurviewPortal
     }
 
+    It 'keeps token values out of default display and isolates both returned records from the cache' {
+        InModuleScope PurviewInternals {
+            $issued = Get-PurviewAccessToken -Resource 'https://example.test/'
+            $display = $issued | Out-String
+            $display | Should -Match 'ExpiresOnUtc'
+            $display | Should -Not -Match 'synthetic-broker-token'
+            $issued.AccessToken | Should -BeExactly 'synthetic-broker-token'
+            $issued.AccessToken = 'first caller edit'
+
+            $cached = Get-PurviewAccessToken -Resource 'https://example.test/'
+            $cached.AccessToken | Should -BeExactly 'synthetic-broker-token'
+            $cached.AccessToken = 'second caller edit'
+
+            (Get-PurviewAccessToken -Resource 'https://example.test/').AccessToken |
+                Should -BeExactly 'synthetic-broker-token'
+            Should -Invoke Invoke-PurviewPortalRequest -Exactly -Times 1
+        }
+    }
+
     It 'misses after the broker cookie is <Change>' -ForEach @(
         @{ Change = 'replaced' }
         @{ Change = 'expired' }

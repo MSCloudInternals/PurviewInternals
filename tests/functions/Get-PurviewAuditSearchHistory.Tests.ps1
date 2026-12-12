@@ -112,6 +112,14 @@ Describe 'Purview audit search history paging' {
         $first = Get-PurviewAuditSearchResult -TenantId 'synthetic-tenant'
         $first.HasMorePages | Should -BeTrue
         $first.ContinuationToken | Should -BeExactly 'Ab+/%2b=='
+        $display = $first | Out-String
+        $display | Should -Match 'HasMorePages'
+        $display | Should -Not -Match ([regex]::Escape($first.ContinuationToken))
+        $summary = $first | Get-PurviewAuditSearchSummary
+        $summary.ContinuationToken | Should -BeExactly $first.ContinuationToken
+        $summaryDisplay = $summary | Out-String
+        $summaryDisplay | Should -Match 'HasMorePages'
+        $summaryDisplay | Should -Not -Match ([regex]::Escape($first.ContinuationToken))
         $first.CurrentPageResultCount | Should -Be 1
         $first.TotalCount | Should -BeOfType ([int])
         $first.Records | Should -HaveCount 1

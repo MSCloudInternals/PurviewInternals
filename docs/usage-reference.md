@@ -6,6 +6,8 @@ Start with the [project README](../README.md) for installation and a first conne
 
 For proxy requests through `Invoke-PurviewRestMethod`, an explicit `-TenantId` supplies the default `tenantid` and `x-tid` headers. DI proxy requests also use that value to add a missing `tenantid` query parameter. Headers supplied through `-Headers` take precedence for the corresponding header.
 
+The default display for access tokens, package descriptors, audit search pages, and audit search summaries shows selected metadata. Their properties remain available to scripts. Select only the fields you intend to share before exporting or serializing these objects.
+
 The write examples use `-WhatIf` to preview the planned tenant change. Some cmdlets read current state to prepare that preview and require a connection.
 
 If an admin write reports `PurviewAdminCommandOutcomeUnknown`, check the affected object or job in the Purview portal or with the matching `Get-Purview*` cmdlet before retrying. Use the client request ID in the error to correlate logs when available. The helper stops after an ambiguous failure and leaves the retry decision to the operator.
@@ -128,8 +130,9 @@ Get-PurviewDeviceFilter
 Get-PurviewDeviceHealth
 Get-PurviewEndpointDlpMachineStatusHistory -LookingBackInDays 7 -LastPolicyUpdateTime '2026-10-29T00:00:00Z'
 Get-PurviewDevice -ActiveOnly -OsPlatform Windows11 -MaxPages 5
-Get-PurviewDevicePackage
-Get-PurviewDevicePackage -PackageType Offboarding
+$onboarding = Get-PurviewDevicePackage
+$offboarding = Get-PurviewDevicePackage -PackageType Offboarding
+$onboarding, $offboarding | Select-Object PackageType, GeneratedAt
 Get-PurviewDlpAlertAggregationSetting
 Get-PurviewDlpEmailTemplate
 Get-PurviewDlpPowerAutomateWorkflow
