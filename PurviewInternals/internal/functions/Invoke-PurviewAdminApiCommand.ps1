@@ -182,7 +182,8 @@ function Invoke-PurviewAdminApiCommand {
         }
     }
 
-    if ($CmdletName -eq 'Set-PolicyConfig' -and $result -is [pscustomobject] -and (
+    $reportsRejection = $CmdletName -in 'Set-PolicyConfig', 'New-JitConfiguration', 'Set-JitConfiguration', 'Remove-JitConfiguration'
+    if ($reportsRejection -and $result.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject] -and (
             ($result.ResultStatus -is [string] -and $result.ResultStatus -in 'Failed', 'Failure', 'Error') -or
             ($result.ErrorMessage -is [string] -and -not [string]::IsNullOrWhiteSpace($result.ErrorMessage)) -or
             ($result.ErrorData -is [string] -and -not [string]::IsNullOrWhiteSpace($result.ErrorData)) -or
@@ -190,10 +191,11 @@ function Invoke-PurviewAdminApiCommand {
             ($result.error.code -is [string] -and -not [string]::IsNullOrWhiteSpace($result.error.code)) -or
             ($result.error.message -is [string] -and -not [string]::IsNullOrWhiteSpace($result.error.message))
         )) {
-        $exception = [System.InvalidOperationException]::new('Purview reported that Set-PolicyConfig failed.')
+        $errorId = if ($CmdletName -eq 'Set-PolicyConfig') { 'PurviewPolicyConfigWriteRejected' } else { 'PurviewAdminCommandRejected' }
+        $exception = [System.InvalidOperationException]::new("Purview reported that $CmdletName failed.")
         $ErrorActionPreference = 'Stop'
         throw [System.Management.Automation.ErrorRecord]::new(
-            $exception, 'PurviewPolicyConfigWriteRejected', [System.Management.Automation.ErrorCategory]::InvalidResult, $null
+            $exception, $errorId, [System.Management.Automation.ErrorCategory]::InvalidResult, $null
         )
     }
 
