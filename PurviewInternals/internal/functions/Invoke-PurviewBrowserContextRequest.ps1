@@ -10,7 +10,7 @@ function Invoke-PurviewBrowserContextRequest {
 
         [string]$StartUrl = 'https://purview.microsoft.com/',
 
-        [hashtable]$Headers,
+        [hashtable]$Headers = @{},
 
         [string]$Body,
 
@@ -49,12 +49,26 @@ function Invoke-PurviewBrowserContextRequest {
 
     Assert-PurviewConnectionNotDisconnected @connectionGuard
     $resolvedBrowserPath = if ($usesConnectionProfile) { $BrowserPath } else { Resolve-PurviewBrowserPath -BrowserPath $BrowserPath }
+    if (-not $usesConnectionProfile) {
+        # Check the marker in exactly the directory passed to the native launcher.
+        $ProfilePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ProfilePath)
+    }
     $debugPort = Get-PurviewUnusedTcpPort
     $arguments = Get-PurviewBrowserLaunchArgumentList -UsePrivateSession:$false -DebugPort $debugPort -ProfileDirectory $ProfilePath -StartUrl $StartUrl -UserAgent $UserAgent
+    $profileLease = $null
     $browserProcess = $null
     $browserWebSocketUrl = $null
 
     try {
+        Assert-PurviewConnectionNotDisconnected @connectionGuard
+        $requireMarker = $usesConnectionProfile -and $profile.SsoManaged
+        try {
+            $profileLease = Open-PurviewSsoProfile -Path $ProfilePath -ExistingOnly -RequireMarker:$requireMarker -ErrorAction Stop
+        }
+        catch {
+            $ErrorActionPreference = 'Stop'
+            throw 'The dedicated SSO profile is unavailable or busy. Close any browser using it and reconnect.'
+        }
         Assert-PurviewConnectionNotDisconnected @connectionGuard
         $browserProcess = Start-PurviewBrowserProcess -BrowserPath $resolvedBrowserPath -ArgumentList $arguments
         Assert-PurviewConnectionNotDisconnected @connectionGuard
@@ -143,8 +157,13 @@ function Invoke-PurviewBrowserContextRequest {
         return $response
     }
     finally {
-        if ($browserProcess) {
-            Stop-PurviewBrowserProcess -Process $browserProcess -BrowserWebSocketUrl $browserWebSocketUrl
+        try {
+            if ($browserProcess) {
+                Stop-PurviewBrowserProcess -Process $browserProcess -BrowserWebSocketUrl $browserWebSocketUrl
+            }
+        }
+        finally {
+            if ($profileLease) { $profileLease.Dispose() }
         }
     }
 }

@@ -159,10 +159,12 @@ function Test-PurviewLinuxSystemBrowserPath {
 function Get-PurviewBrowserDefaultProfilePath {
     [CmdletBinding()]
     [OutputType([string])]
-    param([switch]$Create)
+    param([switch]$Create, [switch]$SSO)
+
+    $leaf = if ($SSO) { 'SsoProfile' } else { 'BrowserProfile' }
 
     if (-not $IsLinux) {
-        return Join-Path $env:LOCALAPPDATA 'PurviewInternals\BrowserProfile'
+        return Join-Path $env:LOCALAPPDATA "PurviewInternals\$leaf"
     }
 
     $ErrorActionPreference = 'Stop'
@@ -180,7 +182,7 @@ function Get-PurviewBrowserDefaultProfilePath {
 
         $configDirectory = Join-Path $HOME '.config'
         $moduleDirectory = Join-Path $configDirectory 'PurviewInternals'
-        $userDataDirectory = Join-Path $moduleDirectory 'BrowserProfile'
+        $userDataDirectory = Join-Path $moduleDirectory $leaf
         $profileDirectory = Join-Path $userDataDirectory (Get-PurviewBrowserProfileDirectoryName)
 
         foreach ($directory in @($HOME, $configDirectory, $moduleDirectory, $userDataDirectory, $profileDirectory)) {
@@ -312,6 +314,7 @@ function Get-PurviewBrowserLaunchArgumentList {
         '--no-default-browser-check',
         '--disable-default-apps'
     )
+
 
     if ($UsePrivateSession) {
         $launcherName = ($BrowserPath -split '[\\/]')[-1]
@@ -661,8 +664,9 @@ function Invoke-PurviewBrowserDevToolsCommand {
     $deadline = [System.Threading.CancellationTokenSource]::new($TimeoutMilliseconds)
     $cancellationToken = $deadline.Token
     $dispatchStarted = $false
+    $message = $null
     try {
-        $socket.ConnectAsync([uri]$WebSocketUrl, $cancellationToken).GetAwaiter().GetResult()
+        $null = $socket.ConnectAsync([uri]$WebSocketUrl, $cancellationToken).GetAwaiter().GetResult()
         $payload = @{
             id     = 1
             method = $Method
@@ -677,27 +681,79 @@ function Invoke-PurviewBrowserDevToolsCommand {
             Assert-PurviewConnectionNotDisconnected @ConnectionGuard
         }
         $dispatchStarted = $true
-        $socket.SendAsync($segment, [System.Net.WebSockets.WebSocketMessageType]::Text, $true, $cancellationToken).GetAwaiter().GetResult()
+        $null = $socket.SendAsync($segment, [System.Net.WebSockets.WebSocketMessageType]::Text, $true, $cancellationToken).GetAwaiter().GetResult()
 
-        $receiveBuffer = New-Object byte[] 16384
-        $builder = New-Object System.Text.StringBuilder
-        do {
-            $receiveSegment = [ArraySegment[byte]]::new($receiveBuffer)
-            $result = $socket.ReceiveAsync($receiveSegment, $cancellationToken).GetAwaiter().GetResult()
-            if ($result.Count -gt 0) {
-                $null = $builder.Append([System.Text.Encoding]::UTF8.GetString($receiveBuffer, 0, $result.Count))
+        # One connection and one deadline cover the command and every intervening
+        # event. Assemble bytes before decoding because a frame can split UTF-8.
+        $receiveSegment = [ArraySegment[byte]]::new([byte[]]::new(16384))
+        $message = [IO.MemoryStream]::new()
+        $options = [System.Text.Json.JsonDocumentOptions]::new()
+        $options.AllowDuplicateProperties = $false
+        while ($true) {
+            $message.SetLength(0)
+            do {
+                $cancellationToken.ThrowIfCancellationRequested()
+                $frame = $socket.ReceiveAsync($receiveSegment, $cancellationToken).GetAwaiter().GetResult()
+                if ($frame.MessageType -ne [Net.WebSockets.WebSocketMessageType]::Text) {
+                    throw 'The browser DevTools command failed.'
+                }
+                $message.Write($receiveSegment.Array, 0, $frame.Count)
+            } while (-not $frame.EndOfMessage)
+
+            if ($ConnectionGuard) {
+                Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
             }
-        } while (-not $result.EndOfMessage)
+            $message.Position = 0
+            $document = [System.Text.Json.JsonDocument]::Parse($message, $options)
+            try {
+                $fields = [hashtable]::new([StringComparer]::Ordinal)
+                foreach ($property in $document.RootElement.EnumerateObject()) {
+                    if ($property.Name -cnotin 'id', 'method', 'params', 'sessionId', 'result', 'error') {
+                        throw 'The browser DevTools command failed.'
+                    }
+                    $fields.Add($property.Name, $property.Value)
+                }
+                $scoped = $fields.ContainsKey('sessionId')
+                if ($scoped -and [string]::IsNullOrWhiteSpace($fields['sessionId'].GetString())) {
+                    throw 'The browser DevTools command failed.'
+                }
+                $hasResult = $fields.ContainsKey('result')
+                $hasError = $fields.ContainsKey('error')
+                if (-not $fields.ContainsKey('id')) {
+                    if ($hasResult -or $hasError -or -not $fields.ContainsKey('method') -or
+                        [string]::IsNullOrWhiteSpace($fields['method'].GetString()) -or
+                        ($fields.ContainsKey('params') -and $fields['params'].ValueKind -ne 'Object')) {
+                        throw 'The browser DevTools command failed.'
+                    }
+                    continue
+                }
 
-        if ($ConnectionGuard) {
-            Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
+                $id = $fields['id'].GetInt32()
+                if ($fields.ContainsKey('method') -or $fields.ContainsKey('params') -or $hasResult -eq $hasError -or
+                    ($hasResult -and $fields['result'].ValueKind -ne 'Object')) {
+                    throw 'The browser DevTools command failed.'
+                }
+                if ($hasError) {
+                    $null = $fields['error'].GetProperty('code').GetInt32()
+                    if ($fields['error'].GetProperty('message').ValueKind -ne 'String') {
+                        throw 'The browser DevTools command failed.'
+                    }
+                }
+                # This single command was sent without a flattened target session.
+                if ($scoped -or $id -ne $payload.id) { continue }
+                if ($hasError) { throw 'The browser DevTools command failed.' }
+                $reply = ConvertFrom-Json -InputObject $fields['result'].GetRawText() -Depth 20 -ErrorAction Stop
+            }
+            finally { $document.Dispose() }
+            $cancellationToken.ThrowIfCancellationRequested()
+            if ($ConnectionGuard) {
+                Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
+            }
+            return $reply
         }
-        $message = $builder.ToString() | ConvertFrom-Json -Depth 20
-        if ($message.error) {
-            throw 'The browser DevTools command failed.'
-        }
-
-        return $message.result
+    }
+    catch [System.Management.Automation.PipelineStoppedException] {
+        throw
     }
     catch {
         if ($ConnectionGuard) {
@@ -706,9 +762,16 @@ function Invoke-PurviewBrowserDevToolsCommand {
         if ($deadline.IsCancellationRequested) {
             throw [TimeoutException]::new('The browser DevTools command timed out.')
         }
+        if ($dispatchStarted) {
+            throw [System.Management.Automation.ErrorRecord]::new(
+                [InvalidOperationException]::new('The browser DevTools command failed.'),
+                'PurviewBrowserDevToolsCommandFailed', 'ProtocolError', $null
+            )
+        }
         throw
     }
     finally {
+        if ($message) { $message.Dispose() }
         $socket.Dispose()
         $deadline.Dispose()
     }
@@ -930,8 +993,23 @@ function Invoke-PurviewBrowserAuthentication {
 
         [switch]$PrivateSession,
 
-        [string]$UserAgent
+        [string]$UserAgent,
+
+        [switch]$SSO,
+
+        [switch]$Visible,
+
+        [string]$SsoTenantId
     )
+
+    if ($SSO) {
+        $ErrorActionPreference = 'Stop'
+        if (-not ($IsWindows -or $IsLinux -or $IsMacOS) -or ($IsMacOS -and (-not $BrowserPath -or -not $ProfilePath))) {
+            throw 'Browser SSO supports Windows and Linux, or macOS with explicit -BrowserPath and -ProfilePath.'
+        }
+        if (-not $Visible) { throw 'SSO requires -Visible.' }
+        if ($PrivateSession -or $Username) { throw 'SSO requires a dedicated persistent profile without a username hint.' }
+    }
 
     if ($ResetProfile) {
         # A caller's error preference must never let this invocation continue into browser setup.
@@ -977,10 +1055,13 @@ function Invoke-PurviewBrowserAuthentication {
             }
         }
         else {
-            Get-PurviewBrowserDefaultProfilePath
+            Get-PurviewBrowserDefaultProfilePath -SSO:$SSO
         }
     }
-    $startUri = if ($Username) {
+    $startUri = if ($SSO -and $SsoTenantId) {
+        'https://purview.microsoft.com/?tid=' + [uri]::EscapeDataString($SsoTenantId)
+    }
+    elseif ($Username) {
         'https://purview.microsoft.com/?login_hint={0}' -f [uri]::EscapeDataString($Username)
     }
     else {
@@ -994,7 +1075,7 @@ function Invoke-PurviewBrowserAuthentication {
         }
     )
 
-    if (-not $PrivateSession) {
+    if (-not $PrivateSession -and -not $SSO) {
         $attemptConfigurations += [pscustomobject]@{
             ProfilePath            = $null
             TemporaryProfilePrefix = 'PurviewInternals-Browser-Retry-'
@@ -1005,6 +1086,7 @@ function Invoke-PurviewBrowserAuthentication {
         $attempt = $attemptConfigurations[$attemptIndex]
         $attemptProfilePath = [string]$attempt.ProfilePath
         $attemptUsesPrivateSession = [bool]$attempt.TemporaryProfilePrefix
+        $profileLease = $null
         $launchAttempted = $false
         $browserProcess = $null
         $browserWebSocketUrl = $null
@@ -1029,14 +1111,22 @@ function Invoke-PurviewBrowserAuthentication {
                 $attemptProfilePath = New-PurviewBrowserTemporaryProfile -Prefix $attempt.TemporaryProfilePrefix
             }
             elseif ($IsLinux -and $useDefaultProfile) {
-                $attemptProfilePath = Get-PurviewBrowserDefaultProfilePath -Create
+                $attemptProfilePath = Get-PurviewBrowserDefaultProfilePath -Create -SSO:$SSO
             }
-            elseif (-not (Test-Path -LiteralPath $attemptProfilePath)) {
+            elseif (-not $SSO -and -not (Test-Path -LiteralPath $attemptProfilePath)) {
                 $null = New-Item -Path $attemptProfilePath -ItemType Directory -Force
             }
 
             if ((Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $deadline) -le 0) {
                 throw [TimeoutException]::new()
+            }
+            if (-not $attemptUsesPrivateSession) {
+                $diagnostic.Stage = 'ProfileLease'
+                $profileLease = Open-PurviewSsoProfile -Path $attemptProfilePath -ExistingOnly:(-not $SSO) -ErrorAction Stop
+                $diagnostic.Stage = 'ProfilePreparation'
+                if ((Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $deadline) -le 0) {
+                    throw [TimeoutException]::new()
+                }
             }
             $debugPort = Get-PurviewUnusedTcpPort
             $arguments = Get-PurviewBrowserLaunchArgumentList -UsePrivateSession:$attemptUsesPrivateSession -DebugPort $debugPort -ProfileDirectory $attemptProfilePath -StartUrl $startUri -BrowserPath $resolvedBrowserPath -UserAgent $UserAgent
@@ -1075,21 +1165,42 @@ function Invoke-PurviewBrowserAuthentication {
                     throw [TimeoutException]::new()
                 }
 
+                if ($SSO) {
+                    # Completion may only use evidence from the most recent eligible poll.
+                    $firstEstsCookieObservedAt = $null
+                    $selectedEstsCookie = $null
+                    $selectedSccAuth = $null
+                    $observedCookies = @()
+                }
                 try {
                     $targetContext = Get-PurviewBrowserPreferredTargetContext -Port $debugPort -FallbackWebSocketUrl $pollWebSocketUrl -DeadlineMilliseconds $deadline
                     if ($targetContext.EndpointClosed) {
                         break
                     }
 
+                    if ($SSO -and ($targetContext.Type -ne 'page' -or -not $targetContext.WebSocketUrl -or
+                        $targetContext.Url -notmatch '^https://(purview\.microsoft\.com|compliance\.microsoft\.com|login\.microsoftonline\.com)/')) {
+                        continue
+                    }
                     $pollWebSocketUrl = [string]$targetContext.WebSocketUrl
                     if ((Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $deadline) -le 0) {
                         throw [TimeoutException]::new()
                     }
                     $observedCookies = @(Get-PurviewBrowserCookieJar -WebSocketUrl $pollWebSocketUrl -DeadlineMilliseconds $deadline)
+                    if ($SSO) {
+                        # Only pass state from the portal and its sign-in authority to bootstrap.
+                        $observedCookies = @($observedCookies | Where-Object {
+                            ($_.domain -in 'purview.microsoft.com', '.purview.microsoft.com' -and $_.name -notlike 'ESTS*') -or
+                            ($_.domain -in 'login.microsoftonline.com', '.login.microsoftonline.com', '.microsoftonline.com' -and
+                                ($_.name -notlike 'ESTS*' -or $_.name -in 'ESTSAUTH', 'ESTSAUTHPERSISTENT'))
+                        })
+                    }
                     $selectedSccAuth = Get-PurviewBrowserCookieValue -Cookies $observedCookies -Name 'sccauth' -DomainLike 'purview.microsoft.com'
-                    $selectedEstsCookie = Get-PurviewBestBrowserEstsCookie -Cookies $observedCookies
-                    if ($selectedEstsCookie -and $null -eq $firstEstsCookieObservedAt) {
-                        $firstEstsCookieObservedAt = Get-PurviewBrowserMonotonicMilliseconds
+                    if (-not $SSO) {
+                        $selectedEstsCookie = Get-PurviewBestBrowserEstsCookie -Cookies $observedCookies
+                        if ($selectedEstsCookie -and $null -eq $firstEstsCookieObservedAt) {
+                            $firstEstsCookieObservedAt = Get-PurviewBrowserMonotonicMilliseconds
+                        }
                     }
                 }
                 catch [System.Management.Automation.PipelineStoppedException] {
@@ -1118,6 +1229,7 @@ function Invoke-PurviewBrowserAuthentication {
                 SccAuthCookieValue  = $selectedSccAuth
                 Cookies             = [object[]]@($observedCookies)
                 BrowserPath         = $resolvedBrowserPath
+                SsoManaged          = $null -ne $profileLease
                 ProfilePath         = if (-not $attemptUsesPrivateSession) { $attemptProfilePath }
             }
         }
@@ -1141,13 +1253,19 @@ function Invoke-PurviewBrowserAuthentication {
                 )
             }
 
+            $retryHint = 'Reconnect when ready.'
             $canRecover = ($attemptIndex + 1) -lt $attemptConfigurations.Count
             if ($elapsed -ge ($TimeoutSeconds * 1000) -or
                 (-not $canRecover -and $diagnostic.Stage -eq 'DevToolsStartup' -and $cause -is [TimeoutException])) {
                 throw [System.Management.Automation.ErrorRecord]::new(
-                    [TimeoutException]::new("Purview browser sign-in timed out at $($diagnostic.Stage) after $elapsed ms. Reconnect when ready."),
+                    [TimeoutException]::new("Purview browser sign-in timed out at $($diagnostic.Stage) after $elapsed ms. $retryHint"),
                     'PurviewBrowserSignInTimedOut', 'OperationTimeout', $diagnostic
                 )
+            }
+
+            if ($diagnostic.Stage -eq 'ProfileLease' -or ($SSO -and $diagnostic.Stage -eq 'ProfilePreparation')) {
+                $ErrorActionPreference = 'Stop'
+                throw 'SSO needs a closed, dedicated profile. Use a new empty -ProfilePath or close any browser using the SSO profile.'
             }
 
             if ($canRecover) {
@@ -1161,8 +1279,13 @@ function Invoke-PurviewBrowserAuthentication {
             )
         }
         finally {
-            if ($browserProcess) {
-                Stop-PurviewBrowserProcess -Process $browserProcess -BrowserWebSocketUrl $browserWebSocketUrl
+            try {
+                if ($browserProcess) {
+                    Stop-PurviewBrowserProcess -Process $browserProcess -BrowserWebSocketUrl $browserWebSocketUrl
+                }
+            }
+            finally {
+                if ($profileLease) { $profileLease.Dispose() }
             }
 
             if ($attemptUsesPrivateSession -and $attemptProfilePath) {

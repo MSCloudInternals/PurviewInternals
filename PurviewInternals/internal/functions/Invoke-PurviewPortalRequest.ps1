@@ -32,7 +32,9 @@ function Invoke-PurviewPortalRequest {
         [int]$ConnectionTimeoutSeconds,
 
         [ValidateRange(1, [int]::MaxValue)]
-        [int]$OperationTimeoutSeconds
+        [int]$OperationTimeoutSeconds,
+
+        [switch]$RequireJsonObject
     )
 
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:purviewPortalSession }
@@ -150,6 +152,29 @@ function Invoke-PurviewPortalRequest {
         return $response
     }
 
+    # A singleton JSON array normally unrolls in the PowerShell pipeline.
+    # Validate the original shape here for the targeted SSO broker only.
+    if ($RequireJsonObject) {
+        if ([int]$response.StatusCode -notin 200..299 -or $contentType -notmatch 'json') {
+            throw 'Expected a successful JSON response.'
+        }
+        # JsonDocument rejects comments and trailing commas by default. Validate
+        # decoded names before PowerShell can collapse duplicate properties.
+        $options = [System.Text.Json.JsonDocumentOptions]::new()
+        $options.MaxDepth = 50
+        $document = [System.Text.Json.JsonDocument]::Parse([string]$content, $options)
+        try {
+            if ($document.RootElement.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) {
+                throw 'Expected a JSON object.'
+            }
+            Assert-PurviewJsonMemberNames -Element $document.RootElement
+        }
+        finally { $document.Dispose() }
+        $result = ConvertFrom-Json -InputObject $content -Depth 50 -NoEnumerate -ErrorAction Stop
+        Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
+        return $result
+    }
+
     $result = $content
     if ($contentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($content)) {
         try {
@@ -162,4 +187,21 @@ function Invoke-PurviewPortalRequest {
 
     Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
     return $result
+}
+
+function Assert-PurviewJsonMemberNames {
+    param([System.Text.Json.JsonElement]$Element)
+
+    if ($Element.ValueKind -eq [System.Text.Json.JsonValueKind]::Object) {
+        $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($property in $Element.EnumerateObject()) {
+            if (-not $names.Add($property.Name)) { throw 'Ambiguous JSON property names.' }
+            Assert-PurviewJsonMemberNames -Element $property.Value
+        }
+    }
+    elseif ($Element.ValueKind -eq [System.Text.Json.JsonValueKind]::Array) {
+        foreach ($item in $Element.EnumerateArray()) {
+            Assert-PurviewJsonMemberNames -Element $item
+        }
+    }
 }

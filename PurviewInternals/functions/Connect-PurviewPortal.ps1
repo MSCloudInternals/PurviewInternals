@@ -13,6 +13,18 @@ function Connect-PurviewPortal {
     or operating system prompt. Broker SSO requires a supported Purview transport
     outside this command.
 
+    .PARAMETER SSO
+    Uses browser-managed sign-in with a dedicated SSO profile. Specify -Visible
+    and -TenantId with a tenant GUID. Default validation checks the candidate
+    session's Graph organization before publication. Verify the account separately.
+
+    .PARAMETER Visible
+    Required with SSO. Complete any sign-in prompts in the browser.
+
+    .PARAMETER ResetWebSession
+    Validates a new web session from the active portal session and releases
+    retained browser profile access on success. Verify identity again afterward.
+
     .PARAMETER BrowserPath
     Selects a trusted Chromium browser executable or launcher. Windows and Linux
     have automatic discovery. Use an explicit executable path on macOS.
@@ -92,6 +104,7 @@ function Connect-PurviewPortal {
         [Parameter(Mandatory, ParameterSetName = 'WebSession')]
         [Microsoft.PowerShell.Commands.WebRequestSession]$WebSession,
 
+        [Parameter(ParameterSetName = 'SSO')]
         [Parameter(ParameterSetName = 'Browser')]
         [Parameter(ParameterSetName = 'Manual')]
         [Parameter(ParameterSetName = 'WebSession')]
@@ -105,13 +118,16 @@ function Connect-PurviewPortal {
         [Parameter(ParameterSetName = 'Browser')]
         [string]$Username,
 
+        [Parameter(ParameterSetName = 'SSO')]
         [Parameter(ParameterSetName = 'Browser')]
         [ValidateRange(30, 1800)]
         [int]$TimeoutSeconds = 300,
 
+        [Parameter(ParameterSetName = 'SSO')]
         [Parameter(ParameterSetName = 'Browser')]
         [string]$BrowserPath,
 
+        [Parameter(ParameterSetName = 'SSO')]
         [Parameter(ParameterSetName = 'Browser')]
         [string]$ProfilePath,
 
@@ -129,10 +145,46 @@ function Connect-PurviewPortal {
         [Parameter(ParameterSetName = 'Browser')]
         [Parameter(ParameterSetName = 'Manual')]
         [Parameter(ParameterSetName = 'WebSession')]
-        [switch]$SkipValidation
+        [switch]$SkipValidation,
+
+        [Parameter(ParameterSetName = 'SSO')]
+        [switch]$SSO,
+
+        [Parameter(ParameterSetName = 'SSO')]
+        [switch]$Visible,
+
+        [Parameter(Mandatory, ParameterSetName = 'ResetWebSession')]
+        [switch]$ResetWebSession
     )
 
     switch ($PSCmdlet.ParameterSetName) {
+        'SSO' {
+            $ErrorActionPreference = 'Stop'
+            if (-not $SSO -or -not $Visible) { throw 'Specify -SSO -Visible with -TenantId.' }
+            if ($TenantId -cnotmatch '\A[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\z' -or [guid]$TenantId -eq [guid]::Empty) {
+                throw 'SSO requires a tenant GUID in -TenantId.'
+            }
+            if (-not $PSBoundParameters.ContainsKey('TimeoutSeconds')) { $TimeoutSeconds = 180 }
+            $launch = @{
+                SSO = $true
+                Visible = $Visible
+                SsoTenantId = $TenantId
+                TimeoutSeconds = $TimeoutSeconds
+                BrowserPath = $BrowserPath
+                ProfilePath = $ProfilePath
+                UserAgent = $UserAgent
+            }
+            return Connect-PurviewBrowserSession -Launch $launch -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $UserAgent -SkipValidation:$SkipValidation
+        }
+        'ResetWebSession' {
+            return Invoke-PurviewIsolatedConnection -Settings @{
+                ResetWebSession = $ResetWebSession
+                ConnectionGuard = @{
+                    Epoch = $script:purviewDisconnectEpoch
+                    ConnectionRevision = $script:purviewConnectionRevision
+                }
+            }
+        }
         'Manual' {
             return Set-PurviewConnectionSettings -SccAuth $SccAuth -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $UserAgent -SkipValidation:$SkipValidation
         }

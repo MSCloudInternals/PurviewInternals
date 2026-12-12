@@ -659,3 +659,174 @@ Describe 'Purview connection setup superseded by reconnect' {
         finally { $runner.Dispose() }
     }
 }
+
+Describe 'Purview web session reset' {
+    BeforeEach {
+        InModuleScope PurviewInternals {
+            $null = Disconnect-PurviewPortal
+            Mock Invoke-WebRequest { throw 'Unexpected request' }
+            $fixture = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $fixture.Cookies.Add([Net.Cookie]::new('sccauth','synthetic-auth','/','purview.microsoft.com'))
+            $fixture.Cookies.Add([Net.Cookie]::new('XSRF-TOKEN','synthetic%2Bxsrf','/','purview.microsoft.com'))
+            $null = Connect-PurviewPortal -WebSession $fixture -SkipValidation -TenantId 'route' -ClientVersion 'custom' -UserAgent 'agent'
+            $script:purviewPortalConnection.ClientPackageVersion = 'package'
+            $script:purviewRetainedBrowserProfile = @{ Connection = $script:purviewPortalConnection; WebSession = $script:purviewPortalSession }
+            $script:purviewConnectionIdentity = @{ marker = 1 }
+            $script:purviewAccessTokenCache = @{ marker = 2 }
+            $script:purviewAccessTokenCacheFingerprint = 'prior'
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+        }
+    }
+
+    AfterEach {
+        InModuleScope PurviewInternals { $null = Disconnect-PurviewPortal }
+    }
+
+    It 'validates an independent candidate and uses the new session on the next request' {
+        InModuleScope PurviewInternals {
+            $old = $script:purviewPortalSession
+            $revision = $script:purviewConnectionRevision
+            $old.Headers['Authorization'] = 'synthetic-header'
+            $old.Cookies.Add([Net.Cookie]::new('extra', 'synthetic-extra', '/', 'purview.microsoft.com'))
+            $old.Cookies.Add([Net.Cookie]::new('other', 'synthetic-other', '/', 'example.org'))
+            $root = [uri]'https://purview.microsoft.com/'
+            $cookie = $old.Cookies.GetCookies($root)['sccauth']
+            $cookie.HttpOnly = $true
+            $cookie.Secure = $true
+            $cookie.Expires = [datetime]::Now.AddHours(1)
+            $script:requests = [Collections.Generic.List[object]]::new()
+            Mock Invoke-WebRequest {
+                $script:requests.Add(@{
+                    Session = $WebSession
+                    Active = $script:purviewPortalSession
+                    Agent = $WebSession.UserAgent
+                    Headers = $Headers.Clone()
+                    Count = $WebSession.Cookies.Count
+                    Auth = $WebSession.Cookies.GetCookies('https://purview.microsoft.com/')['sccauth'].Value
+                })
+                if ($Uri -like '*/getSpaAuthCode') {
+                    $WebSession.Cookies.Add([uri]'https://purview.microsoft.com/', [Net.Cookie]::new('XSRF-TOKEN', 'rotated', '/'))
+                    $WebSession.Cookies.Add([Net.Cookie]::new('extra', 'new', '/', 'purview.microsoft.com'))
+                }
+                [pscustomobject]@{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{}' }
+            }
+            $result = @(Connect-PurviewPortal -ResetWebSession -Verbose -Debug *>&1)
+            ($result | Out-String) | Should -Not -Match 'synthetic|rotated'
+            $result.Count | Should -Be 1
+            $result[0].Validated | Should -BeTrue
+            $result[0].TenantId | Should -Be 'route'
+            $new = $script:purviewPortalSession
+            [object]::ReferenceEquals($old, $new) | Should -BeFalse
+            [object]::ReferenceEquals($old.Cookies, $new.Cookies) | Should -BeFalse
+            [object]::ReferenceEquals($revision, $script:purviewConnectionRevision) | Should -BeFalse
+            $script:requests.Count | Should -Be 3
+            foreach ($request in $script:requests) {
+                [object]::ReferenceEquals($request.Session, $new) | Should -BeTrue
+                [object]::ReferenceEquals($request.Active, $old) | Should -BeTrue
+                $request.Agent | Should -Be 'agent'
+                $request.Headers['x-tid'] | Should -Be 'route'
+                $request.Headers['tenantid'] | Should -Be 'route'
+                $request.Headers['client-version'] | Should -Be 'custom'
+                $request.Headers['x-clientpkgversion'] | Should -Be 'package'
+                $request.Auth | Should -Be 'synthetic-auth'
+            }
+            $script:requests[0].Count | Should -Be 2
+            $script:requests[0].Headers['x-xsrf-token'] | Should -Be 'synthetic+xsrf'
+            $new.Headers.Count | Should -Be 2
+            $new.Cookies.Count | Should -Be 2
+            $copy = $new.Cookies.GetCookies($root)['sccauth']
+            [object]::ReferenceEquals($cookie, $copy) | Should -BeFalse
+            $copy.Secure | Should -BeTrue
+            $copy.HttpOnly | Should -BeTrue
+            $copy.Expires | Should -Be $cookie.Expires
+            $old.Cookies.GetCookies($root)['XSRF-TOKEN'].Value | Should -Be 'synthetic%2Bxsrf'
+            $old.Headers['Authorization'] | Should -Be 'synthetic-header'
+            $script:purviewRetainedBrowserProfile | Should -BeNullOrEmpty
+            $script:purviewConnectionIdentity | Should -BeNullOrEmpty
+            $script:purviewAccessTokenCache.Count | Should -Be 0
+            $script:purviewAccessTokenCacheFingerprint | Should -BeNullOrEmpty
+            $null = Invoke-PurviewPortalRequest -Path '/api/example' -SkipConnectionRefresh
+            [object]::ReferenceEquals($script:requests[3].Session, $new) | Should -BeTrue
+            $script:requests[3].Headers['x-xsrf-token'] | Should -Be 'rotated'
+            $script:requests.Clear()
+        }
+    }
+
+    It 'retains prior state on <stage> failure with <failure>' -ForEach @(
+        @{ stage = 'CachedRoles'; failure = 'exception' }
+        @{ stage = 'SpaAuthCode'; failure = 'HTML' }
+        @{ stage = 'SpaAuthCode'; failure = 'HTTP status' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ stage = $stage; failure = $failure } {
+            $prior = @{}
+            foreach ($name in 'purviewPortalSession','purviewPortalConnection','purviewPortalHeaders','purviewConnectionRevision',
+                'purviewConnectionIdentity','purviewAccessTokenCache','purviewAccessTokenCacheFingerprint','purviewRetainedBrowserProfile') {
+                $prior[$name] = Get-Variable -Name $name -Scope Script -ValueOnly
+            }
+            Mock Invoke-WebRequest {
+                $WebSession.Cookies.GetCookies('https://purview.microsoft.com/')['sccauth'].Value = 'changed'
+                if ($failure -eq 'exception') { throw 'synthetic-auth' }
+                if ($failure -eq 'HTTP status') { return [pscustomobject]@{ StatusCode = 403; Headers = @{}; Content = '{}' } }
+                [pscustomobject]@{ StatusCode = 200; Headers = @{}; Content = '<html>synthetic-auth</html>' }
+            } -ParameterFilter { $Uri -like "*$stage*" }
+            Mock Invoke-WebRequest { [pscustomobject]@{ StatusCode = 200; Headers = @{}; Content = '{}' } } -ParameterFilter { $Uri -notlike "*$stage*" }
+            { Connect-PurviewPortal -ResetWebSession } | Should -Throw -ExpectedMessage "Purview connection validation failed at $stage. Reconnect and try again."
+            foreach ($name in $prior.Keys) {
+                [object]::ReferenceEquals($prior[$name], (Get-Variable -Name $name -Scope Script -ValueOnly)) | Should -BeTrue
+            }
+            $script:purviewPortalSession.Cookies.GetCookies('https://purview.microsoft.com/')['sccauth'].Value | Should -Be 'synthetic-auth'
+        }
+    }
+
+    It 'rejects incomplete or disconnected state before transport' {
+        InModuleScope PurviewInternals {
+            $session = $script:purviewPortalSession
+            $session.Cookies.GetCookies('https://purview.microsoft.com/')['XSRF-TOKEN'].Expired = $true
+            $session.Cookies.Add([Net.Cookie]::new('XSRF-TOKEN', 'fallback', '/', 'compliance.microsoft.com'))
+            { Connect-PurviewPortal -ResetWebSession } | Should -Throw '*XSRF-TOKEN*'
+            $session.Cookies.GetCookies('https://purview.microsoft.com/')['XSRF-TOKEN'] | Should -BeNullOrEmpty
+            { Connect-PurviewPortal -ResetWebSession:$false } | Should -Throw '*Specify*'
+            $null = Disconnect-PurviewPortal
+            { Connect-PurviewPortal -ResetWebSession } | Should -Throw '*Not connected*'
+            Should -Invoke Invoke-WebRequest -Exactly -Times 0
+        }
+    }
+
+    It 'rejects conflicting sign-ins before dispatch' {
+        InModuleScope PurviewInternals {
+            $script:purviewPortalSession.Cookies.Add([Net.Cookie]::new('sccauth', 'different', '/api/Auth', 'purview.microsoft.com'))
+            { Connect-PurviewPortal -ResetWebSession } | Should -Throw '*unambiguous*'
+            Should -Invoke Invoke-WebRequest -Exactly -Times 0
+        }
+    }
+
+    It 'rejects a candidate whose sign-in expired during validation' {
+        InModuleScope PurviewInternals {
+            $old = $script:purviewPortalSession
+            Mock Invoke-WebRequest {
+                if ($Uri -like '*/getToken?*') {
+                    $WebSession.Cookies.GetCookies('https://purview.microsoft.com/')['sccauth'].Expired = $true
+                }
+                [pscustomobject]@{ StatusCode = 200; Headers = @{}; Content = '{}' }
+            }
+            { Connect-PurviewPortal -ResetWebSession } | Should -Throw '*failed at PortalCookies*'
+            [object]::ReferenceEquals($old, $script:purviewPortalSession) | Should -BeTrue
+        }
+    }
+
+    It 'respects <change> during validation' -ForEach @(@{ change = 'disconnect' }, @{ change = 'replacement' }) {
+        InModuleScope PurviewInternals -Parameters @{ change = $change } {
+            $script:replacement = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            foreach ($key in "sccauth","XSRF-TOKEN") { $script:replacement.Cookies.Add([Net.Cookie]::new($key,"new","/","purview.microsoft.com")) }
+            Mock Invoke-WebRequest {
+                if ($change -eq 'disconnect') { $null = Disconnect-PurviewPortal }
+                else { $null = Set-PurviewConnectionSettings -WebSession $script:replacement -TenantId replacement -SkipValidation }
+                [pscustomobject]@{ StatusCode = 200; Headers = @{}; Content = '{}' }
+            }
+            { Connect-PurviewPortal -ResetWebSession } | Should -Throw -ExceptionType ([OperationCanceledException])
+            if ($change -eq 'disconnect') { $script:purviewPortalSession | Should -BeNullOrEmpty }
+            else { $script:purviewPortalConnection.TenantId | Should -Be 'replacement' }
+            Should -Invoke Invoke-WebRequest -Exactly -Times 1
+        }
+    }
+}
