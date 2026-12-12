@@ -3,12 +3,14 @@ $script:purviewRequestFrames = [Collections.Generic.List[object]]::new()
 function Get-PurviewSessionDefault {
     param([Microsoft.PowerShell.Commands.WebRequestSession]$WebSession)
 
-    # A reconnect may have installed a new dictionary on a session that is
-    # still dispatching. Only our own currently installed dictionary is temporary.
+    # Sessions can share a live request dictionary. Only its owner also
+    # borrowed the user agent. An unrecognized dictionary is authoritative.
     foreach ($frame in $script:purviewRequestFrames) {
-        if ([object]::ReferenceEquals($frame.Session, $WebSession) -and
-            [object]::ReferenceEquals($frame.RequestHeaders, $WebSession.Headers)) {
-            return $frame.Defaults
+        if ([object]::ReferenceEquals($frame.RequestHeaders, $WebSession.Headers)) {
+            if ([object]::ReferenceEquals($frame.Session, $WebSession)) {
+                return $frame.Defaults
+            }
+            return @{ Headers = $frame.Defaults.Headers; UserAgent = $WebSession.UserAgent }
         }
     }
     return @{ Headers = $WebSession.Headers; UserAgent = $WebSession.UserAgent }
@@ -82,7 +84,8 @@ function Invoke-PurviewSessionWebRequest {
     }
     finally {
         $null = $script:purviewRequestFrames.Remove($frame)
-        if ([object]::ReferenceEquals($session.Headers, $frame.RequestHeaders)) {
+        if ([object]::ReferenceEquals($session, $frame.Session) -and
+            [object]::ReferenceEquals($session.Headers, $frame.RequestHeaders)) {
             $session.Headers = $frame.PriorHeaders
             $session.UserAgent = $frame.PriorAgent ?? [NullString]::Value
         }

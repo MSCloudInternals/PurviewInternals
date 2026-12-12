@@ -257,6 +257,65 @@ Describe 'Persistent session defaults during dispatch' {
         }
     }
 
+    It 'resolves a second session aliasing the live request dictionary during <Operation>' -ForEach @(
+        @{ Operation = 'Audit continuation' }
+        @{ Operation = 'reconnect' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Operation = $Operation } {
+            $active = $script:purviewPortalSession
+            $original = $active.Headers
+            $original['tenantid'] = $original['x-tid'] = 'active'
+            $script:frameIndependent.UserAgent = 'independent-agent'
+            $script:frameOptions.Operation = $Operation
+            $script:frameCallback = {
+                param($Session, $Index)
+                if ($Index -ne 1) { return }
+                $other = $script:frameIndependent
+                $other.Headers = $Session.Headers
+                if ($script:frameOptions.Operation -eq 'reconnect') {
+                    $null = Connect-PurviewPortal -WebSession $other -SkipValidation -TenantId replacement -UserAgent replacement-agent
+                }
+                else {
+                    $null = Invoke-PurviewProxyRequest -WebSession $other -Path '/adtsch/AuditLogSearch' -Headers @{ 'x-ms-continuationtoken' = 'synthetic' }
+                }
+            }
+            $invoke = {
+                Invoke-PurviewRestMethod -WebSession $active -Path '/api/outer' -TenantId once -Headers @{
+                    'x-extra' = 'override'; 'x-only' = 'temporary'; 'User-Agent' = 'outer-agent'
+                }
+            }
+            try {
+                if ($Operation -eq 'reconnect') {
+                    $invoke | Should -Throw '*connection changed*'
+                    [object]::ReferenceEquals($script:purviewPortalSession, $script:frameIndependent) | Should -BeTrue
+                    $observed = $script:frameIndependent.Headers
+                    $observed['tenantid'] | Should -Be 'replacement'
+                    $observed['x-tid'] | Should -Be 'replacement'
+                    $script:frameIndependent.UserAgent | Should -Be 'replacement-agent'
+                }
+                else {
+                    & $invoke | Should -Be 'ok'
+                    $observed = $script:frameRequests[1].Wire
+                    $observed.ContainsKey('tenantid') | Should -BeFalse
+                    $observed.ContainsKey('x-tid') | Should -BeFalse
+                    [object]::ReferenceEquals($script:frameIndependent.Headers, $script:frameRequests[0].Dictionary) | Should -BeTrue
+                }
+                [object]::ReferenceEquals($active.Headers, $original) | Should -BeTrue
+                $active.UserAgent | Should -Be 'baseline-agent'
+                $script:frameRequests[0].Wire['x-extra'] | Should -Be 'override'
+                $script:frameRequests[0].Wire['x-only'] | Should -Be 'temporary'
+                @($observed['x-extra'], $observed['x-only']) | Should -Be @('baseline', $null)
+                $observed.ContainsKey('x-only') | Should -BeFalse
+                if ($Operation -eq 'Audit continuation') {
+                    $script:frameRequests[1].Agent | Should -Be 'independent-agent'
+                }
+            }
+            finally {
+                if (-not [object]::ReferenceEquals($active, $script:purviewPortalSession)) { $active.Dispose() }
+            }
+        }
+    }
+
     It 'restores the calling frame when a nested candidate validation fails' {
         InModuleScope PurviewInternals {
             $session = $script:frameIndependent
