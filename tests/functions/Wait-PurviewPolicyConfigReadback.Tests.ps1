@@ -5,9 +5,19 @@ Describe 'Endpoint DLP PolicyConfig write confirmation' {
         @{ Command = 'Remove-PurviewEndpointDlpUnallowedBrowser'; Setting = 'UnallowedBrowser'; Remove = $true; Scenario = 'delayed persistence on the last attempt'; MatchAt = 5 }
         @{ Command = 'Remove-PurviewEndpointDlpUnallowedApplication'; Setting = 'UnallowedApp'; Remove = $true; Scenario = 'persistent stale readback'; MatchAt = 6 }
         @{ Command = 'Remove-PurviewEndpointDlpUnallowedBrowser'; Setting = 'UnallowedBrowser'; Remove = $true; Scenario = 'empty envelope before an explicitly empty settings list'; MatchAt = 2; EmptyEnvelope = $true }
+        @{ Command = 'Remove-PurviewEndpointDlpUnallowedApplication'; Setting = 'UnallowedApp'; Remove = $true; Scenario = 'a stale exact native row on every attempt'; MatchAt = 6; NativeReadback = $true }
+        @{ Command = 'Remove-PurviewEndpointDlpUnallowedApplication'; Setting = 'UnallowedApp'; Remove = $true; Scenario = 'a stale exact native row that disappears on the last attempt'; MatchAt = 5; NativeReadback = $true }
+        @{ Command = 'Remove-PurviewEndpointDlpUnallowedBrowser'; Setting = 'UnallowedBrowser'; Remove = $true; Scenario = 'a stale exact native row on every attempt'; MatchAt = 6; NativeReadback = $true }
+        @{ Command = 'Remove-PurviewEndpointDlpUnallowedBrowser'; Setting = 'UnallowedBrowser'; Remove = $true; Scenario = 'a stale exact native row that disappears on the last attempt'; MatchAt = 5; NativeReadback = $true }
+        @{ Command = 'Remove-PurviewEndpointDlpUnallowedApplication'; Setting = 'UnallowedApp'; Remove = $true; Scenario = 'placeholder rows on every attempt'; MatchAt = 6; UntrustedReadback = '{"EndpointDlpGlobalSettingsPsws":[null,"",{}]}' }
+        @{ Command = 'Remove-PurviewEndpointDlpUnallowedBrowser'; Setting = 'UnallowedBrowser'; Remove = $true; Scenario = 'a placeholder list before a valid read'; MatchAt = 2; UntrustedReadback = '{"EndpointDlpGlobalSettings":"[{}]"}' }
+        @{ Command = 'Remove-PurviewEndpointDlpUnallowedApplication'; Setting = 'UnallowedApp'; Remove = $true; Scenario = 'an empty PSWS list with an unsupported fallback'; MatchAt = 2; UntrustedReadback = '{"EndpointDlpGlobalSettingsPsws":[],"EndpointDlpGlobalSettings":{"Setting":"AuditFileActivity","Value":"true"}}' }
+        @{ Command = 'Remove-PurviewEndpointDlpUnallowedApplication'; Setting = 'UnallowedApp'; Remove = $true; Scenario = 'an incomplete app row alongside a valid setting'; MatchAt = 2; UntrustedReadback = '{"EndpointDlpGlobalSettingsPsws":[{"Setting":"AuditFileActivity","Value":"true"},{"Setting":"UnallowedApp","Value":"Test Editor"}]}' }
+        @{ Command = 'Remove-PurviewEndpointDlpUnallowedBrowser'; Setting = 'UnallowedBrowser'; Remove = $true; Scenario = 'a null row alongside a valid setting'; MatchAt = 2; UntrustedReadback = '{"EndpointDlpGlobalSettingsPsws":[{"Setting":"AuditFileActivity","Value":"true"},null]}' }
+        @{ Command = 'Remove-PurviewEndpointDlpUnallowedBrowser'; Setting = 'UnallowedBrowser'; Remove = $true; Scenario = 'an explicitly empty JSON fallback'; MatchAt = 1; EmptyJsonFallback = $true }
         @{ Command = 'Set-PurviewEndpointDlpUnallowedApplication'; Setting = 'UnallowedApp'; Remove = $false; Scenario = 'a stale duplicate before the confirmed row'; MatchAt = 2; Duplicate = $true }
     ) {
-        InModuleScope PurviewInternals -Parameters @{ Command = $Command; Setting = $Setting; Remove = $Remove; MatchAt = $MatchAt; EmptyEnvelope = $EmptyEnvelope; Duplicate = $Duplicate } {
+        InModuleScope PurviewInternals -Parameters @{ Command = $Command; Setting = $Setting; Remove = $Remove; MatchAt = $MatchAt; EmptyEnvelope = $EmptyEnvelope; Duplicate = $Duplicate; UntrustedReadback = $UntrustedReadback; EmptyJsonFallback = $EmptyJsonFallback; NativeReadback = $NativeReadback } {
             $previousSession = $script:purviewPortalSession
             $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             try {
@@ -17,6 +27,9 @@ Describe 'Endpoint DLP PolicyConfig write confirmation' {
                 $script:policyConfigRemove = $Remove
                 $script:policyConfigEmptyEnvelope = $EmptyEnvelope
                 $script:policyConfigDuplicate = $Duplicate
+                $script:policyConfigUntrustedReadback = $UntrustedReadback
+                $script:policyConfigEmptyJsonFallback = $EmptyJsonFallback
+                $script:policyConfigNativeReadback = $NativeReadback
                 $script:policyConfigRow = @{
                     Setting = $Setting
                     Value = 'Test Editor'
@@ -35,6 +48,12 @@ Describe 'Endpoint DLP PolicyConfig write confirmation' {
                     if ($script:policyConfigEmptyEnvelope -and $script:policyConfigPostSent -and -not $persisted) {
                         return [pscustomobject]@{ ResultData = @() }
                     }
+                    if ($script:policyConfigPostSent -and -not $persisted -and $script:policyConfigUntrustedReadback) {
+                        return [pscustomobject]@{ ResultData = @($script:policyConfigUntrustedReadback | ConvertFrom-Json) }
+                    }
+                    if ($persisted -and $script:policyConfigEmptyJsonFallback) {
+                        return [pscustomobject]@{ ResultData = @([pscustomobject]@{ EndpointDlpGlobalSettings = '[]' }) }
+                    }
                     $rows = @(
                         if (-not $script:policyConfigEmptyEnvelope) {
                             '{"Setting":"AuditFileActivity","Value":"true"}'
@@ -47,6 +66,16 @@ Describe 'Endpoint DLP PolicyConfig write confirmation' {
                             $script:policyConfigRow.Replace('test-editor.exe', 'stale-editor.exe')
                         }
                     )
+                    if ($script:policyConfigPostSent -and $script:policyConfigNativeReadback) {
+                        return [pscustomobject]@{
+                            ResultData = @([pscustomobject]@{
+                                EndpointDlpGlobalSettings = @(
+                                    [pscustomobject]@{}
+                                    $rows | ForEach-Object { ConvertFrom-Json -InputObject $_ }
+                                )
+                            })
+                        }
+                    }
                     [pscustomobject]@{
                         ResultData = @([pscustomobject]@{
                             EndpointDlpGlobalSettingsPsws = $rows
