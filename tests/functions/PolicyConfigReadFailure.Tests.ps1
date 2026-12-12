@@ -1,4 +1,27 @@
 Describe 'PolicyConfig write preflight failures' {
+    It 'reads all three projections when the result envelope has an empty error template' {
+        InModuleScope PurviewInternals {
+            Mock Get-PurviewPortalRequestHeader { @{} }
+            Mock Get-PurviewFileQuarantinePageHeader { @{} }
+            Mock Get-PurviewEndpointDlpPageHeader { @{} }
+            Mock Invoke-PurviewRegisteredRoute {
+                [pscustomobject]@{
+                    ErrorData = [pscustomobject]@{ ErrorType = ''; ErrorMessage = ''; ErrorCode = '' }
+                    ResultData = @([pscustomobject]@{
+                        IsUserBaseDlpAlertAggregationEnabled = $true
+                        SpoQuarantineFileSettings = '{"SpoQuarantineLocation":"fixture"}'
+                        EndpointDlpGlobalSettingsPsws = @()
+                    })
+                }
+            } -ParameterFilter { $Name -eq 'GetDlpSetting' }
+
+            (Get-PurviewDlpAlertAggregationSetting).Enabled | Should -BeTrue
+            (Get-PurviewDlpFileQuarantineSetting).Location | Should -Be 'fixture'
+            (Get-PurviewEndpointDlpEvidenceCollectionSetting).StorageAccounts.Count | Should -Be 0
+            (Get-PurviewPolicyConfigState).Response.ErrorData.ErrorType | Should -BeExactly ''
+        }
+    }
+
     It 'uses the first record of a valid bare settings array' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewEndpointDlpPageHeader { @{} }
@@ -38,6 +61,16 @@ Describe 'PolicyConfig write preflight failures' {
         @{ Scenario = 'an empty result envelope'; FixtureJson = '{"ResultData":[]}' }
         @{ Scenario = 'an empty value envelope'; FixtureJson = '{"value":[]}' }
         @{ Scenario = 'an explicit service error'; FixtureJson = '{"ErrorData":{"ErrorMessage":"synthetic-private-detail"}}' }
+        @{ Scenario = 'a populated error message'; FixtureJson = '{"ErrorData":{"ErrorType":"","ErrorMessage":"synthetic-private-detail"},"ResultData":[{"EndpointDlpGlobalSettingsPsws":[]}]}' }
+        @{ Scenario = 'only an error type'; FixtureJson = '{"ErrorData":{"ErrorType":"Denied","ErrorMessage":""},"ResultData":[{"EndpointDlpGlobalSettingsPsws":[]}]}' }
+        @{ Scenario = 'a nested error'; FixtureJson = '{"ErrorData":{"ErrorType":"","ErrorMessage":"","Details":{"code":"Denied"}},"ResultData":[{"EndpointDlpGlobalSettingsPsws":[]}]}' }
+        @{ Scenario = 'a numeric error code'; FixtureJson = '{"ErrorData":{"ErrorType":"","ErrorMessage":"","Code":403},"ResultData":[{"EndpointDlpGlobalSettingsPsws":[]}]}' }
+        @{ Scenario = 'an empty template alongside a failure'; FixtureJson = '{"ErrorData":{"ErrorType":"","ErrorMessage":""},"ResultStatus":"Failed","ResultData":[{"EndpointDlpGlobalSettingsPsws":[]}]}' }
+        @{ Scenario = 'an empty template alongside a top-level error message'; FixtureJson = '{"ErrorData":{"ErrorType":"","ErrorMessage":""},"ErrorMessage":"synthetic-private-detail","ResultData":[{"EndpointDlpGlobalSettingsPsws":[]}]}' }
+        @{ Scenario = 'an empty template alongside an unqualified message'; FixtureJson = '{"ErrorData":{"ErrorType":"","ErrorMessage":""},"Message":"synthetic-private-detail","ResultData":[{"EndpointDlpGlobalSettingsPsws":[]}]}' }
+        @{ Scenario = 'an empty template alongside an error object'; FixtureJson = '{"ErrorData":{"ErrorType":"","ErrorMessage":""},"error":{"code":"Denied"},"ResultData":[{"EndpointDlpGlobalSettingsPsws":[]}]}' }
+        @{ Scenario = 'a template containing null'; FixtureJson = '{"ErrorData":{"ErrorType":"","ErrorMessage":"","Code":null},"ResultData":[{"EndpointDlpGlobalSettingsPsws":[]}]}' }
+        @{ Scenario = 'an empty template above a failed record'; FixtureJson = '{"ErrorData":{"ErrorType":"","ErrorMessage":""},"ResultData":[{"ResultStatus":"Failed","EndpointDlpGlobalSettingsPsws":[]}]}' }
         @{ Scenario = 'an explicit failed status with a record'; FixtureJson = '{"ResultStatus":"Failed","ResultData":[{"EndpointDlpGlobalSettingsPsws":[]}]}' }
         @{ Scenario = 'malformed JSON returned as raw text'; FixtureJson = $null }
         @{ Scenario = 'an empty bare object'; FixtureJson = '{}' }

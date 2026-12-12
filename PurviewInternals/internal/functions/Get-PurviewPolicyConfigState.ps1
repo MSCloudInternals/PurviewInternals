@@ -19,7 +19,21 @@ function Get-PurviewPolicyConfigState {
     }
 
     $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpSetting' -TenantId $TenantId -Headers $Headers
-    & $assertSuccessfulRead $response
+    # Successful PolicyConfig envelopes can include an ErrorData template.
+    # Only ignore the template when every field is an empty string. Leave the
+    # original response, sibling errors and selected record checks intact.
+    $envelope = $response
+    $errorData = $response.ErrorData
+    if ($response.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject] -and
+        $response.ResultData -is [array] -and $response.ResultData.Count -gt 0 -and
+        [string]::IsNullOrWhiteSpace([string]$response.Message) -and
+        $errorData.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject] -and
+        $errorData.PSObject.Properties['ErrorType'] -and $errorData.PSObject.Properties['ErrorMessage'] -and
+        -not ($errorData.PSObject.Properties | Where-Object { $_.Value -isnot [string] -or $_.Value.Length -ne 0 })) {
+        $envelope = $response.PSObject.Copy()
+        $envelope.PSObject.Properties.Remove('ErrorData')
+    }
+    & $assertSuccessfulRead $envelope
 
     $record = $null
     $responseProperties = $response.PSObject.Properties.Name
