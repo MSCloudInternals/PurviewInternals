@@ -5,8 +5,18 @@ param(
 
     [switch]$PassThru,
 
-    [switch]$Focused
+    [switch]$Focused,
+
+    [string[]]$Path,
+
+    [string[]]$FullName
 )
+
+if ($Focused -and $Path.Count -gt 0) {
+    throw 'Specify either -Focused or -Path.'
+}
+
+$hasSelection = $Path.Count -gt 0 -or $FullName.Count -gt 0
 
 Write-Host 'Starting Tests'
 Write-Host 'Importing Module'
@@ -21,7 +31,7 @@ Import-Module (Join-Path $moduleRoot 'PurviewInternals.psd1') -Force -ErrorActio
 Import-Module Pester -RequiredVersion 6.2.0 -ErrorAction Stop
 
 $pester = (Get-Command Invoke-Pester -Module Pester).Module
-$suite = if ($Focused) { 'Focused' } else { 'Full' }
+$suite = if ($hasSelection) { 'Targeted' } elseif ($Focused) { 'Focused' } else { 'Full' }
 Write-Host "$suite suite on PowerShell $($PSVersionTable.PSVersion) ($((Get-Process -Id $PID).Path)), Pester $($pester.Version)"
 
 $config = [PesterConfiguration]::Default
@@ -44,11 +54,16 @@ if ($Focused) {
     )
 }
 else {
+    $config.Run.Path = if ($Path.Count -gt 0) { $Path } else { $PSScriptRoot }
+}
+if (-not ($hasSelection -or $Focused)) {
     $testResultsPath = Join-Path $repositoryRoot 'TestResults'
     $null = New-Item -Path $testResultsPath -ItemType Directory -Force
     $config.TestResult.Enabled = $true
     $config.TestResult.OutputPath = Join-Path $testResultsPath 'TEST-PurviewInternals.xml'
-    $config.Run.Path = $PSScriptRoot
+}
+if ($FullName.Count -gt 0) {
+    $config.Filter.FullName = $FullName
 }
 
 $config.Run.PassThru = $true
@@ -58,8 +73,8 @@ $results = Invoke-Pester -Configuration $config
 
 Write-Host "Passed: $($results.PassedCount), failed: $($results.FailedCount), skipped: $($results.SkippedCount), total: $($results.TotalCount)"
 
-if ($results.Result -ne 'Passed' -or $results.TotalCount -eq 0) {
-    throw "Pester returned $($results.Result) with $($results.FailedCount) failures across $($results.TotalCount) tests."
+if ($results.Result -ne 'Passed' -or $results.TotalCount -eq 0 -or ($hasSelection -and $results.PassedCount -eq 0)) {
+    throw "Pester returned $($results.Result) with $($results.PassedCount) passed and $($results.FailedCount) failed across $($results.TotalCount) tests."
 }
 
 if ($PassThru) {
