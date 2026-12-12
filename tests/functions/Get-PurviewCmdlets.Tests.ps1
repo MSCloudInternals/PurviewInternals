@@ -3321,7 +3321,11 @@ Describe 'initial Purview cmdlets' {
     It 'updates Windows endpoint path exclusions through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            $script:lastEndpointDlpMutation = $null
             Mock Invoke-PurviewRegisteredRoute {
+                if ($script:lastEndpointDlpMutation) {
+                    return [pscustomobject]@{ ResultData = @([pscustomobject]$script:lastEndpointDlpMutation) }
+                }
                 [pscustomobject]@{
                     ResultData = @(
                         [pscustomobject]@{
@@ -3345,12 +3349,6 @@ Describe 'initial Purview cmdlets' {
             Mock Invoke-PurviewAdminApiCommand {
                 $script:lastEndpointDlpMutation = $Parameters
             }
-            Mock Get-PurviewEndpointDlpPathExclusion {
-                @(
-                    [pscustomobject]@{ Platform = 'Windows'; Path = 'C:\Test'; DefaultExclusionsEnabled = $true },
-                    [pscustomobject]@{ Platform = 'Windows'; Path = 'C:\CopilotTempPathExclude'; DefaultExclusionsEnabled = $true }
-                )
-            }
 
             $result = Set-PurviewEndpointDlpPathExclusion -Platform Windows -Path 'C:\CopilotTempPathExclude' -PassThru -Confirm:$false
 
@@ -3370,7 +3368,15 @@ Describe 'initial Purview cmdlets' {
             try {
                 Mock Test-PurviewConnectionRefreshRequired { $false }
                 Mock Get-PurviewEndpointDlpPageHeader { @{} }
+                $script:pathMutationWire = $null
                 Mock Invoke-WebRequest {
+                    if ($script:pathMutationWire) {
+                        $parameters = ($script:pathMutationWire | ConvertFrom-Json -DateKind String).CmdletInput.Parameters
+                        return [pscustomobject]@{
+                            Headers = @{ 'Content-Type' = 'application/json' }
+                            Content = @{ ResultData = @($parameters) } | ConvertTo-Json -Depth 8 -Compress
+                        }
+                    }
                     [pscustomobject]@{
                         Headers = @{ 'Content-Type' = 'application/json' }
                         Content = '{"ResultData":[{"WhenChangedUTC":"2026-01-02T03:04:05.1200000Z","SiteGroupsPsws":[],"EndpointDlpGlobalSettingsPsws":[]},{"WhenChangedUTC":"2026-01-02T03:04:06Z"}]}'
@@ -3395,7 +3401,7 @@ Describe 'initial Purview cmdlets' {
                 $wireParameters.ConcurrencyToken | Should -BeExactly '2026-01-02T03:04:05.1200000Z'
                 ($wireParameters.EndpointDlpGlobalSettingsPsws[0] | ConvertFrom-Json).Value | Should -BeExactly 'C:\DisposablePath'
                 $result | Should -BeNullOrEmpty
-                Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Method -eq 'Get' }
+                Should -Invoke Invoke-WebRequest -Times 2 -Exactly -ParameterFilter { $Method -eq 'Get' }
                 Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Method -eq 'Post' }
             }
             finally {
@@ -3438,7 +3444,11 @@ Describe 'initial Purview cmdlets' {
     It 'updates Mac endpoint path exclusions through Set-PolicyConfig with a JSON settings array and null PSWS settings' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            $script:lastEndpointDlpMutation = $null
             Mock Invoke-PurviewRegisteredRoute {
+                if ($script:lastEndpointDlpMutation) {
+                    return [pscustomobject]@{ ResultData = @([pscustomobject]$script:lastEndpointDlpMutation) }
+                }
                 [pscustomobject]@{
                     ResultData = @(
                         [pscustomobject]@{
@@ -3475,7 +3485,11 @@ Describe 'initial Purview cmdlets' {
     It 'removes endpoint path exclusions through Set-PolicyConfig with a JSON settings array' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            $script:lastEndpointDlpMutation = $null
             Mock Invoke-PurviewRegisteredRoute {
+                if ($script:lastEndpointDlpMutation) {
+                    return [pscustomobject]@{ ResultData = @([pscustomobject]$script:lastEndpointDlpMutation) }
+                }
                 [pscustomobject]@{
                     ResultData = @(
                         [pscustomobject]@{
@@ -3514,7 +3528,11 @@ Describe 'initial Purview cmdlets' {
     It 'updates endpoint default path exclusion settings through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            $script:lastEndpointDlpMutation = $null
             Mock Invoke-PurviewRegisteredRoute {
+                if ($script:lastEndpointDlpMutation) {
+                    return [pscustomobject]@{ ResultData = @([pscustomobject]$script:lastEndpointDlpMutation) }
+                }
                 [pscustomobject]@{
                     ResultData = @(
                         [pscustomobject]@{
@@ -3537,13 +3555,6 @@ Describe 'initial Purview cmdlets' {
             } -ParameterFilter { $Name -eq 'GetDlpSetting' }
             Mock Invoke-PurviewAdminApiCommand {
                 $script:lastEndpointDlpMutation = $Parameters
-            }
-            Mock Get-PurviewEndpointDlpDefaultPathExclusionSetting {
-                [pscustomobject]@{
-                    Platform    = 'Windows'
-                    Enabled     = $false
-                    Description = 'Recommended path exclusions are not included for Windows endpoint DLP.'
-                }
             }
 
             $result = Set-PurviewEndpointDlpDefaultPathExclusionSetting -Platform Windows -Enabled $false -PassThru -Confirm:$false
