@@ -178,6 +178,7 @@ Describe 'Invoke-PurviewPageRequest' {
 Describe 'Activity Explorer error collections with the native web cmdlet' {
     It 'handles <Scenario> at the public boundary' -ForEach @(
         @{ Scenario = 'HTTP 400'; Redirect = $false; NoResponse = $false }
+        @{ Scenario = 'HTTP 200 with unexpected HTML'; Redirect = $false; NoResponse = $false; UnexpectedHtml = $true }
         @{ Scenario = 'HTTP 400 after redirect'; Redirect = $true; NoResponse = $false }
         @{ Scenario = 'redirect blocked by the session limit'; Redirect = $false; BlockRedirect = $true; NoResponse = $false }
         @{ Scenario = 'connection closed without a response'; Redirect = $false; NoResponse = $true }
@@ -272,6 +273,12 @@ Describe 'Activity Explorer error collections with the native web cmdlet' {
                     $lines = if ($BlockRedirect -or ($Redirect -and $path -ne '/redirected')) {
                         'HTTP/1.1 307 Temporary Redirect', 'Location: /redirected', 'Content-Length: 0', 'Connection: close', '', ''
                     }
+                    elseif ($UnexpectedHtml) {
+                        $payload = '<!DOCTYPE html><html><body>synthetic-page-body-canary</body></html>'
+                        'HTTP/1.1 200 OK', 'Content-Type: text/html; profile="synthetic-page-media-canary"',
+                        'X-MS-Request-ID: synthetic-page-correlation-canary', "Content-Length: $($payload.Length)",
+                        'Connection: close', '', $payload
+                    }
                     else {
                         $payload = 'synthetic-page-body-canary'
                         'HTTP/1.1 400 Bad Request', 'Content-Type: text/plain; profile="synthetic-page-media-canary"',
@@ -306,6 +313,11 @@ Describe 'Activity Explorer error collections with the native web cmdlet' {
                 @($receipt.NativeInVariable, $receipt.NativeInHistory) | Should -Not -Contain $true
                 if ($BlockRedirect) {
                     $receipt.Status | Should -Be 307
+                }
+                elseif ($UnexpectedHtml) {
+                    $receipt.Status | Should -Be 200
+                    $receipt.MediaType | Should -BeExactly 'text/html'
+                    $receipt.CorrelationNames | Should -BeExactly 'x-ms-request-id'
                 }
                 else {
                     $receipt.Status | Should -Be 400

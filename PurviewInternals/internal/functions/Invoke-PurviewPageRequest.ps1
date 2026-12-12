@@ -103,19 +103,32 @@ function Invoke-PurviewPageRequest {
     elseif ($response -is [Microsoft.PowerShell.Commands.WebResponseObject] -and -not $response.BaseResponse.IsSuccessStatusCode) {
         $response.BaseResponse
     }
-    if ($dispatchFailure -or $failedResponse -or $null -eq $response) {
+    $unexpectedHtml = -not $RawResponse -and -not $dispatchFailure -and -not $failedResponse -and
+        $null -ne $response -and (Test-PurviewUnexpectedHtmlResponse -Content $response.Content)
+    if ($dispatchFailure -or $failedResponse -or $null -eq $response -or $unexpectedHtml) {
         # Native transport errors can still reach PowerShell's error collections.
         # Keep the error raised by this adapter free of the original error and response.
-        $message = "Purview page request failed for $Method."
+        $message = if ($unexpectedHtml) {
+            "Purview page request returned unexpected HTML for $Method."
+        }
+        else {
+            "Purview page request failed for $Method."
+        }
         $diagnostics = @{ DispatchUtc = $dispatchUtc }
-        if ($failedResponse) {
-            $statusCode = [int]$failedResponse.StatusCode
+        $diagnosticResponse = if ($unexpectedHtml -and $response -is [Microsoft.PowerShell.Commands.WebResponseObject]) {
+            $response.BaseResponse
+        }
+        else {
+            $failedResponse
+        }
+        if ($diagnosticResponse) {
+            $statusCode = [int]$diagnosticResponse.StatusCode
             if ($statusCode -ge 100 -and $statusCode -le 599) {
                 $diagnostics.StatusCode = $statusCode
                 $message += " HTTP $statusCode."
             }
 
-            $contentHeaders = $failedResponse.Content.Headers.NonValidated
+            $contentHeaders = $diagnosticResponse.Content.Headers.NonValidated
             $contentTypes = [System.Net.Http.Headers.HeaderStringValues]::new()
             if ($contentHeaders.TryGetValues('Content-Type', [ref]$contentTypes)) {
                 $diagnostics.ResponseMediaType = 'other'
@@ -131,7 +144,7 @@ function Invoke-PurviewPageRequest {
 
             $correlationHeaderNames = 'request-id', 'x-ms-request-id', 'x-ms-correlation-id', 'x-ms-correlation-request-id'
             $diagnostics.ResponseCorrelationHeaderNames = [string[]]@(foreach ($name in $correlationHeaderNames) {
-                if ($failedResponse.Headers.NonValidated.Contains($name)) {
+                if ($diagnosticResponse.Headers.NonValidated.Contains($name)) {
                     $name
                 }
             })
@@ -154,10 +167,6 @@ function Invoke-PurviewPageRequest {
     $content = $response.Content
     $contentType = [string]$response.Headers['Content-Type']
     Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
-    if (Test-PurviewUnexpectedHtmlResponse -Content $content) {
-        throw "Purview page request returned HTML instead of the expected payload for $Method $requestUri."
-    }
-
     $result = $content
     if ($contentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($content)) {
         try {
