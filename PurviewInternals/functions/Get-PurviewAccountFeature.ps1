@@ -16,7 +16,7 @@ function Get-PurviewAccountFeature {
     }
 
     $route = Get-PurviewRegisteredRoute -Name 'GetPurviewAccountFeature'
-    $featureNames = if ($PSBoundParameters.ContainsKey('Name') -and $Name.Count -gt 0) {
+    [string[]]$featureNames = if ($PSBoundParameters.ContainsKey('Name') -and $Name.Count -gt 0) {
         @($Name)
     }
     else {

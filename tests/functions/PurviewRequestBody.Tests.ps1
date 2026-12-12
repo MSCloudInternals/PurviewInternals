@@ -30,6 +30,36 @@ Describe 'Service and proxy request bodies at the web boundary' {
         }
     }
 
+    It 'preserves the account feature name array for <Case>' -ForEach @(
+        @{ Case = 'one explicit name'; Parameters = @{ Name = @('first') }; Wire = '{"features":["first"]}' }
+        @{ Case = 'two explicit names'; Parameters = @{ Name = @('first', 'second') }; Wire = '{"features":["first","second"]}' }
+        @{ Case = 'empty input'; Parameters = @{ Name = @() }; Wire = $null }
+    ) {
+        Get-PurviewAccountFeature @Parameters | Out-Null
+
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            if ($Uri.AbsolutePath -ne '/account/features' -or $Body -isnot [string]) { return $false }
+            if ($null -ne $Wire) { return $Body -ceq $Wire }
+            $features = (ConvertFrom-Json -InputObject $Body).features
+            return $features -is [array] -and $features.Count -gt 0
+        }
+    }
+
+    It 'preserves the account permission action array for <Case>' -ForEach @(
+        @{ Case = 'one explicit action'; Parameters = @{ Action = @('first') }; Wire = '["first"]' }
+        @{ Case = 'two explicit actions'; Parameters = @{ Action = @('first', 'second') }; Wire = '["first","second"]' }
+        @{ Case = 'empty input'; Parameters = @{ Action = @() }; Wire = $null }
+    ) {
+        Get-PurviewAccountPermission @Parameters | Out-Null
+
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            if ($Uri.AbsolutePath -ne '/api/gateway/actions/collections/me' -or $Body -isnot [string]) { return $false }
+            if ($null -ne $Wire) { return $Body -ceq $Wire }
+            $actions = ConvertFrom-Json -InputObject $Body -NoEnumerate
+            return $actions -is [array] -and $actions.Count -gt 0
+        }
+    }
+
     It 'serializes a single collection ID as a top-level array' {
         Get-PurviewCollectionPermission | Out-Null
 

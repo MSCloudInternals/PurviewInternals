@@ -13,7 +13,7 @@ function Get-PurviewAccountPermission {
     )
 
     $route = Get-PurviewRegisteredRoute -Name 'GetPurviewAccountPermission'
-    $requestedActions = if ($PSBoundParameters.ContainsKey('Action') -and $Action.Count -gt 0) {
+    [string[]]$requestedActions = if ($PSBoundParameters.ContainsKey('Action') -and $Action.Count -gt 0) {
         @($Action)
     }
     else {
