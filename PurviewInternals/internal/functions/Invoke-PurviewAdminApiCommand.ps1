@@ -29,15 +29,7 @@ function Invoke-PurviewAdminApiCommand {
         throw 'No Purview portal session is available. Run Connect-PurviewPortal first or provide -WebSession.'
     }
 
-    $resolvedTenantId = if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
-        $TenantId
-    }
-    elseif ($script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['TenantId']) {
-        [string]$script:purviewPortalConnection.TenantId
-    }
-    else {
-        $null
-    }
+    $resolvedTenantId = Resolve-PurviewSessionTenantId -WebSession $resolvedSession -TenantId $TenantId
 
     if ([string]::IsNullOrWhiteSpace($resolvedTenantId)) {
         throw 'No Purview tenant ID is available. Run Connect-PurviewPortal first or provide -TenantId.'

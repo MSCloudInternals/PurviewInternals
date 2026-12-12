@@ -9,15 +9,7 @@ function Get-PurviewJustInTimeProtectionPageHeader {
         [switch]$ForAdminCommand
     )
 
-    $resolvedTenantId = if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
-        $TenantId
-    }
-    elseif ($script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['TenantId']) {
-        [string]$script:purviewPortalConnection.TenantId
-    }
-    else {
-        $null
-    }
+    $resolvedTenantId = Resolve-PurviewSessionTenantId -WebSession $WebSession -TenantId $TenantId
 
     $refererPath = '/settings/application-settings/datalossprevention?settingid=JustInTimeProtectionSettings'
     if (-not [string]::IsNullOrWhiteSpace($resolvedTenantId)) {

@@ -6,7 +6,7 @@ function Get-PurviewPortalContextHeaders {
         [ValidateSet('Portal', 'Proxy')]
         [string]$Mode = 'Portal',
 
-        [string]$TenantId,
+        [switch]$UseActiveSession,
 
         [string]$ClientVersion,
 
@@ -21,21 +21,11 @@ function Get-PurviewPortalContextHeaders {
     $resolvedClientVersion = if (-not [string]::IsNullOrWhiteSpace($ClientVersion)) {
         $ClientVersion
     }
-    elseif ($script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['ClientVersion']) {
+    elseif ($UseActiveSession -and $script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['ClientVersion']) {
         [string]$script:purviewPortalConnection.ClientVersion
     }
     else {
         '1.0.2774.1'
-    }
-
-    $resolvedTenantId = if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
-        $TenantId
-    }
-    elseif ($script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['TenantId']) {
-        [string]$script:purviewPortalConnection.TenantId
-    }
-    else {
-        $null
     }
 
     $headers = @{
@@ -52,9 +42,17 @@ function Get-PurviewPortalContextHeaders {
         $headers['x-clientpkgversion'] = ''
     }
 
-    if (-not [string]::IsNullOrWhiteSpace($resolvedTenantId)) {
-        $headers['tenantid'] = $resolvedTenantId
-        $headers['x-tid'] = $resolvedTenantId
+    if ($UseActiveSession) {
+        $resolvedTenantId = Resolve-PurviewSessionTenantId
+        if (-not [string]::IsNullOrWhiteSpace($resolvedTenantId)) {
+            $headers['tenantid'] = $resolvedTenantId
+            $headers['x-tid'] = $resolvedTenantId
+        }
+        if ($script:purviewPortalHeaders) {
+            foreach ($entry in $script:purviewPortalHeaders.GetEnumerator()) {
+                $headers[$entry.Key] = $entry.Value
+            }
+        }
     }
 
     return $headers

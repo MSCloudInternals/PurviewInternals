@@ -48,14 +48,6 @@ function Invoke-PurviewProxyRequest {
         $connectionGuard.ConnectionRevision = $script:purviewConnectionRevision
     }
 
-    if ($usesActiveSession -and -not $SkipConnectionRefresh) {
-        $refreshRequired = Test-PurviewConnectionRefreshRequired -WebSession $resolvedSession
-        Assert-PurviewConnectionNotDisconnected @connectionGuard
-        if ($refreshRequired) {
-            $null = Update-PurviewConnectionSettings
-        }
-    }
-
     $resolvedPath = if ($PSCmdlet.ParameterSetName -eq 'Uri') {
         $null
     }
@@ -91,35 +83,35 @@ function Invoke-PurviewProxyRequest {
         'https://purview.microsoft.com/{0}' -f $resolvedPath
     }
 
-    $resolvedTenantId = if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
-        $TenantId
+    # Graph continuation queries are opaque and cannot select the routing tenant.
+    $queryTenant = if (-not $GraphContinuation) {
+        Get-PurviewRequestTenantQuery -RequestUri $requestUri -TenantId $TenantId
     }
-    elseif ($script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['TenantId']) {
-        [string]$script:purviewPortalConnection.TenantId
-    }
-    else {
-        $null
+    if ($queryTenant) {
+        $TenantId = $queryTenant
     }
 
-    if ($resolvedTenantId -and ([uri]$requestUri).AbsolutePath -match '^/apiproxy/di/' -and
-        $requestUri -notmatch '(^|[?&])tenantid=') {
-        $separator = if ($requestUri.Contains('?')) { '&' } else { '?' }
-        $requestUri = '{0}{1}{2}={3}' -f $requestUri, $separator, $TenantQueryParameterName, [uri]::EscapeDataString($resolvedTenantId)
-    }
-
-    $mergedHeaders = @{}
-    foreach ($entry in @((Get-PurviewPortalContextHeaders -Mode Proxy -TenantId $resolvedTenantId).GetEnumerator())) {
-        $mergedHeaders[$entry.Key] = $entry.Value
-    }
-    if ($script:purviewPortalHeaders) {
-        foreach ($entry in @($script:purviewPortalHeaders.GetEnumerator())) {
-            $mergedHeaders[$entry.Key] = $entry.Value
+    if ($usesActiveSession -and -not $SkipConnectionRefresh) {
+        $refreshRequired = Test-PurviewConnectionRefreshRequired -WebSession $resolvedSession
+        Assert-PurviewConnectionNotDisconnected @connectionGuard
+        if ($refreshRequired) {
+            $null = Update-PurviewConnectionSettings
         }
     }
+
+    $mergedHeaders = Get-PurviewPortalContextHeaders -Mode Proxy -UseActiveSession:$usesActiveSession
     if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
-        $mergedHeaders['tenantid'] = $resolvedTenantId
-        $mergedHeaders['x-tid'] = $resolvedTenantId
+        $mergedHeaders['tenantid'] = $TenantId
+        $mergedHeaders['x-tid'] = $TenantId
     }
+    $resolvedTenantId = $mergedHeaders['tenantid']
+    if ($resolvedTenantId -and -not $queryTenant -and ([uri]$requestUri).AbsolutePath -match '^/apiproxy/di/') {
+        $parts = $requestUri.Split('#', 2)
+        $separator = if ($parts[0].Contains('?')) { '&' } else { '?' }
+        $parts[0] = '{0}{1}{2}={3}' -f $parts[0], $separator, $TenantQueryParameterName, [uri]::EscapeDataString($resolvedTenantId)
+        $requestUri = $parts -join '#'
+    }
+
     if ($Headers) {
         foreach ($entry in @($Headers.GetEnumerator())) {
             $mergedHeaders[$entry.Key] = $entry.Value
