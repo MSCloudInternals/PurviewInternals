@@ -8,7 +8,7 @@ For proxy requests through `Invoke-PurviewRestMethod`, an explicit `-TenantId` s
 
 When displayed on their own, access token, package descriptor, audit page, and audit summary objects use views that show selected metadata. Their full properties remain available to scripts. PowerShell can choose a different view for mixed output. Select only the fields you intend to share before combining, exporting, or serializing these objects.
 
-Use `-WhatIf` to preview a tenant change. `New-PurviewAdaptiveScope` makes no service request during the preview and returns no scope. `Set-PurviewDlpAlertAggregationSetting` reads the current settings to prepare its preview. If you add `-PassThru` to that preview, it returns the current settings. Use the command's help to check what `-PassThru` returns for other writes.
+Use `-WhatIf` to preview a tenant change. `New-PurviewAdaptiveScope` makes no service request during the preview and returns no scope. `Set-PurviewDlpAlertAggregationSetting` reads the current settings to prepare its preview. If you add `-PassThru` to that preview, it returns the current settings. File quarantine also reads current settings during a preview. After a write, its `-PassThru` output comes from readback that confirms the requested settings.
 
 If an admin write reports `PurviewAdminCommandOutcomeUnknown`, check the affected object or job in the Purview portal or with the matching `Get-Purview*` cmdlet before retrying. Use the client request ID in the error to correlate logs when available. The helper stops after an ambiguous failure and leaves the retry decision to the operator.
 
