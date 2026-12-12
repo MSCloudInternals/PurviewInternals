@@ -49,8 +49,9 @@ function Connect-PurviewPortal {
     Supplies a browser sign-in hint. Confirm the selected account in the browser.
 
     .PARAMETER TenantId
-    Supplies an optional tenant routing selector. Account and resource-tenant
-    verification require separate evidence tied to the module session.
+    Visible SSO requires a nonempty GUID for -TenantId. Other connection modes
+    that accept -TenantId use it as an optional tenant routing selector.
+    Verify the account and resource tenant against the active session.
 
     .PARAMETER TimeoutSeconds
     Sets the shared time budget for browser startup, sign-in and startup recovery.
