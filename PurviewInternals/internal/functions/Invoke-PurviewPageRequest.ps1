@@ -93,7 +93,7 @@ function Invoke-PurviewPageRequest {
     try {
         $dispatchUtc = [datetime]::UtcNow
         # Content Explorer carries its tenant in the query and x-tid only.
-        $options = if ($ContentExplorer) { @{ ExcludeDefaultHeaders = 'tenantid' } } else { @{} }
+        $options = if ($ContentExplorer) { @{ ExcludeDefaultHeaders = @('tenantid', 'client-type') } } else { @{} }
         $response = Invoke-PurviewSessionWebRequest -Request $invokeParams @options
     }
     catch {

@@ -11,6 +11,7 @@ function Test-ContentExplorerWire {
             $script:fixturePort = $Port
             $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             $script:purviewPortalSession.Headers['TenantId'] = 'other'
+            $script:purviewPortalSession.Headers['Client-Type'] = 'purview'
             $script:purviewPortalSession.Headers['x-tid'] = 'other'
             $script:purviewPortalSession.Cookies.SetCookies([uri]'https://purview.microsoft.com', 'XSRF-TOKEN=fixture; Path=/')
             function script:Test-PurviewConnectionRefreshRequired { $false }
@@ -39,7 +40,7 @@ function Test-ContentExplorerWire {
                 $_.Exception.Data.StatusCode -eq 500 -and ($_ | Out-String) -notmatch 'private-fixture|11111111|OrganizationalUnitRoot'
         }
         finally {
-            $restored = [object]::ReferenceEquals($session.Headers, $original) -and $session.Headers['tenantid'] -eq 'other' -and $session.Headers['x-tid'] -eq 'other'
+            $restored = [object]::ReferenceEquals($session.Headers, $original) -and $session.Headers['tenantid'] -eq 'other' -and $session.Headers['x-tid'] -eq 'other' -and $session.Headers['client-type'] -eq 'purview'
             $session.Dispose()
         }
         [pscustomobject]@{ Success = $success; Restored = $restored; Redacted = $redacted }
