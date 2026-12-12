@@ -102,7 +102,7 @@ function Invoke-PurviewAdminApiCommand {
     try {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
         $dispatchStarted = $true
-        $response = Invoke-WebRequest @invokeParams
+        $response = Invoke-PurviewSessionWebRequest -Request $invokeParams
         if (-not $isRead) {
             $statusCode = [int]$response.StatusCode
             if ($statusCode -lt 200 -or $statusCode -ge 300) {

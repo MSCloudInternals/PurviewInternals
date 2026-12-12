@@ -173,7 +173,7 @@ function Invoke-PurviewProxyRequest {
     try {
         Assert-PurviewConnectionNotDisconnected @connectionGuard
         $dispatchStarted = $true
-        $response = Invoke-WebRequest @invokeParams
+        $response = Invoke-PurviewSessionWebRequest -Request $invokeParams
         if (($hasAuditContinuation -or $GraphContinuation) -and ([int]$response.StatusCode -lt 200 -or [int]$response.StatusCode -ge 300)) {
             throw 'Purview did not return a successful continuation response.'
         }

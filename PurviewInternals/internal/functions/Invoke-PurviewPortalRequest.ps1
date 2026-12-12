@@ -126,7 +126,7 @@ function Invoke-PurviewPortalRequest {
 
     Assert-PurviewConnectionNotDisconnected @connectionGuard
     try {
-        $response = Invoke-WebRequest @invokeParams
+        $response = Invoke-PurviewSessionWebRequest -Request $invokeParams
     }
     catch {
         Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
