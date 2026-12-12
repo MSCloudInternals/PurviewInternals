@@ -132,6 +132,7 @@ function Connect-PurviewPortal {
         [string]$ProfilePath,
 
         [Parameter(ParameterSetName = 'Browser')]
+        [Alias('Reset')]
         [switch]$ResetProfile,
 
         [Parameter(ParameterSetName = 'Browser')]

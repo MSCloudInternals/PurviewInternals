@@ -587,6 +587,22 @@ $module = Import-Module $Manifest -PassThru
         }
     }
 
+    It 'keeps -Reset on the profile refusal path and reserves -ResetWebSession for session replacement' {
+        InModuleScope PurviewInternals {
+            Mock Resolve-PurviewBrowserPath { throw 'Unexpected browser discovery' }
+            Mock Invoke-PurviewIsolatedConnection { 'session reset' }
+
+            foreach ($command in 'Connect-PurviewPortal', 'Connect-PurviewPortalByBrowser') {
+                { & $command -Reset } | Should -Throw -ErrorId 'PurviewBrowserProfileResetUnsupported*'
+                { & $command -ResetProfile } | Should -Throw -ErrorId 'PurviewBrowserProfileResetUnsupported*'
+            }
+            Should -Invoke Invoke-PurviewIsolatedConnection -Exactly -Times 0
+            Connect-PurviewPortal -ResetWebSession | Should -Be 'session reset'
+            Should -Invoke Invoke-PurviewIsolatedConnection -Exactly -Times 1 -ParameterFilter { $Settings.ResetWebSession }
+            Should -Invoke Resolve-PurviewBrowserPath -Exactly -Times 0
+        }
+    }
+
     It 'refuses ResetProfile before accessing <Case>' -ForEach @(
         @{ Case = 'the default profile'; Path = ''; Private = $false; EntryPoint = 'Connect-PurviewPortal' }
         @{ Case = 'a caller-owned Linux profile'; Path = '/offline-fixture/existing-profile'; Private = $false; EntryPoint = 'Connect-PurviewPortal' }
