@@ -1,4 +1,27 @@
 Describe 'Get-PurviewConnection safe status' {
+    It 'returns detached metadata without changing the active route or validation history' {
+        InModuleScope PurviewInternals {
+            $previousConnection = $script:purviewPortalConnection
+            try {
+                $script:purviewPortalConnection = [pscustomobject]@{
+                    PSTypeName = 'PurviewPortal.Connection'
+                    TenantId = 'fixture-active-tenant'
+                    Validation = @([pscustomobject]@{ Name = 'fixture-check'; StatusCode = 200 })
+                }
+                $public = Get-PurviewConnection
+                $public.PSObject.TypeNames[0] | Should -BeExactly 'PurviewPortal.Connection'
+                $public.TenantId = 'fixture-caller-edit'
+                $public.Validation[0].StatusCode = 404
+                $current = Get-PurviewConnection
+                $current.TenantId | Should -BeExactly 'fixture-active-tenant'
+                $current.Validation[0].StatusCode | Should -Be 200
+            }
+            finally {
+                $script:purviewPortalConnection = $previousConnection
+            }
+        }
+    }
+
     It 'reports only fixed fields for <Mode>' -ForEach @(
         @{ Mode = 'disconnected'; Connected = $false }
         @{ Mode = 'session without published connection'; SessionOnly = $true; Connected = $false }
@@ -40,7 +63,7 @@ Describe 'Get-PurviewConnection safe status' {
                 $status.ResourceTenantVerification | Should -Be 'Unknown'
                 ($status | ConvertTo-Json -Compress) | Should -Not -Match 'synthetic-|WebSession|AuthData|Username|TenantId|Validated'
 
-                if ($Connected) { [object]::ReferenceEquals((Get-PurviewConnection), $connection) | Should -BeTrue }
+                if ($Connected) { [object]::ReferenceEquals((Get-PurviewConnection), $connection) | Should -BeFalse }
                 else { Get-PurviewConnection | Should -BeNullOrEmpty }
                 Should -Invoke Invoke-WebRequest -Times 0 -Exactly
                 Should -Invoke Invoke-PurviewPortalRequest -Times 0 -Exactly
@@ -75,7 +98,8 @@ Describe 'Get-PurviewConnection identity verification' {
                 $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
                 $session.Cookies.Add([Net.Cookie]::new('sccauth', 'synthetic-auth', '/', 'purview.microsoft.com'))
                 $session.Cookies.Add([Net.Cookie]::new('XSRF-TOKEN', 'synthetic-xsrf', '/', 'purview.microsoft.com'))
-                $connection = Connect-PurviewPortal -WebSession $session -TenantId $tenant -SkipValidation
+                $null = Connect-PurviewPortal -WebSession $session -TenantId $tenant -SkipValidation
+                $connection = $script:purviewPortalConnection
 
                 Mock Invoke-PurviewProxyRequest -ParameterFilter { $Path -eq '/cpm/v1.0/ApplicationUserContext' } {
                     [pscustomobject]@{ userInfo = [pscustomobject]@{ id = $script:fixturePortalPrincipal } }

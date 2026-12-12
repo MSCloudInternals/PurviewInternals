@@ -44,7 +44,8 @@ function Set-PurviewConnectionSettings {
         $settings.SccAuth = $SccAuth
     }
 
-    Set-PurviewConnectionSettingsCore @settings
+    $connection = Set-PurviewConnectionSettingsCore @settings
+    return Copy-PurviewJsonValue -Value $connection
 }
 
 function Set-PurviewConnectionSettingsCore {

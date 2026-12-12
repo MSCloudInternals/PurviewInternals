@@ -178,5 +178,5 @@ function Update-PurviewConnectionSettings {
         }
     }
 
-    return $script:purviewPortalConnection
+    return Copy-PurviewJsonValue -Value $script:purviewPortalConnection
 }

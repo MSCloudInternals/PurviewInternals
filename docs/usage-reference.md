@@ -63,6 +63,8 @@ Use `Get-Help Connect-PurviewPortal -Full` for connection options and examples. 
 
 Stop before sending workload requests if either verification verdict is `Unknown` or `Mismatch`, or if `Connected` is false. The verdicts corroborate the active session. Use the account and organization displayed in the portal to confirm they match the intended operator and tenant. The README connection example shows the verdict check in PowerShell.
 
+Connection commands return a snapshot of the metadata. If the connection is refreshed, run `Get-PurviewConnection` again for current values. Editing the returned snapshot has no effect on account or tenant routing.
+
 When optional tenant discovery leaves the tenant ID unavailable, automatic refresh for that reason waits five minutes while the current connection and sign-in match the attempt. Missing required session state, including XSRF on requests that require it, still triggers an immediate refresh attempt. Run `Update-PurviewConnectionSettings` to refresh explicitly at any time.
 
 Run `Disconnect-PurviewPortal` to clear this PowerShell session's active module connection, request headers and cached access tokens. It returns only `WasConnected`, which is true if the module held a portal session. Repeating the command reports false. `Get-PurviewConnection` then returns no connection. Reconnect before running commands that use the active session.
