@@ -17,6 +17,9 @@ Describe 'Reusable session header isolation' {
                 }
                 if ($Headers['User-Agent']) { $WebSession.UserAgent = $Headers['User-Agent'] }
                 $script:fixtureRequests.Add([pscustomobject]@{
+                    Uri = [uri]$Uri
+                    Method = $Method
+                    Body = $Body
                     Session = $WebSession
                     Dictionary = $WebSession.Headers
                     Headers = [Collections.Generic.Dictionary[string,string]]::new($WebSession.Headers, $WebSession.Headers.psbase.Comparer)
@@ -24,6 +27,13 @@ Describe 'Reusable session header isolation' {
                     Retries = $WebSession.MaximumRetryCount
                 })
                 if ($Headers['x-fail']) { throw 'synthetic dispatch failure' }
+                if (([uri]$Uri).AbsolutePath -eq '/apiproxy/di/find/AdaptiveScope') {
+                    return [pscustomobject]@{
+                        StatusCode = 200
+                        Headers = @{ 'Content-Type' = 'application/json' }
+                        Content = '{"ResultData":[{"Name":"fixture","ImmutableId":"scope-id"}]}'
+                    }
+                }
                 [pscustomobject]@{ StatusCode = 200; Headers = @{}; Content = 'ok' }
             }
         }
@@ -91,6 +101,83 @@ Describe 'Reusable session header isolation' {
             $null = Invoke-PurviewRestMethod -WebSession $session -Path '/api/fixture'
             ($script:fixtureRequests | ForEach-Object { $_.Headers['x-tid'] }) -join ',' | Should -Be 'page,admin,original'
             $session.Headers.Count | Should -Be 1
+        }
+    }
+
+    Context 'active Admin tenant routing' {
+        BeforeEach {
+            InModuleScope PurviewInternals {
+                $session = $script:purviewPortalSession
+                $session.Cookies.Add([Net.Cookie]::new('XSRF-TOKEN', 'fixture', '/', 'purview.microsoft.com'))
+                $session.Headers['TenantId'] = $session.Headers['X-Tid'] = 'active'
+                $session.Headers['x-custom'] = 'persistent'
+                $script:fixtureDefaults = $session.Headers
+            }
+        }
+
+        AfterEach {
+            InModuleScope PurviewInternals {
+                [object]::ReferenceEquals($script:purviewPortalSession.Headers, $script:fixtureDefaults) | Should -BeTrue
+                $script:fixtureDefaults.Count | Should -Be 3
+                $script:fixtureDefaults['tenantid'] | Should -BeExactly 'active'
+                $script:fixtureDefaults['x-tid'] | Should -BeExactly 'active'
+                $script:fixtureDefaults['x-custom'] | Should -BeExactly 'persistent'
+                $script:purviewPortalConnection.TenantId | Should -BeExactly 'active'
+                $script:purviewPortalHeaders['tenantid'] | Should -BeExactly 'active'
+                $script:purviewPortalHeaders['x-tid'] | Should -BeExactly 'active'
+                $script:fixtureDefaults = $null
+            }
+        }
+
+        It 'routes a direct create with <Case>' -ForEach @(
+            @{ Case = 'no override'; Options = @{}; Expected = 'active' }
+            @{ Case = 'the active tenant'; Options = @{ TenantId = 'active' }; Expected = 'active' }
+            @{ Case = 'a different tenant'; Options = @{ TenantId = 'selected' }; Expected = 'selected' }
+        ) {
+            InModuleScope PurviewInternals -Parameters @{ Options = $Options; Expected = $Expected } {
+                New-PurviewAdaptiveScope -Name fixture -RawQuery 'Department -eq "Fixture"' -Confirm:$false @Options
+                $script:fixtureRequests.Count | Should -Be 1
+                $write = $script:fixtureRequests[0]
+                $write.Method | Should -Be 'Post'
+                $write.Uri.AbsoluteUri | Should -BeExactly "https://purview.microsoft.com/apiproxy/admin/Beta/$Expected/InvokeCommand"
+                $write.Headers['x-tid'] | Should -BeExactly $Expected
+                $write.Headers.ContainsKey('tenantid') | Should -BeFalse
+                $write.Headers['x-custom'] | Should -BeExactly 'persistent'
+                ($write.Body | ConvertFrom-Json).CmdletInput.CmdletName | Should -BeExactly 'New-AdaptiveScope'
+            }
+        }
+
+        It 'uses the selected tenant for the adaptive scope lookup and subsequent remove' {
+            InModuleScope PurviewInternals {
+                Remove-PurviewAdaptiveScope -Identity scope-id -TenantId selected -Confirm:$false
+                $script:fixtureRequests.Count | Should -Be 2
+                $read, $write = $script:fixtureRequests
+                $read.Method | Should -Be 'Get'
+                $read.Uri.AbsoluteUri | Should -BeExactly 'https://purview.microsoft.com/apiproxy/di/find/AdaptiveScope?tenantid=selected'
+                $read.Headers['tenantid'] | Should -BeExactly 'selected'
+                $read.Headers['x-tid'] | Should -BeExactly 'selected'
+                $write.Method | Should -Be 'Post'
+                $write.Uri.AbsoluteUri | Should -BeExactly 'https://purview.microsoft.com/apiproxy/admin/Beta/selected/InvokeCommand'
+                $write.Headers['x-tid'] | Should -BeExactly 'selected'
+                $write.Headers.ContainsKey('tenantid') | Should -BeFalse
+                $command = ($write.Body | ConvertFrom-Json).CmdletInput
+                $command.CmdletName | Should -BeExactly 'Remove-AdaptiveScope'
+                $command.Parameters.Identity | Should -BeExactly 'fixture'
+            }
+        }
+
+        It 'keeps explicit Admin header overrides independent of the URL tenant' {
+            InModuleScope PurviewInternals {
+                $null = Invoke-PurviewAdminApiCommand -TenantId selected -CmdletName Get-PolicyConfig -RefererPath '/' -ClientPage fixture -AdditionalHeaders @{
+                    'TenantId' = 'caller-tenant'
+                    'X-Tid' = 'caller-x-tid'
+                }
+                $script:fixtureRequests.Count | Should -Be 1
+                $read = $script:fixtureRequests[0]
+                $read.Uri.AbsoluteUri | Should -BeExactly 'https://purview.microsoft.com/apiproxy/admin/Beta/selected/InvokeCommand'
+                $read.Headers['tenantid'] | Should -BeExactly 'caller-tenant'
+                $read.Headers['x-tid'] | Should -BeExactly 'caller-x-tid'
+            }
         }
     }
 

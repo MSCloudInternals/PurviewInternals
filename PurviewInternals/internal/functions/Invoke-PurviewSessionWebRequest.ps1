@@ -51,7 +51,8 @@ function Get-PurviewSessionDefault {
 function Copy-PurviewSessionHeader {
     param(
         [hashtable]$Defaults,
-        [hashtable]$Overrides
+        [hashtable]$Overrides,
+        [string[]]$ExcludeDefaultHeaders
     )
 
     $source = $Defaults.Headers
@@ -60,6 +61,7 @@ function Copy-PurviewSessionHeader {
     foreach ($key in $source.psbase.Keys) {
         # HTTP overrides are case-insensitive even with an ordinal dictionary.
         if ($Overrides -and $key -in $Overrides.psbase.Keys) { continue }
+        if ($key -in $ExcludeDefaultHeaders) { continue }
         if ($Defaults.Shared -and $key -in $script:purviewSessionPrivateHeaders) { continue }
         $copy[$key] = $source[$key]
     }
@@ -88,7 +90,9 @@ function Invoke-PurviewSessionWebRequest {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        [hashtable]$Request
+        [hashtable]$Request,
+
+        [string[]]$ExcludeDefaultHeaders
     )
 
     # Invoke-WebRequest mutates Headers and UserAgent before transport, even
@@ -100,7 +104,7 @@ function Invoke-PurviewSessionWebRequest {
         Defaults = $defaults
         PriorHeaders = $session.Headers
         PriorAgent = $session.UserAgent
-        RequestHeaders = Copy-PurviewSessionHeader -Defaults $defaults -Overrides $Request.Headers
+        RequestHeaders = Copy-PurviewSessionHeader -Defaults $defaults -Overrides $Request.Headers -ExcludeDefaultHeaders $ExcludeDefaultHeaders
     }
     $script:purviewRequestFrames.Add($frame)
     try {

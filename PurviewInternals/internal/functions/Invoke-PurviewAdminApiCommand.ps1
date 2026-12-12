@@ -91,7 +91,9 @@ function Invoke-PurviewAdminApiCommand {
     try {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
         $dispatchStarted = $true
-        $response = Invoke-PurviewSessionWebRequest -Request $invokeParams
+        # Admin uses the tenant in the URL and defaults x-tid to that tenant.
+        # A session's tenantid default can point at a different tenant.
+        $response = Invoke-PurviewSessionWebRequest -Request $invokeParams -ExcludeDefaultHeaders 'tenantid'
         if (-not $isRead) {
             $statusCode = [int]$response.StatusCode
             if ($statusCode -lt 200 -or $statusCode -ge 300) {
