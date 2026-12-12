@@ -24,61 +24,64 @@ function Set-PurviewEndpointDlpEvidenceCollectionSetting {
     $existingSettings = @($state.EndpointDlpSettings)
     $updatedSettings = @()
     $settingName = 'EvidenceStoreSettings'
-    $currentSettingRecord = @($existingSettings | Where-Object { $_.PSObject.Properties.Name -contains 'Setting' -and [string]$_.Setting -eq $settingName })[0]
-    $currentValueRecord = if ($null -ne $currentSettingRecord) { $currentSettingRecord.Value } else { $null }
-    $desiredEnabled = if ($PSBoundParameters.ContainsKey('Enabled')) { $Enabled } elseif ($null -ne $currentValueRecord.FileEvidenceIsEnabled) { [bool]$currentValueRecord.FileEvidenceIsEnabled } else { $null }
-    $desiredRetentionDays = if ($PSBoundParameters.ContainsKey('RetentionDays')) { $RetentionDays } elseif ($null -ne $currentValueRecord.NumberOfDaysToRetain) { [int]$currentValueRecord.NumberOfDaysToRetain } else { $null }
-    $settingUpdated = $false
-    $currentEnabled = $null
-    $currentRetentionDays = $null
+    $updateEnabled = $PSBoundParameters.ContainsKey('Enabled')
+    $updateRetention = $PSBoundParameters.ContainsKey('RetentionDays')
+    $currentValueRecord = $null
 
     foreach ($setting in $existingSettings) {
-        if ($setting.PSObject.Properties.Name -contains 'Setting' -and [string]$setting.Setting -eq $settingName) {
-            if (-not $settingUpdated) {
-                $currentEnabled = $setting.Value.FileEvidenceIsEnabled
-                $currentRetentionDays = $setting.Value.NumberOfDaysToRetain
-
-                $updatedSetting = [ordered]@{}
-                foreach ($property in @($setting.PSObject.Properties)) {
-                    $updatedSetting[$property.Name] = $property.Value
-                }
-
-                $value = [ordered]@{}
-                foreach ($property in @($setting.Value.PSObject.Properties)) {
-                    $value[$property.Name] = $property.Value
-                }
-
-                if ($PSBoundParameters.ContainsKey('Enabled') -or $null -ne $desiredEnabled) {
-                    $value['FileEvidenceIsEnabled'] = $desiredEnabled
-                }
-
-                if ($PSBoundParameters.ContainsKey('RetentionDays') -or $null -ne $desiredRetentionDays) {
-                    $value['NumberOfDaysToRetain'] = $desiredRetentionDays
-                }
-
-                $updatedSetting['Setting'] = $settingName
-                $updatedSetting['Value'] = [pscustomobject]$value
-                $updatedSettings += [pscustomobject]$updatedSetting
-                $settingUpdated = $true
-            }
-
+        if ($setting.Setting -ne $settingName) {
+            $updatedSettings += $setting
             continue
         }
 
-        $updatedSettings += $setting
+        if ($null -ne $currentValueRecord) {
+            throw 'PolicyConfig contains multiple EvidenceStoreSettings records.'
+        }
+
+        $currentValueRecord = $setting.Value
+        if ($currentValueRecord -is [string]) {
+            try {
+                # Keep singleton arrays intact so they cannot pass the object check.
+                $currentValueRecord = ConvertFrom-Json -InputObject $currentValueRecord -NoEnumerate -DateKind String -ErrorAction Stop
+            }
+            catch {
+                throw 'EvidenceStoreSettings contains invalid JSON in its Value.'
+            }
+        }
+        if ($currentValueRecord -isnot [System.Management.Automation.PSCustomObject]) {
+            throw 'EvidenceStoreSettings Value must be a JSON object.'
+        }
+
+        $updatedSetting = [ordered]@{}
+        foreach ($property in $setting.PSObject.Properties) {
+            $updatedSetting[$property.Name] = $property.Value
+        }
+        $value = [ordered]@{}
+        foreach ($property in $currentValueRecord.PSObject.Properties) {
+            $value[$property.Name] = $property.Value
+        }
+        if ($updateEnabled) {
+            $value['FileEvidenceIsEnabled'] = $Enabled
+        }
+        if ($updateRetention) {
+            $value['NumberOfDaysToRetain'] = $RetentionDays
+        }
+
+        $updatedSetting['Value'] = [pscustomobject]$value
+        $updatedSettings += [pscustomobject]$updatedSetting
     }
 
-    if (-not $settingUpdated) {
+    if ($null -eq $currentValueRecord) {
         $updatedSettings += [pscustomobject][ordered]@{
             Value   = [pscustomobject][ordered]@{
-                FileEvidenceIsEnabled = $desiredEnabled
-                NumberOfDaysToRetain  = $desiredRetentionDays
+                FileEvidenceIsEnabled = if ($updateEnabled) { $Enabled }
+                NumberOfDaysToRetain  = if ($updateRetention) { $RetentionDays }
             }
             Setting = $settingName
         }
     }
-
-    if ($currentEnabled -eq $desiredEnabled -and $currentRetentionDays -eq $desiredRetentionDays) {
+    elseif ((-not $updateEnabled -or $currentValueRecord.FileEvidenceIsEnabled -eq $Enabled) -and
+        (-not $updateRetention -or $currentValueRecord.NumberOfDaysToRetain -eq $RetentionDays)) {
         if ($PassThru) {
             Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
             $setting = @(Get-PurviewEndpointDlpEvidenceCollectionSetting -TenantId $TenantId)
