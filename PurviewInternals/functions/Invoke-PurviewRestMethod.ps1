@@ -29,7 +29,8 @@ function Invoke-PurviewRestMethod {
     $resolvedSurface = $Surface
     if ($resolvedSurface -eq 'Auto') {
         $pathOrUri = if ($PSCmdlet.ParameterSetName -eq 'Uri') { $Uri } else { $Path }
-        if ($pathOrUri -match '^https://api\.purview-service\.microsoft\.com/' -or $pathOrUri -match '^/account\b' -or $pathOrUri -match '^/provisioning\b' -or $pathOrUri -match '^/api/gateway/' -or $pathOrUri -match '^/catalog/api/') {
+        if ($pathOrUri -match '^https://api\.purview-service\.microsoft\.com(?::443)?(?:[/?]|\z)' -or
+            $pathOrUri -match '^/account\b' -or $pathOrUri -match '^/provisioning\b' -or $pathOrUri -match '^/api/gateway/' -or $pathOrUri -match '^/catalog/api/') {
             $resolvedSurface = 'Service'
         }
         elseif ($pathOrUri -match '^/share/receivedShares/detached(?:\?|\z)') {
@@ -43,14 +44,6 @@ function Invoke-PurviewRestMethod {
         }
     }
 
-    if ($resolvedSurface -eq 'Portal') {
-        if ($PSCmdlet.ParameterSetName -eq 'Uri') {
-            return Invoke-PurviewPortalRequest -Uri $Uri -Method $Method -Headers $Headers -Body $Body -ContentType $ContentType -WebSession $WebSession -RawResponse:$RawResponse
-        }
-
-        return Invoke-PurviewPortalRequest -Path $Path -Method $Method -Headers $Headers -Body $Body -ContentType $ContentType -WebSession $WebSession -RawResponse:$RawResponse
-    }
-
     $requestParams = @{
         Method      = $Method
         Headers     = $Headers
@@ -62,6 +55,10 @@ function Invoke-PurviewRestMethod {
         if ($PSBoundParameters.ContainsKey($key)) {
             $requestParams[$key] = $PSBoundParameters[$key]
         }
+    }
+
+    if ($resolvedSurface -eq 'Portal') {
+        return Invoke-PurviewPortalRequest @requestParams -WebSession $WebSession
     }
 
     if ($resolvedSurface -eq 'Service') {

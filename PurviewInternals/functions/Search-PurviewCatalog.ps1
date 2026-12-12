@@ -24,10 +24,12 @@ function Search-PurviewCatalog {
         enableRankingFunction = [bool]$route.body.enableRankingFunction
     }
 
-    $response = Invoke-PurviewServiceRequest -Method Post -Path ([string]$route.path) -TenantId $TenantId -Body $requestBody -ContentType ([string]$route.contentType) -Headers @{
+    $response = Invoke-PurviewServiceRequest -Method Post -PreserveJsonArray -Path ([string]$route.path) -TenantId $TenantId -Body $requestBody -ContentType ([string]$route.contentType) -Headers @{
         Referer         = 'https://catalog.prod.ext.web.purview.azure.com/'
         'x-ms-useragent' = 'Purview'
     }
+
+    Assert-PurviewCatalogSearchResponse -Response $response
 
     return [pscustomobject][ordered]@{
         Keyword            = $Keyword

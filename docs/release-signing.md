@@ -75,13 +75,15 @@ A successful run retains `PurviewInternals-signed-<commit>-<attempt>` as a
 release commit and publisher subject. The stage check compares the file inventory
 and Git blob bytes, allowing the Windows signature trailer on PowerShell scripts,
 modules, manifests, and format XML. The signature check validates the embedded
-signature, publisher, profile EKU, and timestamp.
+signature, publisher, profile EKU, and timestamp. The import smoke test loads the
+extracted module in a clean PowerShell process and checks its packaged discovery metadata.
 
 ```powershell
 # Use a checkout of the release commit and set Destination to the extracted root.
 ./build/Stage-PurviewRelease.ps1 -Commit '<release commit SHA>' -Destination '<extracted-root>' -VerifyOnly
 ./build/Confirm-PurviewReleaseSignature.ps1 -ModulePath '<extracted-root>/PurviewInternals' `
     -ExpectedSubject '<full approved subject>' -ExpectedProfileEku '<approved profile EKU OID>'
+pwsh -NoProfile -NonInteractive -File ./build/Test-PurviewReleaseImport.ps1 -ModulePath '<extracted-root>/PurviewInternals'
 ```
 
 PowerShell Gallery publication remains deferred. The workflow retains an Actions

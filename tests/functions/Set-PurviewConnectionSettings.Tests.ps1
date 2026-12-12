@@ -45,6 +45,8 @@ Describe 'Set-PurviewConnectionSettings' {
             $connections.Count | Should -Be 2
             [object]::ReferenceEquals($connections[0], $first) | Should -BeTrue
             [object]::ReferenceEquals($connections[1], $second) | Should -BeTrue
+            $second.TenantId = 'fixture-caller-edit'
+            $script:purviewPortalConnection.TenantId | Should -Not -Be 'fixture-caller-edit'
             Should -Invoke Invoke-WebRequest -Times 0 -Exactly
         }
     }
@@ -118,7 +120,8 @@ Describe 'Set-PurviewConnectionSettings' {
                 [pscustomobject]@{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{}' }
             }
 
-            $previousConnection = Connect-PurviewPortal -WebSession $previousSession -TenantId $oldTenant -SkipValidation -ErrorAction Stop
+            $null = Connect-PurviewPortal -WebSession $previousSession -TenantId $oldTenant -SkipValidation -ErrorAction Stop
+            $previousConnection = $script:purviewPortalConnection
             $script:fixturePreviousSession = $previousSession
             $previousBag = $previousSession.Headers
             $previousBag['TeNaNtId'] = $oldTenant
@@ -149,7 +152,7 @@ Describe 'Set-PurviewConnectionSettings' {
                     { Connect-PurviewPortal @parameters } | Should -Throw -ErrorId 'PurviewConnectionValidationFailed*'
                 }
                 [object]::ReferenceEquals($script:purviewPortalSession, $previousSession) | Should -BeTrue
-                [object]::ReferenceEquals((Get-PurviewConnection), $previousConnection) | Should -BeTrue
+                [object]::ReferenceEquals($script:purviewPortalConnection, $previousConnection) | Should -BeTrue
                 [object]::ReferenceEquals($script:purviewPortalHeaders, $previousHeaders) | Should -BeTrue
                 [object]::ReferenceEquals($script:purviewRetainedBrowserProfile, $previousProfile) | Should -BeTrue
                 [object]::ReferenceEquals($script:purviewAccessTokenCache, $previousCache) | Should -BeTrue
@@ -161,7 +164,7 @@ Describe 'Set-PurviewConnectionSettings' {
             else {
                 $connection = Connect-PurviewPortal @parameters
                 [object]::ReferenceEquals($script:purviewPortalSession, $script:fixtureCandidate) | Should -BeTrue
-                [object]::ReferenceEquals((Get-PurviewConnection), $connection) | Should -BeTrue
+                [object]::ReferenceEquals($script:purviewPortalConnection, $connection) | Should -BeFalse
                 if ($SelectTenant) { $connection.TenantId | Should -Be $candidateTenant }
                 else { $connection.TenantId | Should -BeNullOrEmpty }
                 $connection.Username | Should -BeNullOrEmpty
@@ -370,7 +373,8 @@ Describe 'Set-PurviewConnectionSettings' {
                 }
             }
 
-            $global:activeConnection = Connect-PurviewPortal -WebSession $global:activeSession -UserAgent 'synthetic-active-agent' -SkipValidation -ErrorAction Stop
+            $null = Connect-PurviewPortal -WebSession $global:activeSession -UserAgent 'synthetic-active-agent' -SkipValidation -ErrorAction Stop
+            $global:activeConnection = & $module { $script:purviewPortalConnection }
             $global:activeSession.Cookies.GetCookies('https://purview.microsoft.com/')['XSRF-TOKEN'].Expired = $true
             $global:candidate = $global:activeSession
             if ($AliasMode -like 'a shared cookie container*') {
@@ -536,7 +540,8 @@ Describe 'Purview connection setup superseded by reconnect' {
                     $script:fixtureCandidateHeaders = $script:fixtureCandidate.Headers
 
                     function script:Complete-FixtureReconnect {
-                        $script:fixtureWinner = Connect-PurviewPortal -WebSession $script:fixtureReplacement -TenantId 'fixture-newer' -UserAgent 'fixture-newer-agent' -SkipValidation
+                        $null = Connect-PurviewPortal -WebSession $script:fixtureReplacement -TenantId 'fixture-newer' -UserAgent 'fixture-newer-agent' -SkipValidation
+                        $script:fixtureWinner = $script:purviewPortalConnection
                         $script:fixtureWinnerHeaders = $script:purviewPortalHeaders
                         $script:fixtureWinnerSessionHeaders = $script:fixtureReplacement.Headers
                         $script:fixtureWinnerRevision = $script:purviewConnectionRevision

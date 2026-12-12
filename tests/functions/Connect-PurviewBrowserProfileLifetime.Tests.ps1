@@ -140,7 +140,8 @@ Describe 'Purview retained browser profile lifetime' {
                 [object]::ReferenceEquals($script:fixtureProfileDuringValidation, $activeProfile) | Should -BeTrue
                 [object]::ReferenceEquals($script:purviewRetainedBrowserProfile, $activeProfile) | Should -BeTrue
                 [object]::ReferenceEquals($script:purviewPortalSession, $activeSession) | Should -BeTrue
-                [object]::ReferenceEquals((Get-PurviewConnection), $connection) | Should -BeTrue
+                [object]::ReferenceEquals($script:purviewPortalConnection, $activeProfile.Connection) | Should -BeTrue
+                [object]::ReferenceEquals($script:purviewPortalConnection, $connection) | Should -BeFalse
                 (Get-PurviewConnection).HasRetainedBrowserProfile | Should -BeTrue
 
                 # Public metadata is informational. It cannot redirect the retained capability.

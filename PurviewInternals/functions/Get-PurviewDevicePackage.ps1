@@ -48,6 +48,7 @@ function Get-PurviewDevicePackage {
     }
 
     return [pscustomobject][ordered]@{
+        PSTypeName   = 'PurviewPortal.DevicePackage'
         PackageType      = $PackageType
         DownloadUri      = $downloadUri
         GeneratedAt      = $generatedAt

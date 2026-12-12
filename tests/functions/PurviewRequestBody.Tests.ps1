@@ -1,4 +1,4 @@
-Describe 'Service and proxy request bodies at the web boundary' {
+Describe 'Portal, Service, and Proxy request bodies at the web boundary' {
     BeforeEach {
         Mock Get-PurviewAccessToken -ModuleName PurviewInternals { @{ AccessToken = 'synthetic' } }
         Mock Get-PurviewAdaptiveScopePageHeader -ModuleName PurviewInternals { @{} }
@@ -7,7 +7,11 @@ Describe 'Service and proxy request bodies at the web boundary' {
             [pscustomobject]@{
                 StatusCode = 200
                 Headers    = @{ 'Content-Type' = 'application/json' }
-                Content    = '{"value":[]}'
+                Content    = switch ($Uri.AbsolutePath) {
+                    '/account/features' { '{"features":{}}' }
+                    '/api/gateway/actions/collections/me' { '{}' }
+                    default { '{"value":[]}' }
+                }
                 Request    = $PesterBoundParameters
             }
         }
@@ -27,6 +31,36 @@ Describe 'Service and proxy request bodies at the web boundary' {
                 $json.filter.and[0].not.or[0].attributeName -eq 'size' -and
                 $json.facets -is [array] -and $json.facets.Count -gt 0
             )
+        }
+    }
+
+    It 'preserves the account feature name array for <Case>' -ForEach @(
+        @{ Case = 'one explicit name'; Parameters = @{ Name = @('first') }; Wire = '{"features":["first"]}' }
+        @{ Case = 'two explicit names'; Parameters = @{ Name = @('first', 'second') }; Wire = '{"features":["first","second"]}' }
+        @{ Case = 'empty input'; Parameters = @{ Name = @() }; Wire = $null }
+    ) {
+        Get-PurviewAccountFeature @Parameters | Out-Null
+
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            if ($Uri.AbsolutePath -ne '/account/features' -or $Body -isnot [string]) { return $false }
+            if ($null -ne $Wire) { return $Body -ceq $Wire }
+            $features = (ConvertFrom-Json -InputObject $Body).features
+            return $features -is [array] -and $features.Count -gt 0
+        }
+    }
+
+    It 'preserves the account permission action array for <Case>' -ForEach @(
+        @{ Case = 'one explicit action'; Parameters = @{ Action = @('first') }; Wire = '["first"]' }
+        @{ Case = 'two explicit actions'; Parameters = @{ Action = @('first', 'second') }; Wire = '["first","second"]' }
+        @{ Case = 'empty input'; Parameters = @{ Action = @() }; Wire = $null }
+    ) {
+        Get-PurviewAccountPermission @Parameters | Out-Null
+
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            if ($Uri.AbsolutePath -ne '/api/gateway/actions/collections/me' -or $Body -isnot [string]) { return $false }
+            if ($null -ne $Wire) { return $Body -ceq $Wire }
+            $actions = ConvertFrom-Json -InputObject $Body -NoEnumerate
+            return $actions -is [array] -and $actions.Count -gt 0
         }
     }
 
@@ -67,12 +101,13 @@ Describe 'Service and proxy request bodies at the web boundary' {
     }
 
     Context 'Public REST on <Surface>' -ForEach @(
+        @{ Surface = 'Portal'; Location = @{ Path = '/api/synthetic' } }
         @{ Surface = 'Service'; Location = @{ Path = '/account/synthetic' } }
         @{ Surface = 'Proxy'; Location = @{ Uri = 'https://purview.microsoft.com/apiproxy/synthetic' } }
     ) {
         BeforeEach {
             $restParams = @{ Surface = $Surface; RawResponse = $true } + $Location
-            if ($Surface -eq 'Proxy') {
+            if ($Surface -in 'Portal', 'Proxy') {
                 $restParams.WebSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             }
         }
@@ -120,6 +155,16 @@ Describe 'Service and proxy request bodies at the web boundary' {
             [object]::ReferenceEquals($request.Body, $form) | Should -BeTrue
         }
 
+        It 'passes an escaped file path and explicit content type to the web cmdlet' {
+            $filePath = Join-Path $TestDrive 'fixture[1].bin'
+            [System.IO.File]::WriteAllBytes($filePath, [byte[]]@(0, 128, 255))
+            $file = Get-Item -LiteralPath $filePath
+            $request = (Invoke-PurviewRestMethod @restParams -Method Post -Body $file -ContentType 'application/octet-stream').Request
+            $request.InFile | Should -BeExactly ([WildcardPattern]::Escape($file.FullName))
+            $request.ContentType | Should -BeExactly 'application/octet-stream'
+            $request.ContainsKey('Body') | Should -BeFalse
+        }
+
         It 'preserves raw byte and stream inputs for Invoke-WebRequest' {
             $stream = [IO.MemoryStream]::new([byte[]]@(0x7b, 0x7d))
             try {
@@ -139,10 +184,16 @@ Describe 'Service and proxy request bodies at the web boundary' {
     }
 }
 
-Describe 'Service and proxy request bodies on localhost' {
+Describe 'Portal and Proxy request bodies on localhost' {
     It 'sends the expected bytes and content type for <Case>' -ForEach @(
-        @{ Case = 'service FileInfo'; Surface = 'Service'; FileBody = $true; ExpectedType = 'application/octet-stream' }
         @{ Case = 'proxy FileInfo'; Surface = 'Proxy'; FileBody = $true; ExpectedType = 'application/octet-stream' }
+        @{
+            Case         = 'explicit Portal JSON'
+            Surface      = 'Portal'
+            ExplicitType = 'application/json'
+            ExpectedType = 'application/json'
+            ExpectedBody = '{"name":"a b+c"}'
+        }
         @{
             Case         = 'inherited proxy form'
             Surface      = 'Proxy'
@@ -198,11 +249,9 @@ Describe 'Service and proxy request bodies on localhost' {
             & $module {
                 param($Parameters, $SessionType)
 
-                function Get-PurviewAccessToken { @{ AccessToken = 'synthetic' } }
-
                 $session = $null
                 try {
-                    if ($Parameters.Surface -eq 'Proxy') {
+                    if ($Parameters.Surface -in 'Portal', 'Proxy') {
                         $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
                         if ($SessionType) { $session.Headers['Content-Type'] = $SessionType }
                         $Parameters.WebSession = $session

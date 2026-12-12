@@ -29,6 +29,9 @@ Describe 'Get-PurviewDevicePackage descriptor validation' {
         }
 
         $package = Get-PurviewDevicePackage
+        $display = $package | Out-String
+        $display | Should -Match 'PackageType'
+        $display | Should -Not -Match 'example\.test|part;part'
         $package.DownloadUri.AbsoluteUri | Should -BeExactly 'https://example.test/package?token=part;part'
         $package.GeneratedAt | Should -Be ([datetime]'2026-05-30T07:24:29')
         $package.DownloadTokenKind | Should -Be 1001

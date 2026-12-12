@@ -1,4 +1,17 @@
 function Set-PurviewDlpFileQuarantineSetting {
+    <#
+    .SYNOPSIS
+    Sets the Purview DLP file quarantine location and optional message.
+
+    .DESCRIPTION
+    Reads the current setting before deciding whether a change is needed.
+    WhatIf previews the change and skips the write.
+
+    .PARAMETER PassThru
+    Returns the observed setting. A preview returns the current setting.
+    An unchanged request returns the initial read. After an approved write,
+    this command returns the setting confirmed by readback.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([pscustomobject])]
     param(

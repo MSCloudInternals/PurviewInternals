@@ -36,6 +36,7 @@ function ConvertTo-PurviewAuditSearchSummary {
     )
 
     return [pscustomobject][ordered]@{
+        PSTypeName   = 'PurviewPortal.AuditSearchSummary'
         RecordCount             = $SearchResult.RecordCount
         TotalCount              = $SearchResult.TotalCount
         PageNumber              = $SearchResult.PageNumber

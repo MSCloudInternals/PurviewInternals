@@ -25,11 +25,15 @@ function Invoke-PurviewProxyRequest {
 
         [switch]$SkipConnectionRefresh,
 
+        [switch]$GraphContinuation,
+
         [switch]$RawResponse,
 
         [switch]$PreserveJsonArray,
 
         [switch]$PreserveJsonDateStrings,
+
+        [string]$OpaqueJsonProperty,
 
         [ref]$ParsedJsonContent
     )
@@ -44,14 +48,6 @@ function Invoke-PurviewProxyRequest {
     $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch }
     if ($usesActiveSession) {
         $connectionGuard.ConnectionRevision = $script:purviewConnectionRevision
-    }
-
-    if ($usesActiveSession -and -not $SkipConnectionRefresh) {
-        $refreshRequired = Test-PurviewConnectionRefreshRequired -WebSession $resolvedSession
-        Assert-PurviewConnectionNotDisconnected @connectionGuard
-        if ($refreshRequired) {
-            $null = Update-PurviewConnectionSettings
-        }
     }
 
     $resolvedPath = if ($PSCmdlet.ParameterSetName -eq 'Uri') {
@@ -89,34 +85,35 @@ function Invoke-PurviewProxyRequest {
         'https://purview.microsoft.com/{0}' -f $resolvedPath
     }
 
-    $resolvedTenantId = if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
-        $TenantId
+    # Graph continuation queries are opaque and cannot select the routing tenant.
+    $queryTenant = if (-not $GraphContinuation) {
+        Get-PurviewRequestTenantQuery -RequestUri $requestUri -TenantId $TenantId
     }
-    elseif ($script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['TenantId']) {
-        [string]$script:purviewPortalConnection.TenantId
-    }
-    else {
-        $null
+    if ($queryTenant) {
+        $TenantId = $queryTenant
     }
 
-    if ($resolvedTenantId -and $requestUri -match '/apiproxy/di/' -and $requestUri -notmatch '(^|[?&])tenantid=') {
-        $separator = if ($requestUri.Contains('?')) { '&' } else { '?' }
-        $requestUri = '{0}{1}{2}={3}' -f $requestUri, $separator, $TenantQueryParameterName, [uri]::EscapeDataString($resolvedTenantId)
-    }
-
-    $mergedHeaders = @{}
-    foreach ($entry in @((Get-PurviewPortalContextHeaders -Mode Proxy -TenantId $resolvedTenantId).GetEnumerator())) {
-        $mergedHeaders[$entry.Key] = $entry.Value
-    }
-    if ($script:purviewPortalHeaders) {
-        foreach ($entry in @($script:purviewPortalHeaders.GetEnumerator())) {
-            $mergedHeaders[$entry.Key] = $entry.Value
+    if ($usesActiveSession -and -not $SkipConnectionRefresh) {
+        $refreshRequired = Test-PurviewConnectionRefreshRequired -WebSession $resolvedSession
+        Assert-PurviewConnectionNotDisconnected @connectionGuard
+        if ($refreshRequired) {
+            $null = Update-PurviewConnectionSettings
         }
     }
+
+    $mergedHeaders = Get-PurviewPortalContextHeaders -Mode Proxy -UseActiveSession:$usesActiveSession
     if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
-        $mergedHeaders['tenantid'] = $resolvedTenantId
-        $mergedHeaders['x-tid'] = $resolvedTenantId
+        $mergedHeaders['tenantid'] = $TenantId
+        $mergedHeaders['x-tid'] = $TenantId
     }
+    $resolvedTenantId = $mergedHeaders['tenantid']
+    if ($resolvedTenantId -and -not $queryTenant -and ([uri]$requestUri).AbsolutePath -match '^/apiproxy/di/') {
+        $parts = $requestUri.Split('#', 2)
+        $separator = if ($parts[0].Contains('?')) { '&' } else { '?' }
+        $parts[0] = '{0}{1}{2}={3}' -f $parts[0], $separator, $TenantQueryParameterName, [uri]::EscapeDataString($resolvedTenantId)
+        $requestUri = $parts -join '#'
+    }
+
     if ($Headers) {
         foreach ($entry in @($Headers.GetEnumerator())) {
             $mergedHeaders[$entry.Key] = $entry.Value
@@ -146,19 +143,11 @@ function Invoke-PurviewProxyRequest {
         ) {
             throw 'A Purview audit continuation token may only be sent to the Purview audit history endpoint.'
         }
+    }
 
+    if ($hasAuditContinuation -or $GraphContinuation) {
         # The web cmdlet stores headers and redirect settings on its session.
-        $continuationSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
-        $continuationSession.Cookies = $resolvedSession.Cookies
-        $continuationSession.UserAgent = $resolvedSession.UserAgent
-        $continuationSession.Proxy = $resolvedSession.Proxy
-        $continuationSession.Credentials = $resolvedSession.Credentials
-        $continuationSession.UseDefaultCredentials = $resolvedSession.UseDefaultCredentials
-        $continuationSession.Certificates = $resolvedSession.Certificates
-        foreach ($key in $resolvedSession.Headers.Keys) {
-            $continuationSession.Headers[$key] = $resolvedSession.Headers[$key]
-        }
-        $continuationSession.MaximumRedirection = 0
+        $continuationSession = Copy-PurviewSessionForSingleAttempt -WebSession $resolvedSession
         $invokeParams.WebSession = $continuationSession
         $invokeParams.MaximumRedirection = 0
         $invokeParams.MaximumRetryCount = 0
@@ -176,9 +165,9 @@ function Invoke-PurviewProxyRequest {
     try {
         Assert-PurviewConnectionNotDisconnected @connectionGuard
         $dispatchStarted = $true
-        $response = Invoke-WebRequest @invokeParams
-        if ($hasAuditContinuation -and ([int]$response.StatusCode -lt 200 -or [int]$response.StatusCode -ge 300)) {
-            throw 'Purview did not return a successful audit history response.'
+        $response = Invoke-PurviewSessionWebRequest -Request $invokeParams
+        if (($hasAuditContinuation -or $GraphContinuation) -and ([int]$response.StatusCode -lt 200 -or [int]$response.StatusCode -ge 300)) {
+            throw 'Purview did not return a successful continuation response.'
         }
     }
     catch {
@@ -190,6 +179,9 @@ function Invoke-PurviewProxyRequest {
                 $message += " HTTP $statusCode."
             }
             throw $message
+        }
+        if ($GraphContinuation) {
+            throw 'Purview Graph continuation request failed.'
         }
         throw "Purview apiproxy request failed for $Method $requestUri. $($_.Exception.Message)"
     }
@@ -217,6 +209,14 @@ function Invoke-PurviewProxyRequest {
         try {
             $dateKind = if ($PreserveJsonDateStrings) { 'String' } else { 'Default' }
             $result = $content | ConvertFrom-Json -Depth 50 -NoEnumerate:$PreserveJsonArray -DateKind $dateKind
+            if ($OpaqueJsonProperty -and $result.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]) {
+                $property = $result.PSObject.Properties[$OpaqueJsonProperty]
+                # Recover only the opaque field if JSON date decoding changed its type.
+                if ($property.Value -is [datetime] -or $property.Value -is [datetimeoffset]) {
+                    $stringResult = ConvertFrom-Json -InputObject $content -Depth 50 -NoEnumerate -DateKind String -ErrorAction Stop
+                    $property.Value = $stringResult.PSObject.Properties[$OpaqueJsonProperty].Value
+                }
+            }
             $jsonParsed = $true
         }
         catch {

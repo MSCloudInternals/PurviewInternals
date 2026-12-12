@@ -111,11 +111,185 @@ Describe 'Invoke-PurviewRestMethod surface selection' {
         Invoke-PurviewRestMethod -Path $Path -Surface $Surface | Should -Be $Dispatcher
     }
 
+    It 'selects Service for an absolute Path with explicit HTTPS port before the portal heuristic' {
+        $target = 'https://api.purview-service.microsoft.com:443/catalog/api/search/query'
+        Invoke-PurviewRestMethod -Path $target | Should -Be 'Service'
+        Should -Invoke Invoke-PurviewServiceRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $Path -ceq $target
+        }
+        Should -Invoke Invoke-PurviewPortalRequest -ModuleName PurviewInternals -Exactly -Times 0
+        Should -Invoke Invoke-PurviewProxyRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
     It 'routes absolute URI <Uri> to <Dispatcher> in Auto' -TestCases @(
+        @{ Uri = 'https://API.purview-service.microsoft.com:443/account'; Dispatcher = 'Service' }
+        @{ Uri = 'https://api.purview-service.microsoft.com:443?name=test'; Dispatcher = 'Service' }
+        @{ Uri = 'https://api.purview-service.microsoft.com'; Dispatcher = 'Service' }
         @{ Uri = 'https://api.purview-service.microsoft.com/share/receivedShares/detached'; Dispatcher = 'Service' }
         @{ Uri = 'https://purview.microsoft.com/share/receivedShares/detached'; Dispatcher = 'Proxy' }
         @{ Uri = 'https://purview.microsoft.com/api/Auth/getSpaAuthCode'; Dispatcher = 'Portal' }
     ) {
         Invoke-PurviewRestMethod -Uri $Uri -Surface Auto | Should -Be $Dispatcher
+    }
+}
+
+Describe 'Session-bound Portal and Proxy tenant routing' {
+    BeforeEach {
+        InModuleScope PurviewInternals {
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $script:independentSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $script:independentSession.Cookies.Add([Net.Cookie]::new('XSRF-TOKEN', 'own%2Bcookie', '/', 'purview.microsoft.com'))
+            $script:purviewPortalConnection = [pscustomobject]@{ TenantId = 'ambient'; ClientVersion = 'active-version' }
+            $script:purviewPortalHeaders = @{ tenantid = 'ambient'; 'x-tid' = 'ambient'; 'x-clientpage' = 'active-page' }
+            Mock Test-PurviewConnectionRefreshRequired { $false }
+            Mock Invoke-WebRequest { [pscustomobject]@{ Uri = $Uri; Headers = $Headers; Session = $WebSession; Body = $Body } }
+        }
+    }
+
+    AfterEach {
+        InModuleScope PurviewInternals {
+            $script:purviewPortalSession.Dispose()
+            $script:independentSession.Dispose()
+            $script:independentSession = $script:purviewPortalSession = $script:purviewPortalConnection = $script:purviewPortalHeaders = $null
+        }
+    }
+
+    It 'uses only the independent session for <Path>' -ForEach @(
+        @{ Path = '/api/example' }
+        @{ Path = '/di/find/example' }
+        @{ Path = '/other/example' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Path = $Path } {
+            $result = Invoke-PurviewRestMethod -Path $Path -WebSession $script:independentSession -RawResponse
+            [object]::ReferenceEquals($result.Session, $script:independentSession) | Should -BeTrue
+            $result.Uri.Query | Should -BeNullOrEmpty
+            $result.Headers.ContainsKey('tenantid') | Should -BeFalse
+            $result.Headers.ContainsKey('x-tid') | Should -BeFalse
+            $result.Headers['x-clientpage'] | Should -Not -Be 'active-page'
+            if ($Path -eq '/api/example') { $result.Headers['x-xsrf-token'] | Should -BeExactly 'own+cookie' }
+            Should -Invoke Test-PurviewConnectionRefreshRequired -Exactly -Times 0
+            Should -Invoke Invoke-WebRequest -Exactly -Times 1
+        }
+    }
+
+    It 'retains active defaults for an explicitly passed active session on <Path>' -ForEach @(
+        @{ Path = '/api/example'; Query = '' }
+        @{ Path = '/di/find/example'; Query = '?tenantid=ambient' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Path = $Path; Query = $Query } {
+            $result = Invoke-PurviewRestMethod -Path $Path -WebSession $script:purviewPortalSession -RawResponse
+            $result.Uri.Query | Should -BeExactly $Query
+            $result.Headers.tenantid | Should -Be 'ambient'
+            $result.Headers['x-tid'] | Should -Be 'ambient'
+            $result.Headers['x-clientpage'] | Should -Be 'active-page'
+            Should -Invoke Test-PurviewConnectionRefreshRequired -Exactly -Times 1
+        }
+    }
+
+    It 'applies the supplied selector before caller overrides on <Target>' -ForEach @(
+        @{ Target = 'https://purview.microsoft.com/api/example'; Query = '' }
+        @{ Target = 'https://purview.microsoft.com/apiproxy/di/find/example?limit=1'; Query = '?limit=1&tenantid=own%2Btid' }
+        @{ Target = 'https://purview.microsoft.com/apiproxy/di/find/example?tenantId=own%2Btid'; Query = '?tenantId=own%2Btid' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Target = $Target; Query = $Query } {
+            $result = Invoke-PurviewRestMethod -Uri $Target -WebSession $script:independentSession -RawResponse -TenantId 'own+tid' -Method Post -Body @{ example = 1 } -Headers @{ 'X-Tid' = 'caller' }
+            $result.Headers.tenantid | Should -BeExactly 'own+tid'
+            $result.Headers['x-tid'] | Should -BeExactly 'caller'
+            $result.Uri.Query | Should -BeExactly $Query
+            $result.Body | Should -BeExactly '{"example":1}'
+            $script:purviewPortalHeaders.tenantid | Should -Be 'ambient'
+        }
+    }
+
+    It 'rejects <Path> before refresh or dispatch' -ForEach @(
+        @{ Path = '/api/example?tenantid=other' }
+        @{ Path = '/di/find/example?%74enantId=other' }
+        @{ Path = '/di/find/example?tenantid=own&TenantId=other' }
+        @{ Path = '/di/find/example?tenantid=' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Path = $Path } {
+            { Invoke-PurviewRestMethod -Path $Path -WebSession $script:purviewPortalSession -TenantId own } | Should -Throw '*tenant query*'
+            Should -Invoke Test-PurviewConnectionRefreshRequired -Exactly -Times 0
+            Should -Invoke Invoke-WebRequest -Exactly -Times 0
+        }
+    }
+
+    It 'requires a selector for independent registered tenant placeholders' {
+        InModuleScope PurviewInternals {
+            Mock Get-PurviewConnection { throw 'Unexpected ambient lookup' }
+            { Invoke-PurviewRegisteredRoute -Name GetPurviewForAISetting -WebSession $script:independentSession } | Should -Throw '*requires a tenant ID*'
+            Should -Invoke Get-PurviewConnection -Exactly -Times 0
+            Should -Invoke Invoke-WebRequest -Exactly -Times 0
+        }
+    }
+
+    It 'forwards an independent registered selector for <Name>' -ForEach @(
+        @{ Name = 'GetPurviewForAISetting' }
+        @{ Name = 'GetCachedRoles' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Name = $Name } {
+            $result = Invoke-PurviewRegisteredRoute -Name $Name -WebSession $script:independentSession -TenantId own -RawResponse -AllowUnstable
+            $result.Headers.tenantid | Should -Be 'own'
+            $result.Headers['x-tid'] | Should -Be 'own'
+            if ($Name -eq 'GetPurviewForAISetting') { $result.Uri.Query | Should -BeExactly '?tenantid=own' }
+        }
+    }
+
+    It 'keeps a decoded query selector consistent with both default headers' {
+        InModuleScope PurviewInternals {
+            $result = Invoke-PurviewRestMethod -Path '/di/example?tenantId=own%2Btid' -WebSession $script:independentSession -RawResponse
+            $result.Headers.tenantid | Should -BeExactly 'own+tid'
+            $result.Headers['x-tid'] | Should -BeExactly 'own+tid'
+            $result.Uri.Query | Should -BeExactly '?tenantId=own%2Btid'
+        }
+    }
+
+    It 'rejects conflicting registered path selectors before dispatch' {
+        InModuleScope PurviewInternals {
+            $params = @{ Name = 'GetPurviewInsiderRiskMcasEnabled'; WebSession = $script:independentSession; TenantId = 'own' }
+            { Invoke-PurviewRegisteredRoute @params -PlaceholderValues @{ TenantId = 'other' } } | Should -Throw '*conflicting tenant placeholder*'
+            Should -Invoke Invoke-WebRequest -Exactly -Times 0
+        }
+    }
+
+    It 'rejects a registered Service session before token acquisition' {
+        InModuleScope PurviewInternals {
+            Mock Get-PurviewAccessToken { throw 'Unexpected token acquisition' }
+            { Invoke-PurviewRegisteredRoute -Name GetPurviewAccountDetail -WebSession $script:independentSession } | Should -Throw '*WebSession*'
+            Should -Invoke Get-PurviewAccessToken -Exactly -Times 0
+            Should -Invoke Invoke-WebRequest -Exactly -Times 0
+        }
+    }
+
+    It 'preserves the Service routing override without changing token acquisition' {
+        InModuleScope PurviewInternals {
+            Mock Get-PurviewAccessToken { @{ AccessToken = 'synthetic' } }
+            $result = Invoke-PurviewRestMethod -Path '/account' -TenantId own -RawResponse
+            $result.Headers['x-tid'] | Should -Be 'own'
+            $result.Headers.Authorization | Should -Be 'Bearer synthetic'
+            $result.Session | Should -BeNullOrEmpty
+            Should -Invoke Get-PurviewAccessToken -Exactly -Times 1 -ParameterFilter {
+                $Resource -eq 'https://api.purview-service.microsoft.com/' -and -not $PesterBoundParameters.ContainsKey('TenantId')
+            }
+        }
+    }
+
+    It 'keeps tenant selectors out of independent page headers and referers' {
+        InModuleScope PurviewInternals {
+            $headers = Get-PurviewAuditPageHeader -WebSession $script:independentSession
+            $headers.Referer | Should -BeExactly 'https://purview.microsoft.com/audit/auditsearch'
+            $headers.ContainsKey('x-tid') | Should -BeFalse
+            $headers = Get-PurviewAuditPageHeader -WebSession $script:independentSession -TenantId own
+            $headers.Referer | Should -BeExactly 'https://purview.microsoft.com/audit/auditsearch?tid=own'
+            $headers['x-tid'] | Should -Be 'own'
+        }
+    }
+
+    It 'requires a tenant for the independent Admin proxy path' {
+        InModuleScope PurviewInternals {
+            $params = @{ CmdletName = 'Get-PolicyConfig'; RefererPath = '/'; ClientPage = 'example'; WebSession = $script:independentSession }
+            { Invoke-PurviewAdminApiCommand @params } | Should -Throw '*No Purview tenant ID*'
+            Should -Invoke Invoke-WebRequest -Exactly -Times 0
+        }
     }
 }

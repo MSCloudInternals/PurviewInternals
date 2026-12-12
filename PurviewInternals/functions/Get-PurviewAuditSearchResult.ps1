@@ -46,6 +46,7 @@ function Get-PurviewAuditSearchResult {
     $records = @($page.Value | Where-Object { $null -ne $_ })
 
     return [pscustomobject]@{
+        PSTypeName   = 'PurviewPortal.AuditSearchResult'
         RecordCount             = $records.Count
         TotalCount              = [int]$response.totalCount
         PageNumber              = [int]$response.pageNumber

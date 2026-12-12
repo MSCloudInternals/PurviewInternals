@@ -2277,7 +2277,7 @@ Describe 'initial Purview cmdlets' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewFileQuarantinePageHeader { @{} }
             Mock Invoke-PurviewRegisteredRoute {
-                [pscustomobject]@{ ResultData = @([pscustomobject]@{}) }
+                [pscustomobject]@{ ResultData = @([pscustomobject]@{ EndpointDlpGlobalSettingsPsws = @() }) }
             }
             Mock Invoke-PurviewAdminApiCommand { throw 'Unexpected write.' }
 
@@ -2892,44 +2892,188 @@ Describe 'initial Purview cmdlets' {
         }
     }
 
-    It 'updates endpoint evidence retention through Set-PolicyConfig' {
-        InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
-            Mock Invoke-PurviewRegisteredRoute {
-                [pscustomobject]@{
-                    ResultData = @(
-                        [pscustomobject]@{
-                            DlpAppGroupsPsws              = @()
-                            DlpPrinterGroups              = '{"groups":[]}'
-                            DlpRemovableMediaGroups       = '{"groups":[]}'
-                            DlpNetworkShareGroups         = '{"groups":[]}'
-                            DlpExtensionGroups            = '{"groups":[]}'
-                            SiteGroupsPsws                = @()
-                            EndpointDlpGlobalSettingsPsws = @(
-                                '{"Value":{"FileEvidenceIsEnabled":true,"NumberOfDaysToRetain":60,"StorageAccounts":[{"Name":"DLP","BlobUri":"https://getsecurersharedsvcsdia.file.core.windows.net/dlp"}],"Store":"CustomerManaged"},"Setting":"EvidenceStoreSettings"}',
-                                '{"Value":"true","Setting":"AuditFileActivity"}'
-                            )
-                        }
-                    )
-                }
-            } -ParameterFilter { $Name -eq 'GetDlpSetting' }
-            Mock Invoke-PurviewAdminApiCommand {
-                $script:lastEndpointDlpMutation = $Parameters
+    Context 'endpoint evidence retention' {
+        BeforeEach {
+            Mock Get-PurviewEndpointDlpPageHeader { @{} } -ModuleName PurviewInternals
+            Mock Invoke-PurviewRegisteredRoute { $fixture } -ModuleName PurviewInternals -ParameterFilter { $Name -eq 'GetDlpSetting' }
+            Mock Invoke-WebRequest { throw 'Unexpected HTTP request.' } -ModuleName PurviewInternals
+
+            $sibling = '{"Value":"true","Setting":"AuditFileActivity"}'
+            $fixture = [pscustomobject]@{
+                BaselineValue = '{"FileEvidenceIsEnabled":true,"NumberOfDaysToRetain":60,"Store":"CustomerManaged","StorageAccounts":[{"Name":"Fixture","BlobUri":"https://storage.example.invalid/evidence"}],"Options":{"Labels":["fixture","001","false","2026-03-04T05:06:07.1200+05:30"],"Enabled":false,"Limit":null}}'
+                ResultData = @(
+                    [pscustomobject]@{
+                        EndpointDlpGlobalSettingsPsws = @($sibling)
+                        SiteGroupsPsws                = @('{"Name":"Fixture site group"}')
+                        WhenChangedUTC                = '2026-01-01T00:00:00Z'
+                    }
+                )
             }
-            Mock Get-PurviewEndpointDlpEvidenceCollectionSetting {
-                [pscustomobject]@{
-                    Enabled       = $true
-                    RetentionDays = 30
+            Mock Get-PurviewPortalRequestHeader { @{} } -ModuleName PurviewInternals
+            $requests = [System.Collections.Generic.List[string]]::new()
+            Mock Invoke-WebRequest {
+                $requests.Add($Body)
+                [pscustomobject]@{ StatusCode = 200; Headers = @{}; Content = '{}' }
+            } -ModuleName PurviewInternals -ParameterFilter { $Method -eq 'Post' -and $Uri -like '*/InvokeCommand' }
+
+            InModuleScope PurviewInternals {
+                $script:previousSession = $script:purviewPortalSession
+                $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            }
+        }
+
+        AfterEach {
+            InModuleScope PurviewInternals {
+                $script:purviewPortalSession.Dispose()
+                $script:purviewPortalSession = $script:previousSession
+                Remove-Variable previousSession -Scope Script
+            }
+        }
+
+        # Main accepts singleton containers. The stricter settings reader in #92
+        # rejects these upstream, independently of the shared list fixtures below.
+        It 'accepts a singleton evidence container on main (<Source>)' -Tag 'MainSingleton' -ForEach @(
+            @{ Source = 'PSWS string' }
+            @{ Source = 'PSWS object' }
+            @{ Source = 'legacy JSON object' }
+        ) {
+            $row = '{"Setting":"EvidenceStoreSettings","Value":' + $fixture.BaselineValue + '}'
+            $record = $fixture.ResultData[0]
+            switch ($Source) {
+                'PSWS string' { $record.EndpointDlpGlobalSettingsPsws = $row }
+                'PSWS object' { $record.EndpointDlpGlobalSettingsPsws = ConvertFrom-Json -InputObject $row -DateKind String }
+                'legacy JSON object' {
+                    $record.EndpointDlpGlobalSettingsPsws = @()
+                    $record | Add-Member -NotePropertyName EndpointDlpGlobalSettings -NotePropertyValue $row
                 }
             }
 
-            $result = Set-PurviewEndpointDlpEvidenceCollectionSetting -RetentionDays 30 -PassThru -Confirm:$false
+            Set-PurviewEndpointDlpEvidenceCollectionSetting -RetentionDays 30 -TenantId '11111111-1111-1111-1111-111111111111' -Confirm:$false
 
-            $result.RetentionDays | Should -Be 30
-            $script:lastEndpointDlpMutation | Should -Not -BeNullOrEmpty
-            $updatedSetting = @($script:lastEndpointDlpMutation.EndpointDlpGlobalSettingsPsws | ForEach-Object { $_ | ConvertFrom-Json -Depth 25 } | Where-Object { $_.Setting -eq 'EvidenceStoreSettings' })[0]
-            $updatedSetting.Value.FileEvidenceIsEnabled | Should -BeTrue
-            $updatedSetting.Value.NumberOfDaysToRetain | Should -Be 30
+            $requests.Count | Should -Be 1
+            $command = (ConvertFrom-Json -InputObject $requests[0] -DateKind String).CmdletInput
+            $command.CmdletName | Should -BeExactly 'Set-PolicyConfig'
+            $rows = $command.Parameters.EndpointDlpGlobalSettingsPsws
+            $rows | Should -HaveCount 1
+            $rows[0] | Should -BeExactly $row.Replace('"NumberOfDaysToRetain":60', '"NumberOfDaysToRetain":30')
+        }
+
+        It 'rejects ambiguous endpoint evidence rows before HTTP dispatch (<Shape>)' -ForEach @(
+            @{ Shape = 'PSWS singleton array'; PswsRow = '[{"Setting":"EvidenceStoreSettings","Value":{}}]' }
+            @{ Shape = 'PSWS sibling array'; PswsRow = '[{"Setting":"Other","Value":true}]' }
+            @{ Shape = 'PSWS expanded array'; PswsRow = '[{},{}]' }
+            @{ Shape = 'legacy encoded object'; Legacy = '["{\"Setting\":\"Other\"}"]' }
+            @{ Shape = 'legacy number'; Legacy = '[7]' }
+            @{ Shape = 'legacy nested array'; Legacy = '[[{"Setting":"Other"}]]' }
+        ) {
+            $record = $fixture.ResultData[0]
+            if ($PswsRow) {
+                $record.EndpointDlpGlobalSettingsPsws += $PswsRow
+            }
+            else {
+                $record.EndpointDlpGlobalSettingsPsws = @()
+                $record | Add-Member -NotePropertyName EndpointDlpGlobalSettings -NotePropertyValue $Legacy
+            }
+
+            { Set-PurviewEndpointDlpEvidenceCollectionSetting -RetentionDays 30 -TenantId '11111111-1111-1111-1111-111111111111' -Confirm:$false } |
+                Should -Throw '*endpoint DLP settings*'
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -Scope It
+        }
+
+        It 'preserves sibling rows and typed strings in the retention HTTP payload (<Shape>, <Source>)' -ForEach @(
+            @{ Shape = 'JSON string'; Source = 'PSWS' }
+            @{ Shape = 'structured object'; Source = 'PSWS' }
+            @{ Shape = 'structured object'; Source = 'legacy JSON' }
+        ) {
+            $value = if ($Shape -eq 'JSON string') { ConvertTo-Json -InputObject $fixture.BaselineValue -Compress } else { $fixture.BaselineValue }
+            $jsonSibling = '{"Setting":"OtherSetting","Value":"{\"Enabled\":true,\"Items\":[\"001\"]}","Extra":false}'
+            $row = '{"Value":' + $value + ',"Setting":"EvidenceStoreSettings","Executable":"fixture"}'
+            $record = $fixture.ResultData[0]
+            if ($Source -eq 'legacy JSON') {
+                $record.EndpointDlpGlobalSettingsPsws = @()
+                $record | Add-Member -NotePropertyName EndpointDlpGlobalSettings -NotePropertyValue ('[' + ($sibling, $row, $jsonSibling -join ',') + ']')
+            }
+            else {
+                # Preserve even the formatting of a PSWS row outside the edit.
+                $jsonSibling = '  ' + $jsonSibling
+                $record.EndpointDlpGlobalSettingsPsws += @($row, $jsonSibling)
+            }
+
+            Set-PurviewEndpointDlpEvidenceCollectionSetting -RetentionDays 30 -TenantId '11111111-1111-1111-1111-111111111111' -Confirm:$false
+
+            $requests.Count | Should -Be 1
+            $command = (ConvertFrom-Json -InputObject $requests[0] -DateKind String -AsHashtable).CmdletInput
+            $command.CmdletName | Should -BeExactly 'Set-PolicyConfig'
+            $rows = $command.Parameters.EndpointDlpGlobalSettingsPsws
+            $evidence = ConvertFrom-Json -InputObject $rows[1] -DateKind String
+            $evidence.Value.Options.Labels[3] | Should -BeExactly '2026-03-04T05:06:07.1200+05:30'
+            $rows[2] | Should -BeExactly $jsonSibling
+            $expectedValue = $fixture.BaselineValue.Replace('"NumberOfDaysToRetain":60', '"NumberOfDaysToRetain":30')
+            $expected = @{
+                EndpointDlpGlobalSettingsPsws = @($sibling, ('{"Value":' + $expectedValue + ',"Setting":"EvidenceStoreSettings","Executable":"fixture"}'), $jsonSibling)
+                SiteGroupsPsws                = @('{"Name":"Fixture site group"}')
+                DlpAppGroupsPsws              = @()
+                DlpPrinterGroups              = '{"groups":[]}'
+                DlpRemovableMediaGroups       = '{"groups":[]}'
+                DlpNetworkShareGroups         = '{"groups":[]}'
+                DlpExtensionGroups            = '{"groups":[]}'
+                ConcurrencyToken              = '2026-01-01T00:00:00Z'
+            }
+            $command.Parameters.Count | Should -Be $expected.Count
+            foreach ($key in $expected.Keys) {
+                ConvertTo-Json -InputObject $command.Parameters[$key] -Compress | Should -BeExactly (ConvertTo-Json -InputObject $expected[$key] -Compress)
+            }
+        }
+
+        It 'preserves retention and storage when only disabling evidence in a JSON string' {
+            $encoded = ConvertTo-Json -InputObject $fixture.BaselineValue -Compress
+            $fixture.ResultData[0].EndpointDlpGlobalSettingsPsws += '{"Value":' + $encoded + ',"Setting":"EvidenceStoreSettings"}'
+            Mock Invoke-PurviewAdminApiCommand {} -ModuleName PurviewInternals
+
+            Set-PurviewEndpointDlpEvidenceCollectionSetting -Enabled $false -Confirm:$false
+
+            $expectedValue = $fixture.BaselineValue.Replace('"FileEvidenceIsEnabled":true', '"FileEvidenceIsEnabled":false')
+            Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 1 -Scope It -ParameterFilter {
+                $Parameters.EndpointDlpGlobalSettingsPsws[1] -ceq ('{"Value":' + $expectedValue + ',"Setting":"EvidenceStoreSettings"}')
+            }
+        }
+
+        It 'rejects duplicate evidence records without dispatch' {
+            $fixture.ResultData[0].EndpointDlpGlobalSettingsPsws += @('{"Value":{},"Setting":"EvidenceStoreSettings"}') * 2
+            Mock Invoke-PurviewAdminApiCommand {} -ModuleName PurviewInternals
+
+            { Set-PurviewEndpointDlpEvidenceCollectionSetting -RetentionDays 30 -Confirm:$false } | Should -Throw '*multiple EvidenceStoreSettings*'
+            Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 0 -Scope It
+        }
+
+        It 'does not dispatch a write for unchanged retention (<Shape>)' -ForEach @(
+            @{ Shape = 'JSON string' }
+            @{ Shape = 'structured object' }
+        ) {
+            $value = if ($Shape -eq 'JSON string') { ConvertTo-Json -InputObject $fixture.BaselineValue -Compress } else { $fixture.BaselineValue }
+            $fixture.ResultData[0].EndpointDlpGlobalSettingsPsws += '{"Value":' + $value + ',"Setting":"EvidenceStoreSettings"}'
+
+            Mock Invoke-PurviewAdminApiCommand {} -ModuleName PurviewInternals
+            $result = Set-PurviewEndpointDlpEvidenceCollectionSetting -RetentionDays 60 -PassThru -Confirm:$false
+
+            $result.RetentionDays | Should -Be 60
+            $result.StoreType | Should -Be 'CustomerManaged'
+            Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 0 -Scope It
+        }
+
+        It 'rejects a malformed present evidence baseline (<Shape>) before writing' -ForEach @(
+            @{ Shape = 'invalid JSON'; ValueField = '"Value":"{broken",' }
+            @{ Shape = 'JSON array with one object'; ValueField = '"Value":"[{}]",' }
+            @{ Shape = 'structured array with one object'; ValueField = '"Value":[{}],' }
+            @{ Shape = 'scalar'; ValueField = '"Value":true,' }
+            @{ Shape = 'null'; ValueField = '"Value":null,' }
+            @{ Shape = 'missing value'; ValueField = '' }
+        ) {
+            $fixture.ResultData[0].EndpointDlpGlobalSettingsPsws += '{' + $ValueField + '"Setting":"EvidenceStoreSettings"}'
+
+            Mock Invoke-PurviewAdminApiCommand {} -ModuleName PurviewInternals
+            { Set-PurviewEndpointDlpEvidenceCollectionSetting -RetentionDays 30 -Confirm:$false } | Should -Throw '*EvidenceStoreSettings*'
+            Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 0 -Scope It
         }
     }
 

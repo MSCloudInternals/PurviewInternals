@@ -53,7 +53,7 @@ function ConvertTo-PurviewEndpointDlpSetting {
             [string]$SettingName
         )
 
-        $values = & $getSettingValues $SettingName
+        $values = @(& $getSettingValues $SettingName)
         if ($values.Count -eq 0) {
             return $null
         }
@@ -90,18 +90,18 @@ function ConvertTo-PurviewEndpointDlpSetting {
         CloudAppRestrictionList          = @(& $getSettingValues 'CloudAppRestrictionList')
         PathExclusions                   = @(& $getSettingValues 'PathExclusion')
         MacPathExclusions                = @(& $getSettingValues 'MacPathExclusion')
-        UnallowedApps                    = @($settingsByName['UnallowedApp'] | ForEach-Object {
+        UnallowedApps                    = @(foreach ($entry in $settingsByName['UnallowedApp']) {
             [pscustomobject][ordered]@{
-                Name       = if (-not [string]::IsNullOrWhiteSpace([string]$_.Value)) { [string]$_.Value } else { $null }
-                Executable = $_.Executable
-                Raw        = $_.Raw
+                Name       = if (-not [string]::IsNullOrWhiteSpace([string]$entry.Value)) { [string]$entry.Value } else { $null }
+                Executable = $entry.Executable
+                Raw        = $entry.Raw
             }
         })
-        UnallowedBrowsers                = @($settingsByName['UnallowedBrowser'] | ForEach-Object {
+        UnallowedBrowsers                = @(foreach ($entry in $settingsByName['UnallowedBrowser']) {
             [pscustomobject][ordered]@{
-                Name       = if (-not [string]::IsNullOrWhiteSpace([string]$_.Value)) { [string]$_.Value } else { $null }
-                Executable = $_.Executable
-                Raw        = $_.Raw
+                Name       = if (-not [string]::IsNullOrWhiteSpace([string]$entry.Value)) { [string]$entry.Value } else { $null }
+                Executable = $entry.Executable
+                Raw        = $entry.Raw
             }
         })
         EvidenceStoreSettings            = & $getSingleSettingValue 'EvidenceStoreSettings'

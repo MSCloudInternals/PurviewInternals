@@ -13,21 +13,30 @@ function Get-PurviewAccountPermission {
     )
 
     $route = Get-PurviewRegisteredRoute -Name 'GetPurviewAccountPermission'
-    $requestedActions = if ($PSBoundParameters.ContainsKey('Action') -and $Action.Count -gt 0) {
+    [string[]]$requestedActions = if ($PSBoundParameters.ContainsKey('Action') -and $Action.Count -gt 0) {
         @($Action)
     }
     else {
         @($route.body)
     }
 
-    $response = Invoke-PurviewServiceRequest -Method Post -Path ([string]$route.path) -TenantId $TenantId -Body $requestedActions -ContentType ([string]$route.contentType) -Headers @{
+    $response = Invoke-PurviewServiceRequest -Method Post -PreserveJsonArray -Path ([string]$route.path) -TenantId $TenantId -Body $requestedActions -ContentType ([string]$route.contentType) -Headers @{
         'x-clientpage'      = $ClientPage
         'x-tabvisible'      = 'visible'
         'x-clientpkgversion' = ''
     }
 
+    if ($response.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject] -or
+        $null -ne $response.error -or $null -ne $response.ErrorData -or
+        -not [string]::IsNullOrWhiteSpace([string]$response.ErrorMessage)) {
+        throw 'Purview returned an invalid account permission response.'
+    }
+
     $permissions = foreach ($permissionAction in $requestedActions) {
         $permission = $response.PSObject.Properties[$permissionAction]
+        if ($null -ne $permission -and $permission.Value.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) {
+            throw 'Purview returned an invalid entry in the account permission response.'
+        }
         [pscustomobject]@{
             Action        = $permissionAction
             Allowed       = ($null -ne $permission)

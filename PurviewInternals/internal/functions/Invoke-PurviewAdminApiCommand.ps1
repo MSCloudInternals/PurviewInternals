@@ -29,15 +29,7 @@ function Invoke-PurviewAdminApiCommand {
         throw 'No Purview portal session is available. Run Connect-PurviewPortal first or provide -WebSession.'
     }
 
-    $resolvedTenantId = if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
-        $TenantId
-    }
-    elseif ($script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['TenantId']) {
-        [string]$script:purviewPortalConnection.TenantId
-    }
-    else {
-        $null
-    }
+    $resolvedTenantId = Resolve-PurviewSessionTenantId -WebSession $resolvedSession -TenantId $TenantId
 
     if ([string]::IsNullOrWhiteSpace($resolvedTenantId)) {
         throw 'No Purview tenant ID is available. Run Connect-PurviewPortal first or provide -TenantId.'
@@ -81,18 +73,7 @@ function Invoke-PurviewAdminApiCommand {
     $writeSession = $null
     if (-not $isRead) {
         # PowerShell stores transport options on the session, including retries from earlier requests.
-        $writeSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
-        $writeSession.Cookies = $resolvedSession.Cookies
-        $writeSession.UserAgent = $resolvedSession.UserAgent
-        $writeSession.Proxy = $resolvedSession.Proxy
-        $writeSession.Credentials = $resolvedSession.Credentials
-        $writeSession.UseDefaultCredentials = $resolvedSession.UseDefaultCredentials
-        $writeSession.Certificates = $resolvedSession.Certificates
-        foreach ($key in $resolvedSession.Headers.Keys) {
-            $writeSession.Headers[$key] = $resolvedSession.Headers[$key]
-        }
-        $writeSession.MaximumRetryCount = 0
-        $writeSession.MaximumRedirection = 0
+        $writeSession = Copy-PurviewSessionForSingleAttempt -WebSession $resolvedSession
         $invokeParams.WebSession = $writeSession
         $invokeParams.MaximumRedirection = 0
         $invokeParams.MaximumRetryCount = 0
@@ -110,7 +91,9 @@ function Invoke-PurviewAdminApiCommand {
     try {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
         $dispatchStarted = $true
-        $response = Invoke-WebRequest @invokeParams
+        # Admin uses the tenant in the URL and defaults x-tid to that tenant.
+        # A session's tenantid default can point at a different tenant.
+        $response = Invoke-PurviewSessionWebRequest -Request $invokeParams -ExcludeDefaultHeaders 'tenantid'
         if (-not $isRead) {
             $statusCode = [int]$response.StatusCode
             if ($statusCode -lt 200 -or $statusCode -ge 300) {
@@ -144,7 +127,6 @@ function Invoke-PurviewAdminApiCommand {
         }
 
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
-        return $result
     }
     catch {
         if (-not $dispatchStarted -or $isRead -or $_.FullyQualifiedErrorId -like 'PurviewPortalDisconnected*') {
@@ -182,4 +164,23 @@ function Invoke-PurviewAdminApiCommand {
             $writeSession.Dispose()
         }
     }
+
+    $reportsRejection = $CmdletName -in 'Set-PolicyConfig', 'New-JitConfiguration', 'Set-JitConfiguration', 'Remove-JitConfiguration'
+    if ($reportsRejection -and $result.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject] -and (
+            ($result.ResultStatus -is [string] -and $result.ResultStatus -in 'Failed', 'Failure', 'Error') -or
+            ($result.ErrorMessage -is [string] -and -not [string]::IsNullOrWhiteSpace($result.ErrorMessage)) -or
+            ($result.ErrorData -is [string] -and -not [string]::IsNullOrWhiteSpace($result.ErrorData)) -or
+            ($result.ErrorData.ErrorMessage -is [string] -and -not [string]::IsNullOrWhiteSpace($result.ErrorData.ErrorMessage)) -or
+            ($result.error.code -is [string] -and -not [string]::IsNullOrWhiteSpace($result.error.code)) -or
+            ($result.error.message -is [string] -and -not [string]::IsNullOrWhiteSpace($result.error.message))
+        )) {
+        $errorId = if ($CmdletName -eq 'Set-PolicyConfig') { 'PurviewPolicyConfigWriteRejected' } else { 'PurviewAdminCommandRejected' }
+        $exception = [System.InvalidOperationException]::new("Purview reported that $CmdletName failed.")
+        $ErrorActionPreference = 'Stop'
+        throw [System.Management.Automation.ErrorRecord]::new(
+            $exception, $errorId, [System.Management.Automation.ErrorCategory]::InvalidResult, $null
+        )
+    }
+
+    return $result
 }

@@ -27,7 +27,7 @@ BeforeAll {
         & $module {
             function script:Invoke-WebRequest {
                 [CmdletBinding()]
-                param($Uri, $Method, $WebSession, $Headers, $Body, $ContentType, $MaximumRetryCount, $MaximumRedirection, $SkipHttpErrorCheck)
+                param($Uri, $Method, $WebSession, $Headers, $Body, $ContentType, $MaximumRetryCount, $MaximumRedirection, $SkipHttpErrorCheck, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds)
                 $isDiagnostics = $Uri -like '*/logCollectionsSetting'
                 $isWrite = $Uri -like '*/InvokeCommand' -or ($isDiagnostics -and $Method -eq 'Post')
                 if ($isWrite) {
@@ -39,7 +39,9 @@ BeforeAll {
                         $Uri -like "*/$global:firstTenant/*" -and
                             [object]::ReferenceEquals($WebSession.Cookies, $global:firstSession.Cookies)
                     }
-                    $parameters = ($Body | ConvertFrom-Json).CmdletInput.Parameters
+                    $cmdletInput = ($Body | ConvertFrom-Json).CmdletInput
+                    $global:fixtureCmdletName = $cmdletInput.CmdletName
+                    $parameters = $cmdletInput.Parameters
                     $global:fixtureWriteKeptPreflight = if ($isDiagnostics) {
                         ($Body | ConvertFrom-Json).isEnabled -eq $true
                     }
@@ -52,6 +54,9 @@ BeforeAll {
                     if ($global:fixtureSwitchAt -eq 'Write') {
                         $null = Connect-PurviewPortal -WebSession $global:secondSession -TenantId $global:secondTenant -SkipValidation -ErrorAction Stop
                     }
+                    if ($global:fixtureSwitchAt -in 'Refresh', 'RefreshFailure') {
+                        $script:purviewPortalConnection.ClientVersion = ''
+                    }
                     $content = if ($isDiagnostics) { '{"isEnabled":true}' } else { '{}' }
                     return [pscustomobject]@{ StatusCode = 200; Content = $content; Headers = @{ 'Content-Type' = 'application/json' } }
                 }
@@ -59,6 +64,12 @@ BeforeAll {
                 $global:fixtureReads++
                 if ($global:fixtureReads -eq 1) {
                     $global:fixtureReadUsedFirst = [object]::ReferenceEquals($WebSession, $global:firstSession)
+                }
+                if ($Uri -eq 'https://purview.microsoft.com/') {
+                    if ($global:fixtureSwitchAt -eq 'Refresh') {
+                        $null = Connect-PurviewPortal -WebSession $global:secondSession -TenantId $global:secondTenant -SkipValidation -ErrorAction Stop
+                    }
+                    throw 'Synthetic refresh failure'
                 }
                 if ($global:fixtureSwitchAt -eq "Read$global:fixtureReads") {
                     $null = Connect-PurviewPortal -WebSession $global:secondSession -TenantId $global:secondTenant -SkipValidation -ErrorAction Stop
@@ -210,6 +221,77 @@ Describe 'Purview mutations across native confirmation' {
             if ($WriteCount) {
                 $state.GetVariable('fixtureWriteUsedFirst') | Should -BeTrue
                 $state.GetVariable('fixtureWriteKeptPreflight') | Should -BeTrue
+            }
+        }
+        finally {
+            $runner.Dispose()
+            $runspace.Dispose()
+        }
+    }
+}
+
+Describe 'Native confirmation without a preflight read for <AdminCommand>' -ForEach @(
+    @{ AdminCommand = 'New-AdaptiveScope'; Expression = 'New-PurviewAdaptiveScope -Name synthetic-first -RawQuery synthetic -PassThru' }
+    @{ AdminCommand = 'New-InformationBarrierPolicy'; Expression = 'New-PurviewInformationBarrierPolicy -Name synthetic-first -AssignedSegment A -SegmentsBlocked B -PassThru' }
+    @{ AdminCommand = 'New-OrganizationSegment'; Expression = 'New-PurviewInformationBarrierSegment -Name synthetic-first -UserGroupFilter synthetic -PassThru' }
+    @{ AdminCommand = 'Start-InformationBarrierPoliciesApplication'; Expression = 'Start-PurviewInformationBarrierPolicyApplication' }
+) {
+    It 'handles <Scenario>' -ForEach @(
+        @{ Scenario = 'reconnect during confirmation'; ErrorId = 'PurviewPortalConnectionChanged' }
+        @{ Scenario = 'disconnect and reconnect during confirmation'; Disconnect = $true; ErrorId = 'PurviewPortalDisconnected' }
+        @{ Scenario = 'reconnect during dispatch'; SwitchAt = 'Write'; ErrorId = 'PurviewPortalConnectionChanged'; Writes = 1 }
+        if ($AdminCommand -like 'New-*') {
+            @{ Scenario = 'reconnect during readback refresh'; SwitchAt = 'Refresh'; ErrorId = 'PurviewPortalConnectionChanged'; Writes = 1; Reads = 1 }
+            @{ Scenario = 'readback refresh failure on original connection'; SwitchAt = 'RefreshFailure'; ErrorId = 'PurviewConnectionRefreshFailed'; Writes = 1; Reads = 1 }
+            @{ Scenario = 'reconnect during readback'; SwitchAt = 'Read1'; ErrorId = 'PurviewPortalConnectionChanged'; Writes = 1; Reads = 1 }
+        }
+        @{ Scenario = 'approval on the original connection'; Writes = 1 }
+        @{ Scenario = 'declined confirmation'; Choice = 2 }
+    ) {
+        $callback = if ($ErrorId -and -not $SwitchAt) { $reconnect } else { '' }
+        if ($Disconnect) { $callback = '$null = Disconnect-PurviewPortal; ' + $callback }
+        $confirmationHost = [PurviewConfirmationTestHost]::new($callback, [int]$Choice)
+        $runspace = [runspacefactory]::CreateRunspace($confirmationHost)
+        $runner = [powershell]::Create()
+        try {
+            $runspace.Open()
+            $runner.Runspace = $runspace
+            $null = $runner.AddScript($setup.ToString()).AddArgument($manifest).AddArgument($false).AddArgument($SwitchAt).Invoke()
+            $runner.HadErrors | Should -BeFalse
+            $runner.Commands.Clear()
+            $null = $runner.AddScript('try { ' + $Expression + ' -Confirm -ErrorAction Ignore } catch { $global:failure = $_ }')
+            $output = @($runner.Invoke())
+            $runner.Streams.Error | Should -BeNullOrEmpty
+            $confirmationHost.PromptCount | Should -Be 1
+            $state = $runspace.SessionStateProxy
+            $state.GetVariable('fixtureWrites') | Should -Be ([int]$Writes)
+            if ($Writes) {
+                $state.GetVariable('fixtureWriteUsedFirst') | Should -BeTrue
+                $state.GetVariable('fixtureCmdletName') | Should -Be $AdminCommand
+            }
+            $failure = $state.GetVariable('failure')
+            if ($ErrorId) {
+                $failure.FullyQualifiedErrorId | Should -Match $ErrorId
+                if ($SwitchAt -eq 'RefreshFailure') {
+                    $failure.Exception.Message | Should -BeExactly 'Refreshing the Purview portal session failed. Reconnect with Connect-PurviewPortal.'
+                }
+                elseif ($Writes) {
+                    $failure.Exception.Message | Should -Match 'request was already attempted'
+                    $failure.Exception.Message | Should -Not -Match 'run the command again'
+                }
+            }
+            else {
+                $failure | Should -BeNullOrEmpty
+            }
+            if ($Writes -and -not $ErrorId -and $AdminCommand -like 'New-*') {
+                $state.GetVariable('fixtureReads') | Should -Be 1
+                $state.GetVariable('fixtureReadUsedFirst') | Should -BeTrue
+                $output.Count | Should -Be 1
+                $output[0].Name | Should -Be 'synthetic-first'
+            }
+            else {
+                $state.GetVariable('fixtureReads') | Should -Be ([int]$Reads)
+                $output | Should -BeNullOrEmpty
             }
         }
         finally {

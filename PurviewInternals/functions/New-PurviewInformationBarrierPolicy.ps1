@@ -27,19 +27,32 @@ function New-PurviewInformationBarrierPolicy {
         Force             = 'true'
     }
 
+    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $connectionRevision = $script:purviewConnectionRevision
     if ($PSCmdlet.ShouldProcess($Name, 'Create Purview Information Barriers policy')) {
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $response = Invoke-PurviewAdminApiCommand -CmdletName 'New-InformationBarrierPolicy' -RefererPath '/informationbarrier/policies' -ClientPage 'informationbarrierpoliciespurview@mip' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{
             'x-clientpkgversion' = '1.1.722.14'
             'x-servicetype'      = 'Ucc'
         }
 
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
         $errorMessage = Get-PurviewAdminApiErrorMessage -Response $response
         if (-not [string]::IsNullOrWhiteSpace($errorMessage)) {
             throw "Creating Information Barriers policy '$Name' failed. $errorMessage"
         }
 
         if ($PassThru) {
-            return Get-PurviewInformationBarrierPolicy -TenantId $TenantId -Name $Name | Where-Object { $_.Name -eq $Name -or $_.DisplayName -eq $Name } | Select-Object -First 1
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+            try {
+                $record = Get-PurviewInformationBarrierPolicy -TenantId $TenantId -Name $Name | Where-Object { $_.Name -eq $Name -or $_.DisplayName -eq $Name } | Select-Object -First 1
+            }
+            catch {
+                Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+                throw
+            }
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+            if ($null -ne $record) { return $record }
         }
     }
 }

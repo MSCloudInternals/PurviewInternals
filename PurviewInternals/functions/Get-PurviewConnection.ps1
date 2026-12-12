@@ -57,5 +57,5 @@ function Get-PurviewConnection {
         }
     }
 
-    return $script:purviewPortalConnection
+    return Copy-PurviewJsonValue -Value $script:purviewPortalConnection
 }

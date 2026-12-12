@@ -16,21 +16,35 @@ function Get-PurviewAccountFeature {
     }
 
     $route = Get-PurviewRegisteredRoute -Name 'GetPurviewAccountFeature'
-    $featureNames = if ($PSBoundParameters.ContainsKey('Name') -and $Name.Count -gt 0) {
+    [string[]]$featureNames = if ($PSBoundParameters.ContainsKey('Name') -and $Name.Count -gt 0) {
         @($Name)
     }
     else {
         @($route.body.features)
     }
 
-    $response = Invoke-PurviewServiceRequest -Method Post -Path ([string]$route.path) -TenantId $TenantId -Body @{
+    $response = Invoke-PurviewServiceRequest -Method Post -PreserveJsonArray -Path ([string]$route.path) -TenantId $TenantId -Body @{
         features = $featureNames
     } -ContentType ([string]$route.contentType)
 
+    if ($response.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject] -or
+        $response.features.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) {
+        throw 'Purview returned an invalid account feature response.'
+    }
+
     $features = foreach ($featureName in $featureNames) {
+        $feature = $response.features.PSObject.Properties[$featureName]
+        $value = $feature.Value
+        $enabled = $false
+        if ($value -is [bool]) {
+            $enabled = $value
+        }
+        elseif ($null -ne $feature -and ($value -isnot [string] -or -not [bool]::TryParse($value, [ref]$enabled))) {
+            throw 'Purview returned an invalid Boolean in the account feature response.'
+        }
         [pscustomobject]@{
             Name    = $featureName
-            Enabled = [bool]$response.features.$featureName
+            Enabled = $enabled
         }
     }
 

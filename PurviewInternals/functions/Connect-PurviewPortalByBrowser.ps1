@@ -129,5 +129,5 @@ function Connect-PurviewPortalByBrowser {
         $connection.HasRetainedBrowserProfile = $true
     }
 
-    return $connection
+    return Copy-PurviewJsonValue -Value $connection
 }

@@ -6,11 +6,36 @@ Start with the [project README](../README.md) for installation and a first conne
 
 For proxy requests through `Invoke-PurviewRestMethod`, an explicit `-TenantId` supplies the default `tenantid` and `x-tid` headers. DI proxy requests also use that value to add a missing `tenantid` query parameter. Headers supplied through `-Headers` take precedence for the corresponding header.
 
-The write examples use `-WhatIf` to preview the planned tenant change. Some cmdlets read current state to prepare that preview and require a connection.
+When displayed on their own, access token, package descriptor, audit page, and audit summary objects use views that show selected metadata. Their full properties remain available to scripts. PowerShell can choose a different view for mixed output. Select only the fields you intend to share before combining, exporting, or serializing these objects.
+
+Use `-WhatIf` to preview a tenant change. `New-PurviewAdaptiveScope` makes no service request during the preview and returns no scope. `Set-PurviewDlpAlertAggregationSetting` reads the current settings to prepare its preview. If you add `-PassThru` to that preview, it returns the current settings. File quarantine also reads current settings during a preview. After a write, its `-PassThru` output comes from readback that confirms the requested settings.
 
 If an admin write reports `PurviewAdminCommandOutcomeUnknown`, check the affected object or job in the Purview portal or with the matching `Get-Purview*` cmdlet before retrying. Use the client request ID in the error to correlate logs when available. The helper stops after an ambiguous failure and leaves the retry decision to the operator.
 
 Use the emitted outcome error for incident triage. The write helper handles ordinary non-success HTTP statuses directly, including redirects stopped at the redirect limit. PowerShell's automatic `$Error` history can still retain details from terminating transport or parser failures, including rejected HTTPS-to-HTTP redirects. Review that history before sharing it. The module turns off `Invoke-WebRequest` debug output for admin writes, audit continuation requests, and session refresh. A failed session refresh emits `PurviewConnectionRefreshFailed` with reconnect guidance. Underlying refresh errors can still remain in PowerShell history. External tracing and diagnostics can still capture sensitive data.
+
+A page request can report `PurviewPageRequestFailed`. In a `catch` block, read the dispatch time and any available HTTP metadata from the exception. The error carries only the names of recognized correlation headers.
+
+```powershell
+try {
+    Search-PurviewActivityExplorer -ErrorAction Stop
+}
+catch {
+    if (($_.FullyQualifiedErrorId -split ',')[0] -ne 'PurviewPageRequestFailed') {
+        throw
+    }
+
+    $diagnostics = $_.Exception.Data
+    [pscustomobject]@{
+        DispatchUtc                    = $diagnostics['DispatchUtc']
+        StatusCode                     = $diagnostics['StatusCode']
+        ResponseMediaType              = $diagnostics['ResponseMediaType']
+        ResponseCorrelationHeaderNames = $diagnostics['ResponseCorrelationHeaderNames']
+    }
+}
+```
+
+When the request fails before a response arrives, the page error can contain only the dispatch time. PowerShell's error history and `-ErrorVariable` can also contain the underlying transport error. Share the selected fields above when reporting a page failure.
 
 Admin writes use a fresh PowerShell web session to prevent inherited retries. The module carries forward cookies, headers, the proxy object, credentials, certificates, and the user agent. PowerShell keeps some custom session settings internal, including proxy bypass, TLS protocol, and connection timeout. Those settings can differ on the fresh session.
 
@@ -36,6 +61,10 @@ During reconnect, an explicit `-TenantId` supplies the tenant routing headers fo
 
 Use `Get-Help Connect-PurviewPortal -Full` for connection options and examples. Run `Get-PurviewConnection -VerifyIdentity` after normal connection validation to corroborate the account and active resource tenant through the exact portal session. Compare them with the expected account and approved resource tenant for the task, including when the browser signs in automatically. The cmdlet compares the Compliance Manager principal with Graph `/me` and checks the tenant route against Graph `/organization`, using a portal-issued token. The verification result contains the two verdicts and local connection flags. `Get-PurviewConnection -Status` returns cached verdicts without sending requests when the sign-in cookie fingerprint matches and the other current-session checks pass. It reports both verdicts as `Unknown` while the fingerprint differs and leaves the cached evidence in place. A refresh, connection replacement, or disconnect clears the cached evidence, and a workload-specific tenant override needs separate verification. For a supervised Parrot sign-in, follow the [browser qualification handoff](../build/purview-browser-qualification.md).
 
+Stop before sending workload requests if either verification verdict is `Unknown` or `Mismatch`, or if `Connected` is false. The verdicts corroborate the active session. Use the account and organization displayed in the portal to confirm they match the intended operator and tenant. The README connection example shows the verdict check in PowerShell.
+
+Connection commands return a snapshot of the metadata. If the connection is refreshed, run `Get-PurviewConnection` again for current values. Editing the returned snapshot has no effect on account or tenant routing.
+
 When optional tenant discovery leaves the tenant ID unavailable, automatic refresh for that reason waits five minutes while the current connection and sign-in match the attempt. Missing required session state, including XSRF on requests that require it, still triggers an immediate refresh attempt. Run `Update-PurviewConnectionSettings` to refresh explicitly at any time.
 
 Run `Disconnect-PurviewPortal` to clear this PowerShell session's active module connection, request headers and cached access tokens. It returns only `WasConnected`, which is true if the module held a portal session. Repeating the command reports false. `Get-PurviewConnection` then returns no connection. Reconnect before running commands that use the active session.
@@ -57,7 +86,7 @@ Get-PurviewAdaptiveScope -Mode Enforce
 Get-PurviewAdministrativeUnit
 Get-PurviewAdministrativeUnit -RestrictedOnly
 Test-PurviewAdministrativeUnitPermission
-New-PurviewAdaptiveScope -Name 'Pilot Users' -RawQuery "Department -eq 'Research'" -PassThru -WhatIf
+New-PurviewAdaptiveScope -Name 'Pilot Users' -RawQuery "Department -eq 'Research'" -WhatIf
 Remove-PurviewAdaptiveScope -Identity 'Pilot Users' -WhatIf
 Get-PurviewAdminAuditLogConfig
 Get-PurviewAlertPolicy
@@ -103,11 +132,13 @@ Get-PurviewDeviceFilter
 Get-PurviewDeviceHealth
 Get-PurviewEndpointDlpMachineStatusHistory -LookingBackInDays 7 -LastPolicyUpdateTime '2026-10-29T00:00:00Z'
 Get-PurviewDevice -ActiveOnly -OsPlatform Windows11 -MaxPages 5
-Get-PurviewDevicePackage
-Get-PurviewDevicePackage -PackageType Offboarding
+$onboarding = Get-PurviewDevicePackage
+$offboarding = Get-PurviewDevicePackage -PackageType Offboarding
+$onboarding, $offboarding | Select-Object PackageType, GeneratedAt
 Get-PurviewDlpAlertAggregationSetting
 Get-PurviewDlpEmailTemplate
 Get-PurviewDlpPowerAutomateWorkflow
+# The Activity Explorer route has browser evidence. The PowerShell call has returned HTTP 400 in live testing.
 Search-PurviewActivityExplorer -StartTime (Get-Date).AddDays(-1) -EndTime (Get-Date)
 Get-PurviewDlpFileQuarantineSetting
 Get-PurviewFileQuarantineSite -Search 'Security' -Top 10
@@ -123,7 +154,7 @@ Get-PurviewOcrSetting
 Get-PurviewJournalRule
 Get-PurviewDlpCompliancePolicy
 Get-PurviewDlpCompliancePolicy -Summary
-Set-PurviewDlpAlertAggregationSetting -Enabled $true -PassThru -WhatIf
+Set-PurviewDlpAlertAggregationSetting -Enabled $true -WhatIf
 Set-PurviewDlpFileQuarantineSetting -Location 'https://contoso.sharepoint.com/sites/security' -Message 'Files were quarantined by DLP.' -PassThru -WhatIf
 Get-PurviewDlpSetting
 Get-PurviewEndpointDlpApplicationGroup

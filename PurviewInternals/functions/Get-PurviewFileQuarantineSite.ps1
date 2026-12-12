@@ -30,19 +30,7 @@ function Get-PurviewFileQuarantineSite {
         }
     }
 
-    function Resolve-PurviewFileQuarantineSiteNextLink {
-        param(
-            [Parameter(Mandatory)]
-            [string]$NextLink
-        )
-
-        if ($NextLink -match '^https://graph\.microsoft\.com/') {
-            return $NextLink -replace '^https://graph\.microsoft\.com', 'https://purview.microsoft.com/apiproxy/msgraph'
-        }
-
-        return $NextLink
-    }
-
+    $seenLinks = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $headers = Get-PurviewFileQuarantinePageHeader -TenantId $TenantId
     $placeholderValues = @{
         EncodedSiteSearch = [uri]::EscapeDataString([string]$Search)
@@ -60,18 +48,13 @@ function Get-PurviewFileQuarantineSite {
             $sites += @($response)
         }
 
-        $nextLink = if ($response.PSObject.Properties.Name -contains '@odata.nextLink') {
-            [string]$response.'@odata.nextLink'
-        }
-        else {
-            $null
-        }
-
-        if ([string]::IsNullOrWhiteSpace($nextLink)) {
+        $nextLink = $response.PSObject.Properties['@odata.nextLink'].Value
+        if ($null -eq $nextLink -or ($nextLink -is [string] -and [string]::IsNullOrWhiteSpace($nextLink))) {
             break
         }
 
-        $response = Invoke-PurviewProxyRequest -Uri (Resolve-PurviewFileQuarantineSiteNextLink -NextLink $nextLink) -Method Get -Headers $headers -TenantId $TenantId
+        $uri = Resolve-PurviewGraphNextLink -NextLink $nextLink -Collection 'sites' -SeenLinks $seenLinks
+        $response = Invoke-PurviewProxyRequest -Uri $uri -GraphContinuation -Method Get -Headers $headers -TenantId $TenantId
     }
 
     $output = @($sites | ForEach-Object { ConvertTo-PurviewFileQuarantineSiteRecord -Site $_ })

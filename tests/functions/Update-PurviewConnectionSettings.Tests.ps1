@@ -28,6 +28,8 @@ Describe 'Update-PurviewConnectionSettings' {
 
             $result.ClientVersion | Should -Be '1.0.9999.1'
             $result.ClientPackageVersion | Should -Be '1.1.999.1'
+            $result.ClientVersion = 'fixture-caller-edit'
+            (Get-PurviewConnection).ClientVersion | Should -Be '1.0.9999.1'
             $script:purviewPortalHeaders['client-version'] | Should -Be '1.0.9999.1'
         }
     }
@@ -161,7 +163,8 @@ Describe 'Purview refresh during reconnect' {
                 $originalEpoch = $script:purviewDisconnectEpoch
                 $replaceConnection = {
                     $candidate = if ($ReuseSession) { $first } else { $replacement }
-                    $script:replacementConnection = Connect-PurviewPortal -WebSession $candidate -TenantId 'fixture-tenant-b' -ClientVersion '1.0.2222.0' -SkipValidation
+                    $null = Connect-PurviewPortal -WebSession $candidate -TenantId 'fixture-tenant-b' -ClientVersion '1.0.2222.0' -SkipValidation
+                    $script:replacementConnection = $script:purviewPortalConnection
                     $script:replacementRefreshTime = $script:replacementConnection.RefreshedAt
                     if ($TransportFails) {
                         throw [TimeoutException]::new('Synthetic previous-connection transport failure.')
@@ -183,7 +186,7 @@ Describe 'Purview refresh during reconnect' {
                 [object]::ReferenceEquals($script:purviewConnectionRevision, $originalRevision) | Should -BeFalse
                 [object]::ReferenceEquals($script:purviewPortalSession, $originalSession) | Should -Be $ReuseSession
                 $connection = Get-PurviewConnection
-                [object]::ReferenceEquals($connection, $script:replacementConnection) | Should -BeTrue
+                [object]::ReferenceEquals($script:purviewPortalConnection, $script:replacementConnection) | Should -BeTrue
                 $connection.ClientVersion | Should -BeExactly '1.0.2222.0'
                 $connection.TenantId | Should -BeExactly 'fixture-tenant-b'
                 $connection.RefreshedAt | Should -Be $script:replacementRefreshTime
@@ -442,7 +445,8 @@ Describe 'Implicit Purview tenant discovery retry' {
             } -ParameterFilter { $Uri -like 'https://purview.microsoft.com/apiproxy/*' }
 
             try {
-                $connection = Connect-PurviewPortal -WebSession $session -SkipValidation
+                $null = Connect-PurviewPortal -WebSession $session -SkipValidation
+                $connection = $script:purviewPortalConnection
                 (Get-PurviewCachedRole).cachedRoles.fixtureRole | Should -BeTrue
                 Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter { $Uri -like '*/api/Auth/getToken?*' }
 

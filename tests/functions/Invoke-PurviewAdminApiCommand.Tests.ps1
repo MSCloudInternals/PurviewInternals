@@ -108,6 +108,47 @@ Describe 'Invoke-PurviewAdminApiCommand' {
             }
         }
 
+        It 'raises a redacted terminating error when Set-PolicyConfig reports <Case>' -ForEach @(
+            @{ Case = 'failure status'; Content = '{"ResultStatus":"Failed","Message":"synthetic-private-detail"}' }
+            @{ Case = 'top-level error message'; Content = '{"ErrorMessage":"synthetic-private-detail"}' }
+            @{ Case = 'string error data'; Content = '{"ErrorData":"synthetic-private-detail"}' }
+            @{ Case = 'structured error data'; Content = '{"ErrorData":{"ErrorMessage":"synthetic-private-detail"}}' }
+            @{ Case = 'OData error'; Content = '{"error":{"code":"InvalidArgument","message":"synthetic-private-detail"},"value":[]}' }
+        ) {
+            Mock Invoke-WebRequest -ModuleName PurviewInternals {
+                [pscustomobject]@{
+                    StatusCode = 200
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Content = $Content
+                }
+            }
+
+            $failure = InModuleScope PurviewInternals {
+                {
+                    Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings' -ClientPage 'settings' -ErrorAction SilentlyContinue
+                } | Should -Throw -ErrorId 'PurviewPolicyConfigWriteRejected' -PassThru
+            }
+
+            $failure.Exception.Message | Should -BeExactly 'Purview reported that Set-PolicyConfig failed.'
+            $failure.TargetObject | Should -BeNullOrEmpty
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+        }
+
+        It 'preserves an empty successful Set-PolicyConfig response' {
+            Mock Invoke-WebRequest -ModuleName PurviewInternals {
+                [pscustomobject]@{
+                    StatusCode = 200
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Content = ''
+                }
+            }
+            InModuleScope PurviewInternals {
+                Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings' -ClientPage 'settings' |
+                    Should -BeExactly ''
+            }
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+        }
+
         It 'keeps an HTTP error body out of shell history and preserves prior errors' {
             InModuleScope PurviewInternals {
                 Mock Invoke-WebRequest {

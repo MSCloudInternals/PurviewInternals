@@ -7,24 +7,80 @@ function Get-PurviewPolicyConfigState {
         [hashtable]$Headers
     )
 
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpSetting' -TenantId $TenantId -Headers $Headers
-    $record = $null
+    $assertSuccessfulRead = {
+        param($Payload)
 
-    if ($response -and $response.PSObject.Properties.Name -contains 'ResultData' -and @($response.ResultData).Count -gt 0) {
+        if ($Payload.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject] -and
+            ($null -ne $Payload.PSObject.Properties['error'].Value -or
+                $Payload.PSObject.Properties['ResultStatus'].Value -in 'Failed', 'Failure', 'Error' -or
+                (Get-PurviewAdminApiErrorMessage -Response $Payload))) {
+            throw 'Purview PolicyConfig reported an unsuccessful settings read.'
+        }
+    }
+
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpSetting' -TenantId $TenantId -Headers $Headers
+    # Successful PolicyConfig envelopes can include an ErrorData template.
+    # Only ignore the template when every field is an empty string. Leave the
+    # original response, sibling errors and selected record checks intact.
+    $envelope = $response
+    $errorData = $response.ErrorData
+    if ($response.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject] -and
+        $response.ResultData -is [array] -and $response.ResultData.Count -gt 0 -and
+        [string]::IsNullOrWhiteSpace([string]$response.Message) -and
+        $errorData.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject] -and
+        $errorData.PSObject.Properties['ErrorType'] -and $errorData.PSObject.Properties['ErrorMessage'] -and
+        -not ($errorData.PSObject.Properties | Where-Object { $_.Value -isnot [string] -or $_.Value.Length -ne 0 })) {
+        $envelope = $response.PSObject.Copy()
+        $envelope.PSObject.Properties.Remove('ErrorData')
+    }
+    & $assertSuccessfulRead $envelope
+
+    $record = $null
+    $responseProperties = $response.PSObject.Properties.Name
+    $hasResultData = $responseProperties -contains 'ResultData'
+    $hasValue = $responseProperties -contains 'value'
+
+    if ($hasResultData -and @($response.ResultData).Count -gt 0) {
         $record = @($response.ResultData)[0]
     }
-    elseif ($response -and $response.PSObject.Properties.Name -contains 'value' -and @($response.value).Count -gt 0) {
+    elseif ($hasValue -and @($response.value).Count -gt 0) {
         $record = @($response.value)[0]
     }
-    elseif ($response -is [System.Collections.IEnumerable] -and $response -isnot [string]) {
-        $record = @($response)[0]
-    }
-    else {
-        $record = $response
+    elseif (-not ($hasResultData -or $hasValue)) {
+        if ($response -is [System.Collections.IEnumerable] -and $response -isnot [string]) {
+            $record = @($response)[0]
+        }
+        else {
+            $record = $response
+        }
     }
 
     if ($null -eq $record) {
         throw 'Purview PolicyConfig did not include a settings record.'
+    }
+
+    if ($record.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) {
+        throw 'Purview PolicyConfig returned a malformed settings record.'
+    }
+
+    if (-not [object]::ReferenceEquals($response, $record)) {
+        & $assertSuccessfulRead $record
+    }
+
+    # Field presence identifies a settings record, including partial records and empty lists.
+    $settingsProperties = @(
+        'EndpointDlpGlobalSettingsPsws', 'EndpointDlpGlobalSettings'
+        'DlpAppGroupsPsws', 'DlpAppGroups'
+        'DlpPrinterGroupsPsws', 'DlpPrinterGroups'
+        'DlpRemovableMediaGroupsPsws', 'DlpRemovableMediaGroups'
+        'DlpNetworkShareGroupsPsws', 'DlpNetworkShareGroups'
+        'DlpExtensionGroupsPsws', 'DlpExtensionGroups'
+        'SiteGroupsPsws'
+        'IsUserBaseDlpAlertAggregationEnabled', 'AggregationTimeWindowForDlpAlerts'
+        'SpoQuarantineFileSettings'
+    )
+    if (-not ($record.PSObject.Properties.Name | Where-Object { $_ -in $settingsProperties } | Select-Object -First 1)) {
+        throw 'Purview PolicyConfig returned an unrecognized settings record.'
     }
 
     $convertGroupRecord = {
