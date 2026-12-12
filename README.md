@@ -99,6 +99,7 @@ Disconnect-PurviewPortal
 | `Get-PurviewEDiscoveryCase` | List or filter eDiscovery cases. |
 | `Get-PurviewInsiderRiskPolicy` | List Insider Risk Management policies. |
 | `Search-PurviewCatalog` | Search a provisioned Purview Data Catalog. |
+| `Get-PurviewClassificationType` | Read Data Governance classification definitions for the four Home page types. Use `-Types` to supply an array of individual names. |
 
 ### eDiscovery read cmdlets
 

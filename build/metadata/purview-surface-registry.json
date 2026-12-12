@@ -3700,6 +3700,19 @@
       "evidence": "portal-live-capture"
     },
     {
+      "name": "GetPurviewClassificationType",
+      "surface": "Proxy",
+      "family": "dgs",
+      "method": "GET",
+      "path": "/dgs/item/GetTypesV2?types={Types}",
+      "defaultPlaceholderValues": {
+        "Types": "SensitiveInformationType,Sensitivity,Retention,TrainableClassifier"
+      },
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-home-body-enrichment-20261030-01"
+    },
+    {
       "name": "GetPurviewDataConnectorTenantLicense",
       "surface": "Proxy",
       "family": "dgs",
