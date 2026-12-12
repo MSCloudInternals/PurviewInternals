@@ -7,13 +7,19 @@ function Get-PurviewPolicyConfigState {
         [hashtable]$Headers
     )
 
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpSetting' -TenantId $TenantId -Headers $Headers
-    if ($response.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject] -and
-        ($null -ne $response.PSObject.Properties['error'].Value -or
-            $response.PSObject.Properties['ResultStatus'].Value -in 'Failed', 'Failure', 'Error' -or
-            (Get-PurviewAdminApiErrorMessage -Response $response))) {
-        throw 'Purview PolicyConfig reported an unsuccessful settings read.'
+    $assertSuccessfulRead = {
+        param($Payload)
+
+        if ($Payload.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject] -and
+            ($null -ne $Payload.PSObject.Properties['error'].Value -or
+                $Payload.PSObject.Properties['ResultStatus'].Value -in 'Failed', 'Failure', 'Error' -or
+                (Get-PurviewAdminApiErrorMessage -Response $Payload))) {
+            throw 'Purview PolicyConfig reported an unsuccessful settings read.'
+        }
     }
+
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpSetting' -TenantId $TenantId -Headers $Headers
+    & $assertSuccessfulRead $response
 
     $record = $null
     $responseProperties = $response.PSObject.Properties.Name
@@ -27,16 +33,40 @@ function Get-PurviewPolicyConfigState {
         $record = @($response.value)[0]
     }
     elseif (-not ($hasResultData -or $hasValue)) {
-        $record = if ($response -is [System.Collections.IEnumerable] -and $response -isnot [string]) {
-            @($response)[0]
+        if ($response -is [System.Collections.IEnumerable] -and $response -isnot [string]) {
+            $record = @($response)[0]
         }
         else {
-            $response
+            $record = $response
         }
     }
 
     if ($null -eq $record) {
         throw 'Purview PolicyConfig did not include a settings record.'
+    }
+
+    if ($record.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) {
+        throw 'Purview PolicyConfig returned a malformed settings record.'
+    }
+
+    if (-not [object]::ReferenceEquals($response, $record)) {
+        & $assertSuccessfulRead $record
+    }
+
+    # Field presence identifies a settings record, including partial records and empty lists.
+    $settingsProperties = @(
+        'EndpointDlpGlobalSettingsPsws', 'EndpointDlpGlobalSettings'
+        'DlpAppGroupsPsws', 'DlpAppGroups'
+        'DlpPrinterGroupsPsws', 'DlpPrinterGroups'
+        'DlpRemovableMediaGroupsPsws', 'DlpRemovableMediaGroups'
+        'DlpNetworkShareGroupsPsws', 'DlpNetworkShareGroups'
+        'DlpExtensionGroupsPsws', 'DlpExtensionGroups'
+        'SiteGroupsPsws'
+        'IsUserBaseDlpAlertAggregationEnabled', 'AggregationTimeWindowForDlpAlerts'
+        'SpoQuarantineFileSettings'
+    )
+    if (-not ($record.PSObject.Properties.Name | Where-Object { $_ -in $settingsProperties } | Select-Object -First 1)) {
+        throw 'Purview PolicyConfig returned an unrecognized settings record.'
     }
 
     $convertGroupRecord = {

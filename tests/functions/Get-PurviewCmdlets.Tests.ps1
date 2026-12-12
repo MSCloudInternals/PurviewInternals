@@ -2277,7 +2277,7 @@ Describe 'initial Purview cmdlets' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewFileQuarantinePageHeader { @{} }
             Mock Invoke-PurviewRegisteredRoute {
-                [pscustomobject]@{ ResultData = @([pscustomobject]@{}) }
+                [pscustomobject]@{ ResultData = @([pscustomobject]@{ EndpointDlpGlobalSettingsPsws = @() }) }
             }
             Mock Invoke-PurviewAdminApiCommand { throw 'Unexpected write.' }
 
