@@ -1,4 +1,4 @@
-Describe 'Service and proxy request bodies at the web boundary' {
+Describe 'Portal, Service, and Proxy request bodies at the web boundary' {
     BeforeEach {
         Mock Get-PurviewAccessToken -ModuleName PurviewInternals { @{ AccessToken = 'synthetic' } }
         Mock Get-PurviewAdaptiveScopePageHeader -ModuleName PurviewInternals { @{} }
@@ -97,12 +97,13 @@ Describe 'Service and proxy request bodies at the web boundary' {
     }
 
     Context 'Public REST on <Surface>' -ForEach @(
+        @{ Surface = 'Portal'; Location = @{ Path = '/api/synthetic' } }
         @{ Surface = 'Service'; Location = @{ Path = '/account/synthetic' } }
         @{ Surface = 'Proxy'; Location = @{ Uri = 'https://purview.microsoft.com/apiproxy/synthetic' } }
     ) {
         BeforeEach {
             $restParams = @{ Surface = $Surface; RawResponse = $true } + $Location
-            if ($Surface -eq 'Proxy') {
+            if ($Surface -in 'Portal', 'Proxy') {
                 $restParams.WebSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             }
         }
@@ -179,9 +180,16 @@ Describe 'Service and proxy request bodies at the web boundary' {
     }
 }
 
-Describe 'Proxy request bodies on localhost' {
+Describe 'Portal and Proxy request bodies on localhost' {
     It 'sends the expected bytes and content type for <Case>' -ForEach @(
         @{ Case = 'proxy FileInfo'; Surface = 'Proxy'; FileBody = $true; ExpectedType = 'application/octet-stream' }
+        @{
+            Case         = 'explicit Portal JSON'
+            Surface      = 'Portal'
+            ExplicitType = 'application/json'
+            ExpectedType = 'application/json'
+            ExpectedBody = '{"name":"a b+c"}'
+        }
         @{
             Case         = 'inherited proxy form'
             Surface      = 'Proxy'
@@ -239,7 +247,7 @@ Describe 'Proxy request bodies on localhost' {
 
                 $session = $null
                 try {
-                    if ($Parameters.Surface -eq 'Proxy') {
+                    if ($Parameters.Surface -in 'Portal', 'Proxy') {
                         $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
                         if ($SessionType) { $session.Headers['Content-Type'] = $SessionType }
                         $Parameters.WebSession = $session

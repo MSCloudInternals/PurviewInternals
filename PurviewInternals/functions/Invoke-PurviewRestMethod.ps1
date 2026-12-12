@@ -44,18 +44,9 @@ function Invoke-PurviewRestMethod {
         }
     }
 
-    if ($resolvedSurface -eq 'Portal') {
-        if ($PSCmdlet.ParameterSetName -eq 'Uri') {
-            return Invoke-PurviewPortalRequest -Uri $Uri -Method $Method -Headers $Headers -Body $Body -ContentType $ContentType -WebSession $WebSession -RawResponse:$RawResponse
-        }
-
-        return Invoke-PurviewPortalRequest -Path $Path -Method $Method -Headers $Headers -Body $Body -ContentType $ContentType -WebSession $WebSession -RawResponse:$RawResponse
-    }
-
     $requestParams = @{
         Method      = $Method
         Headers     = $Headers
-        TenantId    = $TenantId
         RawResponse = $RawResponse
     }
 
@@ -65,6 +56,11 @@ function Invoke-PurviewRestMethod {
         }
     }
 
+    if ($resolvedSurface -eq 'Portal') {
+        return Invoke-PurviewPortalRequest @requestParams -WebSession $WebSession
+    }
+
+    $requestParams.TenantId = $TenantId
     if ($resolvedSurface -eq 'Service') {
         if ($PSBoundParameters.ContainsKey('WebSession')) {
             throw 'Invoke-PurviewRestMethod does not accept -WebSession when -Surface Service is selected.'

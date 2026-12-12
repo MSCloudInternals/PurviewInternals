@@ -115,20 +115,7 @@ function Invoke-PurviewPortalRequest {
         $invokeParams.OperationTimeoutSeconds = $OperationTimeoutSeconds
     }
 
-    if ($PSBoundParameters.ContainsKey('Body')) {
-        if ($PSBoundParameters.ContainsKey('ContentType')) {
-            $invokeParams.ContentType = $ContentType
-            $invokeParams.Body = $Body
-        }
-        elseif ($Body -is [string]) {
-            $invokeParams.ContentType = 'application/json'
-            $invokeParams.Body = $Body
-        }
-        else {
-            $invokeParams.ContentType = 'application/json'
-            $invokeParams.Body = $Body | ConvertTo-Json -Depth 20
-        }
-    }
+    Set-PurviewWebRequestBody -Request $invokeParams -Options $PSBoundParameters
 
     Assert-PurviewConnectionNotDisconnected @connectionGuard
     try {
