@@ -6,7 +6,7 @@ Start with the [project README](../README.md) for installation and a first conne
 
 For proxy requests through `Invoke-PurviewRestMethod`, an explicit `-TenantId` supplies the default `tenantid` and `x-tid` headers. DI proxy requests also use that value to add a missing `tenantid` query parameter. Headers supplied through `-Headers` take precedence for the corresponding header.
 
-The default display for access tokens, package descriptors, audit search pages, and audit search summaries shows selected metadata. Their properties remain available to scripts. Select only the fields you intend to share before exporting or serializing these objects.
+When displayed on their own, access token, package descriptor, audit page, and audit summary objects use views that show selected metadata. Their full properties remain available to scripts. PowerShell can choose a different view for mixed output. Select only the fields you intend to share before combining, exporting, or serializing these objects.
 
 The write examples use `-WhatIf` to preview the planned tenant change. Some cmdlets read current state to prepare that preview and require a connection.
 

@@ -38,6 +38,32 @@ Describe 'Get-PurviewAccessToken cache sign-in binding' {
         }
     }
 
+    It 'detaches nested metadata from both newly issued and cached records' {
+        InModuleScope PurviewInternals {
+            Mock Get-PurviewJwtTokenDetail {
+                [pscustomobject]@{
+                    Audience = @('fixture-audience', [pscustomobject]@{ Marker = 'fixture-nested' })
+                    Username = @('fixture-username')
+                    ExpiresOnUtc = [datetime]::UtcNow.AddHours(1)
+                }
+            }
+
+            $issued = Get-PurviewAccessToken -Resource 'https://example.test/'
+            $issued.Audience[0] = 'edited first array'
+            $issued.Audience[1].Marker = 'edited nested object'
+
+            $cached = Get-PurviewAccessToken -Resource 'https://example.test/'
+            $cached.Username[0] = 'edited second array'
+
+            $next = Get-PurviewAccessToken -Resource 'https://example.test/'
+            $next.Audience[0] | Should -BeExactly 'fixture-audience'
+            $next.Audience[1].Marker | Should -BeExactly 'fixture-nested'
+            $next.Username[0] | Should -BeExactly 'fixture-username'
+            $next.PSObject.TypeNames[0] | Should -BeExactly 'PurviewPortal.AccessToken'
+            Should -Invoke Invoke-PurviewPortalRequest -Exactly -Times 1
+        }
+    }
+
     It 'misses after the broker cookie is <Change>' -ForEach @(
         @{ Change = 'replaced' }
         @{ Change = 'expired' }

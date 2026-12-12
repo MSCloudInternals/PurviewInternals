@@ -18,29 +18,6 @@ function Get-PurviewDiscoveryRoute {
         [switch]$StableOnly
     )
 
-    # Registry JSON contains custom objects, arrays, and scalar values.
-    function Copy-DiscoveryValue {
-        param($Value)
-
-        if ($Value -is [pscustomobject]) {
-            $copy = $Value.PSObject.Copy()
-            foreach ($property in $copy.PSObject.Properties) {
-                $property.Value = Copy-DiscoveryValue -Value $property.Value
-            }
-            return $copy
-        }
-
-        if ($Value -is [array]) {
-            $copy = $Value.Clone()
-            for ($index = 0; $index -lt $copy.Length; $index++) {
-                $copy[$index] = Copy-DiscoveryValue -Value $copy[$index]
-            }
-            return ,$copy
-        }
-
-        return $Value
-    }
-
     $registry = Get-PurviewSurfaceRegistryData
     $routes = @($registry.routes)
 
@@ -55,6 +32,6 @@ function Get-PurviewDiscoveryRoute {
     }
 
     foreach ($route in $routes) {
-        Copy-DiscoveryValue -Value $route
+        Copy-PurviewJsonValue -Value $route
     }
 }

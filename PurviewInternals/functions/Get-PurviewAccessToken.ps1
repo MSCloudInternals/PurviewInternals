@@ -22,7 +22,7 @@ function Get-PurviewAccessToken {
         $cachedToken.ExpiresOnUtc -is [datetime] -and
         $cachedToken.ExpiresOnUtc -gt (Get-Date).ToUniversalTime().AddMinutes(5)) {
         Assert-PurviewConnectionNotDisconnected @guard
-        return $cachedToken.PSObject.Copy()
+        return Copy-PurviewJsonValue -Value $cachedToken
     }
 
     $path = '/api/Auth/getToken?resource={0}' -f [uri]::EscapeDataString($Resource)
@@ -60,5 +60,5 @@ function Get-PurviewAccessToken {
     if ($script:purviewAccessTokenCacheFingerprint -and [object]::ReferenceEquals($cache, $script:purviewAccessTokenCache)) {
         $cache[$cacheKey] = $tokenRecord
     }
-    return $tokenRecord.PSObject.Copy()
+    return Copy-PurviewJsonValue -Value $tokenRecord
 }
