@@ -26,14 +26,14 @@ Describe 'Get-PurviewClassificationType through the registered Proxy route' {
         }
     }
 
-    It 'omits the filter when absent and returns an empty array' {
+    It 'defaults to the observed Home filter and returns an empty array' {
         $wireBody = '[]'
         $definitions = Get-PurviewClassificationType
 
         ($definitions -is [array]) | Should -BeTrue
         $definitions.Count | Should -Be 0
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
-            $Uri -ceq 'https://purview.microsoft.com/apiproxy/dgs/item/GetTypesV2' -and $Method -eq 'Get' -and $null -eq $Body
+            $Uri -ceq 'https://purview.microsoft.com/apiproxy/dgs/item/GetTypesV2?types=SensitiveInformationType,Sensitivity,Retention,TrainableClassifier' -and $Method -eq 'Get' -and $null -eq $Body
         }
     }
 
@@ -52,9 +52,31 @@ Describe 'Get-PurviewClassificationType through the registered Proxy route' {
         ($definitions[0].TagRecords[0].Details.DateText -is [string]) | Should -BeTrue
         $definitions[0].TagRecords[0].Details.DateText | Should -BeExactly '2026-01-01T00:00:00Z'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
-            $Uri -ceq 'https://purview.microsoft.com/apiproxy/dgs/item/GetTypesV2?types=Example%20%26%20Test%2COther%2FType' -and
+            $Uri -ceq 'https://purview.microsoft.com/apiproxy/dgs/item/GetTypesV2?types=Example%20%26%20Test,Other%2FType' -and
             $Method -eq 'Get' -and $null -eq $Body -and $Headers['x-tid'] -eq 'synthetic-tenant'
         }
+    }
+
+    It 'matches the native Home request with explicit types in order' {
+        $wireBody = '[]'
+        $null = Get-PurviewClassificationType -Types SensitiveInformationType,Sensitivity,Retention,TrainableClassifier
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $Uri -ceq 'https://purview.microsoft.com/apiproxy/dgs/item/GetTypesV2?types=SensitiveInformationType,Sensitivity,Retention,TrainableClassifier' -and
+            $Method -eq 'Get' -and $null -eq $Body
+        }
+    }
+
+    It 'rejects <Scenario> without dispatch' -ForEach @(
+        @{ Scenario = 'an empty list'; Names = @() }
+        @{ Scenario = 'a null element'; Names = @('Sensitivity', $null) }
+        @{ Scenario = 'an empty element'; Names = @('Sensitivity', '') }
+        @{ Scenario = 'a blank element'; Names = @('Sensitivity', '  ') }
+        @{ Scenario = 'surrounding whitespace'; Names = @(' Retention') }
+        @{ Scenario = 'an embedded comma'; Names = @('Sensitivity,Retention') }
+        @{ Scenario = 'a control character'; Names = @("Sensitive`nType") }
+    ) {
+        { Get-PurviewClassificationType -Types $Names } | Should -Throw
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
     }
 
     It 'preserves empty TagRecords arrays' {

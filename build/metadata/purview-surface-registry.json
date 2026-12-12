@@ -3704,9 +3704,9 @@
       "surface": "Proxy",
       "family": "dgs",
       "method": "GET",
-      "path": "/dgs/item/GetTypesV2{TypesQuery}",
+      "path": "/dgs/item/GetTypesV2?types={Types}",
       "defaultPlaceholderValues": {
-        "TypesQuery": ""
+        "Types": "SensitiveInformationType,Sensitivity,Retention,TrainableClassifier"
       },
       "confidence": "high",
       "stable": true,

@@ -3,7 +3,9 @@ function Get-PurviewClassificationType {
     .SYNOPSIS
     Reads classification definitions from Data Governance Services GetTypesV2.
     .PARAMETER Types
-    Optional classification type names, sent as the comma-separated types query parameter.
+    One classification type name per array element. Defaults to the Home page
+    selection of SensitiveInformationType, Sensitivity, Retention and TrainableClassifier.
+    Omitting Types uses that filter. The unfiltered service call returned HTTP 500.
     .OUTPUTS
     An array of ordered hashtables. JSON objects, including nested TagRecords
     entries, use case-sensitive keys. JSON arrays remain arrays.
@@ -17,15 +19,19 @@ function Get-PurviewClassificationType {
         [string]$TenantId
     )
 
-    $query = if ($PSBoundParameters.ContainsKey('Types')) {
-        '?types=' + [uri]::EscapeDataString(($Types -join ','))
-    }
-    else {
-        ''
+    $placeholders = @{}
+    if ($PSBoundParameters.ContainsKey('Types')) {
+        $encodedTypes = foreach ($type in $Types) {
+            if ([string]::IsNullOrWhiteSpace($type) -or $type.Trim() -cne $type -or $type -match '[,\p{Cc}]') {
+                throw 'Supply one nonblank type per element without commas, control characters or surrounding whitespace.'
+            }
+            [uri]::EscapeDataString($type)
+        }
+        $placeholders.Types = $encodedTypes -join ','
     }
 
     $headers = Get-PurviewHomePageHeader -TenantId $TenantId
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewClassificationType' -TenantId $TenantId -Headers $headers -PlaceholderValues @{ TypesQuery = $query }
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewClassificationType' -TenantId $TenantId -Headers $headers -PlaceholderValues $placeholders
     if ($response -isnot [array]) {
         throw 'Purview GetTypesV2 returned an unexpected response. Expected an array of classification definitions.'
     }
