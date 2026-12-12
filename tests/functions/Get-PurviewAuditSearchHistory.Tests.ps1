@@ -419,6 +419,67 @@ Describe 'Purview audit search history paging' {
 }
 
 Describe 'Audit continuation wire diagnostics' {
+    It 'keeps date-looking continuation values opaque without changing record dates' {
+        InModuleScope PurviewInternals {
+            $previousSession = $script:purviewPortalSession
+            $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $script:purviewPortalSession = $session
+            Mock Get-PurviewAuditPageHeader { @{} }
+            Mock Get-PurviewPortalContextHeaders { @{} }
+            Mock Test-PurviewConnectionRefreshRequired { $false }
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{
+                    StatusCode = 200
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Content = if ($Headers['x-ms-continuationtoken']) { '{"pageResult":[]}' }
+                        else { '{"continuationToken":"2026-01-10T01:02:03.1234567+02:00","pageResult":[{"CreatedTimeUtc":"2026-01-09T01:02:03Z"}]}' }
+                }
+            }
+
+            try {
+                $first = Get-PurviewAuditSearchResult -TenantId 'fixture-tenant'
+                $first.ContinuationToken | Should -BeExactly '2026-01-10T01:02:03.1234567+02:00'
+                $first.Records[0].CreatedTimeUtc | Should -BeOfType ([datetime])
+                $terminal = Get-PurviewAuditSearchResult -TenantId 'fixture-tenant' -ContinuationToken $first.ContinuationToken
+                $terminal.HasMorePages | Should -BeFalse
+                Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter {
+                    $Headers['x-ms-continuationtoken'] -ceq '2026-01-10T01:02:03.1234567+02:00'
+                }
+            }
+            finally {
+                $script:purviewPortalSession = $previousSession
+                $session.Dispose()
+            }
+        }
+    }
+
+    It 'rejects a singleton outer audit envelope array' {
+        InModuleScope PurviewInternals {
+            $previousSession = $script:purviewPortalSession
+            $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $script:purviewPortalSession = $session
+            Mock Get-PurviewAuditPageHeader { @{} }
+            Mock Get-PurviewPortalContextHeaders { @{} }
+            Mock Test-PurviewConnectionRefreshRequired { $false }
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{
+                    StatusCode = 200
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Content = '[{"pageResult":[]}]'
+                }
+            }
+
+            try {
+                { Get-PurviewAuditSearchResult -TenantId 'fixture-tenant' } |
+                    Should -Throw -ErrorId 'PurviewAuditSearchResponseInvalid'
+            }
+            finally {
+                $script:purviewPortalSession = $previousSession
+                $session.Dispose()
+            }
+        }
+    }
+
     It 'rejects a foreign initial destination before sending any headers' {
         InModuleScope PurviewInternals {
             $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
