@@ -1,4 +1,17 @@
 function Set-PurviewDlpAlertAggregationSetting {
+    <#
+    .SYNOPSIS
+    Sets the Purview DLP alert aggregation behavior.
+
+    .DESCRIPTION
+    Reads the current setting before deciding whether a change is needed,
+    including when you preview the change with WhatIf.
+
+    .PARAMETER PassThru
+    Returns the observed setting. With WhatIf, this is the current setting.
+    When the requested setting is already in effect, returns the initial read
+    and skips the write.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([pscustomobject])]
     param(

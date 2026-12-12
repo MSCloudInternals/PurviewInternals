@@ -8,7 +8,7 @@ For proxy requests through `Invoke-PurviewRestMethod`, an explicit `-TenantId` s
 
 When displayed on their own, access token, package descriptor, audit page, and audit summary objects use views that show selected metadata. Their full properties remain available to scripts. PowerShell can choose a different view for mixed output. Select only the fields you intend to share before combining, exporting, or serializing these objects.
 
-The write examples use `-WhatIf` to preview the planned tenant change. Some cmdlets read current state to prepare that preview and require a connection.
+Use `-WhatIf` to preview a tenant change. `New-PurviewAdaptiveScope` makes no service request during the preview and returns no scope. `Set-PurviewDlpAlertAggregationSetting` reads the current settings to prepare its preview. If you add `-PassThru` to that preview, it returns the current settings. Use the command's help to check what `-PassThru` returns for other writes.
 
 If an admin write reports `PurviewAdminCommandOutcomeUnknown`, check the affected object or job in the Purview portal or with the matching `Get-Purview*` cmdlet before retrying. Use the client request ID in the error to correlate logs when available. The helper stops after an ambiguous failure and leaves the retry decision to the operator.
 
@@ -86,7 +86,7 @@ Get-PurviewAdaptiveScope -Mode Enforce
 Get-PurviewAdministrativeUnit
 Get-PurviewAdministrativeUnit -RestrictedOnly
 Test-PurviewAdministrativeUnitPermission
-New-PurviewAdaptiveScope -Name 'Pilot Users' -RawQuery "Department -eq 'Research'" -PassThru -WhatIf
+New-PurviewAdaptiveScope -Name 'Pilot Users' -RawQuery "Department -eq 'Research'" -WhatIf
 Remove-PurviewAdaptiveScope -Identity 'Pilot Users' -WhatIf
 Get-PurviewAdminAuditLogConfig
 Get-PurviewAlertPolicy
@@ -154,7 +154,7 @@ Get-PurviewOcrSetting
 Get-PurviewJournalRule
 Get-PurviewDlpCompliancePolicy
 Get-PurviewDlpCompliancePolicy -Summary
-Set-PurviewDlpAlertAggregationSetting -Enabled $true -PassThru -WhatIf
+Set-PurviewDlpAlertAggregationSetting -Enabled $true -WhatIf
 Set-PurviewDlpFileQuarantineSetting -Location 'https://contoso.sharepoint.com/sites/security' -Message 'Files were quarantined by DLP.' -PassThru -WhatIf
 Get-PurviewDlpSetting
 Get-PurviewEndpointDlpApplicationGroup

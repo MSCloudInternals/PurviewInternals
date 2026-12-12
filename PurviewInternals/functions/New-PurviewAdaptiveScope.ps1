@@ -1,4 +1,14 @@
 function New-PurviewAdaptiveScope {
+    <#
+    .SYNOPSIS
+    Creates a Purview adaptive scope.
+
+    .DESCRIPTION
+    Previewing with WhatIf makes no service request and returns no scope.
+
+    .PARAMETER PassThru
+    Reads the named scope after an approved create and returns it if found.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
     param(
