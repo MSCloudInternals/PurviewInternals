@@ -18,6 +18,8 @@ function Invoke-PurviewPageRequest {
 
         [Microsoft.PowerShell.Commands.WebRequestSession]$WebSession,
 
+        [switch]$ContentExplorer,
+
         [switch]$SkipConnectionRefresh,
 
         [switch]$RawResponse
@@ -90,7 +92,9 @@ function Invoke-PurviewPageRequest {
     Assert-PurviewConnectionNotDisconnected @connectionGuard
     try {
         $dispatchUtc = [datetime]::UtcNow
-        $response = Invoke-PurviewSessionWebRequest -Request $invokeParams
+        # Content Explorer carries its tenant in the query and x-tid only.
+        $options = if ($ContentExplorer) { @{ ExcludeDefaultHeaders = 'tenantid' } } else { @{} }
+        $response = Invoke-PurviewSessionWebRequest -Request $invokeParams @options
     }
     catch {
         $dispatchFailure = $_

@@ -3391,11 +3391,7 @@
       "surface": "Proxy",
       "family": "di",
       "method": "GET",
-      "path": "/di/find/MIPSavedQuery{QuerySuffix}",
-      "tenantQueryParameterName": "tenantId",
-      "defaultPlaceholderValues": {
-        "QuerySuffix": ""
-      },
+      "path": "/di/find/MIPSavedQuery?PageSize={PageSize}&Filter={EncodedFilter}&tenantId={EncodedTenantId}",
       "confidence": "high",
       "stable": false,
       "evidence": "nodoc-retained-portal-envelope"

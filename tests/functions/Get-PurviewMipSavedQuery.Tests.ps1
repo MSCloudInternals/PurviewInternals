@@ -3,6 +3,7 @@ Describe 'Get-PurviewMipSavedQuery' {
         InModuleScope PurviewInternals {
             $script:previousFindSession = $script:purviewPortalSession
             $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $script:purviewPortalSession.Cookies.SetCookies([uri]'https://purview.microsoft.com', 'XSRF-TOKEN=synthetic; Path=/')
         }
         Mock Get-PurviewConnection -ModuleName PurviewInternals { [pscustomobject]@{ TenantId = '11111111-1111-1111-1111-111111111111' } }
         Mock Test-PurviewConnectionRefreshRequired -ModuleName PurviewInternals { $false }
@@ -72,5 +73,18 @@ Describe 'Get-PurviewMipSavedQuery' {
                 $Headers['x-tid'] -eq 'explicit-tenant'
         }
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+    }
+}
+
+Describe 'Saved query native page context on localhost' {
+    BeforeAll { . "$PSScriptRoot/../assets/ContentExplorerWire.ps1" }
+
+    It 'scopes the native GET to one tenant and restores defaults (failure=<Fail>)' -ForEach @(
+        @{ Fail = $false }
+        @{ Fail = $true }
+    ) {
+        $wire = Test-ContentExplorerWire -Operation SavedQuery -Fail:$Fail
+        $wire.Line | Should -BeExactly 'GET /apiproxy/di/find/MIPSavedQuery?PageSize=100&Filter=OrganizationalUnitRoot%20eq%2011111111-1111-1111-1111-111111111111%20and%20FeatureName%20eq%20%27ContentExplorer%27&tenantId=11111111-1111-1111-1111-111111111111 HTTP/1.1'
+        $wire.Body | Should -BeExactly ''
     }
 }
