@@ -18,7 +18,8 @@ Describe 'Reusable session header isolation' {
                 if ($Headers['User-Agent']) { $WebSession.UserAgent = $Headers['User-Agent'] }
                 $script:fixtureRequests.Add([pscustomobject]@{
                     Session = $WebSession
-                    Headers = $WebSession.Headers
+                    Dictionary = $WebSession.Headers
+                    Headers = [Collections.Generic.Dictionary[string,string]]::new($WebSession.Headers, $WebSession.Headers.psbase.Comparer)
                     Proxy = $WebSession.Proxy
                     Retries = $WebSession.MaximumRetryCount
                 })
@@ -64,7 +65,7 @@ Describe 'Reusable session header isolation' {
             $script:fixtureRequests[0].Headers['x-tid'] | Should -BeExactly 'caller'
             foreach ($request in $script:fixtureRequests) {
                 [object]::ReferenceEquals($session, $request.Session) | Should -BeTrue
-                [object]::ReferenceEquals($original, $request.Headers) | Should -BeFalse
+                [object]::ReferenceEquals($original, $request.Dictionary) | Should -BeFalse
                 [object]::ReferenceEquals($proxy, $request.Proxy) | Should -BeTrue
                 $request.Retries | Should -Be 3
                 $request.Headers['X-Custom'] | Should -BeExactly 'upper'

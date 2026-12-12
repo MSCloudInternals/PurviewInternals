@@ -35,6 +35,7 @@ Describe 'Persistent session defaults during dispatch' {
                     $script:frameRequests.Add([pscustomobject]@{
                         Session = $WebSession
                         Dictionary = $WebSession.Headers
+                        Snapshot = [Collections.Generic.Dictionary[string,string]]::new($WebSession.Headers, $WebSession.Headers.psbase.Comparer)
                         Wire = $wire
                         Body = $Body
                         Agent = $WebSession.UserAgent
@@ -199,8 +200,8 @@ Describe 'Persistent session defaults during dispatch' {
             $inner.Redirect | Should -Be 0
             $inner.Session.MaximumRetryCount | Should -Be 0
             $inner.Session.MaximumRedirection | Should -Be 0
-            $inner.Dictionary['X-Extra'] | Should -BeExactly 'upper'
-            $inner.Dictionary['x-extra'] | Should -BeExactly 'lower'
+            $inner.Snapshot['X-Extra'] | Should -BeExactly 'upper'
+            $inner.Snapshot['x-extra'] | Should -BeExactly 'lower'
             $inner.Wire.ContainsKey('x-only') | Should -BeFalse
             if ($Override) {
                 $inner.Wire['x-tid'] | Should -BeExactly 'caller'
@@ -312,6 +313,73 @@ Describe 'Persistent session defaults during dispatch' {
             }
             finally {
                 if (-not [object]::ReferenceEquals($active, $script:purviewPortalSession)) { $active.Dispose() }
+            }
+        }
+    }
+
+    It 'keeps a later Audit continuation clean when an aliased outer request <Outcome>' -ForEach @(
+        @{ Outcome = 'returns' }
+        @{ Outcome = 'throws' }
+        @{ Outcome = 'reconnects the owner' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Outcome = $Outcome } {
+            $owner = $script:purviewPortalSession
+            $original = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+            $original['TenantId'] = $original['X-Tid'] = 'active'
+            $original['X-Extra'] = 'upper'
+            $original['x-extra'] = 'baseline'
+            $original['Authorization'] = 'Bearer synthetic-owner'
+            $original['X-XSRF-Token'] = 'synthetic-owner'
+            $owner.Headers = $original
+            $script:frameOptions.Outcome = $Outcome
+            $script:frameCallback = {
+                param($Session, $Index)
+                if ($Index -ne 1) { return }
+                $script:frameIndependent.Headers = $Session.Headers
+                if ($script:frameOptions.Outcome -eq 'throws') { throw 'synthetic dispatch failure' }
+                if ($script:frameOptions.Outcome -eq 'reconnects the owner') {
+                    $null = Connect-PurviewPortal -WebSession $Session -SkipValidation -TenantId replacement -UserAgent replacement-agent
+                    $script:frameOptions.Committed = $Session.Headers
+                }
+            }
+            $outer = {
+                Invoke-PurviewRestMethod -WebSession $owner -Path '/api/outer' -TenantId once -Headers @{
+                    'x-extra' = 'override'; 'x-only' = 'temporary'; 'User-Agent' = 'outer-agent'
+                }
+            }
+            switch ($Outcome) {
+                'returns' { & $outer | Should -Be 'ok' }
+                'throws' { $outer | Should -Throw '*synthetic dispatch failure*' }
+                'reconnects the owner' { $outer | Should -Throw '*connection changed*' }
+            }
+
+            $script:purviewRequestFrames.Count | Should -Be 0
+            $other = $script:frameIndependent
+            [object]::ReferenceEquals($other.Headers, $script:frameRequests[0].Dictionary) | Should -BeTrue
+            $null = Invoke-PurviewProxyRequest -WebSession $other -Path '/adtsch/AuditLogSearch' -Headers @{ 'x-ms-continuationtoken' = 'synthetic' }
+            $script:frameRequests.Count | Should -Be 2
+            $audit = $script:frameRequests[1]
+            $audit.Wire['x-ms-continuationtoken'] | Should -Be 'synthetic'
+            foreach ($name in 'tenantid', 'x-tid', 'x-only', 'x-xsrf-token', 'Authorization') {
+                $audit.Wire.ContainsKey($name) | Should -BeFalse -Because "$name must not survive the outer request"
+            }
+            $audit.Agent | Should -Be 'baseline-agent'
+            $audit.Wire['x-extra'] | Should -BeExactly 'upper,baseline'
+            $other.Headers.Count | Should -Be 2
+            $other.Headers['X-Extra'] | Should -BeExactly 'upper'
+            $other.Headers['x-extra'] | Should -BeExactly 'baseline'
+            $original['TenantId'] | Should -Be 'active'
+            $original['X-Tid'] | Should -Be 'active'
+            $original['Authorization'] | Should -Be 'Bearer synthetic-owner'
+            if ($Outcome -eq 'reconnects the owner') {
+                [object]::ReferenceEquals($owner.Headers, $script:frameOptions.Committed) | Should -BeTrue
+                $owner.Headers['tenantid'] | Should -Be 'replacement'
+                $owner.Headers['x-tid'] | Should -Be 'replacement'
+                $owner.UserAgent | Should -Be 'replacement-agent'
+            }
+            else {
+                [object]::ReferenceEquals($owner.Headers, $original) | Should -BeTrue
+                $owner.UserAgent | Should -Be 'baseline-agent'
             }
         }
     }

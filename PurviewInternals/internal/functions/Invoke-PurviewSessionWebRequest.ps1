@@ -89,6 +89,17 @@ function Invoke-PurviewSessionWebRequest {
             $session.Headers = $frame.PriorHeaders
             $session.UserAgent = $frame.PriorAgent ?? [NullString]::Value
         }
+
+        # Another session may still reference this dictionary after the frame
+        # expires. Retire it in place, even if a reconnect replaced the owner.
+        $retired = $frame.RequestHeaders
+        $retired.Clear()
+        foreach ($key in $frame.Defaults.Headers.psbase.Keys) {
+            if ($key -in 'tenantid', 'x-tid', 'Authorization', 'Proxy-Authorization', 'Cookie', 'x-xsrf-token', 'x-ms-continuationtoken') {
+                continue
+            }
+            $retired[$key] = $frame.Defaults.Headers[$key]
+        }
     }
 }
 
