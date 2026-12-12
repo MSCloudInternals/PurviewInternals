@@ -1,4 +1,20 @@
 Describe 'PolicyConfig write preflight failures' {
+    It 'uses the first record of a valid bare settings array' {
+        InModuleScope PurviewInternals {
+            Mock Get-PurviewEndpointDlpPageHeader { @{} }
+            Mock Invoke-PurviewRegisteredRoute {
+                ConvertFrom-Json -InputObject '[{"EndpointDlpGlobalSettingsPsws":[],"WhenChangedUTC":"fixture-first"},{"EndpointDlpGlobalSettingsPsws":[],"WhenChangedUTC":"fixture-second"}]' -NoEnumerate
+            } -ParameterFilter { $Name -eq 'GetDlpSetting' }
+            Mock Invoke-PurviewAdminApiCommand {}
+
+            Set-PurviewEndpointDlpAuditFileActivitySetting -Enabled $true -Confirm:$false
+
+            Should -Invoke Invoke-PurviewAdminApiCommand -Exactly -Times 1 -ParameterFilter {
+                $Parameters.ConcurrencyToken -ceq 'fixture-first'
+            }
+        }
+    }
+
     It 'does not dispatch a replacement after <Scenario>' -ForEach @(
         @{ Scenario = 'an empty result envelope'; FixtureJson = '{"ResultData":[]}' }
         @{ Scenario = 'an empty value envelope'; FixtureJson = '{"value":[]}' }

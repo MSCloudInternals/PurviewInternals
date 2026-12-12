@@ -8,7 +8,9 @@ function Get-PurviewPolicyConfigState {
     )
 
     $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpSetting' -TenantId $TenantId -Headers $Headers
-    if ($null -ne $response -and ($null -ne $response.error -or $response.ResultStatus -in 'Failed', 'Failure', 'Error' -or
+    if ($response.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject] -and
+        ($null -ne $response.PSObject.Properties['error'].Value -or
+            $response.PSObject.Properties['ResultStatus'].Value -in 'Failed', 'Failure', 'Error' -or
             (Get-PurviewAdminApiErrorMessage -Response $response))) {
         throw 'Purview PolicyConfig reported an unsuccessful settings read.'
     }
