@@ -101,7 +101,8 @@ function Invoke-PurviewProxyRequest {
         $null
     }
 
-    if ($resolvedTenantId -and $requestUri -match '/apiproxy/di/' -and $requestUri -notmatch '(^|[?&])tenantid=') {
+    if ($resolvedTenantId -and ([uri]$requestUri).AbsolutePath -match '^/apiproxy/di/' -and
+        $requestUri -notmatch '(^|[?&])tenantid=') {
         $separator = if ($requestUri.Contains('?')) { '&' } else { '?' }
         $requestUri = '{0}{1}{2}={3}' -f $requestUri, $separator, $TenantQueryParameterName, [uri]::EscapeDataString($resolvedTenantId)
     }

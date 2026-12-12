@@ -92,6 +92,37 @@ Describe 'Graph paging for <Command>' -ForEach @(
         }
     }
 
+    It 'preserves a Graph query containing a DI path at the web boundary' {
+        InModuleScope PurviewInternals -Parameters @{ Command = $Command; Collection = $Collection } {
+            $query = '?$skiptoken=A%2Bb/apiproxy/di/opaque%3D&$top=2'
+            $expected = "https://purview.microsoft.com/apiproxy/msgraph/v1.0/$Collection$query"
+            Mock Get-PurviewAdministrativeUnitPageHeader { @{} }
+            Mock Get-PurviewFileQuarantinePageHeader { @{} }
+            Mock Invoke-PurviewRegisteredRoute {
+                [pscustomobject]@{ value = @(); '@odata.nextLink' = "https://graph.microsoft.com/v1.0/$Collection$query" }
+            }
+            Mock Test-PurviewConnectionRefreshRequired { $false }
+            Mock Get-PurviewPortalContextHeaders { @{} }
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"value":[]}' }
+            }
+
+            $previousSession = $script:purviewPortalSession
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            try {
+                $null = & $Command -TenantId 'synthetic-tenant'
+                Should -Invoke Invoke-WebRequest -Exactly -Times 1
+                Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter {
+                    $Uri.OriginalString -ceq $expected -and $Headers['x-tid'] -eq 'synthetic-tenant'
+                }
+            }
+            finally {
+                $script:purviewPortalSession.Dispose()
+                $script:purviewPortalSession = $previousSession
+            }
+        }
+    }
+
     It 'rejects redirects on an isolated continuation session without following them' {
         InModuleScope PurviewInternals -Parameters @{ Command = $Command; Collection = $Collection } {
             Mock Get-PurviewAdministrativeUnitPageHeader { @{} }

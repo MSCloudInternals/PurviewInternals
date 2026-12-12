@@ -111,7 +111,20 @@ Describe 'Invoke-PurviewRestMethod surface selection' {
         Invoke-PurviewRestMethod -Path $Path -Surface $Surface | Should -Be $Dispatcher
     }
 
+    It 'selects Service for an absolute Path with explicit HTTPS port before the portal heuristic' {
+        $target = 'https://api.purview-service.microsoft.com:443/catalog/api/search/query'
+        Invoke-PurviewRestMethod -Path $target | Should -Be 'Service'
+        Should -Invoke Invoke-PurviewServiceRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $Path -ceq $target
+        }
+        Should -Invoke Invoke-PurviewPortalRequest -ModuleName PurviewInternals -Exactly -Times 0
+        Should -Invoke Invoke-PurviewProxyRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
     It 'routes absolute URI <Uri> to <Dispatcher> in Auto' -TestCases @(
+        @{ Uri = 'https://API.purview-service.microsoft.com:443/account'; Dispatcher = 'Service' }
+        @{ Uri = 'https://api.purview-service.microsoft.com:443?name=test'; Dispatcher = 'Service' }
+        @{ Uri = 'https://api.purview-service.microsoft.com'; Dispatcher = 'Service' }
         @{ Uri = 'https://api.purview-service.microsoft.com/share/receivedShares/detached'; Dispatcher = 'Service' }
         @{ Uri = 'https://purview.microsoft.com/share/receivedShares/detached'; Dispatcher = 'Proxy' }
         @{ Uri = 'https://purview.microsoft.com/api/Auth/getSpaAuthCode'; Dispatcher = 'Portal' }

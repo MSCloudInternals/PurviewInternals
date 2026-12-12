@@ -29,7 +29,8 @@ function Invoke-PurviewRestMethod {
     $resolvedSurface = $Surface
     if ($resolvedSurface -eq 'Auto') {
         $pathOrUri = if ($PSCmdlet.ParameterSetName -eq 'Uri') { $Uri } else { $Path }
-        if ($pathOrUri -match '^https://api\.purview-service\.microsoft\.com/' -or $pathOrUri -match '^/account\b' -or $pathOrUri -match '^/provisioning\b' -or $pathOrUri -match '^/api/gateway/' -or $pathOrUri -match '^/catalog/api/') {
+        if ($pathOrUri -match '^https://api\.purview-service\.microsoft\.com(?::443)?(?:[/?]|\z)' -or
+            $pathOrUri -match '^/account\b' -or $pathOrUri -match '^/provisioning\b' -or $pathOrUri -match '^/api/gateway/' -or $pathOrUri -match '^/catalog/api/') {
             $resolvedSurface = 'Service'
         }
         elseif ($pathOrUri -match '^/share/receivedShares/detached(?:\?|\z)') {
