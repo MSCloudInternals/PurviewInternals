@@ -27,7 +27,7 @@ BeforeAll {
         & $module {
             function script:Invoke-WebRequest {
                 [CmdletBinding()]
-                param($Uri, $Method, $WebSession, $Headers, $Body, $ContentType, $MaximumRetryCount, $MaximumRedirection, $SkipHttpErrorCheck)
+                param($Uri, $Method, $WebSession, $Headers, $Body, $ContentType, $MaximumRetryCount, $MaximumRedirection, $SkipHttpErrorCheck, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds)
                 $isDiagnostics = $Uri -like '*/logCollectionsSetting'
                 $isWrite = $Uri -like '*/InvokeCommand' -or ($isDiagnostics -and $Method -eq 'Post')
                 if ($isWrite) {
@@ -54,6 +54,9 @@ BeforeAll {
                     if ($global:fixtureSwitchAt -eq 'Write') {
                         $null = Connect-PurviewPortal -WebSession $global:secondSession -TenantId $global:secondTenant -SkipValidation -ErrorAction Stop
                     }
+                    if ($global:fixtureSwitchAt -in 'Refresh', 'RefreshFailure') {
+                        $script:purviewPortalConnection.ClientVersion = ''
+                    }
                     $content = if ($isDiagnostics) { '{"isEnabled":true}' } else { '{}' }
                     return [pscustomobject]@{ StatusCode = 200; Content = $content; Headers = @{ 'Content-Type' = 'application/json' } }
                 }
@@ -61,6 +64,12 @@ BeforeAll {
                 $global:fixtureReads++
                 if ($global:fixtureReads -eq 1) {
                     $global:fixtureReadUsedFirst = [object]::ReferenceEquals($WebSession, $global:firstSession)
+                }
+                if ($Uri -eq 'https://purview.microsoft.com/') {
+                    if ($global:fixtureSwitchAt -eq 'Refresh') {
+                        $null = Connect-PurviewPortal -WebSession $global:secondSession -TenantId $global:secondTenant -SkipValidation -ErrorAction Stop
+                    }
+                    throw 'Synthetic refresh failure'
                 }
                 if ($global:fixtureSwitchAt -eq "Read$global:fixtureReads") {
                     $null = Connect-PurviewPortal -WebSession $global:secondSession -TenantId $global:secondTenant -SkipValidation -ErrorAction Stop
@@ -232,7 +241,9 @@ Describe 'Native confirmation without a preflight read for <AdminCommand>' -ForE
         @{ Scenario = 'disconnect and reconnect during confirmation'; Disconnect = $true; ErrorId = 'PurviewPortalDisconnected' }
         @{ Scenario = 'reconnect during dispatch'; SwitchAt = 'Write'; ErrorId = 'PurviewPortalConnectionChanged'; Writes = 1 }
         if ($AdminCommand -like 'New-*') {
-            @{ Scenario = 'reconnect during readback'; SwitchAt = 'Read1'; ErrorId = 'PurviewPortalConnectionChanged'; Writes = 1 }
+            @{ Scenario = 'reconnect during readback refresh'; SwitchAt = 'Refresh'; ErrorId = 'PurviewPortalConnectionChanged'; Writes = 1; Reads = 1 }
+            @{ Scenario = 'readback refresh failure on original connection'; SwitchAt = 'RefreshFailure'; ErrorId = 'PurviewConnectionRefreshFailed'; Writes = 1; Reads = 1 }
+            @{ Scenario = 'reconnect during readback'; SwitchAt = 'Read1'; ErrorId = 'PurviewPortalConnectionChanged'; Writes = 1; Reads = 1 }
         }
         @{ Scenario = 'approval on the original connection'; Writes = 1 }
         @{ Scenario = 'declined confirmation'; Choice = 2 }
@@ -261,7 +272,13 @@ Describe 'Native confirmation without a preflight read for <AdminCommand>' -ForE
             $failure = $state.GetVariable('failure')
             if ($ErrorId) {
                 $failure.FullyQualifiedErrorId | Should -Match $ErrorId
-                if ($Writes) { $failure.Exception.Message | Should -Match 'request was already attempted' }
+                if ($SwitchAt -eq 'RefreshFailure') {
+                    $failure.Exception.Message | Should -BeExactly 'Refreshing the Purview portal session failed. Reconnect with Connect-PurviewPortal.'
+                }
+                elseif ($Writes) {
+                    $failure.Exception.Message | Should -Match 'request was already attempted'
+                    $failure.Exception.Message | Should -Not -Match 'run the command again'
+                }
             }
             else {
                 $failure | Should -BeNullOrEmpty
@@ -273,7 +290,7 @@ Describe 'Native confirmation without a preflight read for <AdminCommand>' -ForE
                 $output[0].Name | Should -Be 'synthetic-first'
             }
             else {
-                $state.GetVariable('fixtureReads') | Should -Be ([int]($SwitchAt -eq 'Read1'))
+                $state.GetVariable('fixtureReads') | Should -Be ([int]$Reads)
                 $output | Should -BeNullOrEmpty
             }
         }
