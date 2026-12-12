@@ -1,4 +1,12 @@
 function Get-PurviewDiscoveryRoute {
+    <#
+    .SYNOPSIS
+    Lists route definitions from the Purview discovery registry.
+
+    .PARAMETER StableOnly
+    Includes routes marked stable in the registry. This classification describes
+    route evidence. Check the workload documentation for public cmdlet qualification.
+    #>
     [CmdletBinding()]
     [OutputType([object[]])]
     param(

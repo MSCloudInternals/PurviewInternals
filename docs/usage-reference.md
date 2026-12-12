@@ -12,6 +12,29 @@ If an admin write reports `PurviewAdminCommandOutcomeUnknown`, check the affecte
 
 Use the emitted outcome error for incident triage. The write helper handles ordinary non-success HTTP statuses directly, including redirects stopped at the redirect limit. PowerShell's automatic `$Error` history can still retain details from terminating transport or parser failures, including rejected HTTPS-to-HTTP redirects. Review that history before sharing it. The module turns off `Invoke-WebRequest` debug output for admin writes, audit continuation requests, and session refresh. A failed session refresh emits `PurviewConnectionRefreshFailed` with reconnect guidance. Underlying refresh errors can still remain in PowerShell history. External tracing and diagnostics can still capture sensitive data.
 
+A page request can report `PurviewPageRequestFailed`. In a `catch` block, read the dispatch time and any available HTTP metadata from the exception. The error carries only the names of recognized correlation headers.
+
+```powershell
+try {
+    Search-PurviewActivityExplorer -ErrorAction Stop
+}
+catch {
+    if (($_.FullyQualifiedErrorId -split ',')[0] -ne 'PurviewPageRequestFailed') {
+        throw
+    }
+
+    $diagnostics = $_.Exception.Data
+    [pscustomobject]@{
+        DispatchUtc                    = $diagnostics['DispatchUtc']
+        StatusCode                     = $diagnostics['StatusCode']
+        ResponseMediaType              = $diagnostics['ResponseMediaType']
+        ResponseCorrelationHeaderNames = $diagnostics['ResponseCorrelationHeaderNames']
+    }
+}
+```
+
+When the request fails before a response arrives, the page error can contain only the dispatch time. PowerShell's error history and `-ErrorVariable` can also contain the underlying transport error. Share the selected fields above when reporting a page failure.
+
 Admin writes use a fresh PowerShell web session to prevent inherited retries. The module carries forward cookies, headers, the proxy object, credentials, certificates, and the user agent. PowerShell keeps some custom session settings internal, including proxy bypass, TLS protocol, and connection timeout. Those settings can differ on the fresh session.
 
 `-TimeoutSeconds` is a single monotonic budget for browser setup, launch, local DevTools calls, sign-in polling, and any startup recovery. An empty poll remains pending. Explicit cancellation ends the attempt. A refused connection from the previously reached DevTools endpoint also ends the attempt and reports that the endpoint became unavailable. Recovery uses only time left in the original budget.
@@ -35,6 +58,8 @@ Confirm the signed-in account and selected organization in the Purview portal be
 During reconnect, an explicit `-TenantId` supplies the tenant routing headers for priming and validation. Omitting it leaves those headers unset for these requests. Purview copies the candidate's other session headers into a separate dictionary before either request and preserves the original dictionary's comparer. A successful reconnect keeps the detached dictionary and any request headers PowerShell added to it. A failed reconnect restores the original candidate dictionary. Other sessions that shared the original dictionary keep their headers. Account and resource-tenant verification require independent evidence.
 
 Use `Get-Help Connect-PurviewPortal -Full` for connection options and examples. Run `Get-PurviewConnection -VerifyIdentity` after normal connection validation to corroborate the account and active resource tenant through the exact portal session. Compare them with the expected account and approved resource tenant for the task, including when the browser signs in automatically. The cmdlet compares the Compliance Manager principal with Graph `/me` and checks the tenant route against Graph `/organization`, using a portal-issued token. The verification result contains the two verdicts and local connection flags. `Get-PurviewConnection -Status` returns cached verdicts without sending requests when the sign-in cookie fingerprint matches and the other current-session checks pass. It reports both verdicts as `Unknown` while the fingerprint differs and leaves the cached evidence in place. A refresh, connection replacement, or disconnect clears the cached evidence, and a workload-specific tenant override needs separate verification. For a supervised Parrot sign-in, follow the [browser qualification handoff](../build/purview-browser-qualification.md).
+
+Stop before sending workload requests if either verification verdict is `Unknown` or `Mismatch`, or if `Connected` is false. The verdicts corroborate the active session. Use the account and organization displayed in the portal to confirm they match the intended operator and tenant. The README connection example shows the verdict check in PowerShell.
 
 When optional tenant discovery leaves the tenant ID unavailable, automatic refresh for that reason waits five minutes while the current connection and sign-in match the attempt. Missing required session state, including XSRF on requests that require it, still triggers an immediate refresh attempt. Run `Update-PurviewConnectionSettings` to refresh explicitly at any time.
 
@@ -108,6 +133,7 @@ Get-PurviewDevicePackage -PackageType Offboarding
 Get-PurviewDlpAlertAggregationSetting
 Get-PurviewDlpEmailTemplate
 Get-PurviewDlpPowerAutomateWorkflow
+# The Activity Explorer route has browser evidence. The PowerShell call has returned HTTP 400 in live testing.
 Search-PurviewActivityExplorer -StartTime (Get-Date).AddDays(-1) -EndTime (Get-Date)
 Get-PurviewDlpFileQuarantineSetting
 Get-PurviewFileQuarantineSite -Search 'Security' -Top 10

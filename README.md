@@ -37,8 +37,13 @@ Import-Module ./PurviewInternals/PurviewInternals.psd1
 # Complete sign-in in the browser using the intended account and organization.
 Connect-PurviewPortal
 
-# Verify the account and resource tenant before querying or making changes.
-Get-PurviewConnection -VerifyIdentity
+# Stop before querying or making changes unless both identity checks pass.
+$identity = Get-PurviewConnection -VerifyIdentity
+if (-not $identity.Connected -or
+    $identity.AccountVerification -ne 'Verified' -or
+    $identity.ResourceTenantVerification -ne 'Verified') {
+    throw 'Verify the active Purview session before continuing.'
+}
 
 # Read the last verification result without making another request.
 Get-PurviewConnection -Status
