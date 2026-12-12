@@ -388,6 +388,87 @@ Describe 'Persistent session defaults during dispatch' {
         }
     }
 
+    It 'keeps persistent defaults with the former owner after replacement and frame unwind' {
+        InModuleScope PurviewInternals {
+            $owner = $script:purviewPortalSession
+            $original = $owner.Headers
+            $original['Authorization'] = 'Bearer synthetic-owner'
+            $original['tenantid'] = $original['x-tid'] = 'former'
+            $borrower = $script:frameIndependent
+            $borrower.Headers = $original
+            $replacement = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $replacement.Cookies.Add([Net.Cookie]::new('sccauth', 'fixture', '/', 'purview.microsoft.com'))
+            $replacement.Cookies.Add([Net.Cookie]::new('XSRF-TOKEN', 'fixture', '/', 'purview.microsoft.com'))
+            $script:frameOptions.Replacement = $replacement
+            $script:frameCallback = {
+                param($Session, $Index)
+                if ($Index -eq 1 -and [object]::ReferenceEquals($Session, $script:purviewPortalSession)) {
+                    $null = Connect-PurviewPortal -WebSession $script:frameOptions.Replacement -TenantId replacement -SkipValidation
+                }
+            }
+            try {
+                { Invoke-PurviewRestMethod -WebSession $owner -Path '/api/outer' } | Should -Throw '*connection changed*'
+                $script:purviewRequestFrames.Count | Should -Be 0
+                $null = Invoke-PurviewProxyRequest -WebSession $borrower -Path '/adtsch/AuditLogSearch' -Headers @{ 'x-ms-continuationtoken' = 'caller' }
+                $audit = $script:frameRequests[1].Wire
+                @($audit['Authorization'], $audit['tenantid'], $audit['x-tid']) | Should -Be @($null, $null, $null)
+                $audit['x-extra'] | Should -Be 'baseline'
+                $audit['x-ms-continuationtoken'] | Should -Be 'caller'
+
+                $null = Invoke-PurviewRestMethod -WebSession $owner -Path '/api/reuse'
+                $script:frameRequests[2].Wire.Authorization | Should -BeExactly 'Bearer synthetic-owner'
+                $script:frameRequests[2].Wire.tenantid | Should -Be 'former'
+                $null = Connect-PurviewPortal -WebSession $borrower -TenantId candidate -SkipValidation
+                $borrower.Headers.ContainsKey('Authorization') | Should -BeFalse
+                $borrower.Headers['tenantid'] | Should -Be 'candidate'
+                [object]::ReferenceEquals($owner.Headers, $original) | Should -BeTrue
+                $original['Authorization'] | Should -BeExactly 'Bearer synthetic-owner'
+                $original['tenantid'] | Should -Be 'former'
+            }
+            finally {
+                foreach ($session in $owner, $replacement) {
+                    if (-not [object]::ReferenceEquals($session, $script:purviewPortalSession)) { $session.Dispose() }
+                }
+            }
+        }
+    }
+
+    It 'preserves ownership across disconnect and same-session reconnect without matching copies by value' {
+        InModuleScope PurviewInternals {
+            $owner = $script:purviewPortalSession
+            $owner.Headers['Authorization'] = 'Bearer synthetic-owner'
+            $null = Connect-PurviewPortal -WebSession $owner -TenantId former -SkipValidation
+            $committed = $owner.Headers
+            $borrower = $script:frameIndependent
+            $borrower.Headers = $committed
+            $null = Disconnect-PurviewPortal
+            try {
+                $null = Invoke-PurviewRestMethod -WebSession $borrower -Path '/api/alias'
+                $null = Invoke-PurviewRestMethod -WebSession $owner -Path '/api/owner'
+                $null = Connect-PurviewPortal -WebSession $owner -TenantId renewed -SkipValidation
+                $null = Invoke-PurviewRestMethod -WebSession $borrower -Path '/api/old-alias'
+                $borrower.Headers = [Collections.Generic.Dictionary[string,string]]::new($committed, $committed.psbase.Comparer)
+                $null = Invoke-PurviewRestMethod -WebSession $borrower -Path '/api/copy'
+                foreach ($request in $script:frameRequests[0,2]) {
+                    $request.Wire.ContainsKey('Authorization') | Should -BeFalse
+                    $request.Wire.ContainsKey('tenantid') | Should -BeFalse
+                    $request.Wire.ContainsKey('x-tid') | Should -BeFalse
+                    $request.Wire['x-extra'] | Should -Be 'baseline'
+                }
+                foreach ($request in $script:frameRequests[1,3]) {
+                    $request.Wire.Authorization | Should -BeExactly 'Bearer synthetic-owner'
+                    $request.Wire.tenantid | Should -Be 'former'
+                }
+                $owner.Headers['Authorization'] | Should -BeExactly 'Bearer synthetic-owner'
+                $owner.Headers['tenantid'] | Should -Be 'renewed'
+                $committed['tenantid'] | Should -Be 'former'
+            }
+            finally {
+                if (-not $script:purviewPortalSession) { $script:purviewPortalSession = $owner }
+            }
+        }
+    }
+
     It 'keeps independent authorization defaults and applies caller overrides only to that request' {
         InModuleScope PurviewInternals {
             $session = $script:frameIndependent

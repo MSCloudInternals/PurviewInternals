@@ -302,6 +302,7 @@ function Set-PurviewConnectionSettingsCore {
             $portalHeaders['x-tid'] = $resolvedTenantId
         }
         $script:purviewPortalSession = $resolvedSession
+        Register-PurviewActiveSessionHeader
         $script:purviewPortalHeaders = $portalHeaders
         $script:purviewRetainedBrowserProfile = $null
         $script:purviewPortalConnection = $connection

@@ -3,13 +3,33 @@ $script:purviewSessionPrivateHeaders = @(
     'tenantid', 'x-tid', 'Authorization', 'Proxy-Authorization', 'Cookie', 'x-xsrf-token', 'x-ms-continuationtoken'
 )
 
+# Weak keys let unused dictionaries disappear. A surviving alias must neither
+# keep its owner alive nor acquire its credentials when the owner is collected.
+$script:purviewHeaderOwners = [Runtime.CompilerServices.ConditionalWeakTable[
+    Collections.Generic.Dictionary[string,string],
+    WeakReference[Microsoft.PowerShell.Commands.WebRequestSession]
+]]::new()
+
+function Register-PurviewActiveSessionHeader {
+    $active = $script:purviewPortalSession
+    if ($null -eq $active -or $null -eq $active.Headers) { return }
+
+    $owner = $null
+    if ($script:purviewHeaderOwners.TryGetValue($active.Headers, [ref]$owner)) { return }
+
+    # Only persistent defaults have an owner. Temporary dictionaries are
+    # resolved by their live frame and scrubbed on unwind.
+    foreach ($frame in $script:purviewRequestFrames) {
+        if ([object]::ReferenceEquals($frame.RequestHeaders, $active.Headers)) { return }
+    }
+    $owner = [WeakReference[Microsoft.PowerShell.Commands.WebRequestSession]]::new($active)
+    $null = $script:purviewHeaderOwners.TryAdd($active.Headers, $owner)
+}
+
 function Get-PurviewSessionDefault {
     param([Microsoft.PowerShell.Commands.WebRequestSession]$WebSession)
 
-    $active = $script:purviewPortalSession
-    $shared = $active -and -not [object]::ReferenceEquals($WebSession, $active) -and
-        [object]::ReferenceEquals($WebSession.Headers, $active.Headers)
-
+    Register-PurviewActiveSessionHeader
     foreach ($frame in $script:purviewRequestFrames) {
         if ([object]::ReferenceEquals($frame.RequestHeaders, $WebSession.Headers)) {
             if ([object]::ReferenceEquals($frame.Session, $WebSession)) {
@@ -18,14 +38,13 @@ function Get-PurviewSessionDefault {
             # Only the dictionary is shared. Keep the borrowing session's own agent.
             return @{ Headers = $frame.Defaults.Headers; UserAgent = $WebSession.UserAgent; Shared = $true }
         }
-
-        # The original dictionary can still be aliased while its owner is
-        # dispatching, even after another connection becomes active.
-        if ($frame.WasActive -and -not [object]::ReferenceEquals($frame.Session, $WebSession) -and
-            [object]::ReferenceEquals($frame.Defaults.Headers, $WebSession.Headers)) {
-            $shared = $true
-        }
     }
+
+    $reference = $null
+    $owner = $null
+    $shared = $null -ne $WebSession.Headers -and
+        $script:purviewHeaderOwners.TryGetValue($WebSession.Headers, [ref]$reference) -and
+        (-not $reference.TryGetTarget([ref]$owner) -or -not [object]::ReferenceEquals($owner, $WebSession))
     return @{ Headers = $WebSession.Headers; UserAgent = $WebSession.UserAgent; Shared = $shared }
 }
 
@@ -78,7 +97,6 @@ function Invoke-PurviewSessionWebRequest {
     $defaults = Get-PurviewSessionDefault -WebSession $session
     $frame = @{
         Session = $session
-        WasActive = [object]::ReferenceEquals($session, $script:purviewPortalSession)
         Defaults = $defaults
         PriorHeaders = $session.Headers
         PriorAgent = $session.UserAgent
