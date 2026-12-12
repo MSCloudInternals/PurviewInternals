@@ -144,7 +144,6 @@ function Invoke-PurviewAdminApiCommand {
         }
 
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
-        return $result
     }
     catch {
         if (-not $dispatchStarted -or $isRead -or $_.FullyQualifiedErrorId -like 'PurviewPortalDisconnected*') {
@@ -182,4 +181,19 @@ function Invoke-PurviewAdminApiCommand {
             $writeSession.Dispose()
         }
     }
+
+    if ($CmdletName -eq 'Set-PolicyConfig' -and $result -is [pscustomobject] -and (
+            ($result.ResultStatus -is [string] -and $result.ResultStatus -in 'Failed', 'Failure', 'Error') -or
+            ($result.ErrorMessage -is [string] -and -not [string]::IsNullOrWhiteSpace($result.ErrorMessage)) -or
+            ($result.ErrorData -is [string] -and -not [string]::IsNullOrWhiteSpace($result.ErrorData)) -or
+            ($result.ErrorData.ErrorMessage -is [string] -and -not [string]::IsNullOrWhiteSpace($result.ErrorData.ErrorMessage))
+        )) {
+        $exception = [System.InvalidOperationException]::new('Purview reported that Set-PolicyConfig failed.')
+        $ErrorActionPreference = 'Stop'
+        throw [System.Management.Automation.ErrorRecord]::new(
+            $exception, 'PurviewPolicyConfigWriteRejected', [System.Management.Automation.ErrorCategory]::InvalidResult, $null
+        )
+    }
+
+    return $result
 }
