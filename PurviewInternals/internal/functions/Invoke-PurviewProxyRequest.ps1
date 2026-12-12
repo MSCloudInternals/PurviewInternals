@@ -35,6 +35,8 @@ function Invoke-PurviewProxyRequest {
 
         [string]$OpaqueJsonProperty,
 
+        [switch]$JsonAsHashtable,
+
         [ref]$ParsedJsonContent
     )
 
@@ -208,7 +210,7 @@ function Invoke-PurviewProxyRequest {
     if ($contentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($content)) {
         try {
             $dateKind = if ($PreserveJsonDateStrings) { 'String' } else { 'Default' }
-            $result = $content | ConvertFrom-Json -Depth 50 -NoEnumerate:$PreserveJsonArray -DateKind $dateKind
+            $result = $content | ConvertFrom-Json -Depth 50 -NoEnumerate:$PreserveJsonArray -DateKind $dateKind -AsHashtable:$JsonAsHashtable
             if ($OpaqueJsonProperty -and $result.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]) {
                 $property = $result.PSObject.Properties[$OpaqueJsonProperty]
                 # Recover only the opaque field if JSON date decoding changed its type.

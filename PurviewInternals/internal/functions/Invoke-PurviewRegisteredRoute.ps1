@@ -130,6 +130,10 @@ function Invoke-PurviewRegisteredRoute {
            if ($Name -eq 'GetAuditLogSearch') {
                return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray -OpaqueJsonProperty continuationToken)
            }
+            if ($Name -eq 'GetPurviewClassificationType') {
+                # Keep the top-level JSON shape for validation by the caller.
+                return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray -PreserveJsonDateStrings -JsonAsHashtable)
+            }
            if ($Name -eq 'GetDlpSetting') {
                # Set-PolicyConfig echoes WhenChangedUTC as an opaque wire string.
                $invokeParams.PreserveJsonDateStrings = $true
