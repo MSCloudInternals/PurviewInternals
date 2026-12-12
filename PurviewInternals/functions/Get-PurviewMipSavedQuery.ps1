@@ -7,9 +7,10 @@ function Get-PurviewMipSavedQuery {
         Inspect ResultData and the accompanying service metadata directly. Historical portal captures
         showed null ResultData. Populated structure, status meanings, and continuation are unverified.
     .PARAMETER PageSize
-        Optional page size to send to the service.
+        Defaults to the native page size of 100.
     .PARAMETER Filter
-        Optional filter expression to send to the service.
+        Overrides the default ContentExplorer filter scoped to the resource tenant.
+        Custom filters are unverified.
 
     .PARAMETER TenantId
         Tenant for the read. Defaults to the connected tenant.
@@ -18,22 +19,26 @@ function Get-PurviewMipSavedQuery {
     [OutputType([object])]
     param(
         [ValidateRange(1, 2147483647)]
-        [int]$PageSize,
+        [int]$PageSize = 100,
 
+        [ValidateNotNullOrWhiteSpace()]
         [string]$Filter,
 
         [string]$TenantId
     )
 
-    $queryParts = @(
-        if ($PSBoundParameters.ContainsKey('PageSize')) {
-            "PageSize=$PageSize"
+    if (-not $PSBoundParameters.ContainsKey('Filter')) {
+        if ([string]::IsNullOrWhiteSpace($TenantId)) {
+            $TenantId = (Get-PurviewConnection).TenantId
         }
-        if ($PSBoundParameters.ContainsKey('Filter')) {
-            'Filter=' + [uri]::EscapeDataString($Filter)
+        $root = [guid]::Empty
+        if (-not [guid]::TryParseExact($TenantId, 'D', [ref]$root) -or $root -eq [guid]::Empty) {
+            throw 'The Content Explorer saved-query filter requires a resource tenant GUID.'
         }
-    )
-    $querySuffix = if ($queryParts.Count) { '?' + ($queryParts -join '&') } else { '' }
+        $TenantId = $root.ToString('D')
+        $Filter = "OrganizationalUnitRoot eq $TenantId and FeatureName eq 'ContentExplorer'"
+    }
+    $querySuffix = "?PageSize=$PageSize&Filter=" + [uri]::EscapeDataString($Filter)
 
     return Invoke-PurviewRegisteredRoute -Name 'GetMipSavedQueries' -TenantId $TenantId -PlaceholderValues @{ QuerySuffix = $querySuffix } -AllowUnstable
 }

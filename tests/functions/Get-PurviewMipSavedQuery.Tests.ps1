@@ -4,7 +4,7 @@ Describe 'Get-PurviewMipSavedQuery' {
             $script:previousFindSession = $script:purviewPortalSession
             $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
         }
-        Mock Get-PurviewConnection -ModuleName PurviewInternals { [pscustomobject]@{ TenantId = 'fixture-tenant' } }
+        Mock Get-PurviewConnection -ModuleName PurviewInternals { [pscustomobject]@{ TenantId = '11111111-1111-1111-1111-111111111111' } }
         Mock Test-PurviewConnectionRefreshRequired -ModuleName PurviewInternals { $false }
         Mock Invoke-WebRequest -ModuleName PurviewInternals {
             [pscustomobject]@{
@@ -42,10 +42,27 @@ Describe 'Get-PurviewMipSavedQuery' {
         $result[0].Extension -is [array] | Should -BeTrue
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
             $Method -eq 'GET' -and $null -eq $Body -and
-                $Uri -ceq 'https://purview.microsoft.com/apiproxy/di/find/MIPSavedQuery?tenantId=fixture-tenant' -and
-                $Headers['x-tid'] -eq 'fixture-tenant'
+                $Uri -ceq 'https://purview.microsoft.com/apiproxy/di/find/MIPSavedQuery?PageSize=100&Filter=OrganizationalUnitRoot%20eq%2011111111-1111-1111-1111-111111111111%20and%20FeatureName%20eq%20%27ContentExplorer%27&tenantId=11111111-1111-1111-1111-111111111111' -and
+                $Headers['x-tid'] -eq '11111111-1111-1111-1111-111111111111'
         }
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+    }
+
+    It 'uses the same explicit tenant in the default filter, query and header' {
+        $null = Get-PurviewMipSavedQuery -TenantId '22222222-2222-2222-2222-222222222222' -PageSize 8
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $Uri -ceq 'https://purview.microsoft.com/apiproxy/di/find/MIPSavedQuery?PageSize=8&Filter=OrganizationalUnitRoot%20eq%2022222222-2222-2222-2222-222222222222%20and%20FeatureName%20eq%20%27ContentExplorer%27&tenantId=22222222-2222-2222-2222-222222222222' -and
+            $Headers['x-tid'] -eq '22222222-2222-2222-2222-222222222222'
+        }
+    }
+
+    It 'does not fall back to an unfiltered request without a usable resource tenant' {
+        Mock Get-PurviewConnection -ModuleName PurviewInternals { $null }
+        { Get-PurviewMipSavedQuery } | Should -Throw '*resource tenant GUID*'
+        { Get-PurviewMipSavedQuery -TenantId 'not-a-guid' } | Should -Throw '*resource tenant GUID*'
+        { Get-PurviewMipSavedQuery -TenantId ([guid]::Empty.ToString()) } | Should -Throw '*resource tenant GUID*'
+        { Get-PurviewMipSavedQuery -Filter ' ' } | Should -Throw
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
     }
 
     It 'encodes optional inputs for a single request with the explicit tenant' {
