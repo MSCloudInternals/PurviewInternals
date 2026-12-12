@@ -1,24 +1,36 @@
 $script:purviewRequestFrames = [Collections.Generic.List[object]]::new()
+$script:purviewSessionPrivateHeaders = @(
+    'tenantid', 'x-tid', 'Authorization', 'Proxy-Authorization', 'Cookie', 'x-xsrf-token', 'x-ms-continuationtoken'
+)
 
 function Get-PurviewSessionDefault {
     param([Microsoft.PowerShell.Commands.WebRequestSession]$WebSession)
 
-    # Sessions can share a live request dictionary. Only its owner also
-    # borrowed the user agent. An unrecognized dictionary is authoritative.
+    $active = $script:purviewPortalSession
+    $shared = $active -and -not [object]::ReferenceEquals($WebSession, $active) -and
+        [object]::ReferenceEquals($WebSession.Headers, $active.Headers)
+
     foreach ($frame in $script:purviewRequestFrames) {
         if ([object]::ReferenceEquals($frame.RequestHeaders, $WebSession.Headers)) {
             if ([object]::ReferenceEquals($frame.Session, $WebSession)) {
                 return $frame.Defaults
             }
-            return @{ Headers = $frame.Defaults.Headers; UserAgent = $WebSession.UserAgent }
+            # Only the dictionary is shared. Keep the borrowing session's own agent.
+            return @{ Headers = $frame.Defaults.Headers; UserAgent = $WebSession.UserAgent; Shared = $true }
+        }
+
+        # The original dictionary can still be aliased while its owner is
+        # dispatching, even after another connection becomes active.
+        if ($frame.WasActive -and -not [object]::ReferenceEquals($frame.Session, $WebSession) -and
+            [object]::ReferenceEquals($frame.Defaults.Headers, $WebSession.Headers)) {
+            $shared = $true
         }
     }
-    return @{ Headers = $WebSession.Headers; UserAgent = $WebSession.UserAgent }
+    return @{ Headers = $WebSession.Headers; UserAgent = $WebSession.UserAgent; Shared = $shared }
 }
 
 function Copy-PurviewSessionHeader {
     param(
-        [Microsoft.PowerShell.Commands.WebRequestSession]$WebSession,
         [hashtable]$Defaults,
         [hashtable]$Overrides
     )
@@ -26,15 +38,10 @@ function Copy-PurviewSessionHeader {
     $source = $Defaults.Headers
     $comparer = $source.psbase.Comparer ?? [StringComparer]::OrdinalIgnoreCase
     $copy = [Collections.Generic.Dictionary[string,string]]::new($comparer)
-    $active = $script:purviewPortalSession
-    $sharesActiveHeaders = $active -and -not [object]::ReferenceEquals($WebSession, $active) -and (
-        [object]::ReferenceEquals($source, $active.Headers) -or
-        [object]::ReferenceEquals($source, (Get-PurviewSessionDefault -WebSession $active).Headers)
-    )
     foreach ($key in $source.psbase.Keys) {
         # HTTP overrides are case-insensitive even with an ordinal dictionary.
         if ($Overrides -and $key -in $Overrides.psbase.Keys) { continue }
-        if ($sharesActiveHeaders -and $key -in 'tenantid', 'x-tid') { continue }
+        if ($Defaults.Shared -and $key -in $script:purviewSessionPrivateHeaders) { continue }
         $copy[$key] = $source[$key]
     }
     return $copy
@@ -46,7 +53,7 @@ function Copy-PurviewSessionForSingleAttempt {
     # Resolve aliases on the original session before cloning loses that identity.
     $defaults = Get-PurviewSessionDefault -WebSession $WebSession
     $copy = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
-    $copy.Headers = Copy-PurviewSessionHeader -WebSession $WebSession -Defaults $defaults
+    $copy.Headers = Copy-PurviewSessionHeader -Defaults $defaults
     $copy.UserAgent = $defaults.UserAgent ?? [NullString]::Value
     $copy.Cookies = $WebSession.Cookies
     $copy.Proxy = $WebSession.Proxy
@@ -71,10 +78,11 @@ function Invoke-PurviewSessionWebRequest {
     $defaults = Get-PurviewSessionDefault -WebSession $session
     $frame = @{
         Session = $session
+        WasActive = [object]::ReferenceEquals($session, $script:purviewPortalSession)
         Defaults = $defaults
         PriorHeaders = $session.Headers
         PriorAgent = $session.UserAgent
-        RequestHeaders = Copy-PurviewSessionHeader -WebSession $session -Defaults $defaults -Overrides $Request.Headers
+        RequestHeaders = Copy-PurviewSessionHeader -Defaults $defaults -Overrides $Request.Headers
     }
     $script:purviewRequestFrames.Add($frame)
     try {
@@ -95,7 +103,7 @@ function Invoke-PurviewSessionWebRequest {
         $retired = $frame.RequestHeaders
         $retired.Clear()
         foreach ($key in $frame.Defaults.Headers.psbase.Keys) {
-            if ($key -in 'tenantid', 'x-tid', 'Authorization', 'Proxy-Authorization', 'Cookie', 'x-xsrf-token', 'x-ms-continuationtoken') {
+            if ($key -in $script:purviewSessionPrivateHeaders) {
                 continue
             }
             $retired[$key] = $frame.Defaults.Headers[$key]

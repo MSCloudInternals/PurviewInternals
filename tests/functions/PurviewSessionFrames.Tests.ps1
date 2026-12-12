@@ -317,6 +317,96 @@ Describe 'Persistent session defaults during dispatch' {
         }
     }
 
+    It 'filters <Source> defaults during a live frame with owner replacement=<Replace>' -ForEach @(
+        @{ Source = 'temporary'; Replace = $false }
+        @{ Source = 'temporary'; Replace = $true }
+        @{ Source = 'persistent'; Replace = $false }
+        @{ Source = 'persistent'; Replace = $true }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Source = $Source; Replace = $Replace } {
+            $owner = $script:purviewPortalSession
+            $original = $owner.Headers
+            $original['tenantid'] = $original['x-tid'] = 'active'
+            $original['aUtHoRiZaTiOn'] = 'Bearer synthetic-owner'
+            $original['Proxy-Authorization'] = 'Basic c3ludGhldGlj'
+            $original['Cookie'] = 'fixture=owner'
+            $original['x-xsrf-token'] = 'owner-xsrf'
+            $original['x-ms-continuationtoken'] = 'owner-continuation'
+            $replacement = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            foreach ($name in 'sccauth', 'XSRF-TOKEN') {
+                $replacement.Cookies.Add([Net.Cookie]::new($name, 'fixture', '/', 'purview.microsoft.com'))
+            }
+            $script:frameOptions = @{ Source = $Source; Replace = $Replace; Replacement = $replacement; Original = $original }
+            $script:frameCallback = {
+                param($Session, $Index)
+                if ($Index -ne 1) { return }
+                $other = $script:frameIndependent
+                $other.Headers = if ($script:frameOptions.Source -eq 'temporary') { $Session.Headers } else { $script:frameOptions.Original }
+                if ($script:frameOptions.Replace) {
+                    $null = Connect-PurviewPortal -WebSession $script:frameOptions.Replacement -SkipValidation -TenantId replacement
+                }
+                $null = Invoke-PurviewProxyRequest -WebSession $other -Path '/adtsch/AuditLogSearch' -Headers @{ 'x-ms-continuationtoken' = 'caller' }
+                $null = Invoke-PurviewProxyRequest -WebSession $other -Path '/msgraph/v1.0/sites' -GraphContinuation -Headers @{ Authorization = 'Bearer synthetic-caller' }
+                $null = Connect-PurviewPortal -WebSession $other -SkipValidation -TenantId candidate
+                $null = Invoke-PurviewProxyRequest -Path '/di/after-reconnect' -SkipConnectionRefresh
+            }
+            try {
+                { Invoke-PurviewRestMethod -WebSession $owner -Path '/api/outer' } | Should -Throw '*connection changed*'
+                $script:frameRequests.Count | Should -Be 4
+                $script:frameRequests[0].Wire.Authorization | Should -BeExactly 'Bearer synthetic-owner'
+                $audit = $script:frameRequests[1].Wire
+                $graph = $script:frameRequests[2].Wire
+                $afterReconnect = $script:frameRequests[3].Wire
+                $committed = $script:frameIndependent.Headers
+                $audit.ContainsKey('Authorization') | Should -BeFalse
+                foreach ($headers in $audit, $graph, $committed, $afterReconnect) {
+                    foreach ($key in 'Proxy-Authorization', 'Cookie', 'x-xsrf-token') {
+                        $headers.ContainsKey($key) | Should -BeFalse -Because "$key belongs to the owner"
+                    }
+                    $headers['x-extra'] | Should -Be 'baseline'
+                }
+                $audit['x-ms-continuationtoken'] | Should -BeExactly 'caller'
+                $graph.Authorization | Should -BeExactly 'Bearer synthetic-caller'
+                $graph.ContainsKey('x-ms-continuationtoken') | Should -BeFalse
+                foreach ($wire in $audit, $graph) {
+                    $wire.ContainsKey('tenantid') | Should -BeFalse
+                    $wire.ContainsKey('x-tid') | Should -BeFalse
+                }
+                foreach ($headers in $committed, $afterReconnect) {
+                    $headers.ContainsKey('Authorization') | Should -BeFalse
+                    $headers.ContainsKey('x-ms-continuationtoken') | Should -BeFalse
+                    $headers['tenantid'] | Should -Be 'candidate'
+                    $headers['x-tid'] | Should -Be 'candidate'
+                }
+                [object]::ReferenceEquals($original, $owner.Headers) | Should -BeTrue
+                $original['Authorization'] | Should -BeExactly 'Bearer synthetic-owner'
+            }
+            finally {
+                if (-not [object]::ReferenceEquals($owner, $script:purviewPortalSession)) { $owner.Dispose() }
+                if (-not [object]::ReferenceEquals($replacement, $script:purviewPortalSession)) { $replacement.Dispose() }
+            }
+        }
+    }
+
+    It 'keeps independent authorization defaults and applies caller overrides only to that request' {
+        InModuleScope PurviewInternals {
+            $session = $script:frameIndependent
+            $session.Headers = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+            $session.Headers['aUtHoRiZaTiOn'] = 'Bearer synthetic-owned'
+            $session.Headers['x-xsrf-token'] = 'owned-xsrf'
+            $null = Invoke-PurviewProxyRequest -WebSession $session -Path '/msgraph/v1.0/sites' -GraphContinuation
+            $null = Invoke-PurviewProxyRequest -WebSession $session -Path '/msgraph/v1.0/sites' -GraphContinuation -Headers @{
+                Authorization = 'Bearer synthetic-caller'; 'X-XSRF-Token' = 'caller-xsrf'
+            }
+            $script:frameRequests[0].Wire.Authorization | Should -BeExactly 'Bearer synthetic-owned'
+            $script:frameRequests[0].Wire['x-xsrf-token'] | Should -BeExactly 'owned-xsrf'
+            $script:frameRequests[1].Wire.Authorization | Should -BeExactly 'Bearer synthetic-caller'
+            $script:frameRequests[1].Wire['x-xsrf-token'] | Should -BeExactly 'caller-xsrf'
+            $session.Headers['aUtHoRiZaTiOn'] | Should -BeExactly 'Bearer synthetic-owned'
+            $session.Headers['x-xsrf-token'] | Should -BeExactly 'owned-xsrf'
+        }
+    }
+
     It 'keeps a later Audit continuation clean when an aliased outer request <Outcome>' -ForEach @(
         @{ Outcome = 'returns' }
         @{ Outcome = 'throws' }

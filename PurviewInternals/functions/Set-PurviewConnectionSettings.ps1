@@ -179,7 +179,7 @@ function Set-PurviewConnectionSettingsCore {
     $originalSessionHeaders = $resolvedSession.Headers
     $originalSessionUserAgent = $resolvedSession.UserAgent
     $defaults = Get-PurviewSessionDefault -WebSession $resolvedSession
-    $candidateSessionHeaders = Copy-PurviewSessionHeader -WebSession $resolvedSession -Defaults $defaults -Overrides @{ tenantid = $null; 'x-tid' = $null }
+    $candidateSessionHeaders = Copy-PurviewSessionHeader -Defaults $defaults -Overrides @{ tenantid = $null; 'x-tid' = $null }
     if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
         $candidateSessionHeaders['tenantid'] = $TenantId
         $candidateSessionHeaders['x-tid'] = $TenantId
