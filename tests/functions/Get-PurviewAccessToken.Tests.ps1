@@ -221,3 +221,32 @@ Describe 'Get-PurviewAccessToken cache sign-in binding' {
         }
     }
 }
+
+Describe 'Get-PurviewAccessToken real JWT decoding' {
+    BeforeEach { $null = Disconnect-PurviewPortal }
+    AfterEach { $null = Disconnect-PurviewPortal }
+
+    It 'copies a preferred username returned by the real JWT decoder' {
+        InModuleScope PurviewInternals {
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $script:purviewPortalSession.Cookies.Add([System.Net.Cookie]::new('sccauth', 'fixture-cookie', '/api/Auth', 'purview.microsoft.com'))
+            Mock Invoke-WebRequest { throw 'Unexpected synthetic transport call.' }
+            Mock Invoke-PurviewPortalRequest {
+                $payload = @{
+                    preferred_username = 'fixture-user@example.test'
+                    aud = @('fixture-audience')
+                    exp = [DateTimeOffset]::UtcNow.AddHours(1).ToUnixTimeSeconds()
+                } | ConvertTo-Json -Compress
+                $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($payload)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+                [pscustomobject]@{ Token = "e30.$encoded."; NotAfter = 3600 }
+            }
+
+            $issued = Get-PurviewAccessToken -Resource 'https://example.test/'
+            $issued.Username[0] | Should -BeExactly 'fixture-user@example.test'
+            $issued.Username[0] = 'edited claim'
+            $cached = Get-PurviewAccessToken -Resource 'https://example.test/'
+            $cached.Username[0] | Should -BeExactly 'fixture-user@example.test'
+            Should -Invoke Invoke-PurviewPortalRequest -Exactly -Times 1
+        }
+    }
+}

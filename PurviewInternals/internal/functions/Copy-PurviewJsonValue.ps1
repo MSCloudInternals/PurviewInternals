@@ -1,9 +1,8 @@
 function Copy-PurviewJsonValue {
     param($Value)
 
-    # Decoded JSON contains custom objects, arrays, and scalar values.
-
-    if ($Value -is [pscustomobject]) {
+    # Test the base object so wrapped scalars keep their native properties.
+    if ($Value.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]) {
         $copy = $Value.PSObject.Copy()
         foreach ($property in $copy.PSObject.Properties) {
             $property.Value = Copy-PurviewJsonValue -Value $property.Value
