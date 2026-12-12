@@ -8,19 +8,29 @@ function Get-PurviewPolicyConfigState {
     )
 
     $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpSetting' -TenantId $TenantId -Headers $Headers
-    $record = $null
+    if ($null -ne $response -and ($null -ne $response.error -or $response.ResultStatus -in 'Failed', 'Failure', 'Error' -or
+            (Get-PurviewAdminApiErrorMessage -Response $response))) {
+        throw 'Purview PolicyConfig reported an unsuccessful settings read.'
+    }
 
-    if ($response -and $response.PSObject.Properties.Name -contains 'ResultData' -and @($response.ResultData).Count -gt 0) {
+    $record = $null
+    $responseProperties = $response.PSObject.Properties.Name
+    $hasResultData = $responseProperties -contains 'ResultData'
+    $hasValue = $responseProperties -contains 'value'
+
+    if ($hasResultData -and @($response.ResultData).Count -gt 0) {
         $record = @($response.ResultData)[0]
     }
-    elseif ($response -and $response.PSObject.Properties.Name -contains 'value' -and @($response.value).Count -gt 0) {
+    elseif ($hasValue -and @($response.value).Count -gt 0) {
         $record = @($response.value)[0]
     }
-    elseif ($response -is [System.Collections.IEnumerable] -and $response -isnot [string]) {
-        $record = @($response)[0]
-    }
-    else {
-        $record = $response
+    elseif (-not ($hasResultData -or $hasValue)) {
+        $record = if ($response -is [System.Collections.IEnumerable] -and $response -isnot [string]) {
+            @($response)[0]
+        }
+        else {
+            $response
+        }
     }
 
     if ($null -eq $record) {
