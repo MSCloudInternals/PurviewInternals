@@ -22,15 +22,36 @@ function Set-PurviewEndpointDlpEvidenceCollectionSetting {
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     $existingSettings = @($state.EndpointDlpSettings)
-    $updatedSettings = @()
+    # The shared parser can convert ISO strings to dates. Recover the original
+    # text from this same snapshot, following the PSWS-first source selection.
+    $rawRows = $state.Record.EndpointDlpGlobalSettingsPsws
+    if ($null -eq $rawRows -or @($rawRows).Count -eq 0) {
+        $rawRows = $existingSettings
+        $legacy = $state.Record.EndpointDlpGlobalSettings
+        if ($legacy -is [string] -and -not [string]::IsNullOrWhiteSpace($legacy)) {
+            $rawRows = ConvertFrom-Json -InputObject $legacy -NoEnumerate -DateKind String -ErrorAction Stop
+        }
+    }
+    if ($rawRows -isnot [System.Collections.IList] -or $rawRows.Count -ne $existingSettings.Count) {
+        throw 'Cannot match the endpoint DLP settings to their original rows.'
+    }
+
+    $wireRows = @()
     $settingName = 'EvidenceStoreSettings'
     $updateEnabled = $PSBoundParameters.ContainsKey('Enabled')
     $updateRetention = $PSBoundParameters.ContainsKey('RetentionDays')
     $currentValueRecord = $null
 
-    foreach ($setting in $existingSettings) {
-        if ($setting.Setting -ne $settingName) {
-            $updatedSettings += $setting
+    for ($index = 0; $index -lt $existingSettings.Count; $index++) {
+        $setting = $rawRows[$index]
+        if ($existingSettings[$index].Setting -ne $settingName) {
+            # The shared PSWS serializer decodes JSON-looking Value strings.
+            if ($setting -is [string]) {
+                $wireRows += $setting
+            }
+            else {
+                $wireRows += ConvertTo-Json -InputObject $setting -Depth 100 -Compress
+            }
             continue
         }
 
@@ -38,6 +59,9 @@ function Set-PurviewEndpointDlpEvidenceCollectionSetting {
             throw 'PolicyConfig contains multiple EvidenceStoreSettings records.'
         }
 
+        if ($setting -is [string]) {
+            $setting = ConvertFrom-Json -InputObject $setting -NoEnumerate -DateKind String -ErrorAction Stop
+        }
         $currentValueRecord = $setting.Value
         if ($currentValueRecord -is [string]) {
             try {
@@ -68,17 +92,18 @@ function Set-PurviewEndpointDlpEvidenceCollectionSetting {
         }
 
         $updatedSetting['Value'] = [pscustomobject]$value
-        $updatedSettings += [pscustomobject]$updatedSetting
+        $wireRows += ConvertTo-Json -InputObject $updatedSetting -Depth 100 -Compress
     }
 
     if ($null -eq $currentValueRecord) {
-        $updatedSettings += [pscustomobject][ordered]@{
+        $updatedSetting = [ordered]@{
             Value   = [pscustomobject][ordered]@{
                 FileEvidenceIsEnabled = if ($updateEnabled) { $Enabled }
                 NumberOfDaysToRetain  = if ($updateRetention) { $RetentionDays }
             }
             Setting = $settingName
         }
+        $wireRows += ConvertTo-Json -InputObject $updatedSetting -Depth 100 -Compress
     }
     elseif ((-not $updateEnabled -or $currentValueRecord.FileEvidenceIsEnabled -eq $Enabled) -and
         (-not $updateRetention -or $currentValueRecord.NumberOfDaysToRetain -eq $RetentionDays)) {
@@ -92,7 +117,9 @@ function Set-PurviewEndpointDlpEvidenceCollectionSetting {
         return
     }
 
-    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings)
+    # Retain the shared write preflight and group/concurrency envelope.
+    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @()
+    $parameters.EndpointDlpGlobalSettingsPsws = $wireRows
 
     if ($PSCmdlet.ShouldProcess('EvidenceStoreSettings', 'Update Purview endpoint DLP evidence collection setting')) {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision

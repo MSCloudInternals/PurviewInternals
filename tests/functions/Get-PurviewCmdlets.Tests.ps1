@@ -2900,7 +2900,7 @@ Describe 'initial Purview cmdlets' {
 
             $sibling = '{"Value":"true","Setting":"AuditFileActivity"}'
             $fixture = [pscustomobject]@{
-                BaselineValue = '{"FileEvidenceIsEnabled":true,"NumberOfDaysToRetain":60,"Store":"CustomerManaged","StorageAccounts":[{"Name":"Fixture","BlobUri":"https://storage.example.invalid/evidence"}],"Options":{"Labels":["fixture"],"Enabled":false,"Limit":null}}'
+                BaselineValue = '{"FileEvidenceIsEnabled":true,"NumberOfDaysToRetain":60,"Store":"CustomerManaged","StorageAccounts":[{"Name":"Fixture","BlobUri":"https://storage.example.invalid/evidence"}],"Options":{"Labels":["fixture","001","false","2026-03-04T05:06:07.1200+05:30"],"Enabled":false,"Limit":null}}'
                 ResultData = @(
                     [pscustomobject]@{
                         EndpointDlpGlobalSettingsPsws = @($sibling)
@@ -2911,12 +2911,24 @@ Describe 'initial Purview cmdlets' {
             }
         }
 
-        It 'sends only the retention delta in the full PolicyConfig envelope (<Shape>)' -ForEach @(
-            @{ Shape = 'JSON string' }
-            @{ Shape = 'structured object' }
+        It 'preserves sibling rows and typed strings in the retention HTTP payload (<Shape>, <Source>)' -ForEach @(
+            @{ Shape = 'JSON string'; Source = 'PSWS' }
+            @{ Shape = 'structured object'; Source = 'PSWS' }
+            @{ Shape = 'structured object'; Source = 'legacy JSON' }
         ) {
             $value = if ($Shape -eq 'JSON string') { ConvertTo-Json -InputObject $fixture.BaselineValue -Compress } else { $fixture.BaselineValue }
-            $fixture.ResultData[0].EndpointDlpGlobalSettingsPsws += '{"Value":' + $value + ',"Setting":"EvidenceStoreSettings","Executable":"fixture"}'
+            $jsonSibling = '{"Setting":"OtherSetting","Value":"{\"Enabled\":true,\"Items\":[\"001\"]}","Extra":false}'
+            $row = '{"Value":' + $value + ',"Setting":"EvidenceStoreSettings","Executable":"fixture"}'
+            $record = $fixture.ResultData[0]
+            if ($Source -eq 'legacy JSON') {
+                $record.EndpointDlpGlobalSettingsPsws = @()
+                $record | Add-Member -NotePropertyName EndpointDlpGlobalSettings -NotePropertyValue ('[' + ($sibling, $row, $jsonSibling -join ',') + ']')
+            }
+            else {
+                # Preserve even the formatting of a PSWS row outside the edit.
+                $jsonSibling = '  ' + $jsonSibling
+                $record.EndpointDlpGlobalSettingsPsws += @($row, $jsonSibling)
+            }
 
             Mock Get-PurviewPortalRequestHeader { @{} } -ModuleName PurviewInternals
             $requests = [System.Collections.Generic.List[string]]::new()
@@ -2943,9 +2955,13 @@ Describe 'initial Purview cmdlets' {
             $requests.Count | Should -Be 1
             $command = (ConvertFrom-Json -InputObject $requests[0] -DateKind String -AsHashtable).CmdletInput
             $command.CmdletName | Should -BeExactly 'Set-PolicyConfig'
+            $rows = $command.Parameters.EndpointDlpGlobalSettingsPsws
+            $evidence = ConvertFrom-Json -InputObject $rows[1] -DateKind String
+            $evidence.Value.Options.Labels[3] | Should -BeExactly '2026-03-04T05:06:07.1200+05:30'
+            $rows[2] | Should -BeExactly $jsonSibling
             $expectedValue = $fixture.BaselineValue.Replace('"NumberOfDaysToRetain":60', '"NumberOfDaysToRetain":30')
             $expected = @{
-                EndpointDlpGlobalSettingsPsws = @($sibling, ('{"Value":' + $expectedValue + ',"Setting":"EvidenceStoreSettings","Executable":"fixture"}'))
+                EndpointDlpGlobalSettingsPsws = @($sibling, ('{"Value":' + $expectedValue + ',"Setting":"EvidenceStoreSettings","Executable":"fixture"}'), $jsonSibling)
                 SiteGroupsPsws                = @('{"Name":"Fixture site group"}')
                 DlpAppGroupsPsws              = @()
                 DlpPrinterGroups              = '{"groups":[]}'
