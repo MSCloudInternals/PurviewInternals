@@ -2909,6 +2909,75 @@ Describe 'initial Purview cmdlets' {
                     }
                 )
             }
+            Mock Get-PurviewPortalRequestHeader { @{} } -ModuleName PurviewInternals
+            $requests = [System.Collections.Generic.List[string]]::new()
+            Mock Invoke-WebRequest {
+                $requests.Add($Body)
+                [pscustomobject]@{ StatusCode = 200; Headers = @{}; Content = '{}' }
+            } -ModuleName PurviewInternals -ParameterFilter { $Method -eq 'Post' -and $Uri -like '*/InvokeCommand' }
+
+            InModuleScope PurviewInternals {
+                $script:previousSession = $script:purviewPortalSession
+                $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            }
+        }
+
+        AfterEach {
+            InModuleScope PurviewInternals {
+                $script:purviewPortalSession.Dispose()
+                $script:purviewPortalSession = $script:previousSession
+                Remove-Variable previousSession -Scope Script
+            }
+        }
+
+        # Main accepts singleton containers. The stricter settings reader in #92
+        # rejects these upstream, independently of the shared list fixtures below.
+        It 'accepts a singleton evidence container on main (<Source>)' -Tag 'MainSingleton' -ForEach @(
+            @{ Source = 'PSWS string' }
+            @{ Source = 'PSWS object' }
+            @{ Source = 'legacy JSON object' }
+        ) {
+            $row = '{"Setting":"EvidenceStoreSettings","Value":' + $fixture.BaselineValue + '}'
+            $record = $fixture.ResultData[0]
+            switch ($Source) {
+                'PSWS string' { $record.EndpointDlpGlobalSettingsPsws = $row }
+                'PSWS object' { $record.EndpointDlpGlobalSettingsPsws = ConvertFrom-Json -InputObject $row -DateKind String }
+                'legacy JSON object' {
+                    $record.EndpointDlpGlobalSettingsPsws = @()
+                    $record | Add-Member -NotePropertyName EndpointDlpGlobalSettings -NotePropertyValue $row
+                }
+            }
+
+            Set-PurviewEndpointDlpEvidenceCollectionSetting -RetentionDays 30 -TenantId '11111111-1111-1111-1111-111111111111' -Confirm:$false
+
+            $requests.Count | Should -Be 1
+            $command = (ConvertFrom-Json -InputObject $requests[0] -DateKind String).CmdletInput
+            $command.CmdletName | Should -BeExactly 'Set-PolicyConfig'
+            $rows = $command.Parameters.EndpointDlpGlobalSettingsPsws
+            $rows | Should -HaveCount 1
+            $rows[0] | Should -BeExactly $row.Replace('"NumberOfDaysToRetain":60', '"NumberOfDaysToRetain":30')
+        }
+
+        It 'rejects ambiguous endpoint evidence rows before HTTP dispatch (<Shape>)' -ForEach @(
+            @{ Shape = 'PSWS singleton array'; PswsRow = '[{"Setting":"EvidenceStoreSettings","Value":{}}]' }
+            @{ Shape = 'PSWS sibling array'; PswsRow = '[{"Setting":"Other","Value":true}]' }
+            @{ Shape = 'PSWS expanded array'; PswsRow = '[{},{}]' }
+            @{ Shape = 'legacy encoded object'; Legacy = '["{\"Setting\":\"Other\"}"]' }
+            @{ Shape = 'legacy number'; Legacy = '[7]' }
+            @{ Shape = 'legacy nested array'; Legacy = '[[{"Setting":"Other"}]]' }
+        ) {
+            $record = $fixture.ResultData[0]
+            if ($PswsRow) {
+                $record.EndpointDlpGlobalSettingsPsws += $PswsRow
+            }
+            else {
+                $record.EndpointDlpGlobalSettingsPsws = @()
+                $record | Add-Member -NotePropertyName EndpointDlpGlobalSettings -NotePropertyValue $Legacy
+            }
+
+            { Set-PurviewEndpointDlpEvidenceCollectionSetting -RetentionDays 30 -TenantId '11111111-1111-1111-1111-111111111111' -Confirm:$false } |
+                Should -Throw '*endpoint DLP settings*'
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -Scope It
         }
 
         It 'preserves sibling rows and typed strings in the retention HTTP payload (<Shape>, <Source>)' -ForEach @(
@@ -2930,27 +2999,7 @@ Describe 'initial Purview cmdlets' {
                 $record.EndpointDlpGlobalSettingsPsws += @($row, $jsonSibling)
             }
 
-            Mock Get-PurviewPortalRequestHeader { @{} } -ModuleName PurviewInternals
-            $requests = [System.Collections.Generic.List[string]]::new()
-            Mock Invoke-WebRequest {
-                $requests.Add($Body)
-                [pscustomobject]@{ StatusCode = 200; Headers = @{}; Content = '{}' }
-            } -ModuleName PurviewInternals -ParameterFilter { $Method -eq 'Post' -and $Uri -like '*/InvokeCommand' }
-
-            InModuleScope PurviewInternals {
-                $script:previousSession = $script:purviewPortalSession
-                $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
-            }
-            try {
-                Set-PurviewEndpointDlpEvidenceCollectionSetting -RetentionDays 30 -TenantId '11111111-1111-1111-1111-111111111111' -Confirm:$false
-            }
-            finally {
-                InModuleScope PurviewInternals {
-                    $script:purviewPortalSession.Dispose()
-                    $script:purviewPortalSession = $script:previousSession
-                    Remove-Variable previousSession -Scope Script
-                }
-            }
+            Set-PurviewEndpointDlpEvidenceCollectionSetting -RetentionDays 30 -TenantId '11111111-1111-1111-1111-111111111111' -Confirm:$false
 
             $requests.Count | Should -Be 1
             $command = (ConvertFrom-Json -InputObject $requests[0] -DateKind String -AsHashtable).CmdletInput

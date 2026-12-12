@@ -25,15 +25,19 @@ function Set-PurviewEndpointDlpEvidenceCollectionSetting {
     # The shared parser can convert ISO strings to dates. Recover the original
     # text from this same snapshot, following the PSWS-first source selection.
     $rawRows = $state.Record.EndpointDlpGlobalSettingsPsws
-    if ($null -eq $rawRows -or @($rawRows).Count -eq 0) {
+    $usePsws = $null -ne $rawRows -and @($rawRows).Count -gt 0
+    if (-not $usePsws) {
         $rawRows = $existingSettings
         $legacy = $state.Record.EndpointDlpGlobalSettings
         if ($legacy -is [string] -and -not [string]::IsNullOrWhiteSpace($legacy)) {
             $rawRows = ConvertFrom-Json -InputObject $legacy -NoEnumerate -DateKind String -ErrorAction Stop
         }
     }
-    if ($rawRows -isnot [System.Collections.IList] -or $rawRows.Count -ne $existingSettings.Count) {
-        throw 'Cannot match the endpoint DLP settings to their original rows.'
+    # Normalize singleton containers only after the shared reader accepts them.
+    $rawRows = @($rawRows)
+    $alignmentError = 'Cannot match the endpoint DLP settings to their original rows.'
+    if ($rawRows.Count -ne $existingSettings.Count) {
+        throw $alignmentError
     }
 
     $wireRows = @()
@@ -43,11 +47,21 @@ function Set-PurviewEndpointDlpEvidenceCollectionSetting {
     $currentValueRecord = $null
 
     for ($index = 0; $index -lt $existingSettings.Count; $index++) {
-        $setting = $rawRows[$index]
-        if ($existingSettings[$index].Setting -ne $settingName) {
+        $rawRow = $rawRows[$index]
+        $setting = $rawRow
+        # Only PSWS encodes individual rows. A one-element array can match
+        # the decoded count even when the shared reader flattened it.
+        if ($usePsws -and $rawRow -is [string] -and $rawRow.TrimStart().StartsWith('{')) {
+            $setting = ConvertFrom-Json -InputObject $rawRow -NoEnumerate -DateKind String -ErrorAction Stop
+        }
+        if ($setting -isnot [System.Management.Automation.PSCustomObject] -or
+            $setting.Setting -cne $existingSettings[$index].Setting) {
+            throw $alignmentError
+        }
+        if ($setting.Setting -ne $settingName) {
             # The shared PSWS serializer decodes JSON-looking Value strings.
-            if ($setting -is [string]) {
-                $wireRows += $setting
+            if ($rawRow -is [string]) {
+                $wireRows += $rawRow
             }
             else {
                 $wireRows += ConvertTo-Json -InputObject $setting -Depth 100 -Compress
@@ -59,9 +73,6 @@ function Set-PurviewEndpointDlpEvidenceCollectionSetting {
             throw 'PolicyConfig contains multiple EvidenceStoreSettings records.'
         }
 
-        if ($setting -is [string]) {
-            $setting = ConvertFrom-Json -InputObject $setting -NoEnumerate -DateKind String -ErrorAction Stop
-        }
         $currentValueRecord = $setting.Value
         if ($currentValueRecord -is [string]) {
             try {
