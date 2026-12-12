@@ -3387,6 +3387,16 @@
       "evidence": "portal-live-capture"
     },
     {
+      "name": "GetMipSavedQueries",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/MIPSavedQuery?PageSize={PageSize}&Filter={EncodedFilter}&tenantId={EncodedTenantId}",
+      "confidence": "high",
+      "stable": false,
+      "evidence": "nodoc-retained-portal-envelope"
+    },
+    {
       "name": "GetInsiderRiskPolicy",
       "surface": "Proxy",
       "family": "di",

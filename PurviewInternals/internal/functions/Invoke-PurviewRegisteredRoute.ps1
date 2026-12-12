@@ -120,6 +120,10 @@ function Invoke-PurviewRegisteredRoute {
            return Invoke-PurviewPortalRequest @invokeParams
        }
        'Proxy' {
+           if ($Name -eq 'GetMipSavedQueries') {
+               # Use the native page context rather than adding generic proxy headers.
+               return Invoke-PurviewPageRequest -ContentExplorer -Method Get -Path "/apiproxy$resolvedPath" -Headers $Headers -WebSession $WebSession -RawResponse:$RawResponse
+           }
            if ($route.PSObject.Properties['tenantQueryParameterName']) {
                $invokeParams.TenantQueryParameterName = [string]$route.tenantQueryParameterName
            }
