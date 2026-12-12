@@ -12,44 +12,10 @@ Describe 'Purview release staging' {
     }
 
     It 'runs discovery from the extracted module in a clean process outside the checkout' {
-        Push-Location -LiteralPath $stage
-        try {
-            $pwsh = (Get-Process -Id $PID).Path
-            & $pwsh -NoProfile -NonInteractive -CommandWithArgs '
-                $ErrorActionPreference = "Stop"
-                $modulePath = $args[0]
-                $module = Import-Module (Join-Path $modulePath "PurviewInternals.psd1") -PassThru
-                $paths = & $module {
-                    Get-PurviewSurfaceRegistryPath
-                    Get-PurviewSpecCandidateArtifactPath
-                }
-                foreach ($path in $paths) {
-                    if ([IO.Path]::GetDirectoryName($path) -cne (Join-Path $modulePath "metadata")) {
-                        throw "Metadata resolved outside the packaged module: $path"
-                    }
-                }
-
-                $route = Get-PurviewDiscoveryRoute -StableOnly | Where-Object {
-                    $_.name -ceq "GetToken" -and $_.path -ceq "/api/Auth/getToken"
-                }
-                if (-not $route) {
-                    throw "Expected the stable GetToken route in the packaged registry."
-                }
-
-                $candidate = Get-PurviewNodocSpecCandidate -Surface Portal | Where-Object {
-                    $_.path -ceq "/api/Auth/getToken" -and
-                        $_.operationId -ceq "PurviewPortal.Auth.GetToken" -and
-                        $_.source -ceq "nodoc-purview-portal"
-                }
-                if (-not $candidate) {
-                    throw "Expected the known GetToken fallback spec candidate."
-                }
-            ' $modulePath
-            $LASTEXITCODE | Should -Be 0
-        }
-        finally {
-            Pop-Location
-        }
+        $pwsh = (Get-Process -Id $PID).Path
+        $smoke = Join-Path $repository 'build/Test-PurviewReleaseImport.ps1'
+        & $pwsh -NoProfile -NonInteractive -File $smoke -ModulePath $modulePath
+        $LASTEXITCODE | Should -Be 0
     }
 
     It 'rejects changed staged bytes for <file>' -ForEach @(

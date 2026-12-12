@@ -106,6 +106,14 @@ jobs:
           ./build/Confirm-PurviewReleaseSignature.ps1 -ModulePath (Join-Path $env:STAGE_ROOT PurviewInternals) `
               -ExpectedSubject $env:SIGNING_SUBJECT -ExpectedProfileEku $env:SIGNING_PROFILE_EKU
 
+      - name: Smoke-test the signed candidate in a clean PowerShell process
+        env:
+          STAGE_ROOT: ${{ steps.stage.outputs.root }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pwsh -NoProfile -NonInteractive -File ./build/Test-PurviewReleaseImport.ps1 -ModulePath (Join-Path $env:STAGE_ROOT PurviewInternals)
+          if ($LASTEXITCODE -ne 0) { throw 'The signed module import smoke test failed.' }
+
       - name: Retain the verified candidate
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
