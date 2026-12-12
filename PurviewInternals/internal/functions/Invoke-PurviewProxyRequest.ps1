@@ -145,17 +145,7 @@ function Invoke-PurviewProxyRequest {
 
     if ($hasAuditContinuation -or $GraphContinuation) {
         # The web cmdlet stores headers and redirect settings on its session.
-        $continuationSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
-        $continuationSession.Cookies = $resolvedSession.Cookies
-        $continuationSession.UserAgent = $resolvedSession.UserAgent
-        $continuationSession.Proxy = $resolvedSession.Proxy
-        $continuationSession.Credentials = $resolvedSession.Credentials
-        $continuationSession.UseDefaultCredentials = $resolvedSession.UseDefaultCredentials
-        $continuationSession.Certificates = $resolvedSession.Certificates
-        foreach ($key in $resolvedSession.Headers.Keys) {
-            $continuationSession.Headers[$key] = $resolvedSession.Headers[$key]
-        }
-        $continuationSession.MaximumRedirection = 0
+        $continuationSession = Copy-PurviewSessionForSingleAttempt -WebSession $resolvedSession
         $invokeParams.WebSession = $continuationSession
         $invokeParams.MaximumRedirection = 0
         $invokeParams.MaximumRetryCount = 0

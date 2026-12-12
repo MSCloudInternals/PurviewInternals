@@ -73,18 +73,7 @@ function Invoke-PurviewAdminApiCommand {
     $writeSession = $null
     if (-not $isRead) {
         # PowerShell stores transport options on the session, including retries from earlier requests.
-        $writeSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
-        $writeSession.Cookies = $resolvedSession.Cookies
-        $writeSession.UserAgent = $resolvedSession.UserAgent
-        $writeSession.Proxy = $resolvedSession.Proxy
-        $writeSession.Credentials = $resolvedSession.Credentials
-        $writeSession.UseDefaultCredentials = $resolvedSession.UseDefaultCredentials
-        $writeSession.Certificates = $resolvedSession.Certificates
-        foreach ($key in $resolvedSession.Headers.Keys) {
-            $writeSession.Headers[$key] = $resolvedSession.Headers[$key]
-        }
-        $writeSession.MaximumRetryCount = 0
-        $writeSession.MaximumRedirection = 0
+        $writeSession = Copy-PurviewSessionForSingleAttempt -WebSession $resolvedSession
         $invokeParams.WebSession = $writeSession
         $invokeParams.MaximumRedirection = 0
         $invokeParams.MaximumRetryCount = 0
