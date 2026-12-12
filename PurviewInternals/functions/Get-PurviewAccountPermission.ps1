@@ -20,7 +20,7 @@ function Get-PurviewAccountPermission {
         @($route.body)
     }
 
-    $response = Invoke-PurviewServiceRequest -Method Post -Path ([string]$route.path) -TenantId $TenantId -Body $requestedActions -ContentType ([string]$route.contentType) -Headers @{
+    $response = Invoke-PurviewServiceRequest -Method Post -PreserveJsonArray -Path ([string]$route.path) -TenantId $TenantId -Body $requestedActions -ContentType ([string]$route.contentType) -Headers @{
         'x-clientpage'      = $ClientPage
         'x-tabvisible'      = 'visible'
         'x-clientpkgversion' = ''

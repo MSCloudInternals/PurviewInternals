@@ -131,6 +131,9 @@ function Invoke-PurviewRegisteredRoute {
                }
            }
 
+           if ($Name -eq 'GetPurviewCatalogOverview') {
+               return ,(Invoke-PurviewServiceRequest @serviceInvokeParams -PreserveJsonArray)
+           }
            return Invoke-PurviewServiceRequest @serviceInvokeParams
        }
        default {

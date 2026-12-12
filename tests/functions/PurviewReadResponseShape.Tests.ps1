@@ -59,3 +59,27 @@ Describe 'Account and Catalog read response validation' {
         $result.Results | Should -HaveCount 0
     }
 }
+
+Describe 'Account and Catalog JSON shape at the web boundary' {
+    It 'rejects <Scenario> in <Command>' -ForEach @(
+        @{ Command = 'Get-PurviewAccountFeature'; Arguments = @{ Name = 'one' }; Scenario = 'a singleton envelope array'; FixtureJson = '[{"features":{"one":true}}]'; ErrorPattern = '*feature response*' }
+        @{ Command = 'Get-PurviewAccountPermission'; Arguments = @{ Action = 'read' }; Scenario = 'a singleton envelope array'; FixtureJson = '[{}]'; ErrorPattern = '*permission response*' }
+        @{ Command = 'Search-PurviewCatalog'; Arguments = @{ Keyword = 'fixture' }; Scenario = 'a singleton envelope array'; FixtureJson = '[{"value":[]}]'; ErrorPattern = '*Catalog search response*' }
+        @{ Command = 'Get-PurviewCatalogOverview'; Arguments = @{}; Scenario = 'a singleton envelope array'; FixtureJson = '[{"value":[]}]'; ErrorPattern = '*Catalog search response*' }
+        @{ Command = 'Get-PurviewAccountFeature'; Arguments = @{ Name = 'one' }; Scenario = 'an explicit null value'; FixtureJson = '{"features":{"one":null}}'; ErrorPattern = '*feature response*' }
+        @{ Command = 'Search-PurviewCatalog'; Arguments = @{ Keyword = 'fixture' }; Scenario = 'a null hit'; FixtureJson = '{"value":[null]}'; ErrorPattern = '*Catalog search response*' }
+        @{ Command = 'Get-PurviewCatalogOverview'; Arguments = @{}; Scenario = 'a null hit'; FixtureJson = '{"value":[null]}'; ErrorPattern = '*Catalog search response*' }
+    ) {
+        Mock Get-PurviewAccessToken -ModuleName PurviewInternals { @{ AccessToken = 'synthetic' } }
+        Mock Invoke-WebRequest -ModuleName PurviewInternals {
+            [pscustomobject]@{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = $FixtureJson
+            }
+        }
+
+        { & $Command @Arguments -ErrorAction SilentlyContinue } | Should -Throw $ErrorPattern
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+    }
+}

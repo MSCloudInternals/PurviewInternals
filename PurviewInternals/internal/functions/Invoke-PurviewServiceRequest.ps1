@@ -22,6 +22,8 @@ function Invoke-PurviewServiceRequest {
 
         [string]$ContentType,
 
+        [switch]$PreserveJsonArray,
+
         [switch]$RawResponse
     )
 
@@ -128,7 +130,7 @@ function Invoke-PurviewServiceRequest {
     $result = $content
     if ($contentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($content)) {
         try {
-            $result = $content | ConvertFrom-Json -Depth 50
+            $result = $content | ConvertFrom-Json -Depth 50 -NoEnumerate:$PreserveJsonArray
         }
         catch {
             $result = $content
@@ -136,5 +138,8 @@ function Invoke-PurviewServiceRequest {
     }
 
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+    if ($PreserveJsonArray -and $result -is [array]) {
+        return ,$result
+    }
     return $result
 }

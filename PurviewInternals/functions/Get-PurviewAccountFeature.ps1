@@ -23,7 +23,7 @@ function Get-PurviewAccountFeature {
         @($route.body.features)
     }
 
-    $response = Invoke-PurviewServiceRequest -Method Post -Path ([string]$route.path) -TenantId $TenantId -Body @{
+    $response = Invoke-PurviewServiceRequest -Method Post -PreserveJsonArray -Path ([string]$route.path) -TenantId $TenantId -Body @{
         features = $featureNames
     } -ContentType ([string]$route.contentType)
 
@@ -33,12 +33,13 @@ function Get-PurviewAccountFeature {
     }
 
     $features = foreach ($featureName in $featureNames) {
-        $value = $response.features.PSObject.Properties[$featureName].Value
+        $feature = $response.features.PSObject.Properties[$featureName]
+        $value = $feature.Value
         $enabled = $false
         if ($value -is [bool]) {
             $enabled = $value
         }
-        elseif ($null -ne $value -and ($value -isnot [string] -or -not [bool]::TryParse($value, [ref]$enabled))) {
+        elseif ($null -ne $feature -and ($value -isnot [string] -or -not [bool]::TryParse($value, [ref]$enabled))) {
             throw 'Purview returned an invalid Boolean in the account feature response.'
         }
         [pscustomobject]@{
