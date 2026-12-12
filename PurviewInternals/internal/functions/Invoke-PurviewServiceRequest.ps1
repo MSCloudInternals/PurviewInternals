@@ -29,14 +29,21 @@ function Invoke-PurviewServiceRequest {
     $requestUri = if ($PSCmdlet.ParameterSetName -eq 'Uri') {
         $Uri
     }
-    elseif ($Path -match '^https?://') {
+    elseif ($Path -match '^[a-z][a-z0-9+.-]*:' -or $Path.StartsWith('//')) {
         $Path
     }
-    elseif ($Path.StartsWith('/')) {
-        'https://api.purview-service.microsoft.com{0}' -f $Path
-    }
     else {
-        'https://api.purview-service.microsoft.com/{0}' -f $Path
+        'https://api.purview-service.microsoft.com/{0}' -f $Path.TrimStart('/')
+    }
+
+    # Reject ambiguous authority syntax before URI normalization or token acquisition.
+    $destination = $null
+    if ($requestUri -notmatch '^https://api\.purview-service\.microsoft\.com(?::443)?(?:[/?]|\z)' -or
+        $requestUri -match '[\\#\s\p{Cc}]' -or
+        -not [uri]::TryCreate($requestUri, [UriKind]::Absolute, [ref]$destination) -or
+        $destination.Scheme -ne 'https' -or -not $destination.IdnHost.Equals('api.purview-service.microsoft.com', [StringComparison]::OrdinalIgnoreCase) -or
+        $destination.Port -ne 443 -or $destination.UserInfo -or ($Headers -and $Headers.Keys -contains 'Host')) {
+        throw 'Invalid Purview service destination.'
     }
 
     $resolvedTenantId = if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
@@ -76,10 +83,11 @@ function Invoke-PurviewServiceRequest {
     }
 
     $invokeParams = @{
-        Uri         = $requestUri
-        Method      = $Method
-        Headers     = $mergedHeaders
-        ErrorAction = 'Stop'
+        Uri                = $requestUri
+        Method             = $Method
+        Headers            = $mergedHeaders
+        MaximumRedirection = 0
+        ErrorAction        = 'Stop'
     }
 
     Set-PurviewWebRequestBody -Request $invokeParams -Options $PSBoundParameters
@@ -103,6 +111,9 @@ function Invoke-PurviewServiceRequest {
     }
 
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+    if ([int]$response.StatusCode -ge 300 -and [int]$response.StatusCode -lt 400) {
+        throw 'Purview service request rejected a redirect.'
+    }
     if ($RawResponse) {
         return $response
     }
@@ -111,7 +122,7 @@ function Invoke-PurviewServiceRequest {
     $contentType = [string]$response.Headers['Content-Type']
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
     if (Test-PurviewUnexpectedHtmlResponse -Content $content) {
-        throw "Purview service request returned HTML instead of the expected payload for $Method $requestUri."
+        throw "Purview service request returned HTML instead of the expected payload for $Method."
     }
 
     $result = $content

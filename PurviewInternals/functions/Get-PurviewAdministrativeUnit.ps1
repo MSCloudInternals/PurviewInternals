@@ -31,19 +31,7 @@ function Get-PurviewAdministrativeUnit {
         }
     }
 
-    function Resolve-PurviewAdministrativeUnitNextLink {
-        param(
-            [Parameter(Mandatory)]
-            [string]$NextLink
-        )
-
-        if ($NextLink -match '^https://graph\.microsoft\.com/') {
-            return $NextLink -replace '^https://graph\.microsoft\.com', 'https://purview.microsoft.com/apiproxy/msgraph'
-        }
-
-        return $NextLink
-    }
-
+    $seenLinks = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $headers = Get-PurviewAdministrativeUnitPageHeader -TenantId $TenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewAdministrativeUnit' -Headers $headers -TenantId $TenantId
     $administrativeUnits = @()
@@ -56,18 +44,13 @@ function Get-PurviewAdministrativeUnit {
             $administrativeUnits += @($response)
         }
 
-        $nextLink = if ($response.PSObject.Properties.Name -contains '@odata.nextLink') {
-            [string]$response.'@odata.nextLink'
-        }
-        else {
-            $null
-        }
-
-        if ([string]::IsNullOrWhiteSpace($nextLink)) {
+        $nextLink = $response.PSObject.Properties['@odata.nextLink'].Value
+        if ($null -eq $nextLink -or ($nextLink -is [string] -and [string]::IsNullOrWhiteSpace($nextLink))) {
             break
         }
 
-        $response = Invoke-PurviewProxyRequest -Uri (Resolve-PurviewAdministrativeUnitNextLink -NextLink $nextLink) -Method Get -Headers $headers -TenantId $TenantId
+        $uri = Resolve-PurviewGraphNextLink -NextLink $nextLink -Collection 'directory/administrativeUnits' -SeenLinks $seenLinks
+        $response = Invoke-PurviewProxyRequest -Uri $uri -GraphContinuation -Method Get -Headers $headers -TenantId $TenantId
     }
 
     $output = @($administrativeUnits | ForEach-Object { ConvertTo-PurviewAdministrativeUnitRecord -AdministrativeUnit $_ })

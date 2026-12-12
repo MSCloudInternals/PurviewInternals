@@ -25,6 +25,8 @@ function Invoke-PurviewProxyRequest {
 
         [switch]$SkipConnectionRefresh,
 
+        [switch]$GraphContinuation,
+
         [switch]$RawResponse,
 
         [switch]$PreserveJsonArray,
@@ -146,7 +148,9 @@ function Invoke-PurviewProxyRequest {
         ) {
             throw 'A Purview audit continuation token may only be sent to the Purview audit history endpoint.'
         }
+    }
 
+    if ($hasAuditContinuation -or $GraphContinuation) {
         # The web cmdlet stores headers and redirect settings on its session.
         $continuationSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
         $continuationSession.Cookies = $resolvedSession.Cookies
@@ -177,8 +181,8 @@ function Invoke-PurviewProxyRequest {
         Assert-PurviewConnectionNotDisconnected @connectionGuard
         $dispatchStarted = $true
         $response = Invoke-WebRequest @invokeParams
-        if ($hasAuditContinuation -and ([int]$response.StatusCode -lt 200 -or [int]$response.StatusCode -ge 300)) {
-            throw 'Purview did not return a successful audit history response.'
+        if (($hasAuditContinuation -or $GraphContinuation) -and ([int]$response.StatusCode -lt 200 -or [int]$response.StatusCode -ge 300)) {
+            throw 'Purview did not return a successful continuation response.'
         }
     }
     catch {
@@ -190,6 +194,9 @@ function Invoke-PurviewProxyRequest {
                 $message += " HTTP $statusCode."
             }
             throw $message
+        }
+        if ($GraphContinuation) {
+            throw 'Purview Graph continuation request failed.'
         }
         throw "Purview apiproxy request failed for $Method $requestUri. $($_.Exception.Message)"
     }

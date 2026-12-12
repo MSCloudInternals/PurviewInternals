@@ -120,6 +120,16 @@ Describe 'Service and proxy request bodies at the web boundary' {
             [object]::ReferenceEquals($request.Body, $form) | Should -BeTrue
         }
 
+        It 'passes an escaped file path and explicit content type to the web cmdlet' {
+            $filePath = Join-Path $TestDrive 'fixture[1].bin'
+            [System.IO.File]::WriteAllBytes($filePath, [byte[]]@(0, 128, 255))
+            $file = Get-Item -LiteralPath $filePath
+            $request = (Invoke-PurviewRestMethod @restParams -Method Post -Body $file -ContentType 'application/octet-stream').Request
+            $request.InFile | Should -BeExactly ([WildcardPattern]::Escape($file.FullName))
+            $request.ContentType | Should -BeExactly 'application/octet-stream'
+            $request.ContainsKey('Body') | Should -BeFalse
+        }
+
         It 'preserves raw byte and stream inputs for Invoke-WebRequest' {
             $stream = [IO.MemoryStream]::new([byte[]]@(0x7b, 0x7d))
             try {
@@ -139,9 +149,8 @@ Describe 'Service and proxy request bodies at the web boundary' {
     }
 }
 
-Describe 'Service and proxy request bodies on localhost' {
+Describe 'Proxy request bodies on localhost' {
     It 'sends the expected bytes and content type for <Case>' -ForEach @(
-        @{ Case = 'service FileInfo'; Surface = 'Service'; FileBody = $true; ExpectedType = 'application/octet-stream' }
         @{ Case = 'proxy FileInfo'; Surface = 'Proxy'; FileBody = $true; ExpectedType = 'application/octet-stream' }
         @{
             Case         = 'inherited proxy form'
@@ -197,8 +206,6 @@ Describe 'Service and proxy request bodies on localhost' {
             $module = Import-Module $Manifest -PassThru
             & $module {
                 param($Parameters, $SessionType)
-
-                function Get-PurviewAccessToken { @{ AccessToken = 'synthetic' } }
 
                 $session = $null
                 try {
