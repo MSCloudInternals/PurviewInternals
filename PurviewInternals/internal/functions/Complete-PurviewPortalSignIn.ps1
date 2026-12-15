@@ -374,13 +374,24 @@ function Complete-PurviewPortalSignIn {
         }
     }
 
-    $landingUri = if ([string]::IsNullOrWhiteSpace($InitialFormAction)) { 'https://purview.microsoft.com/' } else { $InitialFormAction }
+    $landingUri = 'https://purview.microsoft.com/'
+    if (-not [string]::IsNullOrWhiteSpace($InitialFormAction) -and $InitialFormAction -ne $landingUri) {
+        throw 'Entra returned an unexpected Purview callback destination.'
+    }
 
+    # The callback can set sccauth on a redirect response. Keep the form body
+    # on the fixed callback endpoint and let subsequent portal requests use the cookie.
+    $landingResponse = $null
     try {
-        $null = Invoke-WebRequest -Debug:$false -Verbose:$false -MaximumRedirection 20 -WebSession $WebSession -Method Post -Uri $landingUri -Body $hiddenFields -UserAgent $UserAgent -ErrorAction Stop
+        $landingResponse = Invoke-WebRequest -Debug:$false -Verbose:$false -MaximumRedirection 0 -SkipHttpErrorCheck -WebSession $WebSession -Method Post -Uri $landingUri -Body $hiddenFields -UserAgent $UserAgent -ErrorAction Stop
     }
     catch {
-        throw "Failed to complete the Purview portal landing flow. $(Get-PurviewSafeFailureDetail -ErrorRecord $_)"
+        if (($_.FullyQualifiedErrorId -split ',', 2)[0] -ne 'MaximumRedirectExceeded') {
+            throw "Failed to complete the Purview portal landing flow. $(Get-PurviewSafeFailureDetail -ErrorRecord $_)"
+        }
+    }
+    if ($landingResponse -and ([int]$landingResponse.StatusCode -lt 200 -or [int]$landingResponse.StatusCode -ge 400)) {
+        throw 'The Purview callback returned an unsuccessful response.'
     }
 
     $portalCookie = Find-PurviewSessionCookie -WebSession $WebSession -Name 'sccauth' -EnsurePurviewHost

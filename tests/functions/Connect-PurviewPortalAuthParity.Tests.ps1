@@ -256,6 +256,36 @@ Describe 'Connect-PurviewPortal unified authentication parity' {
             }
         }
 
+        It 'rejects an unexpected callback before submitting the form' {
+            InModuleScope PurviewInternals {
+                Mock Invoke-WebRequest { throw 'Unexpected network call.' }
+                $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                $fields = @{ code = 'code'; id_token = 'token'; state = 'state'; session_state = 'session' }
+                { Complete-PurviewPortalSignIn -WebSession $session -InitialHiddenFields $fields -InitialFormAction 'https://example.invalid/' } |
+                    Should -Throw '*unexpected Purview callback destination*'
+                Should -Invoke Invoke-WebRequest -Exactly -Times 0
+            }
+        }
+
+        It 'accepts a cookie set on the callback response without following the redirect' {
+            InModuleScope PurviewInternals {
+                Mock Invoke-WebRequest {
+                    $WebSession.Cookies.Add([System.Net.Cookie]::new('sccauth', 'scc-final', '/', 'purview.microsoft.com'))
+                    throw [System.Management.Automation.ErrorRecord]::new(
+                        [InvalidOperationException]::new('Redirect limit reached.'),
+                        'MaximumRedirectExceeded', 'InvalidOperation', $null)
+                }
+                $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                $fields = @{ code = 'code'; id_token = 'token'; state = 'state'; session_state = 'session' }
+                $result = Complete-PurviewPortalSignIn -WebSession $session -InitialHiddenFields $fields
+                $result.Cookies.GetCookies('https://purview.microsoft.com/')['sccauth'].Value | Should -Be 'scc-final'
+                Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter {
+                    $Method -eq 'Post' -and $Uri -eq 'https://purview.microsoft.com/' -and
+                    $MaximumRedirection -eq 0 -and $SkipHttpErrorCheck
+                }
+            }
+        }
+
         It 'throws a redacted diagnostic when authorize fails with a service error code' {
             InModuleScope PurviewInternals {
                 Mock Invoke-WebRequest {
