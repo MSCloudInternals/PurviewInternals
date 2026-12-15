@@ -3838,17 +3838,22 @@ Describe 'initial Purview cmdlets' {
         }
     }
 
-    It 'updates endpoint removable media groups through Set-PolicyConfig' {
-        InModuleScope PurviewInternals {
-            $script:capturedPolicyConfigParameters = $null
+    It 'sends an array of <DeviceCount> devices through Set-PolicyConfig' -ForEach @(
+        @{ DeviceCount = 1 }
+        @{ DeviceCount = 2 }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ DeviceCount = $DeviceCount } {
+            $script:removableMediaWireBody = $null
 
             Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPortalRequestHeader { @{} }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
                         [pscustomobject]@{
                             DlpRemovableMediaGroupsPsws = @(
-                                '{"groupName":"Allowed USB","groupId":"group-1","removableMedia":[{"alias":"USB 1","serialNumberId":"serial-1"}]}'
+                                '{"groupName":"Allowed USB","groupId":"group-1","removableMedia":[{"alias":"USB 1","serialNumberId":"serial-1","primaryId":"existing-device-type"}]}'
+                                '{"groupName":"Other USB","removableMedia":[{"alias":"USB 3","serialNumberId":"serial-3","primaryId":"other-device-type"}]}'
                             )
                             EndpointDlpGlobalSettings     = '[' + (@(
                                 '{"Value":"true","Setting":"AdvancedClassificationEnabled"}'
@@ -3867,36 +3872,62 @@ Describe 'initial Purview cmdlets' {
                     )
                 }
             } -ParameterFilter { $Name -eq 'GetDlpSetting' }
-            Mock Invoke-PurviewAdminApiCommand {
-                $script:capturedPolicyConfigParameters = $Parameters
+            Mock Invoke-WebRequest {
+                $script:removableMediaWireBody = $Body
                 [pscustomobject]@{
-                    Status = 'Success'
+                    StatusCode = 200
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Content = '{"value":[]}'
                 }
-            } -ParameterFilter {
-                $CmdletName -eq 'Set-PolicyConfig' -and
-                $AdditionalHeaders['x-servicetype'] -eq 'Ucc'
             }
 
-            Set-PurviewRemovableMediaGroup -Name 'Allowed USB' -RemovableMedia @(
-                [pscustomobject]@{
-                    Alias          = 'USB 2'
-                    SerialNumberId = 'serial-2'
-                }
-            ) -Confirm:$false
+            $devices = @([pscustomobject]@{ Alias = 'USB 2'; SerialNumberId = 'serial-2' })
+            if ($DeviceCount -eq 2) {
+                $devices += [pscustomobject]@{ Alias = 'USB 1'; SerialNumberId = 'serial-1' }
+            }
 
-            $updatedGroups = $script:capturedPolicyConfigParameters.DlpRemovableMediaGroups | ConvertFrom-Json -Depth 20
-            $updatedGroups.groups | Should -HaveCount 1
+            $previousSession = $script:purviewPortalSession
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            try {
+                Set-PurviewRemovableMediaGroup -Name 'Allowed USB' -RemovableMedia $devices -TenantId 'tenant-test' -Confirm:$false
+            }
+            finally {
+                $script:purviewPortalSession.Dispose()
+                $script:purviewPortalSession = $previousSession
+            }
+
+            Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter {
+                $Method -eq 'Post' -and $Uri -like '*/admin/Beta/tenant-test/InvokeCommand' -and
+                $Headers['x-servicetype'] -eq 'Ucc'
+            }
+            $command = ($script:removableMediaWireBody | ConvertFrom-Json).CmdletInput
+            $command.CmdletName | Should -BeExactly 'Set-PolicyConfig'
+            $wire = $command.Parameters
+            ($wire.DlpRemovableMediaGroups -is [string]) | Should -BeTrue
+            $updatedGroups = $wire.DlpRemovableMediaGroups | ConvertFrom-Json -Depth 20
+            $updatedGroups.groups | Should -HaveCount 2
             $updatedGroups.groups[0].groupName | Should -Be 'Allowed USB'
             $updatedGroups.groups[0].PSObject.Properties.Name | Should -Not -Contain 'groupId'
-            $updatedGroups.groups[0].removableMedia[0].serialNumberId | Should -Be 'serial-2'
-            $updatedGroups.groups[0].removableMedia[0].primaryId | Should -Be 'RemovableMediaDevices'
-            $printerGroups = $script:capturedPolicyConfigParameters.DlpPrinterGroups | ConvertFrom-Json -Depth 20
+            $media = $updatedGroups.groups[0].removableMedia
+            ($media -is [array]) | Should -BeTrue
+            $media | Should -HaveCount $DeviceCount
+            $media[0].alias | Should -BeExactly 'USB 2'
+            $media[0].serialNumberId | Should -BeExactly 'serial-2'
+            $media[0].primaryId | Should -BeExactly 'RemovableMediaDevices'
+            if ($DeviceCount -eq 2) {
+                $media[1].alias | Should -BeExactly 'USB 1'
+                $media[1].serialNumberId | Should -BeExactly 'serial-1'
+                $media[1].primaryId | Should -BeExactly 'existing-device-type'
+            }
+
+            ($updatedGroups.groups[1] | ConvertTo-Json -Depth 20 -Compress) | Should -BeExactly '{"groupName":"Other USB","removableMedia":[{"alias":"USB 3","serialNumberId":"serial-3","primaryId":"other-device-type"}]}'
+            $printerGroups = $wire.DlpPrinterGroups | ConvertFrom-Json -Depth 20
             $printerGroups.groups[0].groupName | Should -Be 'Corp Printers'
             $printerGroups.groups[0].PSObject.Properties.Name | Should -Not -Contain 'groupId'
-            $extensionGroups = $script:capturedPolicyConfigParameters.DlpExtensionGroups | ConvertFrom-Json -Depth 20
+            $extensionGroups = $wire.DlpExtensionGroups | ConvertFrom-Json -Depth 20
             $extensionGroups.groups[0].groupName | Should -Be 'Engineering Files'
             $extensionGroups.groups[0].PSObject.Properties.Name | Should -Not -Contain 'groupId'
-            (($script:capturedPolicyConfigParameters.EndpointDlpGlobalSettingsPsws | Select-Object -Last 1) | ConvertFrom-Json -Depth 20).Value.FileEvidenceIsEnabled | Should -BeTrue
+            (($wire.EndpointDlpGlobalSettingsPsws | Select-Object -Last 1) | ConvertFrom-Json -Depth 20).Value.FileEvidenceIsEnabled | Should -BeTrue
         }
     }
 
