@@ -7,6 +7,9 @@ function Set-PurviewConnectionSettings {
         [Parameter(Mandatory, ParameterSetName = 'Manual')]
         $SccAuth,
 
+        [Parameter(ParameterSetName = 'Manual')]
+        $Xsrf,
+
         [Parameter(Mandatory, ParameterSetName = 'WebSession')]
         [Microsoft.PowerShell.Commands.WebRequestSession]$WebSession,
 
@@ -42,6 +45,9 @@ function Set-PurviewConnectionSettings {
     }
     else {
         $settings.SccAuth = $SccAuth
+        if ($PSBoundParameters.ContainsKey('Xsrf')) {
+            $settings.Xsrf = $Xsrf
+        }
     }
 
     $connection = Set-PurviewConnectionSettingsCore @settings
@@ -55,6 +61,9 @@ function Set-PurviewConnectionSettingsCore {
     param(
         [Parameter(Mandatory, ParameterSetName = 'Manual')]
         $SccAuth,
+
+        [Parameter(ParameterSetName = 'Manual')]
+        $Xsrf,
 
         [Parameter(Mandatory, ParameterSetName = 'WebSession')]
         [Microsoft.PowerShell.Commands.WebRequestSession]$WebSession,
@@ -243,6 +252,18 @@ function Set-PurviewConnectionSettingsCore {
 
         $resolvedSession = New-Object Microsoft.PowerShell.Commands.WebRequestSession
         $resolvedSession.Cookies.Add((New-Object System.Net.Cookie('sccauth', $resolvedSccAuth, '/', 'purview.microsoft.com')))
+
+        if ($PSBoundParameters.ContainsKey('Xsrf') -and $null -ne $Xsrf) {
+            $resolvedXsrf = ConvertTo-PlainTextValue -Value $Xsrf
+            if ([string]::IsNullOrWhiteSpace($resolvedXsrf)) {
+                throw 'The supplied XSRF value is empty.'
+            }
+            if (-not (Test-PurviewPortalCookieValue -Value $resolvedXsrf -XsrfHeader)) {
+                throw 'The supplied XSRF value is invalid.'
+            }
+            $resolvedSession.Cookies.Add((New-Object System.Net.Cookie('XSRF-TOKEN', $resolvedXsrf, '/', 'purview.microsoft.com')))
+            $explicitCookies = $true
+        }
     }
 
     # PowerShell merges request headers into WebRequestSession.Headers. Detach first

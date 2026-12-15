@@ -288,16 +288,23 @@ Describe 'Purview connection command help' {
 
         $command = Get-Command $CommandName -Module PurviewInternals
         $command.Parameters.ContainsKey('SSO') | Should -Be ($CommandName -eq 'Connect-PurviewPortal')
-        foreach ($name in 'Passkey', 'KeyFilePath', 'EstsAuthCookieValue', 'SecureEstsAuthCookieValue', 'Xsrf', 'SkipTenantSelection', 'Browser') {
-            $command.Parameters.ContainsKey($name) | Should -BeFalse
+        if ($CommandName -eq 'Connect-PurviewPortal') {
+            foreach ($name in 'KeyFilePath', 'EstsAuthCookieValue', 'SecureEstsAuthCookieValue', 'Xsrf', 'Browser', 'Credential', 'Password', 'TemporaryAccessPass', 'PhoneSignIn') {
+                $command.Parameters.ContainsKey($name) | Should -BeTrue
+            }
+        }
+        else {
+            foreach ($name in 'Passkey', 'KeyFilePath', 'EstsAuthCookieValue', 'SecureEstsAuthCookieValue', 'Xsrf', 'SkipTenantSelection', 'Browser') {
+                $command.Parameters.ContainsKey($name) | Should -BeFalse
+            }
         }
     }
 
-    It 'keeps Browser as the default and lists the two existing alternate inputs' {
+    It 'keeps Browser as the default and exposes the unified authentication parameter sets' {
         $command = Get-Command Connect-PurviewPortal -Module PurviewInternals
         $command.DefaultParameterSet | Should -Be 'Browser'
-        (($command.ParameterSets.Name | Sort-Object) -join ',') | Should -Be 'Browser,Manual,ResetWebSession,SSO,WebSession'
-        (Get-Command Set-PurviewConnectionSettings).Parameters.ContainsKey('Xsrf') | Should -BeFalse
+        (($command.ParameterSets.Name | Sort-Object) -join ',') | Should -Be 'Browser,Credential,CredentialExplicit,EstsPlainText,EstsSecureString,Manual,PhoneSignIn,ResetWebSession,SoftwarePasskey,SSO,TemporaryAccessPass,WebSession'
+        (Get-Command Set-PurviewConnectionSettings).Parameters.ContainsKey('Xsrf') | Should -BeTrue
         $manual = $command.ParameterSets | Where-Object Name -eq 'Manual'
         $webSession = $command.ParameterSets | Where-Object Name -eq 'WebSession'
         ($manual.Parameters | Where-Object Name -eq 'SccAuth').IsMandatory | Should -BeTrue
