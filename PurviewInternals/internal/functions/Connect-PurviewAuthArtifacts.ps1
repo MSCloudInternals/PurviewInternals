@@ -3,6 +3,10 @@ function Connect-PurviewAuthArtifactSet {
     param(
         [string]$EstsAuthCookieValue,
 
+        [Microsoft.PowerShell.Commands.WebRequestSession]$EstsWebSession,
+
+        [Microsoft.PowerShell.Commands.WebRequestSession]$PortalWebSession,
+
         [string]$SccAuthCookieValue,
 
         [object[]]$Cookies,
@@ -17,6 +21,10 @@ function Connect-PurviewAuthArtifactSet {
 
         [string]$BrowserProfilePath,
 
+        [string]$AuthSource,
+
+        [string]$AuthFlow = 'BrowserSignIn',
+
         [switch]$SkipValidation,
 
         [string]$FailureLabel = 'Authentication',
@@ -27,11 +35,52 @@ function Connect-PurviewAuthArtifactSet {
         }
     )
 
-    if (-not $SccAuthCookieValue -and -not $EstsAuthCookieValue) {
+    if (-not $PortalWebSession -and -not $EstsWebSession -and -not $SccAuthCookieValue -and -not $EstsAuthCookieValue) {
         throw "$FailureLabel failed - no supported authentication cookies were returned."
     }
 
     $resolvedUserAgent = if (-not [string]::IsNullOrWhiteSpace($UserAgent)) { $UserAgent } else { Get-PurviewDefaultUserAgent }
+
+    if ($PortalWebSession) {
+        $resolvedAuthSource = if (-not [string]::IsNullOrWhiteSpace($AuthSource)) { $AuthSource } else { 'PortalCookies' }
+        Assert-PurviewConnectionNotDisconnected @ConnectionGuard
+        return Set-PurviewConnectionSettingsCore -ConnectionGuard $ConnectionGuard -WebSession $PortalWebSession -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource $resolvedAuthSource -AuthFlow $AuthFlow
+    }
+
+    if ($EstsWebSession -or ($EstsAuthCookieValue -and -not $Cookies -and -not $SccAuthCookieValue -and $AuthFlow -ne 'BrowserSignIn')) {
+        $session = if ($EstsWebSession) {
+            $EstsWebSession
+        }
+        else {
+            $newSession = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+            $newSession.UserAgent = $resolvedUserAgent
+            $null = Invoke-WebRequest -Debug:$false -Verbose:$false -MaximumRedirection 10 -ErrorAction SilentlyContinue -WebSession $newSession -Method Get -Uri 'https://login.microsoftonline.com/error'
+            $newSession
+        }
+
+        if (-not [string]::IsNullOrWhiteSpace($EstsAuthCookieValue)) {
+            $existingEsts = $session.Cookies.GetCookies('https://login.microsoftonline.com/')
+            foreach ($cookieName in @('ESTSAUTH', 'ESTSAUTHPERSISTENT')) {
+                if (-not $existingEsts[$cookieName] -or [string]::IsNullOrWhiteSpace([string]$existingEsts[$cookieName].Value)) {
+                    $session.Cookies.Add((New-Object System.Net.Cookie($cookieName, $EstsAuthCookieValue, '/', 'login.microsoftonline.com')))
+                }
+            }
+        }
+
+        Assert-PurviewConnectionNotDisconnected @ConnectionGuard
+        $completeParams = @{
+            WebSession = $session
+            UserAgent  = $resolvedUserAgent
+        }
+        if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
+            $completeParams.TenantId = $TenantId
+        }
+        $session = Complete-PurviewPortalSignIn @completeParams
+
+        $resolvedAuthSource = if (-not [string]::IsNullOrWhiteSpace($AuthSource)) { $AuthSource } else { 'ESTSAUTHPERSISTENT' }
+        Assert-PurviewConnectionNotDisconnected @ConnectionGuard
+        return Set-PurviewConnectionSettingsCore -ConnectionGuard $ConnectionGuard -WebSession $session -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource $resolvedAuthSource -AuthFlow $AuthFlow
+    }
 
     if ($Cookies) {
         $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
