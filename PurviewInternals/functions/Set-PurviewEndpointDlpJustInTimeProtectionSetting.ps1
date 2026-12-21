@@ -2,7 +2,7 @@ function Set-PurviewEndpointDlpJustInTimeProtectionSetting {
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([pscustomobject])]
     param(
-        [Parameter(Mandatory)]
+        [Parameter(Mandatory, ValueFromPipelineByPropertyName)]
         [bool]$Enabled,
 
         [string]$TenantId,
@@ -10,70 +10,72 @@ function Set-PurviewEndpointDlpJustInTimeProtectionSetting {
         [switch]$PassThru
     )
 
-    $disconnectEpoch = $script:purviewDisconnectEpoch
-    $connectionRevision = $script:purviewConnectionRevision
-    $currentSetting = Get-PurviewEndpointDlpJustInTimeProtectionSetting -TenantId $TenantId
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-    if ($currentSetting.Enabled -eq $Enabled) {
-        if ($PassThru) {
-            return $currentSetting
+    process {
+        $disconnectEpoch = $script:purviewDisconnectEpoch
+        $connectionRevision = $script:purviewConnectionRevision
+        $currentSetting = Get-PurviewEndpointDlpJustInTimeProtectionSetting -TenantId $TenantId
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+        if ($currentSetting.Enabled -eq $Enabled) {
+            if ($PassThru) {
+                return $currentSetting
+            }
+
+            return
         }
 
-        return
-    }
-
-    if ($Enabled -and $currentSetting.Status -eq 'PendingDeletion') {
-        throw 'Endpoint DLP just-in-time protection is currently pending deletion. Wait for backend cleanup to finish before enabling it again.'
-    }
-
-    $refererPath = '/settings/application-settings/datalossprevention?settingid=JustInTimeProtectionSettings'
-    $clientPage = 'settings_appview@scc-runtime'
-    $additionalHeaders = @{ 'x-servicetype' = 'Ucc' }
-
-    if ($Enabled) {
-        $parameters = [ordered]@{
-            Name                = 'Jit'
-            Mode                = 'Enable'
-            EndpointDlpLocation = @('All')
-            EndpointConfig      = (@{
-                JitFallbackAction              = 'Allow'
-                IsJitCustomNotificationEnabled = $false
-            } | ConvertTo-Json -Compress)
+        if ($Enabled -and $currentSetting.Status -eq 'PendingDeletion') {
+            throw 'Endpoint DLP just-in-time protection is currently pending deletion. Wait for backend cleanup to finish before enabling it again.'
         }
 
-        if ($PSCmdlet.ShouldProcess('endpoint DLP just-in-time protection', 'Enable Purview endpoint DLP just-in-time protection')) {
-            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-            $null = Invoke-PurviewAdminApiCommand -CmdletName 'New-JitConfiguration' -RefererPath $refererPath -ClientPage $clientPage -TenantId $TenantId -Parameters $parameters -AdditionalHeaders $additionalHeaders
-            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
-        }
-    }
-    else {
-        $identity = if (-not [string]::IsNullOrWhiteSpace($currentSetting.Identity)) {
-            $currentSetting.Identity
-        }
-        elseif (-not [string]::IsNullOrWhiteSpace($currentSetting.Name)) {
-            $currentSetting.Name
+        $refererPath = '/settings/application-settings/datalossprevention?settingid=JustInTimeProtectionSettings'
+        $clientPage = 'settings_appview@scc-runtime'
+        $additionalHeaders = @{ 'x-servicetype' = 'Ucc' }
+
+        if ($Enabled) {
+            $parameters = [ordered]@{
+                Name                = 'Jit'
+                Mode                = 'Enable'
+                EndpointDlpLocation = @('All')
+                EndpointConfig      = (@{
+                    JitFallbackAction              = 'Allow'
+                    IsJitCustomNotificationEnabled = $false
+                } | ConvertTo-Json -Compress)
+            }
+
+            if ($PSCmdlet.ShouldProcess('endpoint DLP just-in-time protection', 'Enable Purview endpoint DLP just-in-time protection')) {
+                Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+                $null = Invoke-PurviewAdminApiCommand -CmdletName 'New-JitConfiguration' -RefererPath $refererPath -ClientPage $clientPage -TenantId $TenantId -Parameters $parameters -AdditionalHeaders $additionalHeaders
+                Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+            }
         }
         else {
-            'Jit'
+            $identity = if (-not [string]::IsNullOrWhiteSpace($currentSetting.Identity)) {
+                $currentSetting.Identity
+            }
+            elseif (-not [string]::IsNullOrWhiteSpace($currentSetting.Name)) {
+                $currentSetting.Name
+            }
+            else {
+                'Jit'
+            }
+
+            $parameters = [ordered]@{
+                Identity = $identity
+                Mode     = 'Disable'
+            }
+
+            if ($PSCmdlet.ShouldProcess('endpoint DLP just-in-time protection', 'Disable Purview endpoint DLP just-in-time protection')) {
+                Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+                $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-JitConfiguration' -RefererPath $refererPath -ClientPage $clientPage -TenantId $TenantId -Parameters $parameters -AdditionalHeaders $additionalHeaders
+                Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+            }
         }
 
-        $parameters = [ordered]@{
-            Identity = $identity
-            Mode     = 'Disable'
-        }
-
-        if ($PSCmdlet.ShouldProcess('endpoint DLP just-in-time protection', 'Disable Purview endpoint DLP just-in-time protection')) {
+        if ($PassThru) {
             Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-            $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-JitConfiguration' -RefererPath $refererPath -ClientPage $clientPage -TenantId $TenantId -Parameters $parameters -AdditionalHeaders $additionalHeaders
+            $setting = @(Get-PurviewEndpointDlpJustInTimeProtectionSetting -TenantId $TenantId)
             Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+            return $setting
         }
-    }
-
-    if ($PassThru) {
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-        $setting = @(Get-PurviewEndpointDlpJustInTimeProtectionSetting -TenantId $TenantId)
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
-        return $setting
     }
 }

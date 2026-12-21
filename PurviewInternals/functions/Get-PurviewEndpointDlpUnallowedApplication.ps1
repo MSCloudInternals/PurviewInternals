@@ -1,6 +1,6 @@
 function Get-PurviewEndpointDlpUnallowedApplication {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string]$Name,
 

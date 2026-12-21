@@ -1,5 +1,6 @@
 function Get-PurviewAIBaselineSummary {
     [CmdletBinding()]
+    [OutputType([pscustomobject])]
     param(
         [string]$TenantId
     )

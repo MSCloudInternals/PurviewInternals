@@ -1,6 +1,6 @@
 function Get-PurviewRetentionLabelPolicy {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string]$TenantId
     )

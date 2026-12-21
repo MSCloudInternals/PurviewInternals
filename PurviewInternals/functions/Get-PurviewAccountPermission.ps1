@@ -1,6 +1,6 @@
 function Get-PurviewAccountPermission {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string[]]$Action,
 

@@ -1,6 +1,6 @@
 function Get-PurviewInsiderRiskPolicyScoringDefault {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string]$Scenario,
 

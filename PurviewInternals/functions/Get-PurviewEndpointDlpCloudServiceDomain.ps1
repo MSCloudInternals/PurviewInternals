@@ -1,6 +1,6 @@
 function Get-PurviewEndpointDlpCloudServiceDomain {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string]$Domain,
 

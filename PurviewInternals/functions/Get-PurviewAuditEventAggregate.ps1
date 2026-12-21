@@ -20,7 +20,7 @@ function Get-PurviewAuditEventAggregate {
     as the preceding page when supplying its continuation token.
     #>
     [CmdletBinding(PositionalBinding = $false)]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [Parameter(Position = 0)]
         [ValidateSet('Operation', 'Workload', 'User')]

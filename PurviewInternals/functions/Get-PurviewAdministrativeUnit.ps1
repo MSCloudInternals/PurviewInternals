@@ -1,6 +1,6 @@
 function Get-PurviewAdministrativeUnit {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string]$Name,
 
@@ -34,14 +34,14 @@ function Get-PurviewAdministrativeUnit {
     $seenLinks = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $headers = Get-PurviewPageHeader -Page 'AdministrativeUnit' -TenantId $TenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewAdministrativeUnit' -Headers $headers -TenantId $TenantId
-    $administrativeUnits = @()
+    $administrativeUnits = [System.Collections.Generic.List[object]]::new()
 
     while ($null -ne $response) {
         if ($response.PSObject.Properties.Name -contains 'value') {
-            $administrativeUnits += @($response.value)
+            $administrativeUnits.AddRange(@($response.value))
         }
         else {
-            $administrativeUnits += @($response)
+            $administrativeUnits.AddRange(@($response))
         }
 
         $nextLink = $response.PSObject.Properties['@odata.nextLink'].Value

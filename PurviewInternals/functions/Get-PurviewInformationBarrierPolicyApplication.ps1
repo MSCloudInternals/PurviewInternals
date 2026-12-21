@@ -1,6 +1,6 @@
 function Get-PurviewInformationBarrierPolicyApplication {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string]$Status,
 

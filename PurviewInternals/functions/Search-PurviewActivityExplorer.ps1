@@ -30,7 +30,7 @@ function Search-PurviewActivityExplorer {
     }
     #>
     [CmdletBinding()]
-    [OutputType([object[]], [pscustomobject])]
+    [OutputType([pscustomobject])]
     param(
         [datetime]$StartTime,
 

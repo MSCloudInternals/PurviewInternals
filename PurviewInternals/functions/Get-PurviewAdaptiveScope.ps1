@@ -1,6 +1,6 @@
 function Get-PurviewAdaptiveScope {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string]$Name,
 
@@ -71,6 +71,7 @@ function Get-PurviewAdaptiveScope {
         $scopeName = & $resolveValue $scope @('Name')
         $scopeId = & $resolveValue $scope @('ImmutableId', 'Guid', 'ExchangeObjectId', 'Identity', 'Id')
         $identity = & $resolveValue $scope @('Identity', 'Id')
+        $identity = $identity ?? $scopeId ?? $scopeName
         $guid = & $resolveValue $scope @('Guid')
         $immutableId = & $resolveValue $scope @('ImmutableId')
         $filterConditions = if ($scope.PSObject.Properties.Name -contains 'FilterConditions') { [string]$scope.FilterConditions } else { $null }

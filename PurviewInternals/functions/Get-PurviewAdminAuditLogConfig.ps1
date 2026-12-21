@@ -1,5 +1,6 @@
 function Get-PurviewAdminAuditLogConfig {
     [CmdletBinding()]
+    [OutputType([pscustomobject])]
     param(
         [string]$TenantId
     )

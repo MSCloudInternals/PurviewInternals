@@ -1,6 +1,6 @@
 function Get-PurviewRoleGroup {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string]$Name,
 

@@ -2,111 +2,135 @@ function Set-PurviewEndpointDlpEvidenceCollectionSetting {
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
     param(
-        [bool]$Enabled,
+        [Parameter(ValueFromPipelineByPropertyName)]
+        [Nullable[bool]]$Enabled,
 
-        [ValidateSet(7, 30, 60)]
-        [int]$RetentionDays,
+        [Parameter(ValueFromPipelineByPropertyName)]
+        [Nullable[int]]$RetentionDays,
 
         [string]$TenantId,
 
         [switch]$PassThru
     )
 
-    if (-not $PSBoundParameters.ContainsKey('Enabled') -and -not $PSBoundParameters.ContainsKey('RetentionDays')) {
-        throw 'Specify at least one evidence collection setting to update.'
+    begin {
+        # PowerShell retains previously bound keys after restoring pipeline parameter values.
+        $explicitParameters = @($PSBoundParameters.Keys)
+        $pipelineParameters = @('Enabled', 'RetentionDays') | Where-Object { $_ -notin $explicitParameters }
     }
 
-    $disconnectEpoch = $script:purviewDisconnectEpoch
-    $connectionRevision = $script:purviewConnectionRevision
-    $headers = Get-PurviewPageHeader -Page 'EndpointDlp' -TenantId $TenantId
-    $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers -AllowSingletonEndpointDlpSettings
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-    $existingSettings = @($state.EndpointDlpSettings)
-    $updatedSettings = [System.Collections.Generic.List[object]]::new()
-    $settingName = 'EvidenceStoreSettings'
-    $updateEnabled = $PSBoundParameters.ContainsKey('Enabled')
-    $updateRetention = $PSBoundParameters.ContainsKey('RetentionDays')
-    $currentValueRecord = $null
-
-    foreach ($setting in $existingSettings) {
-        if ($setting.Setting -ne $settingName) {
-            $updatedSettings.Add($setting)
-            continue
+    process {
+        $boundParameters = @{} + $PSBoundParameters
+        foreach ($parameter in $pipelineParameters) {
+            $null = $PSBoundParameters.Remove($parameter)
         }
 
-        if ($null -ne $currentValueRecord) {
-            throw 'PolicyConfig contains multiple EvidenceStoreSettings records.'
-        }
-
-        $currentValueRecord = $setting.Value
-        if ($currentValueRecord -is [string]) {
-            try {
-                # Keep singleton arrays intact so they cannot pass the object check.
-                $currentValueRecord = ConvertFrom-Json -InputObject $currentValueRecord -NoEnumerate -DateKind String -ErrorAction Stop
-            }
-            catch {
-                Remove-PurviewRequestErrorRecord -Record $_
-                throw 'EvidenceStoreSettings contains invalid JSON in its Value.'
+        foreach ($parameter in 'Enabled', 'RetentionDays') {
+            if ($null -eq $boundParameters[$parameter]) {
+                $boundParameters.Remove($parameter)
             }
         }
-        if ($currentValueRecord -isnot [System.Management.Automation.PSCustomObject]) {
-            throw 'EvidenceStoreSettings Value must be a JSON object.'
+
+        if (-not $boundParameters.ContainsKey('Enabled') -and -not $boundParameters.ContainsKey('RetentionDays')) {
+            throw 'Specify at least one evidence collection setting to update.'
         }
 
-        $updatedSetting = [ordered]@{}
-        foreach ($property in $setting.PSObject.Properties) {
-            $updatedSetting[$property.Name] = $property.Value
-        }
-        $value = [ordered]@{}
-        foreach ($property in $currentValueRecord.PSObject.Properties) {
-            $value[$property.Name] = $property.Value
-        }
-        if ($updateEnabled) {
-            $value['FileEvidenceIsEnabled'] = $Enabled
-        }
-        if ($updateRetention) {
-            $value['NumberOfDaysToRetain'] = $RetentionDays
+        if ($boundParameters.ContainsKey('RetentionDays') -and $RetentionDays -notin 7, 30, 60) {
+            throw 'RetentionDays must be one of 7, 30, 60.'
         }
 
-        $updatedSetting['Value'] = [pscustomobject]$value
-        $updatedSettings.Add([pscustomobject]$updatedSetting)
-    }
+        $disconnectEpoch = $script:purviewDisconnectEpoch
+        $connectionRevision = $script:purviewConnectionRevision
+        $headers = Get-PurviewPageHeader -Page 'EndpointDlp' -TenantId $TenantId
+        $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers -AllowSingletonEndpointDlpSettings
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+        $existingSettings = @($state.EndpointDlpSettings)
+        $updatedSettings = [System.Collections.Generic.List[object]]::new()
+        $settingName = 'EvidenceStoreSettings'
+        $updateEnabled = $boundParameters.ContainsKey('Enabled')
+        $updateRetention = $boundParameters.ContainsKey('RetentionDays')
+        $currentValueRecord = $null
 
-    if ($null -eq $currentValueRecord) {
-        $updatedSetting = [ordered]@{
-            Value   = [pscustomobject][ordered]@{
-                FileEvidenceIsEnabled = if ($updateEnabled) { $Enabled }
-                NumberOfDaysToRetain  = if ($updateRetention) { $RetentionDays }
+        foreach ($setting in $existingSettings) {
+            if ($setting.Setting -ne $settingName) {
+                $updatedSettings.Add($setting)
+                continue
             }
-            Setting = $settingName
+
+            if ($null -ne $currentValueRecord) {
+                throw 'PolicyConfig contains multiple EvidenceStoreSettings records.'
+            }
+
+            $currentValueRecord = $setting.Value
+            if ($currentValueRecord -is [string]) {
+                try {
+                    # Keep singleton arrays intact so they cannot pass the object check.
+                    $currentValueRecord = ConvertFrom-Json -InputObject $currentValueRecord -NoEnumerate -DateKind String -ErrorAction Stop
+                }
+                catch {
+                    Remove-PurviewRequestErrorRecord -Record $_
+                    throw 'EvidenceStoreSettings contains invalid JSON in its Value.'
+                }
+            }
+            if ($currentValueRecord -isnot [System.Management.Automation.PSCustomObject]) {
+                throw 'EvidenceStoreSettings Value must be a JSON object.'
+            }
+
+            $updatedSetting = [ordered]@{}
+            foreach ($property in $setting.PSObject.Properties) {
+                $updatedSetting[$property.Name] = $property.Value
+            }
+            $value = [ordered]@{}
+            foreach ($property in $currentValueRecord.PSObject.Properties) {
+                $value[$property.Name] = $property.Value
+            }
+            if ($updateEnabled) {
+                $value['FileEvidenceIsEnabled'] = $Enabled
+            }
+            if ($updateRetention) {
+                $value['NumberOfDaysToRetain'] = $RetentionDays
+            }
+
+            $updatedSetting['Value'] = [pscustomobject]$value
+            $updatedSettings.Add([pscustomobject]$updatedSetting)
         }
-        $updatedSettings.Add([pscustomobject]$updatedSetting)
-    }
-    elseif ((-not $updateEnabled -or $currentValueRecord.FileEvidenceIsEnabled -eq $Enabled) -and
-        (-not $updateRetention -or $currentValueRecord.NumberOfDaysToRetain -eq $RetentionDays)) {
+
+        if ($null -eq $currentValueRecord) {
+            $updatedSetting = [ordered]@{
+                Value   = [pscustomobject][ordered]@{
+                    FileEvidenceIsEnabled = if ($updateEnabled) { $Enabled }
+                    NumberOfDaysToRetain  = if ($updateRetention) { $RetentionDays }
+                }
+                Setting = $settingName
+            }
+            $updatedSettings.Add([pscustomobject]$updatedSetting)
+        }
+        elseif ((-not $updateEnabled -or $currentValueRecord.FileEvidenceIsEnabled -eq $Enabled) -and
+            (-not $updateRetention -or $currentValueRecord.NumberOfDaysToRetain -eq $RetentionDays)) {
+            if ($PassThru) {
+                Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+                $setting = @(Get-PurviewEndpointDlpEvidenceCollectionSetting -TenantId $TenantId)
+                Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+                return $setting
+            }
+
+            return
+        }
+
+        # Retain the shared write preflight and group/concurrency envelope.
+        $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings)
+
+        if ($PSCmdlet.ShouldProcess('EvidenceStoreSettings', 'Update Purview endpoint DLP evidence collection setting')) {
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
+            $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
+            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+        }
+
         if ($PassThru) {
             Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
             $setting = @(Get-PurviewEndpointDlpEvidenceCollectionSetting -TenantId $TenantId)
             Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
             return $setting
         }
-
-        return
-    }
-
-    # Retain the shared write preflight and group/concurrency envelope.
-    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings)
-
-    if ($PSCmdlet.ShouldProcess('EvidenceStoreSettings', 'Update Purview endpoint DLP evidence collection setting')) {
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-        $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
-    }
-
-    if ($PassThru) {
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-        $setting = @(Get-PurviewEndpointDlpEvidenceCollectionSetting -TenantId $TenantId)
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
-        return $setting
     }
 }

@@ -11,7 +11,7 @@ function Get-PurviewClassificationType {
     entries, use case-sensitive keys. JSON arrays remain arrays.
     #>
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([object])]
     param(
         [ValidateNotNullOrEmpty()]
         [string[]]$Types,
@@ -42,5 +42,6 @@ function Get-PurviewClassificationType {
         }
     }
 
+    # Preserve the definition array for empty and single-item responses.
     return ,$response
 }

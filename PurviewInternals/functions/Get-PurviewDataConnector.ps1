@@ -1,6 +1,6 @@
 function Get-PurviewDataConnector {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string]$Name,
 

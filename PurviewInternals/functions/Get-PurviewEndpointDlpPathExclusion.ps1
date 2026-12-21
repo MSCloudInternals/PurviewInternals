@@ -1,6 +1,6 @@
 function Get-PurviewEndpointDlpPathExclusion {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [Parameter(Mandatory)]
         [ValidateSet('Windows', 'Mac')]

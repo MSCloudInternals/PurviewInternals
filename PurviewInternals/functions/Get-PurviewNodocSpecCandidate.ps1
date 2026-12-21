@@ -1,6 +1,6 @@
 function Get-PurviewNodocSpecCandidate {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string[]]$SpecPath,
 

@@ -1,15 +1,25 @@
+using namespace System.Management.Automation
+using namespace System.Management.Automation.Language
+
 Describe 'PurviewInternals architecture guardrails' {
     BeforeAll {
         $moduleRoot = Join-Path $PSScriptRoot '../../PurviewInternals'
-        $moduleFiles = Get-ChildItem -LiteralPath $moduleRoot -File -Recurse -Force -ErrorAction Stop
+        $moduleFiles = @(Get-ChildItem -LiteralPath $moduleRoot -File -Recurse -Force -ErrorAction Stop |
+            Sort-Object FullName -CaseSensitive)
         $moduleScripts = foreach ($file in $moduleFiles | Where-Object Extension -in '.ps1', '.psm1', '.psd1') {
             $parseErrors = $null
             $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$parseErrors)
             @{
+                File = $file
                 Ast = $ast
                 ParseErrors = $parseErrors
             }
         }
+        $publicRoot = (Get-Item -LiteralPath (Join-Path $moduleRoot 'functions')).FullName
+        $publicPrefix = $publicRoot + [IO.Path]::DirectorySeparatorChar
+        $publicScripts = @($moduleScripts | Where-Object {
+            $_.File.Extension -eq '.ps1' -and $_.File.FullName.StartsWith($publicPrefix, [StringComparison]::Ordinal)
+        })
     }
 
     It 'parses every module script and data file without errors' {
@@ -22,8 +32,7 @@ Describe 'PurviewInternals architecture guardrails' {
     }
 
     It 'lists exactly the public function filenames in FunctionsToExport' {
-        $publicFunctions = @(Get-ChildItem -LiteralPath (Join-Path $moduleRoot 'functions') -Filter '*.ps1' -Recurse -File -Force -ErrorAction Stop |
-            ForEach-Object BaseName)
+        $publicFunctions = @($publicScripts.File.BaseName)
         $manifest = Import-PowerShellDataFile -LiteralPath (Join-Path $moduleRoot 'PurviewInternals.psd1') -ErrorAction Stop
         $exports = @($manifest.FunctionsToExport)
 
@@ -37,6 +46,16 @@ Describe 'PurviewInternals architecture guardrails' {
                 }
             }
         $differences | Should -BeNullOrEmpty
+    }
+
+    It 'defines exactly one top-level function per public file with a matching name' {
+        $violations = foreach ($scriptFile in $publicScripts) {
+            $definitions = @($scriptFile.Ast.FindAll({ $args[0] -is [FunctionDefinitionAst] }, $false))
+            if ($definitions.Count -ne 1 -or $definitions[0].Name -cne $scriptFile.File.BaseName) {
+                '{0}: expected exactly one top-level function named {1}; found {2}' -f $scriptFile.File.FullName, $scriptFile.File.BaseName, ($definitions.Name -join ', ')
+            }
+        }
+        $violations | Should -BeNullOrEmpty
     }
 
     It 'has no HttpUtility references in module files' {
@@ -55,16 +74,110 @@ Describe 'PurviewInternals architecture guardrails' {
         $violations | Should -BeNullOrEmpty
     }
 
+    It 'uses approved verbs in public, internal, and nested functions' {
+        $approvedVerbs = (Get-Verb).Verb
+        $violations = foreach ($scriptFile in $moduleScripts) {
+            foreach ($definition in $scriptFile.Ast.FindAll({ $args[0] -is [FunctionDefinitionAst] }, $true)) {
+                $name = ($definition.Name -split ':')[-1]
+                $verb = ($name -split '-', 2)[0]
+                if ($name -notlike '*-*' -or $verb -notin $approvedVerbs) {
+                    '{0}:{1}: {2}' -f $definition.Extent.File, $definition.Extent.StartLineNumber, $definition.Name
+                }
+            }
+        }
+        $violations | Should -BeNullOrEmpty
+    }
+
+    It 'declares singular output types on public cmdlets and excludes hashtable types' {
+        $violations = foreach ($scriptFile in $publicScripts) {
+            foreach ($definition in $scriptFile.Ast.FindAll({ $args[0] -is [FunctionDefinitionAst] }, $false)) {
+                $attributes = @($definition.Body.ParamBlock.Attributes | Where-Object {
+                    $_.TypeName.GetReflectionAttributeType() -eq [OutputType]
+                })
+                if ($attributes.Count -eq 0) {
+                    '{0}:{1}: Missing OutputType on {2}' -f $definition.Extent.File, $definition.Extent.StartLineNumber, $definition.Name
+                }
+                foreach ($attribute in $attributes) {
+                    if ($attribute.PositionalArguments.Count -eq 0) {
+                        '{0}:{1}: Empty OutputType on {2}' -f $definition.Extent.File, $attribute.Extent.StartLineNumber, $definition.Name
+                    }
+                    foreach ($argument in $attribute.PositionalArguments) {
+                        $typeName = switch ($argument) {
+                            { $_ -is [TypeExpressionAst] } { $_.TypeName.FullName }
+                            { $_ -is [StringConstantExpressionAst] } { $_.Value }
+                        }
+                        $type = ([PSTypeName]$typeName).Type ?? ([PSTypeName]"System.Management.Automation.$typeName").Type
+                        if ($type.IsArray -or $type -eq [array] -or $typeName -match '\[[,]*\]$' -or
+                            $type -in [hashtable], [OrderedHashtable] -or
+                            $typeName -match '(?:^|\.)(?:Ordered)?Hashtable$') {
+                            '{0}:{1}: {2}' -f $definition.Extent.File, $attribute.Extent.StartLineNumber, $attribute.Extent.Text
+                        }
+                    }
+                }
+            }
+        }
+        $violations | Should -BeNullOrEmpty
+    }
+
+    It 'does not use Write-Output with direct or statically splatted NoEnumerate in public cmdlets' {
+        # Get-PurviewClassificationType uses a unary comma to preserve the tested
+        # empty and singleton arrays returned by the classifications route.
+        $violations = foreach ($scriptFile in $publicScripts) {
+            $commands = $scriptFile.Ast.FindAll({
+                $args[0] -is [CommandAst] -and
+                    $args[0].GetCommandName() -in 'Write-Output', 'Microsoft.PowerShell.Utility\Write-Output', 'echo', 'write'
+            }, $true)
+            foreach ($command in $commands) {
+                $direct = $command.CommandElements | Where-Object {
+                    $_ -is [CommandParameterAst] -and 'NoEnumerate'.StartsWith($_.ParameterName, [StringComparison]::OrdinalIgnoreCase)
+                }
+                $splats = $command.CommandElements | Where-Object { $_ -is [VariableExpressionAst] -and $_.Splatted }
+                $staticSplat = foreach ($splat in $splats) {
+                    # Resolve literal hashtables assigned in the same lexical script block.
+                    $scope = $command
+                    while ($scope -isnot [ScriptBlockAst]) { $scope = $scope.Parent }
+                    $assignments = $scope.FindAll({
+                        $args[0] -is [AssignmentStatementAst] -and $args[0].Left -is [VariableExpressionAst]
+                    }, $false)
+                    foreach ($assignment in $assignments) {
+                        if ($assignment.Extent.EndOffset -gt $command.Extent.StartOffset -or
+                            $assignment.Left.VariablePath.UserPath -ne $splat.VariablePath.UserPath -or
+                            $assignment.Right -isnot [CommandExpressionAst]) { continue }
+                        $table = $assignment.Right.Expression
+                        while ($table -is [ConvertExpressionAst]) { $table = $table.Child }
+                        if ($table -isnot [HashtableAst]) { continue }
+                        foreach ($pair in $table.KeyValuePairs) {
+                            if ($pair.Item1 -is [StringConstantExpressionAst] -and $pair.Item1.Value.Length -gt 0 -and
+                                'NoEnumerate'.StartsWith($pair.Item1.Value, [StringComparison]::OrdinalIgnoreCase) -and
+                                $pair.Item2.Extent.Text -eq '$true') { $pair.Item1 }
+                        }
+                    }
+                }
+                if ($direct -or $staticSplat) {
+                    '{0}:{1}: {2}' -f $command.Extent.File, $command.Extent.StartLineNumber, $command.Extent.Text
+                }
+            }
+        }
+        $violations | Should -BeNullOrEmpty
+    }
+
+    It 'does not reference function definitions through the Function drive' {
+        $violations = foreach ($scriptFile in $moduleScripts) {
+            $scriptFile.Ast.FindAll({
+                param($node)
+                $node -is [VariableExpressionAst] -and $node.VariablePath.DriveName -eq 'function'
+            }, $true) | ForEach-Object { '{0}:{1}: {2}' -f $_.Extent.File, $_.Extent.StartLineNumber, $_.Extent.Text }
+        }
+        $violations | Should -BeNullOrEmpty
+    }
+
     It 'passes PSScriptAnalyzer without errors or warnings' -Skip:($env:CI -ne 'true' -and -not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
-        if ($env:CI -eq 'true' -or (Get-Module -ListAvailable -Name PSScriptAnalyzer | Where-Object Version -eq '1.25.0')) {
-            Get-Module -Name PSScriptAnalyzer -All | Where-Object Version -ne '1.25.0' | Remove-Module -Force -ErrorAction Stop
-            Import-Module -Name PSScriptAnalyzer -RequiredVersion '1.25.0' -Force -ErrorAction Stop
+        Get-Module -Name PSScriptAnalyzer -All | Where-Object Version -ne '1.25.0' | Remove-Module -Force -ErrorAction Stop
+        Import-Module -Name PSScriptAnalyzer -RequiredVersion '1.25.0' -Force -ErrorAction Stop
+        $violations = foreach ($file in $moduleFiles | Where-Object Extension -in '.ps1', '.psm1') {
+            Invoke-ScriptAnalyzer -Path $file.FullName -Severity Error,Warning -ErrorAction Stop |
+                ForEach-Object { '{0}:{1}: {2} {3}: {4}' -f $_.ScriptPath, $_.Line, $_.Severity, $_.RuleName, $_.Message }
         }
-        else {
-            Import-Module -Name PSScriptAnalyzer -ErrorAction Stop
-        }
-        $violations = Invoke-ScriptAnalyzer -Path $moduleRoot -Recurse -Severity Error,Warning -ErrorAction Stop |
-            ForEach-Object { '{0}:{1}: {2} {3}: {4}' -f $_.ScriptPath, $_.Line, $_.Severity, $_.RuleName, $_.Message }
         $violations | Should -BeNullOrEmpty
     }
 }

@@ -22,7 +22,7 @@ function Get-PurviewEDiscoveryCase {
         Select-Object id, displayName, status, caseType
     #>
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string]$TenantId,
 

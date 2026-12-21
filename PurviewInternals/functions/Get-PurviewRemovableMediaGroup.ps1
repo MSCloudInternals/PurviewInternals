@@ -1,6 +1,6 @@
 function Get-PurviewRemovableMediaGroup {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string]$Name,
 
