@@ -152,14 +152,14 @@ function createMutationGridActionEngine(expectedButton, guardSelector) {
     return text.join('').trim() === groupName;
   }
 
-  function referencedLabels(button) {
-    const labelIds = button.getAttribute('aria-labelledby');
+  function referencedLabels(element) {
+    const labelIds = element.getAttribute('aria-labelledby');
     if (labelIds === null) {
       return [];
     }
     const descendantLabels = [];
     const text = labelIds.trim().split(/\s+/).map(id => {
-      const label = button.ownerDocument.getElementById(id);
+      const label = element.ownerDocument.getElementById(id);
       if (!label) {
         return '';
       }
@@ -241,6 +241,9 @@ function createMutationGridActionEngine(expectedButton, guardSelector) {
     }
     const labels = [button.getAttribute('title') || null, button.getAttribute('aria-label'),
       visibleText(button) || null, ...referencedLabels(button)];
+    for (const descendant of button.querySelectorAll('[aria-label], [aria-labelledby]')) {
+      labels.push(descendant.getAttribute('aria-label')?.trim() ?? null, ...referencedLabels(descendant));
+    }
     if (labels.some(label => label !== null && label !== actionTitle)) {
       throw new Error('Conflicting labels on the matching action.');
     }
@@ -327,6 +330,7 @@ function createMutationGridActionEngine(expectedButton, guardSelector) {
       // Earlier capture listeners on the same event target run first and can already have side effects.
       for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
         view.addEventListener(type, guardPointer, options);
+        ownerDocument.addEventListener(type, guardPointer, options);
         expectedButton.addEventListener(type, guardPointer, options);
       }
       for (const type of ['keydown', 'keypress', 'keyup']) {
@@ -495,8 +499,41 @@ async function createMutationGroup(dialog, outputPath, sectionLabel, groupName, 
       throw new Error('The mutation create dialog changed before Save.');
     }
     await verifyMutationGroupName(input, groupName);
-    recordMutationCreate(outputPath, sectionLabel, groupName);
-    await save.click();
+    const guard = await save.evaluateHandle((button, { input, originalDialog, groupName }) => {
+      const listener = new AbortController();
+      let dispatched = false;
+      let blocked = false;
+      button.addEventListener('click', event => {
+        if (!blocked && !dispatched && originalDialog.isConnected && input.isConnected
+          && originalDialog.contains(input) && originalDialog.contains(button) && input.value === groupName) {
+          dispatched = true;
+          return;
+        }
+        blocked = true;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }, { capture: true, signal: listener.signal });
+      return {
+        stop() {
+          listener.abort();
+          return dispatched;
+        },
+      };
+    }, { input, originalDialog, groupName });
+    let dispatched;
+    try {
+      recordMutationCreate(outputPath, sectionLabel, groupName);
+      await save.click();
+    } finally {
+      try {
+        dispatched = await guard.evaluate(guard => guard.stop()).catch(() => false);
+      } finally {
+        await guard.dispose();
+      }
+    }
+    if (!dispatched) {
+      throw new Error('The mutation create form changed before Save click dispatch.');
+    }
   } finally {
     await Promise.all([save?.dispose(), input?.dispose(), originalDialog.dispose()]);
   }

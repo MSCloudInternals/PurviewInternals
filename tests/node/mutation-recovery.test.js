@@ -23,6 +23,12 @@ function mockPage({ onSave = () => {}, failAction = 'Edit' } = {}) {
       saves.push(filledGroupName);
     },
     async elementHandle() { return saveControl; },
+    async evaluateHandle() {
+      return {
+        async evaluate(callback) { return callback({ stop: () => true }); },
+        async dispose() {},
+      };
+    },
     async scrollIntoViewIfNeeded() {},
     async waitForElementState() {},
     async dispose() {},

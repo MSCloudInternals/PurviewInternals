@@ -248,6 +248,22 @@ test('accepts a consistent aria-labelledby action label', async ({ page }) => {
   expect(await clicks(page)).toEqual(['delete']);
 });
 
+test('checks accessible labels on button descendants', async ({ page }) => {
+  for (const icon of [
+    '<svg role="img" aria-label="Delete"></svg>',
+    '<span><span role="img" aria-label="Delete">Edit</span></span>',
+    '<svg role="img" aria-labelledby="icon-label"><title id="icon-label">Delete</title></svg>',
+  ]) {
+    await loadGrid(page, grid(row(groupName, `<button title="Edit">${icon}</button>`)));
+    await expect(click(page)).rejects.toThrow(/Conflicting labels/);
+    expect(await clicks(page)).toEqual([]);
+  }
+
+  await loadGrid(page, grid(row(groupName, '<button id="edit" title="Edit"><svg role="img" aria-label="Edit"></svg></button>')));
+  await click(page);
+  expect(await clicks(page)).toHaveLength(1);
+});
+
 for (const attribute of ['hidden', 'style="display:none"', 'style="visibility:hidden"']) {
   test(`ignores name fragments suppressed by ${attribute}`, async ({ page }) => {
     await loadGrid(page, grid(row(`Tar<span ${attribute}>get</span>`, remove)));
@@ -491,6 +507,27 @@ test('a pre-existing window capture listener sees one trusted pointer sequence a
   expect(await clicks(page)).toEqual(['delete']);
 });
 
+test('blocks a moved button click before later document capture listeners run', async ({ page }) => {
+  await loadGrid(page, grid(row(groupName, remove) + row('Decoy group', '')));
+  await page.evaluate(() => {
+    document.addEventListener('click', () => {
+      const button = document.querySelector('#delete');
+      const decoy = button.closest('[role="row"]').nextElementSibling;
+      decoy.querySelector('[aria-colindex="3"]').append(button);
+      window.fixtureMovedButton = true;
+    }, { capture: true, once: true });
+  });
+  const fixture = changingPage(page, {
+    beforeClick: () => page.evaluate(() => {
+      document.addEventListener('click', () => window.fixtureClicks.push('late document listener'), true);
+    }),
+  });
+
+  await expect(click(fixture, 'Delete')).rejects.toThrow(/changed before click dispatch/);
+  expect(await page.evaluate(() => window.fixtureMovedButton)).toBe(true);
+  expect(await clicks(page)).toEqual([]);
+});
+
 test('suppresses re-entrant clicks both before and after the trusted activation', async ({ page }) => {
   await loadGrid(page, grid(row(groupName, remove)));
   await page.evaluate(() => {
@@ -549,7 +586,7 @@ test('blocks click when mousedown sets aria-disabled', async ({ page }) => {
   expect(await clicks(page)).toEqual([]);
 });
 
-async function createGroupFixture(page, testInfo, { inputAttributes = '', saveAttributes = '' } = {}) {
+async function createGroupFixture(page, testInfo, { inputAttributes = '', saveAttributes = '', coverSave = false } = {}) {
   const outputPath = testInfo.outputPath('capture.json');
   const portalHost = 'portal.example.test';
   await page.route('**/*', route => new URL(route.request().url()).host === portalHost
@@ -560,10 +597,12 @@ async function createGroupFixture(page, testInfo, { inputAttributes = '', saveAt
         <form onsubmit="event.preventDefault(); window.fixtureSaves++">
           <label>Group name <input ${inputAttributes}></label>
           <label>File extension <input></label>
-          <button type="button" onclick="window.fixtureAdded = true">Add</button>
+          <button type="button" onclick="window.fixtureAdded = true;
+            ${coverSave ? "document.querySelector('#overlay').hidden = false" : ''}">Add</button>
           <button type="submit" ${saveAttributes}>Save</button>
         </form>
       </div>
+      <div id="overlay" hidden style="position:fixed; inset:0; z-index:1"></div>
       <script>window.fixtureSaves = 0</script>` })
     : route.abort());
   const fixturePage = {
@@ -592,6 +631,26 @@ async function createGroupFixture(page, testInfo, { inputAttributes = '', saveAt
   });
   return { capture, outputPath };
 }
+
+test('blocks Save when an overlay delays the click and the input changes', async ({ page }, testInfo) => {
+  const { capture, outputPath } = await createGroupFixture(page, testInfo, { coverSave: true });
+  const aborted = expect(capture).rejects.toThrow(/form changed before Save click dispatch/);
+  const receiptPath = outputPath + '.recovery.jsonl';
+  await expect.poll(() => fs.existsSync(receiptPath)).toBe(true);
+  await page.evaluate(() => {
+    const overlay = document.querySelector('#overlay');
+    const { x, y, width, height } = document.querySelector('button[type="submit"]').getBoundingClientRect();
+    if (document.elementFromPoint(x + width / 2, y + height / 2) !== overlay) {
+      throw new Error('The fixture overlay did not cover Save.');
+    }
+    document.querySelector('input').value = 'Decoy';
+    overlay.remove();
+  });
+
+  await aborted;
+  expect(await page.evaluate(() => window.fixtureSaves)).toBe(0);
+  expect(JSON.parse(fs.readFileSync(receiptPath, 'utf8')).groupName).toMatch(/^Synthetic recovery fixture \d+$/);
+});
 
 test('a maxlength-truncated group name aborts the flow before a receipt or submit', async ({ page }, testInfo) => {
   const { capture, outputPath } = await createGroupFixture(page, testInfo, { inputAttributes: 'maxlength="20"' });
