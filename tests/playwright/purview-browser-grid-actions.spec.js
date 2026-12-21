@@ -1,7 +1,9 @@
+const fs = require('node:fs');
 const { expect, selectors, test } = require('playwright/test');
 const {
   clickGridRowAction,
   registerMutationGridActionSelector,
+  runPurviewBrowserCapture,
 } = require('../../build/capture-purview-browser-endpoints');
 
 const sectionLabel = 'Fixture groups';
@@ -41,8 +43,8 @@ async function loadGrid(page, markup) {
   });
 }
 
-function click(page, action = 'Edit', timeout = 1000) {
-  return clickGridRowAction(page, sectionLabel, groupName, action, timeout);
+function click(page, action = 'Edit', timeout = 1000, name = groupName) {
+  return clickGridRowAction(page, sectionLabel, name, action, timeout);
 }
 
 function clicks(page) {
@@ -85,6 +87,38 @@ test('rejects exact text from a native row nested in the name cell', async ({ pa
   await loadGrid(page, grid(row(`<table><tbody><tr><td>${groupName}</td></tr></tbody></table>`, remove)));
 
   await expect(click(page, 'Delete')).rejects.toThrow(/Ambiguous name column/);
+  expect(await clicks(page)).toEqual([]);
+});
+
+for (const role of ['table', 'treegrid']) {
+  test(`ignores both rows and action buttons inside a nested ARIA ${role}`, async ({ page }) => {
+    await loadGrid(page, grid(
+      `<div role="${role}">${row(groupName, remove)}</div>`
+      + row(groupName, `<div role="${role}"><button id="nested-action" title="Delete">Delete</button></div>`),
+    ));
+
+    await expect(click(page, 'Delete', 350)).rejects.toThrow(/Timeout .* exceeded/);
+    expect(await clicks(page)).toEqual([]);
+  });
+}
+
+test('ignores indexed ARIA rows inside a nested native table', async ({ page }) => {
+  await loadGrid(page, grid(`<table><tbody><tr role="row">
+    <td role="gridcell" aria-colindex="2">${groupName}</td>
+    <td role="gridcell">${remove}</td>
+  </tr></tbody></table>`));
+
+  await expect(click(page, 'Delete', 350)).rejects.toThrow(/Timeout .* exceeded/);
+  expect(await clicks(page)).toEqual([]);
+});
+
+test('excludes rows and buttons inside a native grid caption', async ({ page }) => {
+  await loadGrid(page, `<table role="grid" aria-label="${sectionLabel}">
+    <caption>${row(groupName, remove)}</caption>
+    <thead><tr role="row"><th role="columnheader" aria-colindex="2">Name</th></tr></thead>
+  </table>`);
+
+  await expect(click(page, 'Delete', 350)).rejects.toThrow(/Timeout .* exceeded/);
   expect(await clicks(page)).toEqual([]);
 });
 
@@ -179,10 +213,69 @@ test('rejects conflicting action labels', async ({ page }) => {
   expect(await clicks(page)).toEqual([]);
 });
 
+test('rejects a title matching Delete when aria-labelledby resolves to Edit', async ({ page }) => {
+  await loadGrid(page, grid(row(groupName, '<button id="conflict" title="Delete" aria-labelledby="action">Delete</button>'))
+    + '<span id="action">Edit</span>');
+
+  await expect(click(page, 'Delete')).rejects.toThrow(/Conflicting labels/);
+  expect(await clicks(page)).toEqual([]);
+});
+
+test('rejects a referenced action label whose aria-label overrides its text', async ({ page }) => {
+  await loadGrid(page, grid(row(groupName, '<button id="conflict" title="Delete" aria-labelledby="action">Delete</button>'))
+    + '<span role="img" id="action" aria-label="Edit">Delete</span>');
+
+  await expect(click(page, 'Delete')).rejects.toThrow(/Conflicting labels/);
+  expect(await clicks(page)).toEqual([]);
+});
+
+test('accepts a consistent aria-labelledby action label', async ({ page }) => {
+  await loadGrid(page, grid(row(groupName, '<button id="delete" title="Delete" aria-labelledby="action">Delete</button>'))
+    + '<span hidden id="action">Delete</span>');
+
+  await click(page, 'Delete');
+  expect(await clicks(page)).toEqual(['delete']);
+});
+
+for (const attribute of ['hidden', 'aria-hidden="true"', 'style="display:none"', 'style="visibility:hidden"']) {
+  test(`ignores name fragments suppressed by ${attribute}`, async ({ page }) => {
+    await loadGrid(page, grid(row(`Tar<span ${attribute}>get</span>`, remove)));
+
+    await expect(click(page, 'Delete', 350, 'Target')).rejects.toThrow(/Timeout .* exceeded/);
+    expect(await clicks(page)).toEqual([]);
+    await click(page, 'Delete', 1000, 'Tar');
+    expect(await clicks(page)).toEqual(['delete']);
+  });
+}
+
+test('rejects a hidden Name cell even if its action is visible', async ({ page }) => {
+  await loadGrid(page, grid(row(groupName, remove).replace('role="gridcell"', 'hidden role="gridcell"')));
+
+  await expect(click(page, 'Delete', 350)).rejects.toThrow(/Timeout .* exceeded/);
+  expect(await clicks(page)).toEqual([]);
+});
+
+for (const [span, onHeader] of [['colspan', true], ['rowspan', true], ['colspan', false], ['rowspan', false]]) {
+  test(`rejects native ${span} on the Name ${onHeader ? 'header' : 'cell'}`, async ({ page }) => {
+    const attribute = `${span}="2"`;
+    await loadGrid(page, `<table role="grid" aria-label="${sectionLabel}">
+      <thead><tr role="row"><th ${onHeader ? attribute : ''} role="columnheader" aria-colindex="2">Name</th></tr></thead>
+      <tbody><tr role="row">
+        <td ${onHeader ? '' : attribute} role="gridcell" aria-colindex="2">${groupName}</td><td>${remove}</td>
+      </tr></tbody>
+    </table>`);
+
+    await expect(click(page, 'Delete')).rejects.toThrow(onHeader ? /unique name column/ : /Ambiguous name column/);
+    expect(await clicks(page)).toEqual([]);
+  });
+}
+
 for (const [label, buttons] of [
   ['unlabeled', '<button id="first"></button><button id="second"></button>'],
   ['hidden', '<button id="hidden" title="Edit" hidden></button>'],
   ['disabled', '<button id="disabled" title="Edit" disabled></button>'],
+  ['aria-hidden', '<button id="aria-hidden" title="Edit" aria-hidden="true"></button>'],
+  ['aria-disabled', '<button id="aria-disabled" title="Edit" aria-disabled="true"></button>'],
 ]) {
   test(`times out before clicking ${label} controls`, async ({ page }) => {
     await loadGrid(page, grid(row(groupName, buttons)));
@@ -202,77 +295,241 @@ test('clicks when the exact row appears within the action deadline', async ({ pa
   expect(await clicks(page)).toEqual(['edit']);
 });
 
+// Inject DOM changes after the real scroll or immediately before the bound click.
+function changingPage(page, { afterScroll, beforeClick, afterClick }) {
+  return {
+    locator(selector) {
+      return {
+        async elementHandle(options) {
+          const button = await page.locator(selector).elementHandle(options);
+          return {
+            evaluateHandle: button.evaluateHandle.bind(button),
+            dispose: button.dispose.bind(button),
+            async scrollIntoViewIfNeeded(options) {
+              await button.scrollIntoViewIfNeeded(options);
+              await afterScroll?.();
+            },
+            async click(options) {
+              await beforeClick?.();
+              await button.click(options);
+              await afterClick?.();
+            },
+          };
+        },
+      };
+    },
+  };
+}
+
 for (const [label, target, position, markup, error] of [
   ['row uniqueness', '[role="grid"]', 'beforeend', row(groupName, remove), /Ambiguous exact name cell/],
   ['action uniqueness', '#delete', 'afterend', '<button aria-label="Delete"></button>', /Ambiguous action/],
   ['name cell ownership', '[role="gridcell"][aria-colindex="2"]', null, nestedWrongColumn, /Ambiguous name column/],
 ]) {
-  test(`re-checks ${label} after the trial click`, async ({ page }) => {
+  test(`re-checks ${label} after scrolling the bound element`, async ({ page }) => {
     await loadGrid(page, grid(row(groupName, remove)));
-    const changingPage = {
-      evaluateHandle: page.evaluateHandle.bind(page),
-      locator(selector) {
-        const action = page.locator(selector);
-        return {
-          async click(options) {
-            await action.click(options);
-            if (options.trial) {
-              await page.evaluate(({ target, position, markup }) => {
-                const element = document.querySelector(target);
-                if (position) {
-                  element.insertAdjacentHTML(position, markup);
-                } else {
-                  element.innerHTML = markup;
-                }
-              }, { target, position, markup });
-            }
-          },
-        };
-      },
-    };
+    const fixture = changingPage(page, {
+      afterScroll: () => page.evaluate(({ target, position, markup }) => {
+        const element = document.querySelector(target);
+        if (position) {
+          element.insertAdjacentHTML(position, markup);
+        } else {
+          element.innerHTML = markup;
+        }
+      }, { target, position, markup }),
+    });
 
-    await expect(click(changingPage, 'Delete')).rejects.toThrow(error);
+    await expect(click(fixture, 'Delete')).rejects.toThrow(error);
     expect(await clicks(page)).toEqual([]);
   });
 }
 
 for (const change of ['move the button', 'change the name']) {
-  test(`does not dispatch when the actual click scroll triggers a decoy: ${change}`, async ({ page }) => {
+  test(`blocks a scroll-triggered decoy after the guard is armed: ${change}`, async ({ page }) => {
     await loadGrid(page, '<div style="height: 2500px"></div>' + grid(row(groupName, remove) + row('Decoy group', '')));
-    const changingPage = {
-      evaluateHandle: page.evaluateHandle.bind(page),
-      locator(selector) {
-        const action = page.locator(selector);
-        return {
-          async click(options) {
-            await action.click(options);
-            if (options.trial) {
-              await page.evaluate(async change => {
-                window.scrollTo(0, 0);
-                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                const overlay = document.createElement('div');
-                overlay.style.cssText = 'position: fixed; inset: 0; z-index: 1000';
-                document.body.append(overlay);
-                window.addEventListener('scroll', () => {
-                  const button = document.querySelector('#delete');
-                  const row = button.closest('[role="row"]');
-                  if (change === 'move the button') {
-                    row.nextElementSibling.querySelector('[aria-colindex="3"]').append(button);
-                  } else {
-                    row.querySelector('[aria-colindex="2"]').textContent = 'Decoy group';
-                  }
-                  window.fixtureChangedDuringClick = button.isConnected;
-                  overlay.remove();
-                }, { once: true });
-              }, change);
-            }
-          },
-        };
-      },
-    };
+    const fixture = changingPage(page, {
+      beforeClick: () => page.evaluate(async change => {
+        window.scrollTo(0, 0);
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const overlay = document.createElement('div');
+        overlay.style.cssText = 'position: fixed; inset: 0; z-index: 1000';
+        document.body.append(overlay);
+        window.addEventListener('scroll', () => {
+          const button = document.querySelector('#delete');
+          const row = button.closest('[role="row"]');
+          if (change === 'move the button') {
+            row.nextElementSibling.querySelector('[aria-colindex="3"]').append(button);
+          } else {
+            row.querySelector('[aria-colindex="2"]').textContent = 'Decoy group';
+          }
+          window.fixtureChangedDuringClick = button.isConnected;
+          overlay.remove();
+        }, { once: true });
+      }, change),
+    });
 
-    await expect(click(changingPage, 'Delete', 1500)).rejects.toThrow(/changed before click dispatch/);
+    await expect(click(fixture, 'Delete', 1500)).rejects.toThrow(/changed before click dispatch/);
     expect(await page.evaluate(() => window.fixtureChangedDuringClick)).toBe(true);
     expect(await clicks(page)).toEqual([]);
   });
 }
+
+test('rejects moving the button into a different row even when that row takes the exact name', async ({ page }) => {
+  await loadGrid(page, grid(row(groupName, remove) + row('Decoy group', '')));
+  const fixture = changingPage(page, {
+    beforeClick: () => page.evaluate(() => {
+      const button = document.querySelector('#delete');
+      const row = button.closest('[role="row"]');
+      const nextRow = row.nextElementSibling;
+      const cell = '[aria-colindex="2"]';
+      nextRow.querySelector(cell).textContent = row.querySelector(cell).textContent;
+      row.querySelector(cell).textContent = 'Another group';
+      nextRow.querySelector('[aria-colindex="3"]').append(button);
+    }),
+  });
+
+  await expect(click(fixture, 'Delete')).rejects.toThrow(/changed before click dispatch/);
+  expect(await clicks(page)).toEqual([]);
+});
+
+for (const change of ['navigation', 'document replacement']) {
+  test(`does not click a matching button in a new document after ${change}`, async ({ page }) => {
+    const markup = grid(row(groupName, remove));
+    await loadGrid(page, markup);
+    const fixture = changingPage(page, {
+      async beforeClick() {
+        if (change === 'navigation') {
+          await page.goto('data:text/html,new-document');
+        }
+        await loadGrid(page, markup);
+      },
+    });
+
+    await expect(click(fixture, 'Delete')).rejects.toThrow(/not attached|destroyed|Cannot find context|changed before click dispatch/);
+    expect(await clicks(page)).toEqual([]);
+  });
+}
+
+test('a pre-existing window capture listener sees one trusted pointer sequence and click', async ({ page }) => {
+  await loadGrid(page, grid(row(groupName, remove)));
+  await page.evaluate(() => {
+    window.fixturePointerEvents = [];
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+      window.addEventListener(type, event => {
+        window.fixturePointerEvents.push([event.type, event.isTrusted]);
+      }, true);
+    }
+  });
+
+  await click(page, 'Delete');
+  expect(await page.evaluate(() => window.fixturePointerEvents)).toEqual([
+    ['pointerdown', true], ['mousedown', true], ['pointerup', true], ['mouseup', true], ['click', true],
+  ]);
+  expect(await clicks(page)).toEqual(['delete']);
+});
+
+test('suppresses re-entrant clicks both before and after the trusted activation', async ({ page }) => {
+  await loadGrid(page, grid(row(groupName, remove)));
+  await page.evaluate(() => {
+    window.fixtureNestedAttempts = [];
+    const button = document.querySelector('#delete');
+    for (const type of ['mousedown', 'click']) {
+      button.addEventListener(type, () => {
+        window.fixtureNestedAttempts.push(type);
+        button.click();
+      }, { once: true });
+    }
+  });
+
+  await click(page, 'Delete');
+  expect(await page.evaluate(() => window.fixtureNestedAttempts)).toEqual(['mousedown', 'click']);
+  expect(await clicks(page)).toEqual(['delete']);
+});
+
+test('blocks a second trusted click while the guard is still armed', async ({ page }) => {
+  await loadGrid(page, grid(row(groupName, remove)));
+  const fixture = changingPage(page, {
+    async afterClick() {
+      const target = await page.locator('#delete').boundingBox();
+      await page.mouse.click(target.x + target.width / 2, target.y + target.height / 2);
+    },
+  });
+
+  await click(fixture, 'Delete');
+  expect(await clicks(page)).toEqual(['delete']);
+});
+
+for (const key of ['Enter', 'Space']) {
+  test(`suppresses focused-button activation by ${key} while armed`, async ({ page }) => {
+    await loadGrid(page, grid(row(groupName, remove)));
+    const fixture = changingPage(page, {
+      async beforeClick() {
+        await page.locator('#delete').focus();
+        await page.keyboard.press(key);
+        expect(await clicks(page)).toEqual([]);
+      },
+    });
+
+    await click(fixture, 'Delete');
+    expect(await clicks(page)).toEqual(['delete']);
+  });
+}
+
+test('blocks click when mousedown sets aria-disabled', async ({ page }) => {
+  await loadGrid(page, grid(row(groupName, remove)));
+  await page.locator('#delete').evaluate(button => {
+    button.addEventListener('mousedown', () => button.setAttribute('aria-disabled', 'true'), { once: true });
+  });
+
+  await expect(click(page, 'Delete')).rejects.toThrow(/changed before click dispatch/);
+  await expect(page.locator('#delete')).toHaveAttribute('aria-disabled', 'true');
+  expect(await clicks(page)).toEqual([]);
+});
+
+test('a maxlength-truncated group name aborts the flow before a receipt or submit', async ({ page }, testInfo) => {
+  const outputPath = testInfo.outputPath('capture.json');
+  const portalHost = 'portal.example.test';
+  await page.route('**/*', route => new URL(route.request().url()).host === portalHost
+    ? route.fulfill({ contentType: 'text/html', body: `
+      <button role="button" aria-label="${sectionLabel}">Groups</button>
+      <button role="menuitem">New group</button>
+      <div role="dialog" aria-label="Create group">
+        <form onsubmit="event.preventDefault(); window.fixtureSaves++">
+          <label>Group name <input maxlength="20"></label>
+          <label>File extension <input></label>
+          <button type="button">Add</button>
+          <button type="submit">Save</button>
+        </form>
+      </div>
+      <script>window.fixtureSaves = 0</script>` })
+    : route.abort());
+  const fixturePage = {
+    goto: page.goto.bind(page),
+    on: page.on.bind(page),
+    evaluate: page.evaluate.bind(page),
+    locator: page.locator.bind(page),
+    getByRole: page.getByRole.bind(page),
+    async waitForTimeout() {},
+  };
+
+  await expect(runPurviewBrowserCapture({ page: fixturePage }, {
+    capturePlan: {
+      PortalHost: portalHost,
+      MutationFlows: [{
+        flowType: 'FileExtensionGroup',
+        sectionLabel,
+        createMenuItem: 'New group',
+        createDialogLabel: 'Create group',
+        groupNamePrefix: 'Synthetic recovery fixture',
+      }],
+    },
+    discoveryPlan: {},
+    outputPath,
+    includeMutationFlows: true,
+  })).rejects.toThrow(/Group name input differs/);
+
+  await expect(page.getByLabel('Group name')).toHaveValue('Synthetic recovery f');
+  expect(await page.evaluate(() => window.fixtureSaves)).toBe(0);
+  expect(fs.existsSync(outputPath)).toBe(false);
+  expect(fs.existsSync(outputPath + '.recovery.jsonl')).toBe(false);
+});

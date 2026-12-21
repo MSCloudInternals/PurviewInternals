@@ -29,7 +29,10 @@ function mockPage({ onSave = () => {}, failAction = 'Edit' } = {}) {
       } : locator;
     },
     getByLabel(name) {
-      return name === 'Group name' ? { async fill(value) { filledGroupName = value; } } : locator;
+      return name === 'Group name' ? {
+        async fill(value) { filledGroupName = value; },
+        async inputValue() { return filledGroupName; },
+      } : locator;
     },
     async fill() {},
     async check() {},
@@ -43,12 +46,6 @@ function mockPage({ onSave = () => {}, failAction = 'Edit' } = {}) {
       async goto(url) { assert.equal(new URL(url).hostname, 'portal.example.test'); },
       async waitForTimeout() {},
       async evaluate() {},
-      async evaluateHandle() {
-        return {
-          async evaluate(stop) { return stop({ stop: () => true }); },
-          async dispose() {},
-        };
-      },
       on() {},
       getByRole: () => locator,
       locator(selector) {
@@ -57,11 +54,21 @@ function mockPage({ onSave = () => {}, failAction = 'Edit' } = {}) {
         }
         const { actionTitle } = JSON.parse(decodeURIComponent(selector.split('=')[1]));
         return {
-          async click({ trial } = {}) {
-            gridCalls.push({ actionTitle, trial: Boolean(trial) });
-            if (actionTitle === failAction) {
-              throw new Error(`Fixture ${actionTitle} failure`);
-            }
+          async elementHandle() {
+            const guard = { arm() {}, stop: () => true };
+            return {
+              async evaluateHandle() {
+                return { async evaluate(callback) { return callback(guard); }, async dispose() {} };
+              },
+              async scrollIntoViewIfNeeded() {},
+              async click() {
+                gridCalls.push(actionTitle);
+                if (actionTitle === failAction) {
+                  throw new Error(`Fixture ${actionTitle} failure`);
+                }
+              },
+              async dispose() {},
+            };
           },
         };
       },
@@ -109,12 +116,29 @@ test('durably records only the exact name and section before each create save, i
     assert.deepEqual(readReceipts(receiptPath), expected);
     assert.deepEqual(fs.readdirSync(root), [path.basename(receiptPath)]);
     assert.equal(saves.length, failAction === 'Edit' ? 1 : 2);
-    assert.deepEqual(gridCalls, failAction === 'Edit' ? [{ actionTitle: 'Edit', trial: true }] : [
-      { actionTitle: 'Edit', trial: true },
-      { actionTitle: 'Edit', trial: false },
-      { actionTitle: 'Delete', trial: true },
-    ]);
+    assert.deepEqual(gridCalls, failAction === 'Edit' ? ['Edit'] : ['Edit', 'Delete']);
   }
+});
+
+test('preserves an interrupted receipt fragment and appends a separate complete record', async (t) => {
+  const { outputPath, receiptPath } = fixture(t);
+  const priorLine = JSON.stringify({ groupName: 'Previous fixture', sectionLabel: 'Previous section' });
+  const fragment = '{"groupName":"Interrupted';
+  fs.writeFileSync(receiptPath, priorLine + '\n' + fragment);
+  const { page, saves } = mockPage({
+    onSave(groupName) {
+      const records = fs.readFileSync(receiptPath, 'utf8').split('\n');
+      assert.deepEqual(records, [
+        priorLine,
+        fragment,
+        JSON.stringify({ groupName, sectionLabel: 'Fixture FileExtensionGroup' }),
+        '',
+      ]);
+    },
+  });
+
+  await assert.rejects(runCapture(page, outputPath, 'FileExtensionGroup'), /Fixture Edit failure/);
+  assert.equal(saves.length, 1);
 });
 
 test('does not submit create or attempt recovery when the receipt cannot be written', async (t) => {
