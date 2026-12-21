@@ -48,7 +48,7 @@ function New-PurviewRetentionPolicy {
 
         $parameters = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters
 
-        $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch; ConnectionRevision = $script:purviewConnectionRevision }
+        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId
         if ($PSCmdlet.ShouldProcess($Name, 'Create Purview retention policy')) {
             $change = @{
                 CmdletName         = 'New-RetentionCompliancePolicy'

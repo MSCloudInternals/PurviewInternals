@@ -19,7 +19,9 @@ function Invoke-PurviewAdminApiCommand {
 
         [hashtable]$AdditionalHeaders,
 
-        [switch]$RawResponse
+        [switch]$RawResponse,
+
+        [switch]$PreserveJsonArray
     )
 
     $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch }
@@ -109,7 +111,7 @@ function Invoke-PurviewAdminApiCommand {
         $result = $content
         if ($contentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($content)) {
             try {
-                $result = $content | ConvertFrom-Json -Depth 50 -ErrorAction Stop
+                $result = $content | ConvertFrom-Json -Depth 50 -NoEnumerate:$PreserveJsonArray -ErrorAction Stop
             }
             catch {
                 Remove-PurviewRequestErrorRecord -Record $_
@@ -185,5 +187,8 @@ function Invoke-PurviewAdminApiCommand {
         )
     }
 
+    if ($PreserveJsonArray -and $result -is [array]) {
+        return ,$result
+    }
     return $result
 }

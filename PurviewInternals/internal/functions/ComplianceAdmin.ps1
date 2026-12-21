@@ -22,6 +22,36 @@ function Get-PurviewComplianceIdentifier {
     return $text
 }
 
+function Get-PurviewComplianceConnectionGuard {
+    param(
+        [string]$TenantId,
+
+        [object]$Epoch = $script:purviewDisconnectEpoch,
+
+        [object]$ConnectionRevision = $script:purviewConnectionRevision
+    )
+
+    $guard = @{ Epoch = $Epoch; ConnectionRevision = $ConnectionRevision }
+    if ([string]::IsNullOrWhiteSpace($TenantId)) {
+        $guard.ConnectionTenantId = [string](Resolve-PurviewSessionTenantId)
+    }
+    return $guard
+}
+
+function Test-PurviewComplianceIdentifierMatch {
+    param([object[]]$Values, [string]$Target)
+
+    foreach ($value in $Values) {
+        foreach ($candidate in $value) {
+            if (($candidate -is [string] -or $candidate -is [ValueType]) -and
+                [string]::Equals([string]$candidate, $Target, [StringComparison]::OrdinalIgnoreCase)) {
+                return $true
+            }
+        }
+    }
+    return $false
+}
+
 function Resolve-PurviewCompliancePipelineIdentity {
     [CmdletBinding(DefaultParameterSetName = 'Identity')]
     param(
@@ -41,7 +71,7 @@ function Resolve-PurviewCompliancePipelineIdentity {
             throw 'Supply a name or an assigned identity.'
         }
         if ($IncludeSourceField) {
-            return [pscustomobject]@{ Identity = $Identity; SourceField = $null }
+            return [pscustomobject]@{ Identity = $Identity; SourceField = $null; AssignedGuids = @{} }
         }
         return $Identity
     }
@@ -50,8 +80,10 @@ function Resolve-PurviewCompliancePipelineIdentity {
         throw 'Supply a single compliance record or response envelope. Pipe records individually to process a collection.'
     }
 
-    $identityOrder = @('Identity', 'Guid') + $ResourceIdProperty + @('ImmutableId', 'ExchangeObjectId', 'Id', 'Name', 'DisplayName')
-    $identityFields = $identityOrder + @('ScopeId', 'SegmentId', 'PolicyId')
+    $stableFields = @('Identity', 'Guid') + $ResourceIdProperty + @('ImmutableId', 'ExchangeObjectId', 'Id')
+    $identityOrder = $stableFields + @('Name', 'DisplayName')
+    $assignedGuidFields = $stableFields + @('ScopeId', 'SegmentId', 'PolicyId', 'RuleId')
+    $identityFields = $assignedGuidFields + @('Name', 'DisplayName')
     $properties = if ($InputObject -is [System.Collections.IDictionary]) { $InputObject.psbase.Keys } else { $InputObject.PSObject.Properties.Name }
     $envelopeFields = @('ResultData', 'value').Where({ $_ -in $properties })
     if ($envelopeFields.Count -gt 1 -or
@@ -90,6 +122,18 @@ function Resolve-PurviewCompliancePipelineIdentity {
             throw 'The compliance input contains a record without an identity.'
         }
         if ($IncludeSourceField) {
+            $assignedGuids = @{}
+            foreach ($field in $assignedGuidFields) {
+                $assigned = Get-PurviewComplianceAssignedGuid -Value $record.$field
+                if ($assigned) {
+                    $assignedGuids[$field] = $assigned
+                }
+            }
+            $resolved = [pscustomobject]@{
+                Identity = $resolved.Identity
+                SourceField = $resolved.SourceField
+                AssignedGuids = $assignedGuids
+            }
             $resolved
         }
         else {
@@ -121,7 +165,7 @@ function Get-PurviewComplianceCommandParameter {
         $parameters[$commandKey] = $BoundParameters[$key]
     }
 
-    $reservedNames = @('Identity', 'Name', 'CmdletName', 'CmdletInput', 'Parameters', 'AdditionalHeaders', 'RefererPath', 'ClientPage', 'WebSession', 'RawResponse') +
+    $reservedNames = @('Identity', 'Name', 'CmdletName', 'CmdletInput', 'Parameters', 'AdditionalHeaders', 'RefererPath', 'ClientPage', 'WebSession', 'RawResponse', 'PreserveJsonArray') +
         $localParameters + @($Command.Parameters.psbase.Keys) + @($Command.Parameters.psbase.Values.Aliases) +
         @($ParameterMap.psbase.Values) + @($BoundParameters.psbase.Keys)
     $additionalParameters = $BoundParameters['AdditionalParameters'] ?? @{}
@@ -169,7 +213,16 @@ function Get-PurviewComplianceAdminRecord {
             }
 
             $properties = if ($payload -is [System.Collections.IDictionary]) { $payload.psbase.Keys } else { $payload.PSObject.Properties.Name }
-            $envelopeFields = @('value', 'ResultData').Where({ $_ -in $properties })
+            $hasIdentity = ('Identity' -in $properties -or 'Name' -in $properties -or 'Guid' -in $properties)
+            $envelopeFields = @('value', 'ResultData').Where({
+                if ($_ -notin $properties) {
+                    return $false
+                }
+                $data = $payload.$_
+                $data -is [System.Collections.IList] -or $data -is [System.Collections.IDictionary] -or
+                    $data.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject] -or
+                    (-not $hasIdentity -and ($null -eq $data -or ($data -is [string] -and $data -match '^\s*[\[{]')))
+            })
             if (($IncludeEnvelope -or $envelopeFields.Count -eq 0) -and
                 ($payload -is [System.Collections.IDictionary] -or
                     $payload.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject])) {
@@ -190,7 +243,8 @@ function Test-PurviewComplianceAdminErrorData {
     }
     if ($Value.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]) {
         foreach ($property in $Value.PSObject.Properties) {
-            if ($property.Value -isnot [string] -or -not [string]::IsNullOrWhiteSpace($property.Value)) {
+            if ($null -ne $property.Value -and
+                ($property.Value -isnot [string] -or -not [string]::IsNullOrWhiteSpace($property.Value))) {
                 return $true
             }
         }
@@ -215,6 +269,7 @@ function Test-PurviewComplianceAdminError {
             ResultStatus = $payload.ResultStatus
         }
         if ($payload.ResultStatus -in 'Failed', 'Failure', 'Error' -or
+            ($payload.error -is [string] -and -not [string]::IsNullOrWhiteSpace($payload.error)) -or
             (Test-PurviewComplianceAdminErrorData -Value $payload.ErrorData) -or
             (Get-PurviewAdminApiErrorMessage -Response $errorFields)) {
             return $true
@@ -233,6 +288,29 @@ function Get-PurviewComplianceAssignedGuid {
     }
 }
 
+function Test-PurviewComplianceRulePolicy {
+    param([object]$Rule, [string]$Policy, [string[]]$WrittenPolicyIds)
+
+    foreach ($field in 'Policy', 'PolicyId', 'PolicyGuid', 'PolicyName') {
+        foreach ($value in $Rule.$field) {
+            $actual = Get-PurviewComplianceIdentifier -Value $value
+            if (-not $actual) {
+                continue
+            }
+            $actualIsGuid = [bool](Get-PurviewComplianceAssignedGuid -Value $actual)
+            foreach ($expected in (@($Policy) + $WrittenPolicyIds)) {
+                $expectedIsGuid = [bool](Get-PurviewComplianceAssignedGuid -Value $expected)
+                # A policy name and GUID cannot corroborate each other.
+                if ($expectedIsGuid -eq $actualIsGuid -and
+                    -not [string]::Equals($expected, $actual, [StringComparison]::OrdinalIgnoreCase)) {
+                    return $false
+                }
+            }
+        }
+    }
+    return $true
+}
+
 function Invoke-PurviewComplianceAdminChange {
     param(
         [string]$CmdletName,
@@ -245,10 +323,7 @@ function Invoke-PurviewComplianceAdminChange {
 
         [string]$TenantId,
 
-        [hashtable]$ConnectionGuard = @{
-            Epoch = $script:purviewDisconnectEpoch
-            ConnectionRevision = $script:purviewConnectionRevision
-        },
+        [hashtable]$ConnectionGuard = (Get-PurviewComplianceConnectionGuard -TenantId $TenantId),
 
         [switch]$PassThru,
 
@@ -258,12 +333,19 @@ function Invoke-PurviewComplianceAdminChange {
 
         [string]$ReadbackIdentitySource,
 
+        [hashtable]$ReadbackAssignedGuids = @{},
+
+        [string]$ExpectedPolicy,
+
         [string[]]$ResourceIdProperty,
 
         [ValidateRange(0, 1500)]
         [int]$ReadbackRetryDelayMs = 1500
     )
 
+    if ($ConnectionGuard.ContainsKey('ConnectionTenantId')) {
+        $TenantId = $ConnectionGuard.ConnectionTenantId
+    }
     $adminRequest = @{
         RefererPath = $RefererPath
         ClientPage = $ClientPage
@@ -292,6 +374,7 @@ function Invoke-PurviewComplianceAdminChange {
     }
 
     $readbackFailure = "$CmdletName completed, but PassThru could not confirm a unique record."
+    $isCreate = $CmdletName.StartsWith('New-', [StringComparison]::OrdinalIgnoreCase)
     $stableFields = @($ResourceIdProperty) + @('Guid', 'ImmutableId', 'ExchangeObjectId', 'Id')
     $guidFields = @('Identity') + $stableFields
     $writeRecords = @(Get-PurviewComplianceAdminRecord -Response $response -IncludeEnvelope)
@@ -299,7 +382,7 @@ function Invoke-PurviewComplianceAdminChange {
     foreach ($field in $guidFields) {
         $identifiers = @(
             foreach ($record in $writeRecords) {
-                if ($field -eq 'Identity') {
+                if ($isCreate -or $field -eq 'Identity') {
                     Get-PurviewComplianceAssignedGuid -Value $record.$field
                 }
                 else {
@@ -315,6 +398,13 @@ function Invoke-PurviewComplianceAdminChange {
         }
     }
 
+    foreach ($field in $ReadbackAssignedGuids.psbase.Keys) {
+        if ($writeIdentifiers.ContainsKey($field) -and $writeIdentifiers[$field] -ne $ReadbackAssignedGuids[$field]) {
+            throw $readbackFailure
+        }
+        $writeIdentifiers[$field] = $ReadbackAssignedGuids[$field]
+    }
+
     $targetGuid = Get-PurviewComplianceAssignedGuid -Value $Parameters['Identity']
     $guidSource = if ($ReadbackIdentitySource -in $guidFields) { $ReadbackIdentitySource }
     if ($targetGuid -and $guidSource) {
@@ -326,6 +416,14 @@ function Invoke-PurviewComplianceAdminChange {
 
     $readbackParameters = @{ Identity = $ReadbackIdentity }
     $expectedIdentity = Get-PurviewComplianceIdentifier -Value $ReadbackIdentity
+    $expectedPolicyIdentity = Get-PurviewComplianceIdentifier -Value $ExpectedPolicy
+    $writtenPolicyIds = @(
+        if ($expectedPolicyIdentity) {
+            foreach ($record in $writeRecords) {
+                Get-PurviewComplianceIdentifier -Value $record.PolicyId
+            }
+        }
+    )
     for ($attempt = 1; $attempt -le 3; $attempt++) {
         Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
         if ($attempt -gt 1 -and $ReadbackRetryDelayMs -gt 0) {
@@ -352,9 +450,13 @@ function Invoke-PurviewComplianceAdminChange {
 
         $verifiedRecords = @(
             :candidate foreach ($record in (Get-PurviewComplianceAdminRecord -Response $readback)) {
-                # A secondary identifier can differ from the target GUID. Only
-                # compare fields corroborated by the write response.
-                $matchedWriteIdentifier = $false
+                if ($expectedPolicyIdentity -and
+                    -not (Test-PurviewComplianceRulePolicy -Rule $record -Policy $expectedPolicyIdentity -WrittenPolicyIds $writtenPolicyIds)) {
+                    continue
+                }
+
+                # Compare secondary identifiers by field with the input and write response.
+                $matchedIdentifier = $false
                 foreach ($field in $writeIdentifiers.psbase.Keys) {
                     $actualId = if ($field -eq 'Identity') {
                         Get-PurviewComplianceAssignedGuid -Value $record.$field
@@ -368,7 +470,7 @@ function Invoke-PurviewComplianceAdminChange {
                     if (-not [string]::Equals($actualId, $writeIdentifiers[$field], [StringComparison]::OrdinalIgnoreCase)) {
                         continue candidate
                     }
-                    $matchedWriteIdentifier = $true
+                    $matchedIdentifier = $true
                 }
 
                 if ($targetGuid) {
@@ -388,7 +490,15 @@ function Invoke-PurviewComplianceAdminChange {
                 }
 
                 if ($writeIdentifiers.psbase.Count) {
-                    if ($matchedWriteIdentifier) {
+                    if ($matchedIdentifier) {
+                        $record
+                    }
+                    continue
+                }
+
+                if ($isCreate) {
+                    if ($record.Name -is [string] -and
+                        [string]::Equals($record.Name, $ReadbackIdentity, [StringComparison]::OrdinalIgnoreCase)) {
                         $record
                     }
                     continue

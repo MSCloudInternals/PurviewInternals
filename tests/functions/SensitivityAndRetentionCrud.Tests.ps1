@@ -80,11 +80,12 @@ Describe 'Sensitivity and retention CRUD' {
                 }
             }
         )
+        $creates = $operations.Where({ $_.Command -like 'New-*' })
         $updates = $operations.Where({ $_.Command -like 'Set-*' })
         $inputCommands = $operations.Where({ $_.Command -notlike 'New-*' })
         $readbackCommands = $operations.Where({ $_.Read })
         $pipelineChanges = foreach ($operation in $inputCommands) {
-            foreach ($change in 'revision', 'epoch') {
+            foreach ($change in 'revision', 'epoch', 'tenant') {
                 $operation + @{ Change = $change }
             }
         }
@@ -134,7 +135,7 @@ Describe 'Sensitivity and retention CRUD' {
     It '<Command> sends exactly the mapped parameters and Ucc headers' -ForEach $operations {
         $expected = $Fields.Clone()
         if ($Command -eq 'Remove-PurviewRetentionPolicy') {
-            $expected.ForceDeletion = 'true'
+            $expected.ForceDeletion = $true
         }
         if ($Command -eq 'New-PurviewRetentionLabel') {
             $expected.RetentionDuration = '30'
@@ -217,6 +218,7 @@ Describe 'Sensitivity and retention CRUD' {
     }
 
     It '<Command> blocks the next pipeline item after a connection <Change> change' -ForEach $pipelineChanges {
+        InModuleScope PurviewInternals { $script:purviewPortalConnection.TenantId = 'first' }
         $expectedError = if ($Change -eq 'epoch') { '*connection was disconnected*' } else { '*connection changed*' }
         {
             & {
@@ -225,6 +227,9 @@ Describe 'Sensitivity and retention CRUD' {
                     param($ConnectionChange)
                     if ($ConnectionChange -eq 'epoch') {
                         $script:purviewDisconnectEpoch = [object]::new()
+                    }
+                    elseif ($ConnectionChange -eq 'tenant') {
+                        $script:purviewPortalConnection.TenantId = 'second'
                     }
                     else {
                         $script:purviewConnectionRevision = [object]::new()
@@ -236,7 +241,8 @@ Describe 'Sensitivity and retention CRUD' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
             $sent = (ConvertFrom-Json -InputObject $Body).CmdletInput
-            $sent.CmdletName -eq $Backend -and $sent.Parameters.Identity -eq 'first'
+            $sent.CmdletName -eq $Backend -and $sent.Parameters.Identity -eq 'first' -and
+                $Headers['x-tid'] -eq 'first'
         }
     }
 
@@ -337,7 +343,7 @@ Describe 'Sensitivity and retention CRUD' {
                     @{ Name = 'Pilot'; $IdField = $assigned; ExchangeObjectId = $secondary }
                 }
             }
-            $record.ErrorData = @{ ErrorMessage = ''; ExceptionName = '' }
+            $record.ErrorData = @{ ErrorMessage = $null; ExceptionName = $null }
             @{
                 StatusCode = 200
                 Headers = @{ 'Content-Type' = 'application/json' }
@@ -359,6 +365,141 @@ Describe 'Sensitivity and retention CRUD' {
             $sent = (ConvertFrom-Json -InputObject $Body -AsHashtable).CmdletInput
             $sent.CmdletName -eq 'Remove-RetentionCompliancePolicy' -and -not $sent.Parameters.Contains('ForceDeletion')
         }
+    }
+
+    It '<Command> rejects same-name readback when a piped GUID field disagrees' -ForEach $updates {
+        $assigned = '11111111-1111-1111-1111-111111111111'
+        $oldExchangeId = '22222222-2222-2222-2222-222222222222'
+        $conflict = '33333333-3333-3333-3333-333333333333'
+        Mock Invoke-WebRequest {
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = ConvertTo-Json -InputObject @{ value = @(
+                    @{ Name = 'Pilot'; Guid = $conflict; ExchangeObjectId = $oldExchangeId }
+                    @{ Name = 'Pilot'; Guid = $assigned; ExchangeObjectId = $conflict }
+                ) } -Depth 5
+            }
+        } -ModuleName PurviewInternals -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $Read
+        }
+
+        {
+            [pscustomobject]@{ Identity = 'Pilot'; Guid = $assigned; ExchangeObjectId = $oldExchangeId } |
+                & $Command @Fields -PassThru -Confirm:$false
+        } | Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $sent = (ConvertFrom-Json -InputObject $Body).CmdletInput
+            $sent.CmdletName -eq $Backend -and $sent.Parameters.Identity -ceq 'Pilot'
+        }
+    }
+
+    It '<Command> requires the canonical name when the write provides no assigned GUID' -ForEach $creates {
+        Mock Invoke-WebRequest {
+            $sent = (ConvertFrom-Json -InputObject $Body).CmdletInput
+            $record = if ($sent.CmdletName -eq $Backend) {
+                @{ $IdField = 'unassigned' }
+            }
+            else {
+                @{ Name = 'Different'; DisplayName = 'Pilot'; Identity = 'Pilot'; $IdField = 'unassigned' }
+            }
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = ConvertTo-Json -InputObject @{ value = @($record) } -Depth 5
+            }
+        } -ModuleName PurviewInternals
+
+        { & $Command @arguments -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+    }
+
+    It 'rejects a retention rule with conflicting <OwnershipField> despite matching its rule GUID' -ForEach @(
+        @{ OwnershipField = 'Policy'; OwnershipValue = 'Different' }
+        @{ OwnershipField = 'PolicyId'; OwnershipValue = '33333333-3333-3333-3333-333333333333' }
+        @{ OwnershipField = 'PolicyGuid'; OwnershipValue = '33333333-3333-3333-3333-333333333333' }
+    ) {
+        Mock Invoke-WebRequest {
+            $record = @{
+                Name = 'Pilot'; RuleId = '11111111-1111-1111-1111-111111111111'
+                Policy = 'Requested'; PolicyId = '22222222-2222-2222-2222-222222222222'
+            }
+            if ((ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq 'Get-RetentionComplianceRule') {
+                $record[$OwnershipField] = $OwnershipValue
+            }
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = ConvertTo-Json -InputObject @{ value = @($record) } -Depth 5
+            }
+        } -ModuleName PurviewInternals
+
+        { New-PurviewRetentionRule -Name Pilot -Policy Requested -PassThru -Confirm:$false } |
+            Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+    }
+
+    It 'accepts ownership corroborated by the request and write response' {
+        Mock Invoke-WebRequest {
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '{"value":[{"Name":"Pilot","PolicyName":"Requested","PolicyId":"22222222-2222-2222-2222-222222222222","ErrorData":{"ErrorMessage":null,"ExceptionName":null}}]}'
+            }
+        } -ModuleName PurviewInternals
+
+        (New-PurviewRetentionRule -Name Pilot -Policy Requested -PassThru -Confirm:$false).Name | Should -BeExactly 'Pilot'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+    }
+
+    It 'stops a readback retry when the active tenant changes during the delay' {
+        Mock Start-Sleep {
+            & (Get-Module PurviewInternals) { $script:purviewPortalConnection.TenantId = 'second' }
+        } -ModuleName PurviewInternals
+
+        { New-PurviewRetentionRule -Name Pilot -Policy Requested -PassThru -Confirm:$false } |
+            Should -Throw '*connection changed*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+        Should -Invoke Start-Sleep -ModuleName PurviewInternals -Exactly -Times 1
+    }
+
+    It 'keeps an explicit tenant override across an in-place change in active tenant' {
+        & {
+            @{ Name = 'first' }
+            & (Get-Module PurviewInternals) { $script:purviewPortalConnection.TenantId = 'second' }
+            @{ Name = 'second' }
+        } | Set-PurviewRetentionRule -Comment Updated -TenantId 'explicit' -Confirm:$false
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2 -ParameterFilter {
+            $Headers['x-tid'] -eq 'explicit' -and $Uri -like '*/explicit/InvokeCommand'
+        }
+    }
+
+    It '<LabelCommand> validates the LocaleSettings JSON and its depth before dispatch' -ForEach @(
+        @{ LabelCommand = 'New-PurviewSensitivityLabel'; LabelFields = @{ Name = 'Pilot'; DisplayName = 'Pilot' } }
+        @{ LabelCommand = 'Set-PurviewSensitivityLabel'; LabelFields = @{ Identity = 'Pilot' } }
+    ) {
+        $deepJson = ('[' * 21) + '0' + (']' * 21)
+        foreach ($locale in '{malformed', $deepJson) {
+            { & $LabelCommand @LabelFields -LocaleSettings $locale -Confirm:$false } |
+                Should -Throw '*requires valid JSON with a maximum depth of 20*'
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It 'redacts a scalar Admin API error in a write response' {
+        Mock Invoke-WebRequest {
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '{"value":[{"error":"WRITE-RESPMARKER"}]}'
+            }
+        } -ModuleName PurviewInternals
+
+        $caught = try { Set-PurviewRetentionRule -Identity Pilot -Comment Updated -PassThru -Confirm:$false } catch { $_ }
+        $caught.Exception.Message | Should -BeExactly 'Purview reported that Set-RetentionComplianceRule failed.'
+        ($global:Error | Out-String) | Should -Not -Match 'WRITE-RESPMARKER'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
     }
 
     Context 'Get-PurviewRetentionRule' {
@@ -399,6 +540,71 @@ Describe 'Sensitivity and retention CRUD' {
             @(Get-PurviewRetentionRule -Policy 'Example*').Count | Should -Be 0
             (Get-PurviewRetentionRule -Policy Example -Identity Pilot).Name | Should -Be 'Pilot'
             @(Get-PurviewRetentionRule -Policy Example -Identity Other).Count | Should -Be 0
+        }
+
+        It 'removes only the exact numeric-looking rule name and policy in a destructive pipeline' {
+            Mock Invoke-WebRequest {
+                @{
+                    StatusCode = 200
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Content = '[{"Name":2,"Policy":"01"},{"Name":"02","Policy":1},{"Name":"02","Policy":[1,"Other"]},{"Name":"02","Policy":["Other","01"]}]'
+                }
+            } -ModuleName PurviewInternals -ParameterFilter {
+                (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq 'Get-RetentionComplianceRule'
+            }
+
+            Get-PurviewRetentionRule -Identity '02' -Policy '01' | Remove-PurviewRetentionRule -Confirm:$false
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+                $sent = (ConvertFrom-Json -InputObject $Body).CmdletInput
+                $sent.CmdletName -eq 'Remove-RetentionComplianceRule' -and $sent.Parameters.Identity -ceq '02'
+            }
+        }
+
+        It 'preserves the top-level JSON <Shape> over the Admin API transport' -ForEach @(
+            @{ Shape = 'empty array'; JsonBody = '[]'; RecordCount = 0; IsArray = $true }
+            @{ Shape = 'singleton array'; JsonBody = '[{"Name":"A"}]'; RecordCount = 1; IsArray = $true }
+            @{ Shape = 'record with scalar value'; JsonBody = '[{"Name":"A","value":42}]'; RecordCount = 1; IsArray = $true; RecordValue = 42 }
+            @{ Shape = 'null'; JsonBody = 'null'; RecordCount = 0; IsArray = $false }
+        ) {
+            Mock Invoke-WebRequest {
+                @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $JsonBody }
+            } -ModuleName PurviewInternals
+
+            $stream = @(Get-PurviewRetentionRule)
+            $stream.Count | Should -Be $RecordCount
+            $raw = Get-PurviewRetentionRule -Raw
+            ($raw -is [array]) | Should -Be $IsArray
+            if ($IsArray) {
+                $raw.Count | Should -Be $RecordCount
+            }
+            else {
+                $raw | Should -BeNullOrEmpty
+            }
+            if ($RecordCount) {
+                $stream[0].Name | Should -BeExactly 'A'
+                $raw[0].Name | Should -BeExactly 'A'
+                $stream[0].value | Should -Be $RecordValue
+                $raw[0].value | Should -Be $RecordValue
+            }
+        }
+
+        It 'redacts a scalar Admin API error with Raw=<UseRaw>' -ForEach @(
+            @{ UseRaw = $false }
+            @{ UseRaw = $true }
+        ) {
+            Mock Invoke-WebRequest {
+                @{
+                    StatusCode = 200
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Content = '[{"Name":"A"},{"ResultData":{"error":"READ-RESPMARKER"}}]'
+                }
+            } -ModuleName PurviewInternals
+            $records = [System.Collections.Generic.List[object]]::new()
+            $caught = try { Get-PurviewRetentionRule -Raw:$UseRaw | ForEach-Object { $records.Add($_) } } catch { $_ }
+            $caught.Exception.Message | Should -BeExactly 'Purview reported that Get-RetentionComplianceRule failed.'
+            ($global:Error | Out-String) | Should -Not -Match 'READ-RESPMARKER'
+            $records.Count | Should -Be 0
         }
 
         It 'returns the raw response envelope' {

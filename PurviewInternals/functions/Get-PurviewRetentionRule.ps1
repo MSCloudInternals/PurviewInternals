@@ -38,6 +38,7 @@ function Get-PurviewRetentionRule {
         RefererPath       = '/datalifecyclemanagement/microsoft365/retentionpolicies'
         ClientPage        = 'datalifecyclemanagementretentionpolicies@mip'
         TenantId          = $TenantId
+        PreserveJsonArray = $true
         AdditionalHeaders = @{
             'x-clientpkgversion' = '1.1.722.14'
             'x-servicetype'      = 'Ucc'
@@ -48,11 +49,18 @@ function Get-PurviewRetentionRule {
         throw 'Purview reported that Get-RetentionComplianceRule failed.'
     }
     if ($Raw) {
+        if ($response -is [array]) {
+            return ,$response
+        }
         return $response
     }
 
     Get-PurviewComplianceAdminRecord -Response $response | Where-Object {
-        (-not $Identity -or $Identity -in @($_.Identity, $_.Name, $_.DisplayName, $_.RuleId, $_.Guid, $_.ImmutableId, $_.ExchangeObjectId, $_.Id)) -and
-            (-not $Policy -or $Policy -in @($_.Policy, $_.PolicyId, $_.PolicyName, $_.PolicyGuid))
+        (-not $Identity -or (Test-PurviewComplianceIdentifierMatch -Target $Identity -Values @(
+            $_.Identity, $_.Name, $_.DisplayName, $_.RuleId, $_.Guid, $_.ImmutableId, $_.ExchangeObjectId, $_.Id
+        ))) -and
+        (-not $Policy -or (Test-PurviewComplianceIdentifierMatch -Target $Policy -Values @(
+            $_.Policy, $_.PolicyId, $_.PolicyName, $_.PolicyGuid
+        )))
     }
 }

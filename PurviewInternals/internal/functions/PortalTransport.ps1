@@ -4,7 +4,9 @@ function Assert-PurviewConnectionNotDisconnected {
 
         [switch]$AfterDispatch,
 
-        [object]$ConnectionRevision
+        [object]$ConnectionRevision,
+
+        [string]$ConnectionTenantId
     )
 
     if (-not [object]::ReferenceEquals($Epoch, $script:purviewDisconnectEpoch)) {
@@ -14,8 +16,10 @@ function Assert-PurviewConnectionNotDisconnected {
             $message += ' Run Connect-PurviewPortal to reconnect.'
         }
     }
-    elseif ($PSBoundParameters.ContainsKey('ConnectionRevision') -and
-        -not [object]::ReferenceEquals($ConnectionRevision, $script:purviewConnectionRevision)) {
+    elseif (($PSBoundParameters.ContainsKey('ConnectionRevision') -and
+            -not [object]::ReferenceEquals($ConnectionRevision, $script:purviewConnectionRevision)) -or
+        ($PSBoundParameters.ContainsKey('ConnectionTenantId') -and
+            -not [string]::Equals($ConnectionTenantId, [string](Resolve-PurviewSessionTenantId), [StringComparison]::OrdinalIgnoreCase))) {
         $errorId = 'PurviewPortalConnectionChanged'
         $message = 'The active Purview portal connection changed during the operation.'
         if (-not $AfterDispatch) {

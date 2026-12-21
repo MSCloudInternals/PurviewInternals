@@ -32,7 +32,7 @@ function Remove-PurviewRetentionPolicy {
     begin {
         $disconnectEpoch = $script:purviewDisconnectEpoch
         $connectionRevision = $script:purviewConnectionRevision
-        $connectionGuard = @{ Epoch = $disconnectEpoch; ConnectionRevision = $connectionRevision }
+        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     }
 
     process {
@@ -46,7 +46,7 @@ function Remove-PurviewRetentionPolicy {
         foreach ($targetIdentity in $identities) {
             $parameters = @{ Identity = $targetIdentity }
             if ($ForceDeletion) {
-                $parameters.ForceDeletion = 'true'
+                $parameters.ForceDeletion = $true
             }
             if ($PSCmdlet.ShouldProcess($targetIdentity, 'Remove Purview retention policy')) {
                 $change = @{

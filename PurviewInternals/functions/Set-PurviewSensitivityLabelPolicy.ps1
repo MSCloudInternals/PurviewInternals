@@ -49,7 +49,7 @@ function Set-PurviewSensitivityLabelPolicy {
     begin {
         $disconnectEpoch = $script:purviewDisconnectEpoch
         $connectionRevision = $script:purviewConnectionRevision
-        $connectionGuard = @{ Epoch = $disconnectEpoch; ConnectionRevision = $connectionRevision }
+        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     }
 
     process {
@@ -82,6 +82,7 @@ function Set-PurviewSensitivityLabelPolicy {
                     ReadbackCmdlet         = 'Get-LabelPolicy'
                     ReadbackIdentity       = $targetIdentity
                     ReadbackIdentitySource = $target.SourceField
+                    ReadbackAssignedGuids  = $target.AssignedGuids
                     ResourceIdProperty     = 'PolicyId', 'LabelPolicyId'
                 }
                 Invoke-PurviewComplianceAdminChange @change

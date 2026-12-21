@@ -55,7 +55,7 @@ function Set-PurviewSensitivityLabel {
     begin {
         $disconnectEpoch = $script:purviewDisconnectEpoch
         $connectionRevision = $script:purviewConnectionRevision
-        $connectionGuard = @{ Epoch = $disconnectEpoch; ConnectionRevision = $connectionRevision }
+        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     }
 
     process {
@@ -66,7 +66,7 @@ function Set-PurviewSensitivityLabel {
             Resolve-PurviewCompliancePipelineIdentity -Identity $Identity -IncludeSourceField
         }
 
-        $parameters = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters
+        $parameters = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters -JsonParameter @('LocaleSettings')
         $parameters.Remove('Identity')
         if ($parameters.psbase.Count -eq 0) {
             throw 'Specify at least one update parameter.'
@@ -88,6 +88,7 @@ function Set-PurviewSensitivityLabel {
                     ReadbackCmdlet         = 'Get-Label'
                     ReadbackIdentity       = $targetIdentity
                     ReadbackIdentitySource = $target.SourceField
+                    ReadbackAssignedGuids  = $target.AssignedGuids
                     ResourceIdProperty     = 'LabelId'
                 }
                 Invoke-PurviewComplianceAdminChange @change

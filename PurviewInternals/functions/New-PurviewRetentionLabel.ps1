@@ -48,7 +48,7 @@ function New-PurviewRetentionLabel {
 
         $parameters = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters
 
-        $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch; ConnectionRevision = $script:purviewConnectionRevision }
+        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId
         if ($PSCmdlet.ShouldProcess($Name, 'Create Purview retention label')) {
             $change = @{
                 CmdletName         = 'New-ComplianceTag'

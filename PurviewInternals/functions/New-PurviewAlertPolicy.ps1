@@ -62,7 +62,7 @@ function New-PurviewAlertPolicy {
         $boundParameters.Category = $Category
         $parameters = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $boundParameters
 
-        $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch; ConnectionRevision = $script:purviewConnectionRevision }
+        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId
         if ($PSCmdlet.ShouldProcess($Name, 'Create Purview alert policy')) {
             $change = @{
                 CmdletName         = 'New-ProtectionAlert'

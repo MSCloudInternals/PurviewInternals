@@ -30,7 +30,7 @@ function Remove-PurviewRetentionRule {
     begin {
         $disconnectEpoch = $script:purviewDisconnectEpoch
         $connectionRevision = $script:purviewConnectionRevision
-        $connectionGuard = @{ Epoch = $disconnectEpoch; ConnectionRevision = $connectionRevision }
+        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     }
 
     process {

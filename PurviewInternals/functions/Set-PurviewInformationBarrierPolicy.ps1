@@ -52,7 +52,7 @@ function Set-PurviewInformationBarrierPolicy {
     begin {
         $disconnectEpoch = $script:purviewDisconnectEpoch
         $connectionRevision = $script:purviewConnectionRevision
-        $connectionGuard = @{ Epoch = $disconnectEpoch; ConnectionRevision = $connectionRevision }
+        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     }
 
     process {
@@ -94,6 +94,7 @@ function Set-PurviewInformationBarrierPolicy {
                     ReadbackCmdlet         = 'Get-InformationBarrierPolicy'
                     ReadbackIdentity       = $targetIdentity
                     ReadbackIdentitySource = $target.SourceField
+                    ReadbackAssignedGuids  = $target.AssignedGuids
                     ResourceIdProperty     = 'PolicyId'
                 }
                 Invoke-PurviewComplianceAdminChange @change

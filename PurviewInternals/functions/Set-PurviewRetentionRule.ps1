@@ -50,7 +50,7 @@ function Set-PurviewRetentionRule {
     begin {
         $disconnectEpoch = $script:purviewDisconnectEpoch
         $connectionRevision = $script:purviewConnectionRevision
-        $connectionGuard = @{ Epoch = $disconnectEpoch; ConnectionRevision = $connectionRevision }
+        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     }
 
     process {
@@ -83,6 +83,7 @@ function Set-PurviewRetentionRule {
                     ReadbackCmdlet         = 'Get-RetentionComplianceRule'
                     ReadbackIdentity       = $targetIdentity
                     ReadbackIdentitySource = $target.SourceField
+                    ReadbackAssignedGuids  = $target.AssignedGuids
                     ResourceIdProperty     = 'RuleId'
                 }
                 Invoke-PurviewComplianceAdminChange @change

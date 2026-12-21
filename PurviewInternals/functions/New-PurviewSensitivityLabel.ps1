@@ -50,9 +50,9 @@ function New-PurviewSensitivityLabel {
             throw 'Specify a nonblank sensitivity label name.'
         }
 
-        $parameters = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters
+        $parameters = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters -JsonParameter @('LocaleSettings')
 
-        $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch; ConnectionRevision = $script:purviewConnectionRevision }
+        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId
         if ($PSCmdlet.ShouldProcess($Name, 'Create Purview sensitivity label')) {
             $change = @{
                 CmdletName         = 'New-Label'
