@@ -209,6 +209,26 @@ Describe 'DLP compliance pipeline input validation' {
             Should -Invoke Invoke-PurviewDlpComplianceChange -ModuleName PurviewInternals -Exactly -Times 0
         }
 
+        It 'rejects a <Property> collection through <Invocation> before dispatch' -ForEach @(
+            @{ Property = 'ResultData'; Invocation = 'a single array piped as one object' }
+            @{ Property = 'ResultData'; Invocation = 'an explicit single-item array' }
+            @{ Property = 'ResultData'; Invocation = 'an explicit mixed array' }
+            @{ Property = 'value'; Invocation = 'a single array piped as one object' }
+            @{ Property = 'value'; Invocation = 'an explicit single-item array' }
+            @{ Property = 'value'; Invocation = 'an explicit mixed array' }
+        ) {
+            $good = [pscustomobject]@{ Name = 'valid' }
+            $bad = [pscustomobject]@{ Name = 'ambiguous'; $Property = @($good) }
+            {
+                switch ($Invocation) {
+                    'a single array piped as one object' { ,@($bad) | & $Mutator @Arguments -Confirm:$false -ErrorAction Stop }
+                    'an explicit single-item array' { & $Mutator @Arguments -InputObject @($bad) -Confirm:$false -ErrorAction Stop }
+                    'an explicit mixed array' { & $Mutator @Arguments -InputObject @($good, $bad) -Confirm:$false -ErrorAction Stop }
+                }
+            } | Should -Throw '*Supply a single DLP record or response envelope*'
+            Should -Invoke Invoke-PurviewDlpComplianceChange -ModuleName PurviewInternals -Exactly -Times 0
+        }
+
         It 'validates all envelope records before dispatching any mutation' {
             $envelope = [pscustomobject]@{
                 ResultData = @(
@@ -334,6 +354,48 @@ Describe 'Nullable Endpoint DLP pipeline settings' {
                 & "Set-PurviewEndpointDlp$Entity" -PassThru -Confirm:$false -ErrorAction Stop
             $result.Enabled | Should -BeTrue
             Should -Invoke Invoke-PurviewAdminApiCommand -Exactly -Times 0
+        }
+    }
+
+    It 'round-trips an already disabled bandwidth limit without adding a cap' {
+        InModuleScope PurviewInternals {
+            Mock Get-PurviewPageHeader { @{} }
+            Mock Invoke-PurviewRegisteredRoute {
+                [pscustomobject]@{ ResultData = @([pscustomobject]@{
+                    EndpointDlpGlobalSettingsPsws = @(
+                        '{"Setting":"AdvancedClassificationEnabled","Value":"true"}'
+                        '{"Setting":"BandwidthLimitEnabled","Value":"false"}'
+                    )
+                }) }
+            } -ParameterFilter { $Name -eq 'GetDlpSetting' }
+            Mock Invoke-PurviewAdminApiCommand {}
+
+            Get-PurviewEndpointDlpAdvancedClassificationSetting |
+                Set-PurviewEndpointDlpAdvancedClassificationSetting -Confirm:$false -ErrorAction Stop
+            Should -Invoke Invoke-PurviewAdminApiCommand -Exactly -Times 0
+        }
+    }
+
+    It 'clears an active bandwidth cap when explicitly disabling the limit' {
+        InModuleScope PurviewInternals {
+            Mock Get-PurviewPageHeader { @{} }
+            Mock Invoke-PurviewRegisteredRoute {
+                [pscustomobject]@{ ResultData = @([pscustomobject]@{
+                    EndpointDlpGlobalSettingsPsws = @(
+                        '{"Setting":"AdvancedClassificationEnabled","Value":"true"}'
+                        '{"Setting":"BandwidthLimitEnabled","Value":"true"}'
+                        '{"Setting":"DailyBandwidthLimitInMB","Value":"777"}'
+                    )
+                }) }
+            } -ParameterFilter { $Name -eq 'GetDlpSetting' }
+            Mock Invoke-PurviewAdminApiCommand {}
+
+            Set-PurviewEndpointDlpAdvancedClassificationSetting -BandwidthLimitEnabled $false -Confirm:$false -ErrorAction Stop
+            Should -Invoke Invoke-PurviewAdminApiCommand -Exactly -Times 1 -ParameterFilter {
+                $rows = $Parameters.EndpointDlpGlobalSettingsPsws | ForEach-Object { ConvertFrom-Json $_ }
+                ($rows | Where-Object Setting -eq 'BandwidthLimitEnabled').Value -eq 'false' -and
+                    ($rows | Where-Object Setting -eq 'DailyBandwidthLimitInMB').Value -eq '0'
+            }
         }
     }
 

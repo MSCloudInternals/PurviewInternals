@@ -21,7 +21,8 @@ function Set-PurviewDlpComplianceRule {
     Reads and returns the rule after an approved operation.
 
     .PARAMETER InputObject
-    A DLP record or the response envelope returned by the getter.
+    A single DLP record or the response envelope returned by the getter.
+    Pipe multiple records as separate pipeline items.
 
     .PARAMETER TenantId
     Target tenant ID. Defaults to the active connection.
@@ -88,6 +89,10 @@ function Set-PurviewDlpComplianceRule {
 
     process {
         $identities = if ($PSCmdlet.ParameterSetName -eq 'InputObject') {
+            if ($InputObject -is [System.Collections.IEnumerable] -and $InputObject -isnot [System.Collections.IDictionary]) {
+                throw 'Supply a single DLP record or response envelope. Pipe records individually to process a collection.'
+            }
+
             $identityProperties = @('Identity', 'Guid', 'RuleId', 'ImmutableId', 'Name', 'DisplayName')
             $properties = if ($InputObject -is [System.Collections.IDictionary]) { $InputObject.Keys } else { $InputObject.PSObject.Properties.Name }
             $envelopeProperties = @('ResultData', 'value') | Where-Object { $_ -in $properties }
@@ -107,6 +112,9 @@ function Set-PurviewDlpComplianceRule {
                 $InputObject
             }
             foreach ($record in $records) {
+                if ($record -is [System.Collections.IEnumerable] -and $record -isnot [System.Collections.IDictionary]) {
+                    throw 'A DLP response envelope must contain individual records.'
+                }
                 if ($envelopeProperties) {
                     $recordProperties = if ($record -is [System.Collections.IDictionary]) { $record.Keys } else { $record.PSObject.Properties.Name }
                     if ('ResultData' -in $recordProperties -or 'value' -in $recordProperties) {

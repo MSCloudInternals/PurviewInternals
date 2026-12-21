@@ -144,9 +144,11 @@ Describe 'PurviewInternals architecture guardrails' {
                             $assignment.Left.VariablePath.UserPath -ne $splat.VariablePath.UserPath -or
                             $assignment.Right -isnot [CommandExpressionAst]) { continue }
                         $table = $assignment.Right.Expression
+                        while ($table -is [ConvertExpressionAst]) { $table = $table.Child }
                         if ($table -isnot [HashtableAst]) { continue }
                         foreach ($pair in $table.KeyValuePairs) {
-                            if ($pair.Item1 -is [StringConstantExpressionAst] -and $pair.Item1.Value -eq 'NoEnumerate' -and
+                            if ($pair.Item1 -is [StringConstantExpressionAst] -and $pair.Item1.Value.Length -gt 0 -and
+                                'NoEnumerate'.StartsWith($pair.Item1.Value, [StringComparison]::OrdinalIgnoreCase) -and
                                 $pair.Item2.Extent.Text -eq '$true') { $pair.Item1 }
                         }
                     }

@@ -67,11 +67,22 @@ function Set-PurviewEndpointDlpAdvancedClassificationSetting {
         if ($boundParameters.ContainsKey('BandwidthLimitEnabled')) {
             $settingsToApply.BandwidthLimitEnabled = $effectiveBandwidthLimitEnabled
         }
-        if ($boundParameters.ContainsKey('DailyBandwidthLimitInMb') -or ($boundParameters.ContainsKey('BandwidthLimitEnabled') -and -not $effectiveBandwidthLimitEnabled)) {
+        $updatesCap = $boundParameters.ContainsKey('DailyBandwidthLimitInMb')
+        $clearBandwidthCap = $boundParameters.ContainsKey('BandwidthLimitEnabled') -and -not $effectiveBandwidthLimitEnabled
+        if ($clearBandwidthCap -and -not $updatesCap -and 'BandwidthLimitEnabled' -notin $explicitParameters) {
+            # A getter can report a disabled limit whose cap was never configured.
+            $currentLimit = @($existingSettings | Where-Object Setting -eq 'BandwidthLimitEnabled')
+            $currentCap = @($existingSettings | Where-Object Setting -eq 'DailyBandwidthLimitInMB')
+            if ($currentLimit.Count -eq 1 -and
+                (Test-PurviewEndpointDlpScalarValue -Value $currentLimit[0].Value -Expected $false) -and
+                -not ($currentCap | Where-Object { $null -ne $_.Value })) {
+                $clearBandwidthCap = $false
+            }
+        }
+        if ($updatesCap -or $clearBandwidthCap) {
             $settingsToApply.DailyBandwidthLimitInMB = $effectiveDailyBandwidthLimitInMb
         }
 
-        $updatesCap = $boundParameters.ContainsKey('DailyBandwidthLimitInMb')
         $capOnly = $updatesCap -and $settingsToApply.Count -eq 1
         $expectedSettings = $settingsToApply
         if ($updatesCap -and -not $capOnly) {
