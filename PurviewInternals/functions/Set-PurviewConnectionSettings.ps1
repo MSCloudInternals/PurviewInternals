@@ -355,14 +355,15 @@ function Set-PurviewConnectionSettingsCore {
                     if ($tokenResponse -is [array] -or $token -isnot [string] -or [string]::IsNullOrWhiteSpace($token)) {
                         throw 'Missing broker evidence.'
                     }
-                    $graphToken = ConvertTo-SecureString -String $token -AsPlainText -Force
+                    $graphToken = [Net.NetworkCredential]::new('', $token).SecurePassword
                     try {
                         $organizationId = Get-PurviewGraphIdentityId -Resource organization -GraphToken $graphToken -ConnectionGuard $connectionGuard
                     }
                     finally { $graphToken.Dispose() }
-                    if (-not $organizationId -or $organizationId -ne [guid]$TenantId) {
+                    if (-not $organizationId -or ($TenantId -and $organizationId -ne [guid]$TenantId)) {
                         throw 'Resource tenant could not be confirmed.'
                     }
+                    $resolvedTenantId = [string]$organizationId
                     # Graph proved the tenant. Decoding an opaque token for user metadata remains optional.
                     $validationStage = $null
                 }

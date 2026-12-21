@@ -54,7 +54,6 @@ function Connect-PurviewAuthArtifactSet {
         else {
             $newSession = New-Object Microsoft.PowerShell.Commands.WebRequestSession
             $newSession.UserAgent = $resolvedUserAgent
-            $null = Invoke-WebRequest -Debug:$false -Verbose:$false -MaximumRedirection 10 -ErrorAction SilentlyContinue -WebSession $newSession -Method Get -Uri 'https://login.microsoftonline.com/error'
             $newSession
         }
 
@@ -62,7 +61,7 @@ function Connect-PurviewAuthArtifactSet {
             $existingEsts = $session.Cookies.GetCookies('https://login.microsoftonline.com/')
             foreach ($cookieName in @('ESTSAUTH', 'ESTSAUTHPERSISTENT')) {
                 if (-not $existingEsts[$cookieName] -or [string]::IsNullOrWhiteSpace([string]$existingEsts[$cookieName].Value)) {
-                    $session.Cookies.Add((New-Object System.Net.Cookie($cookieName, $EstsAuthCookieValue, '/', 'login.microsoftonline.com')))
+                    Add-PurviewAuthCookie -WebSession $session -Name $cookieName -Value $EstsAuthCookieValue -Domain 'login.microsoftonline.com'
                 }
             }
         }
@@ -75,7 +74,9 @@ function Connect-PurviewAuthArtifactSet {
         if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
             $completeParams.TenantId = $TenantId
         }
-        $session = Complete-PurviewPortalSignIn @completeParams
+        if ($AuthFlow -ne 'TemporaryAccessPass' -or -not (Find-PurviewSessionCookie -WebSession $session -Name 'sccauth' -EnsurePurviewHost)) {
+            $session = Complete-PurviewPortalSignIn @completeParams
+        }
 
         $resolvedAuthSource = if (-not [string]::IsNullOrWhiteSpace($AuthSource)) { $AuthSource } else { 'ESTSAUTHPERSISTENT' }
         Assert-PurviewConnectionNotDisconnected @ConnectionGuard
@@ -89,7 +90,7 @@ function Connect-PurviewAuthArtifactSet {
 
         $portalCookie = Find-PurviewSessionCookie -WebSession $session -Name 'sccauth' -EnsurePurviewHost
         if (-not $portalCookie -and $SccAuthCookieValue) {
-            $session.Cookies.Add((New-Object System.Net.Cookie('sccauth', $SccAuthCookieValue, '/', 'purview.microsoft.com')))
+            Add-PurviewAuthCookie -WebSession $session -Name 'sccauth' -Value $SccAuthCookieValue -Domain 'purview.microsoft.com'
             $portalCookie = Find-PurviewSessionCookie -WebSession $session -Name 'sccauth' -EnsurePurviewHost
         }
 
@@ -99,7 +100,7 @@ function Connect-PurviewAuthArtifactSet {
         }
 
         if ($EstsAuthCookieValue -and -not $session.Cookies.GetCookies('https://login.microsoftonline.com/')['ESTSAUTHPERSISTENT']) {
-            $session.Cookies.Add((New-Object System.Net.Cookie('ESTSAUTHPERSISTENT', $EstsAuthCookieValue, '/', 'login.microsoftonline.com')))
+            Add-PurviewAuthCookie -WebSession $session -Name 'ESTSAUTHPERSISTENT' -Value $EstsAuthCookieValue -Domain 'login.microsoftonline.com'
         }
 
         Assert-PurviewConnectionNotDisconnected @ConnectionGuard
@@ -114,7 +115,18 @@ function Connect-PurviewAuthArtifactSet {
         }
 
         Assert-PurviewConnectionNotDisconnected @ConnectionGuard
-        return Set-PurviewConnectionSettingsCore -ConnectionGuard $ConnectionGuard -WebSession $session -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource 'BrowserEstsCookie' -AuthFlow 'BrowserSignIn'
+        return Invoke-PurviewIsolatedConnection -BrowserSession -Settings @{
+            ConnectionGuard = $ConnectionGuard
+            WebSession = $session
+            TenantId = $TenantId
+            ClientVersion = $ClientVersion
+            UserAgent = $resolvedUserAgent
+            BrowserPath = $BrowserPath
+            BrowserProfilePath = $BrowserProfilePath
+            SkipValidation = $SkipValidation
+            AuthSource = 'BrowserEstsCookie'
+            AuthFlow = 'BrowserSignIn'
+        }
     }
 
     if ($SccAuthCookieValue) {
@@ -124,7 +136,7 @@ function Connect-PurviewAuthArtifactSet {
 
     $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
     $session.UserAgent = $resolvedUserAgent
-    $session.Cookies.Add((New-Object System.Net.Cookie('ESTSAUTHPERSISTENT', $EstsAuthCookieValue, '/', 'login.microsoftonline.com')))
+    Add-PurviewAuthCookie -WebSession $session -Name 'ESTSAUTHPERSISTENT' -Value $EstsAuthCookieValue -Domain 'login.microsoftonline.com'
 
     Assert-PurviewConnectionNotDisconnected @ConnectionGuard
     try {
@@ -138,7 +150,18 @@ function Connect-PurviewAuthArtifactSet {
     }
 
     Assert-PurviewConnectionNotDisconnected @ConnectionGuard
-    return Set-PurviewConnectionSettingsCore -ConnectionGuard $ConnectionGuard -WebSession $session -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource 'BrowserEstsCookie' -AuthFlow 'BrowserSignIn'
+    return Invoke-PurviewIsolatedConnection -BrowserSession -Settings @{
+        ConnectionGuard = $ConnectionGuard
+        WebSession = $session
+        TenantId = $TenantId
+        ClientVersion = $ClientVersion
+        UserAgent = $resolvedUserAgent
+        BrowserPath = $BrowserPath
+        BrowserProfilePath = $BrowserProfilePath
+        SkipValidation = $SkipValidation
+        AuthSource = 'BrowserEstsCookie'
+        AuthFlow = 'BrowserSignIn'
+    }
 }
 
 function Invoke-PurviewIsolatedConnection {
@@ -166,7 +189,6 @@ function Invoke-PurviewIsolatedConnection {
     $null = {
         $history = $global:Error
         $previous = if ($history.Count) { $history[0] }
-        $attemptErrors = $null
         try {
             $result.Connection = & $attempt -ErrorAction Stop -ErrorVariable attemptErrors
         }
@@ -176,17 +198,7 @@ function Invoke-PurviewIsolatedConnection {
             $result.Connection = $null
         }
         finally {
-            # Only remove records captured by this invocation, by identity.
-            # Include handled optional probes even when the connection succeeded.
-            $captured = [Collections.Generic.HashSet[object]]::new([Collections.Generic.ReferenceEqualityComparer]::Instance)
-            foreach ($record in $attemptErrors) { $null = $captured.Add($record) }
-            $index = 0
-            while ($index -lt $history.Count -and -not [object]::ReferenceEquals($history[$index], $previous)) {
-                if ($captured.Contains($history[$index])) {
-                    $history.RemoveAt($index)
-                }
-                else { $index++ }
-            }
+            Clear-PurviewAuthErrorHistory -Previous $previous
         }
     }.InvokeReturnAsIs()
 

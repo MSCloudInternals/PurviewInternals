@@ -1,3 +1,5 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'The test runner reports progress without modifying its result stream.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidGlobalVars', '', Justification = 'Preserves the existing global test root.')]
 param(
     [ValidateSet('None', 'Normal', 'Detailed', 'Diagnostic')]
     [Alias('Show')]
@@ -48,6 +50,7 @@ if ($Focused) {
         (Join-Path $PSScriptRoot 'functions/PurviewBrowserDevToolsCommand.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Connect-PurviewBrowserProfileLifetime.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Connect-PurviewSso.Tests.ps1')
+        (Join-Path $PSScriptRoot 'functions/PurviewAuthenticationHardening.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Get-PurviewDevice.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Get-PurviewDeviceHealth.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Get-PurviewDlpAlertInsight.Tests.ps1')

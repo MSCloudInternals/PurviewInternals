@@ -25,115 +25,6 @@ function Complete-PurviewPortalSignIn {
         [string]$InitialFormAction
     )
 
-    function Get-HiddenFormFieldMap {
-        param(
-            [Parameter(Mandatory)]
-            [string]$Html
-        )
-
-        $fields = @{}
-        $inputMatches = [System.Text.RegularExpressions.Regex]::Matches($Html, '<input\b[^>]*>', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-        foreach ($inputMatch in $inputMatches) {
-            $tag = $inputMatch.Value
-            if ($tag -notmatch 'type=["'']hidden["'']') {
-                continue
-            }
-
-            $nameMatch = [System.Text.RegularExpressions.Regex]::Match($tag, 'name=["''](?<name>[^"'']+)["'']', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-            if (-not $nameMatch.Success) {
-                continue
-            }
-
-            $valueMatch = [System.Text.RegularExpressions.Regex]::Match($tag, 'value=["''](?<value>[^"'']*)["'']', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-            $fieldValue = if ($valueMatch.Success) {
-                [System.Net.WebUtility]::HtmlDecode($valueMatch.Groups['value'].Value)
-            }
-            else {
-                ''
-            }
-
-            $fields[$nameMatch.Groups['name'].Value] = $fieldValue
-        }
-
-        return $fields
-    }
-
-    function Get-FormAction {
-        param(
-            [Parameter(Mandatory)]
-            [string]$Html
-        )
-
-        $formMatch = [regex]::Match($Html, '<form\b[^>]*action=["''](?<value>[^"'']+)["'']', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-        if (-not $formMatch.Success) {
-            return $null
-        }
-
-        return [System.Net.WebUtility]::HtmlDecode($formMatch.Groups['value'].Value)
-    }
-
-    function Get-MissingRequiredFieldName {
-        param(
-            [Parameter(Mandatory)]
-            [hashtable]$Fields
-        )
-
-        return @(
-            $requiredFields | Where-Object {
-                -not $Fields.ContainsKey($_) -or [string]::IsNullOrWhiteSpace([string]$Fields[$_])
-            }
-        )
-    }
-
-    function Get-ResponseLocation {
-        param(
-            $Response
-        )
-
-        if ($null -eq $Response) {
-            return $null
-        }
-
-        if ($Response.Headers) {
-            if ($Response.Headers.Location) {
-                return [string]$Response.Headers.Location
-            }
-
-            if ($Response.Headers['Location']) {
-                return [string](@($Response.Headers['Location'])[0])
-            }
-        }
-
-        if ($Response.BaseResponse -and $Response.BaseResponse.Headers -and $Response.BaseResponse.Headers['Location']) {
-            return [string]$Response.BaseResponse.Headers['Location']
-        }
-
-        return $null
-    }
-
-    function Get-AuthorizeInterruptState {
-        param(
-            $Response
-        )
-
-        if ($null -eq $Response -or -not $Response.PSObject.Properties['Content']) {
-            return $null
-        }
-
-        $responseContent = [string]$Response.Content
-        if ([string]::IsNullOrWhiteSpace($responseContent) -or $responseContent -notmatch '\$Config\s*=\s*\{') {
-            return $null
-        }
-
-        try {
-            return Get-PurviewLoginPageConfig -Content $responseContent
-        }
-        catch {
-            Write-Verbose 'Could not parse the ESTS page config while resolving the Purview portal authorize handoff.'
-            return $null
-        }
-    }
-
     function Resolve-AuthorizeInterruptResult {
         param(
             [Parameter(Mandatory)]
@@ -142,53 +33,27 @@ function Complete-PurviewPortalSignIn {
 
         $currentResponse = $Response
         $lastPageId = $null
+        $applicationConfirmed = $false
         $loopCount = 0
 
         while ($null -ne $currentResponse -and $loopCount -lt 10) {
-            $currentContent = if ($currentResponse.PSObject.Properties['Content']) {
-                [string]$currentResponse.Content
-            }
-            else {
-                $null
-            }
-
-            $currentHiddenFields = if ([string]::IsNullOrWhiteSpace($currentContent)) {
-                @{}
-            }
-            else {
-                Get-HiddenFormFieldMap -Html $currentContent
-            }
-
-            $currentMissingFields = @(Get-MissingRequiredFieldName -Fields $currentHiddenFields)
-            $currentFormAction = if ([string]::IsNullOrWhiteSpace($currentContent)) {
-                $null
-            }
-            else {
-                Get-FormAction -Html $currentContent
-            }
-
-            $currentAuthState = Get-AuthorizeInterruptState -Response $currentResponse
-            if ($currentMissingFields.Count -eq 0 -or -not $currentAuthState -or [string]::IsNullOrWhiteSpace([string]$currentAuthState.pgid)) {
-                return [pscustomobject]@{
-                    Response      = $currentResponse
-                    HiddenFields  = $currentHiddenFields
-                    MissingFields = $currentMissingFields
-                    FormAction    = $currentFormAction
-                    AuthState     = $currentAuthState
-                }
+            $currentAuthState = Get-PurviewAuthStateFromResponse -Response $currentResponse
+            Assert-PurviewAuthResponseSuccess -Response $currentResponse -AuthState $currentAuthState
+            $currentForm = Get-PurviewPortalCallbackForm -Forms @(Get-PurviewHtmlFormPost -Response $currentResponse -BaseUri $authorizeUrl)
+            if ($currentForm) {
+                Assert-PurviewAuthenticationComplete -AuthState $currentAuthState
+                return $currentForm
             }
 
             $currentPageId = [string]$currentAuthState.pgid
             if ($currentPageId -notin @('CmsiInterrupt', 'KmsiInterrupt', 'ConvergedSignIn')) {
-                return [pscustomobject]@{
-                    Response      = $currentResponse
-                    HiddenFields  = $currentHiddenFields
-                    MissingFields = $currentMissingFields
-                    FormAction    = $currentFormAction
-                    AuthState     = $currentAuthState
-                }
+                Assert-PurviewAuthenticationComplete -AuthState $currentAuthState
+                throw 'Failed to exchange the ESTS session into a Purview portal session. The callback form was missing.'
             }
 
+            if ($currentPageId -eq 'CmsiInterrupt' -and $applicationConfirmed) {
+                throw 'Entra repeated the application confirmation prompt.'
+            }
             if ($currentPageId -eq $lastPageId) {
                 Write-Verbose "Stopped the Purview portal authorize handoff after repeating interrupt page '$currentPageId'."
                 break
@@ -204,6 +69,8 @@ function Complete-PurviewPortalSignIn {
 
             switch ($currentPageId) {
                 'CmsiInterrupt' {
+                    $applicationConfirmed = $true
+                    Assert-PurviewPasskeyApplicationClient -Page $currentAuthState -AuthorizationUri $authorizeUrl -ExpectedClientId '80ccca67-54bd-44ab-8625-4b79c4dc7775'
                     $interruptMethod = 'POST'
                     $interruptUri = 'https://login.microsoftonline.com/appverify'
                     $interruptBody = @{
@@ -241,7 +108,7 @@ function Complete-PurviewPortalSignIn {
                         break
                     }
 
-                    $interruptUri = Resolve-PurviewEstsUrl -Url "$($currentAuthState.urlLogin)&sessionid=$sessionId"
+                    $interruptUri = Resolve-PurviewEstsUrl -Url (Add-PurviewUriQueryString -Uri $currentAuthState.urlLogin -Parameters "sessionid=$([uri]::EscapeDataString([string]$sessionId))")
                 }
             }
 
@@ -249,151 +116,59 @@ function Complete-PurviewPortalSignIn {
                 break
             }
 
-            $requestParams = @{
-                Uri                = $interruptUri
-                Method             = $interruptMethod
-                WebSession         = $WebSession
-                MaximumRedirection = 10
-                UserAgent          = $UserAgent
-                ErrorAction        = 'Stop'
-            }
-
-            if ($interruptMethod -eq 'POST' -and $null -ne $interruptBody) {
-                $requestParams.Body = $interruptBody
-            }
-
-            try {
-                $currentResponse = Invoke-WebRequest -Debug:$false -Verbose:$false @requestParams
-            }
-            catch {
-                throw "The Purview portal authorize handoff failed. $(Get-PurviewSafeFailureDetail -ErrorRecord $_)"
-            }
+            $currentResponse = Invoke-PurviewEntraPageRequest -Uri $interruptUri -Method $interruptMethod -Body $interruptBody -Session $WebSession -UserAgent $UserAgent
         }
 
-        $finalContent = if ($currentResponse -and $currentResponse.PSObject.Properties['Content']) {
-            [string]$currentResponse.Content
-        }
-        else {
-            $null
-        }
-
-        $finalHiddenFields = if ([string]::IsNullOrWhiteSpace($finalContent)) {
-            @{}
-        }
-        else {
-            Get-HiddenFormFieldMap -Html $finalContent
-        }
-
-        return [pscustomobject]@{
-            Response      = $currentResponse
-            HiddenFields  = $finalHiddenFields
-            MissingFields = @(Get-MissingRequiredFieldName -Fields $finalHiddenFields)
-            FormAction    = if ([string]::IsNullOrWhiteSpace($finalContent)) { $null } else { Get-FormAction -Html $finalContent }
-            AuthState     = Get-AuthorizeInterruptState -Response $currentResponse
-        }
+        throw 'Purview portal authorization did not complete within its interrupt limit.'
     }
 
     if ($UserAgent) {
         $WebSession.UserAgent = $UserAgent
     }
 
-    $requiredFields = 'code', 'id_token', 'state', 'session_state'
-    $hiddenFields = if ($InitialHiddenFields) { $InitialHiddenFields } else { @{} }
-    $missingFields = @(Get-MissingRequiredFieldName -Fields $hiddenFields)
+    $landingUri = [uri]'https://purview.microsoft.com/'
+    if ($InitialFormAction) {
+        $destination = $null
+        if (-not [uri]::TryCreate($InitialFormAction, [UriKind]::Absolute, [ref]$destination) -or
+            -not (Test-PurviewAuthCallbackUri -Uri $destination) -or $destination.Query) {
+            throw 'Entra returned an unexpected Purview callback destination.'
+        }
+    }
 
-    if ($missingFields.Count -gt 0) {
+    $hiddenFields = $InitialHiddenFields
+    if (-not (Test-PurviewPortalCallbackField -Fields $hiddenFields)) {
         $portalUri = if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
             "https://purview.microsoft.com/?tid=$([uri]::EscapeDataString($TenantId))"
         }
         else {
-            'https://purview.microsoft.com/'
+            $landingUri.AbsoluteUri
         }
 
-        $portalBootstrapResponse = $null
-        try {
-            $portalBootstrapResponse = Invoke-WebRequest -Debug:$false -Verbose:$false -MaximumRedirection 0 -WebSession $WebSession -Method Get -Uri $portalUri -UserAgent $UserAgent -ErrorAction Stop
-        }
-        catch {
-            if (-not $_.Exception.Response) {
-                throw "The Purview portal bootstrap failed. $(Get-PurviewSafeFailureDetail -ErrorRecord $_)"
-            }
-
-            $portalBootstrapResponse = $_.Exception.Response
-        }
-
-        $portalBootstrapContent = if ($portalBootstrapResponse.PSObject.Properties['Content']) {
-            [string]$portalBootstrapResponse.Content
+        $portalBootstrapResponse = Invoke-PurviewRedirectCapturingWebRequest -Uri $portalUri -Method Get -Session $WebSession -UserAgent $UserAgent
+        if ($portalBootstrapResponse.StatusCode -in 200..299) {
+            Assert-PurviewAuthenticationComplete -AuthState (Get-PurviewAuthStateFromResponse -Response $portalBootstrapResponse)
+            $bootstrapForm = Get-PurviewPortalCallbackForm -Forms @(Get-PurviewHtmlFormPost -Response $portalBootstrapResponse -BaseUri $portalUri)
+            if ($bootstrapForm) { $hiddenFields = $bootstrapForm.HiddenFields }
         }
         else {
-            $null
-        }
-
-        $hiddenFields = @{}
-        if ($portalBootstrapContent) {
-            $hiddenFields = Get-HiddenFormFieldMap -Html $portalBootstrapContent
-        }
-
-        $missingFields = @(Get-MissingRequiredFieldName -Fields $hiddenFields)
-        if ($missingFields.Count -gt 0) {
-            $authorizeUrl = Get-ResponseLocation -Response $portalBootstrapResponse
-            if (-not [string]::IsNullOrWhiteSpace($authorizeUrl)) {
-                $authorizeUrl = Resolve-PurviewEstsUrl -Url $authorizeUrl
-            }
-
+            $authorizeUrl = Get-PurviewResponseLocation -Response $portalBootstrapResponse
             if ([string]::IsNullOrWhiteSpace($authorizeUrl)) {
                 throw 'Failed to determine the Purview portal authorize URL.'
             }
 
-            try {
-                $authorizeResponse = Invoke-WebRequest -Debug:$false -Verbose:$false -MaximumRedirection 20 -WebSession $WebSession -Method Get -Uri $authorizeUrl -UserAgent $UserAgent -ErrorAction Stop
-            }
-            catch {
-                throw "The Purview portal authorize request failed. $(Get-PurviewSafeFailureDetail -ErrorRecord $_)"
-            }
-
-            $authorizeResult = Resolve-AuthorizeInterruptResult -Response $authorizeResponse
-            $hiddenFields = $authorizeResult.HiddenFields
-            $missingFields = $authorizeResult.MissingFields
-            if ($missingFields.Count -gt 0) {
-                $authorizeConfig = $authorizeResult.AuthState
-
-                $diagnosticParts = @(
-                    "Missing response fields: $($missingFields -join ', ')"
-                )
-                if ($authorizeConfig -and $authorizeConfig.PSObject.Properties['sErrorCode'] -and $authorizeConfig.sErrorCode) {
-                    $diagnosticParts += Get-PurviewSafeFailureDetail -ServiceCode $authorizeConfig.sErrorCode
-                }
-                if ($authorizeConfig -and $authorizeConfig.PSObject.Properties['arrSessions'] -and $authorizeConfig.arrSessions) {
-                    $diagnosticParts += "arrSessions: $(@($authorizeConfig.arrSessions).Count)"
-                }
-
-                throw "Failed to exchange the ESTS session into a Purview portal session. $($diagnosticParts -join '; ')."
-            }
-
-            $InitialFormAction = if ($InitialFormAction) { $InitialFormAction } else { $authorizeResult.FormAction }
+            $authorizeUrl = Resolve-PurviewEstsUrl -Url $authorizeUrl
+            $authorizeResponse = Invoke-PurviewEntraPageRequest -Uri $authorizeUrl -Session $WebSession -UserAgent $UserAgent -AllowHttpErrorResponse
+            $authorizeForm = Resolve-AuthorizeInterruptResult -Response $authorizeResponse
+            $hiddenFields = $authorizeForm.HiddenFields
         }
     }
 
-    $landingUri = 'https://purview.microsoft.com/'
-    if (-not [string]::IsNullOrWhiteSpace($InitialFormAction) -and $InitialFormAction -ne $landingUri) {
-        throw 'Entra returned an unexpected Purview callback destination.'
+    if (-not (Test-PurviewPortalCallbackField -Fields $hiddenFields)) {
+        throw 'Purview portal sign-in did not return a complete callback form.'
     }
 
-    # The callback can set sccauth on a redirect response. Keep the form body
-    # on the fixed callback endpoint and let subsequent portal requests use the cookie.
-    $landingResponse = $null
-    try {
-        $landingResponse = Invoke-WebRequest -Debug:$false -Verbose:$false -MaximumRedirection 0 -SkipHttpErrorCheck -WebSession $WebSession -Method Post -Uri $landingUri -Body $hiddenFields -UserAgent $UserAgent -ErrorAction Stop
-    }
-    catch {
-        if (($_.FullyQualifiedErrorId -split ',', 2)[0] -ne 'MaximumRedirectExceeded') {
-            throw "Failed to complete the Purview portal landing flow. $(Get-PurviewSafeFailureDetail -ErrorRecord $_)"
-        }
-    }
-    if ($landingResponse -and ([int]$landingResponse.StatusCode -lt 200 -or [int]$landingResponse.StatusCode -ge 400)) {
-        throw 'The Purview callback returned an unsuccessful response.'
-    }
-
+    $landingResponse = Invoke-PurviewRedirectCapturingWebRequest -Session $WebSession -Method Post -Uri $landingUri.AbsoluteUri -Body $hiddenFields -UserAgent $UserAgent
+    Assert-PurviewPortalCallbackResponse -Response $landingResponse
     $portalCookie = Find-PurviewSessionCookie -WebSession $WebSession -Name 'sccauth' -EnsurePurviewHost
     if (-not $portalCookie -or [string]::IsNullOrWhiteSpace([string]$portalCookie.Value)) {
         throw 'Purview portal sign-in completed without returning an sccauth cookie.'

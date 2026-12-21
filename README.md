@@ -51,6 +51,8 @@ Get-PurviewConnection -Status
 
 The browser can reuse sign-in state from the module's dedicated profile. If prompted, complete sign-in in the browser, including any passkey prompt the sign-in page offers. On Windows and Linux, use `-BrowserPath` to choose a supported Chromium browser or `-ProfilePath` to choose a different dedicated profile. Use `Connect-PurviewPortal -PrivateSession` when you don't want the active connection to retain a profile for reuse. See the [usage reference](docs/usage-reference.md#usage) for profile cleanup, alternate connection methods, and troubleshooting.
 
+Use `Connect-PurviewPortal -SSO` for headless sign-in with a warm, dedicated SSO profile. Use `-SSO -Visible` to sign in interactively and warm that profile. Either mode can take `-TenantId` to require a match against the tenant verified through Microsoft Graph.
+
 ### Examples
 
 ```powershell

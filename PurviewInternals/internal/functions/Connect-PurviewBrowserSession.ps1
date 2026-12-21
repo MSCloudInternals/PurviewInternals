@@ -19,13 +19,13 @@ function Connect-PurviewBrowserSession {
         Assert-PurviewConnectionNotDisconnected @connectionGuard
         if ($Launch.SSO) {
             if (-not $browserAuth.SccAuthCookieValue -or -not $browserAuth.Cookies) {
-                throw 'Visible SSO requires a Purview portal sign-in.'
+                throw 'Browser SSO requires a Purview portal sign-in.'
             }
             $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             $session.UserAgent = Get-PurviewDefaultUserAgent
             Add-PurviewBrowserCookieJarToSession -WebSession $session -Cookies $browserAuth.Cookies
             if (-not (Find-PurviewSessionCookie -WebSession $session -Name 'sccauth' -EnsurePurviewHost)) {
-                throw 'Visible SSO requires a Purview portal sign-in.'
+                throw 'Browser SSO requires a Purview portal sign-in.'
             }
             $connection = Invoke-PurviewIsolatedConnection -BrowserSession -Settings @{
                 WebSession = $session
@@ -36,7 +36,7 @@ function Connect-PurviewBrowserSession {
                 BrowserPath = $browserAuth.BrowserPath
                 BrowserProfilePath = $browserAuth.ProfilePath
                 AuthSource = 'BrowserCookies'
-                AuthFlow = 'BrowserSsoVisible'
+                AuthFlow = if ($Launch.Visible) { 'BrowserSsoVisible' } else { 'BrowserSsoHeadless' }
                 VerifySsoTenant = $true
             }
         }

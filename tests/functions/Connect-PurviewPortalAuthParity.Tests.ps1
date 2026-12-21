@@ -75,7 +75,7 @@ Describe 'Connect-PurviewPortal unified authentication parity' {
                     return $WebSession
                 }
 
-                $sec = ConvertTo-SecureString 'ests-cookie-secure' -AsPlainText -Force
+                $sec = [Net.NetworkCredential]::new('', 'ests-cookie-secure').SecurePassword
                 $conn = Connect-PurviewPortal -SecureEstsAuthCookieValue $sec -SkipValidation
                 $conn.PortalHost | Should -Be 'purview.microsoft.com'
                 $conn.Source | Should -Be 'ESTSAUTHPERSISTENT'
@@ -87,7 +87,6 @@ Describe 'Connect-PurviewPortal unified authentication parity' {
         It 'dispatches -Credential with MFA parameters to Invoke-PurviewCredentialAuthentication' {
             InModuleScope PurviewInternals {
                 Mock Invoke-PurviewCredentialAuthentication {
-                    param($Username, $Password, $TotpSecret, $MfaMethod, $TenantId)
                     $s = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
                     New-PurviewEstsAuthenticationResult -WebSession $s -EstsAuthCookieValue 'ests-cred'
                 }
@@ -98,7 +97,7 @@ Describe 'Connect-PurviewPortal unified authentication parity' {
                     return $WebSession
                 }
 
-                $cred = [PSCredential]::new('admin@contoso.com', (ConvertTo-SecureString 'P@ss!' -AsPlainText -Force))
+                $cred = [PSCredential]::new('admin@contoso.com', ([Net.NetworkCredential]::new('', 'P@ss!').SecurePassword))
                 $conn = Connect-PurviewPortal -Credential $cred -TotpSecret 'JBSWY3DPEHPK3PXP' -MfaMethod 'PhoneAppOTP' -TenantId '11111111-1111-1111-1111-111111111111' -SkipValidation
                 $conn.PortalHost | Should -Be 'purview.microsoft.com'
                 $conn.Source | Should -Be 'ESTSAUTHPERSISTENT'
@@ -122,7 +121,7 @@ Describe 'Connect-PurviewPortal unified authentication parity' {
                     return $WebSession
                 }
 
-                $pw = ConvertTo-SecureString 'P@ss!' -AsPlainText -Force
+                $pw = [Net.NetworkCredential]::new('', 'P@ss!').SecurePassword
                 $conn = Connect-PurviewPortal -Username 'admin@contoso.com' -Password $pw -SkipValidation
                 $conn.PortalHost | Should -Be 'purview.microsoft.com'
                 $conn.AuthFlow | Should -Be 'Credential'
@@ -134,7 +133,6 @@ Describe 'Connect-PurviewPortal unified authentication parity' {
             InModuleScope PurviewInternals {
                 Mock Resolve-PurviewTenantIdFromUsername { '22222222-2222-2222-2222-222222222222' }
                 Mock Invoke-PurviewTemporaryAccessPassAuthentication {
-                    param($Username, $TemporaryAccessPass, $TenantId)
                     $s = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
                     New-PurviewEstsAuthenticationResult -WebSession $s -EstsAuthCookieValue 'ests-tap'
                 }
@@ -145,7 +143,7 @@ Describe 'Connect-PurviewPortal unified authentication parity' {
                     return $WebSession
                 }
 
-                $tap = ConvertTo-SecureString 'TAP-123456' -AsPlainText -Force
+                $tap = [Net.NetworkCredential]::new('', 'TAP-123456').SecurePassword
                 $conn = Connect-PurviewPortal -Username 'admin@contoso.com' -TAP $tap -SkipValidation
                 $conn.PortalHost | Should -Be 'purview.microsoft.com'
                 $conn.AuthFlow | Should -Be 'TemporaryAccessPass'
@@ -159,7 +157,6 @@ Describe 'Connect-PurviewPortal unified authentication parity' {
         It 'dispatches -PhoneSignIn to Invoke-PurviewPhoneSignInAuthentication' {
             InModuleScope PurviewInternals {
                 Mock Invoke-PurviewPhoneSignInAuthentication {
-                    param($Username, $TimeoutSeconds)
                     $s = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
                     New-PurviewEstsAuthenticationResult -WebSession $s -EstsAuthCookieValue 'ests-phone'
                 }
@@ -182,7 +179,6 @@ Describe 'Connect-PurviewPortal unified authentication parity' {
         It 'dispatches -KeyFilePath to Invoke-PurviewPasskeyAuthentication and publishes portal session' {
             InModuleScope PurviewInternals {
                 Mock Invoke-PurviewPasskeyAuthentication {
-                    param($KeyFilePath, $KeyVaultTenantId, $TenantId)
                     $s = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
                     $s.Cookies.Add([System.Net.Cookie]::new('sccauth', 'scc-passkey', '/', 'purview.microsoft.com'))
                     $s.Cookies.Add([System.Net.Cookie]::new('XSRF-TOKEN', 'xsrf-passkey', '/', 'purview.microsoft.com'))
@@ -271,9 +267,7 @@ Describe 'Connect-PurviewPortal unified authentication parity' {
             InModuleScope PurviewInternals {
                 Mock Invoke-WebRequest {
                     $WebSession.Cookies.Add([System.Net.Cookie]::new('sccauth', 'scc-final', '/', 'purview.microsoft.com'))
-                    throw [System.Management.Automation.ErrorRecord]::new(
-                        [InvalidOperationException]::new('Redirect limit reached.'),
-                        'MaximumRedirectExceeded', 'InvalidOperation', $null)
+                    [pscustomobject]@{ StatusCode = 302; Headers = @{ Location = '/' } }
                 }
                 $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
                 $fields = @{ code = 'code'; id_token = 'token'; state = 'state'; session_state = 'session' }

@@ -1,4 +1,248 @@
-﻿function Invoke-PurviewPasskeyAuthentication {
+function Test-PurviewPasskeyRegularFile {
+    param($Item)
+
+    return $Item -is [IO.FileInfo] -and -not ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+        ($IsWindows -or $Item.UnixStat.ItemType -eq 'File')
+}
+
+function Lock-PurviewPasskeyCounter {
+    <#
+    .SYNOPSIS
+        Reserves a signature counter for a tracked local software passkey.
+
+    .DESCRIPTION
+        Reads the browser counter beside the credential and reserves the next
+        value under an exclusive file lock. The caller releases the lock after
+        submitting the assertion. Missing or zero browser counters leave the
+        credential counter alone.
+
+    .PARAMETER KeyFilePath
+        Path to the local software passkey descriptor.
+
+    .PARAMETER SignCount
+        Signature counter supplied by the descriptor.
+
+    .EXAMPLE
+        $reservation = Lock-PurviewPasskeyCounter -KeyFilePath $keyFile -SignCount $signCount
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$KeyFilePath,
+        [Parameter(Mandatory)][ValidateRange(0, 2147483647)][int]$SignCount
+    )
+
+    $keyFile = Get-Item -LiteralPath $KeyFilePath -Force -ErrorAction Stop
+    if (-not (Test-PurviewPasskeyRegularFile $keyFile)) {
+        throw 'The local passkey descriptor must be a regular file.'
+    }
+    $counterPath = $keyFile.FullName + '.browser-counter'
+    $counter = Get-Item -LiteralPath $counterPath -Force -ErrorAction Ignore
+    if ($null -eq $counter) { return }
+    if (-not (Test-PurviewPasskeyRegularFile $counter)) {
+        throw 'The local passkey counter must be a regular file.'
+    }
+
+    if (-not $IsWindows -and (($keyFile.Directory.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        ([IO.File]::GetUnixFileMode($keyFile.DirectoryName) -band [IO.UnixFileMode]'GroupWrite, OtherWrite'))) {
+        throw 'The local passkey counter directory cannot be writable by other users.'
+    }
+
+    $count = 0
+    $counterText = [IO.File]::ReadAllText($counterPath).Trim()
+    if ($counterText -cnotmatch '\A[0-9]+\z' -or -not [int]::TryParse($counterText, [Globalization.NumberStyles]::None,
+        [Globalization.CultureInfo]::InvariantCulture, [ref]$count)) {
+        throw 'The local passkey counter is malformed or out of range.'
+    }
+    if ($count -eq 0) { return }
+
+    $lockPath = $counterPath + '.lock'
+    if (($lockEntry = Get-Item -LiteralPath $lockPath -Force -ErrorAction Ignore) -and
+        -not (Test-PurviewPasskeyRegularFile $lockEntry)) {
+        throw 'The local passkey counter lock must be a regular file.'
+    }
+
+    $privateMode = [IO.UnixFileMode]'UserRead, UserWrite'
+    $options = [IO.FileStreamOptions]::new()
+    $options.Mode = [IO.FileMode]::OpenOrCreate
+    $options.Access = [IO.FileAccess]::Write
+    $options.Share = [IO.FileShare]::None
+    if (-not $IsWindows) { $options.UnixCreateMode = $privateMode }
+
+    $lock = $null
+    $temporary = $null
+    $ownsTemporary = $false
+    try {
+        $lock = [IO.File]::Open($lockPath, $options)
+        $counter = Get-Item -LiteralPath $counterPath -Force -ErrorAction Stop
+        if (-not (Test-PurviewPasskeyRegularFile $counter)) {
+            throw 'The local passkey counter must be a regular file.'
+        }
+
+        $observed = 0
+        $counterText = [IO.File]::ReadAllText($counterPath).Trim()
+        if ($counterText -cnotmatch '\A[0-9]+\z' -or -not [int]::TryParse($counterText,
+            [Globalization.NumberStyles]::None, [Globalization.CultureInfo]::InvariantCulture, [ref]$observed)) {
+            throw 'The local passkey counter is malformed or out of range.'
+        }
+        $previous = [Math]::Max($SignCount, [Math]::Max($count, $observed))
+        if ($previous -eq [int]::MaxValue) { throw 'The local passkey counter is exhausted.' }
+        $next = $previous + 1
+
+        $options.Mode = [IO.FileMode]::CreateNew
+        $temporary = $counterPath + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
+        $stream = [IO.File]::Open($temporary, $options)
+        $ownsTemporary = $true
+        try {
+            $bytes = [Text.Encoding]::ASCII.GetBytes($next.ToString([Globalization.CultureInfo]::InvariantCulture) + "`n")
+            $stream.Write($bytes, 0, $bytes.Length)
+            $stream.Flush($true)
+        } finally {
+            $stream.Dispose()
+        }
+        [IO.File]::Move($temporary, $counterPath, $true)
+
+        $reservation = [pscustomobject]@{ Count = $next; Lock = $lock }
+        $lock = $null
+        return $reservation
+    } finally {
+        if ($lock) { $lock.Dispose() }
+        if ($ownsTemporary -and [IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) }
+    }
+}
+
+function Assert-PurviewPasskeyEntraUri {
+    param($Uri)
+
+    $parsed = $null
+    if (-not [uri]::TryCreate([string]$Uri, [UriKind]::Absolute, [ref]$parsed) -or
+        $parsed.Scheme -cne 'https' -or $parsed.Port -ne 443 -or $parsed.UserInfo -or
+        $parsed.Host -notin @('login.microsoftonline.com', 'login.microsoft.com', 'login.windows.net')) {
+        throw 'Untrusted Entra passkey request URL.'
+    }
+    return $parsed
+}
+
+function Invoke-PurviewPasskeyLoginRequest {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)][string]$Uri,
+        [Parameter(Mandatory)]$Session,
+        [ValidateSet('Get', 'Post')][string]$Method = 'Get',
+        [System.Collections.IDictionary]$Body,
+        [switch]$AllowNoSession,
+        [uri]$NativeCallback
+    )
+
+    $current = Assert-PurviewPasskeyEntraUri $Uri
+    for ($redirects = 0; $redirects -le 10; $redirects++) {
+        try {
+            $response = Invoke-PurviewRedirectCapturingWebRequest -Uri $current.AbsoluteUri -Method $Method -Session $Session -Body $Body -AllowHttpErrorResponse
+            $status = $response.StatusCode
+            if (($status -isnot [int] -and $status -isnot [System.Net.HttpStatusCode]) -or
+                [int]$status -lt 200 -or [int]$status -ge 600) {
+                throw 'Unsuccessful response.'
+            }
+        } catch {
+            $global:Error.Remove($_)
+            throw 'Entra passkey request failed; details suppressed.'
+        }
+
+        if ([int]$status -lt 300 -or [int]$status -ge 400) {
+            $state = Read-PurviewPasskeyAssertionResponse -Response $response -AllowNoSession:$AllowNoSession
+            if ([int]$status -ge 400) { throw 'Entra passkey request returned an unsuccessful response.' }
+            return @{ State = $state; Completed = $false }
+        }
+        if ($status -notin @(301, 302, 303, 307, 308)) { throw 'Unexpected Entra passkey redirect status.' }
+        if ($status -in @(307, 308) -and $Method -eq 'Post') { throw 'Entra passkey request refused a POST-preserving redirect.' }
+        if ($redirects -eq 10) { throw 'Entra passkey request exceeded the redirect limit.' }
+
+        $locations = @($response.Headers.Location)
+        if ($locations.Count -ne 1 -or ($locations[0] -isnot [string] -and $locations[0] -isnot [uri]) -or
+            [string]::IsNullOrWhiteSpace([string]$locations[0])) {
+            throw 'Invalid Entra passkey redirect.'
+        }
+        try {
+            $next = [uri]::new($current, [string]$locations[0])
+        } catch {
+            $global:Error.Remove($_)
+            throw 'Invalid Entra passkey redirect.'
+        }
+
+        # A successful native callback is terminal. It is never sent as a web request.
+        if ($NativeCallback -and $current.Host -eq 'login.microsoftonline.com' -and
+            $next.GetLeftPart([UriPartial]::Path) -ceq $NativeCallback.AbsoluteUri) {
+            $query = ConvertFrom-PurviewAuthQueryString -Query $next.Query
+            $codes = @($query.GetValues('code'))
+            if ($next.UserInfo -or $next.Fragment -or $codes.Count -ne 1 -or [string]::IsNullOrWhiteSpace($codes[0]) -or
+                @($query.AllKeys | Where-Object { $_ -like 'error*' }).Count -gt 0) {
+                throw 'Invalid Entra passkey completion callback.'
+            }
+            return @{State = @{}; Completed = $true}
+        }
+
+        $current = Assert-PurviewPasskeyEntraUri $next.AbsoluteUri
+        $Method = 'Get'
+        $Body = $null
+    }
+}
+
+function Assert-PurviewPasskeyApplicationClient {
+    param($Page, [uri]$AuthorizationUri, [guid]$ExpectedClientId)
+
+    $query = ConvertFrom-PurviewAuthQueryString -Query $AuthorizationUri.Query
+    $clients = @($query.GetValues('client_id'))
+    $client = [guid]::Empty
+    if ($clients.Count -ne 1 -or -not [guid]::TryParse($clients[0], [ref]$client) -or $client -ne $ExpectedClientId) {
+        throw 'Application confirmation requires the expected Entra public client.'
+    }
+    foreach ($name in 'appId', 'clientId', 'client_id', 'applicationId', 'sClientId') {
+        $entry = if ($Page -is [System.Collections.IDictionary]) {
+            if ($Page.Contains($name)) { @{ Value = $Page[$name] } }
+        } else { $Page.PSObject.Properties[$name] }
+        if (-not $entry) { continue }
+        $value = $entry.Value
+        if ($value -isnot [string] -or -not [guid]::TryParse($value, [ref]$client) -or $client -ne $ExpectedClientId) {
+            throw 'Application confirmation returned a conflicting or invalid client identifier.'
+        }
+    }
+}
+
+function Read-PurviewPasskeyAssertionResponse {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param($Response, [switch]$AllowNoSession)
+    if ($null -eq $Response -or $Response.Content -isnot [string]) { throw 'Entra login returned an invalid response.' }
+    $content = $Response.Content
+    if ($content.Length -gt 2097152) { throw 'Entra login returned an oversized response.' }
+    $state = Get-PurviewLoginPageConfig -Content $content -AsHashtable
+    if ($state.Contains('pgid') -and ($state.pgid -isnot [string] -or [string]::IsNullOrWhiteSpace($state.pgid))) {
+        throw 'Entra login returned an invalid page identifier.'
+    }
+    # A signed-out start may still offer the requested user's FIDO challenge.
+    $noSession = $AllowNoSession -and $state.pgid -ceq 'ConvergedSignIn' -and [string]$state.sErrorCode -ceq '50058' -and
+        $state.oGetCredTypeResult.Credentials.HasFido -eq $true -and
+        -not [string]::IsNullOrWhiteSpace($state.sFidoChallenge) -and
+        -not [string]::IsNullOrWhiteSpace($state.sFT) -and -not [string]::IsNullOrWhiteSpace($state.sCtx)
+    foreach ($name in 'sErrorCode', 'iErrorCode', 'errorCode', 'error', 'sErrTxt', 'strServiceExceptionMessage') {
+        if ($name -eq 'sErrorCode' -and $noSession) { continue }
+        $value = $state[$name]
+        if ($null -eq $value -or ($value -is [string] -and $value -in '', '0')) { continue }
+        if ($name -in 'sErrorCode', 'iErrorCode', 'errorCode', 'error' -and
+            (($value -is [int] -or $value -is [long]) -and $value -eq 0)) { continue }
+        if ($name -in 'sErrorCode', 'iErrorCode', 'errorCode', 'error' -and ($value -is [string] -or $value -is [long] -or $value -is [int]) -and
+            [string]$value -cmatch '\A(?:AADSTS)?([0-9]{5,8})\z') {
+            throw "Entra login was denied (AADSTS$($Matches[1])); details suppressed."
+        }
+        if ($value -is [string] -and $value -cmatch '\bAADSTS[0-9]{5,8}\b') {
+            throw "Entra login was denied ($($Matches[0])); details suppressed."
+        }
+        throw 'Entra login was denied; details suppressed.'
+    }
+    return $state
+}
+
+function Invoke-PurviewPasskeyAuthentication {
     <#
     .SYNOPSIS
         Authenticates with a software passkey and returns an authenticated portal session.
@@ -181,188 +425,6 @@
             }
         }
 
-        function Get-HiddenFormFieldMap {
-            param (
-                [Parameter(Mandatory)]
-                [string]$Html
-            )
-
-            $fields = @{}
-            $inputMatches = [System.Text.RegularExpressions.Regex]::Matches($Html, '<input\b[^>]*>', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-            foreach ($inputMatch in $inputMatches) {
-                $tag = $inputMatch.Value
-                if ($tag -notmatch 'type=["'']hidden["'']') {
-                    continue
-                }
-
-                $nameMatch = [System.Text.RegularExpressions.Regex]::Match($tag, 'name=["''](?<name>[^"'']+)["'']', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-                if (-not $nameMatch.Success) {
-                    continue
-                }
-
-                $valueMatch = [System.Text.RegularExpressions.Regex]::Match($tag, 'value=["''](?<value>[^"'']*)["'']', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-                $fieldValue = if ($valueMatch.Success) {
-                    [System.Net.WebUtility]::HtmlDecode($valueMatch.Groups['value'].Value)
-                }
-                else {
-                    ''
-                }
-
-                $fields[$nameMatch.Groups['name'].Value] = $fieldValue
-            }
-
-            $fields
-        }
-
-        function Get-FormAction {
-            param (
-                [Parameter(Mandatory)]
-                [string]$Html
-            )
-
-            $formMatch = [regex]::Match($Html, '<form\b[^>]*action=["''](?<value>[^"'']+)["'']', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-            if (-not $formMatch.Success) {
-                return $null
-            }
-
-            [System.Net.WebUtility]::HtmlDecode($formMatch.Groups['value'].Value)
-        }
-
-        function Get-PasskeyRequestState {
-            param (
-                [Parameter(Mandatory)]
-                [Microsoft.PowerShell.Commands.WebRequestSession]$Session,
-
-                [Parameter(Mandatory)]
-                [string]$Agent
-            )
-
-            $loginStateParams = @{ WebSession = $Session; UserAgent = $Agent }
-            if (-not [string]::IsNullOrWhiteSpace($TenantId)) { $loginStateParams.TenantId = $TenantId }
-            Get-PurviewPortalLoginState @loginStateParams
-        }
-
-        function Invoke-GetCredentialTypeRequest {
-            param (
-                [Parameter(Mandatory)]
-                [Microsoft.PowerShell.Commands.WebRequestSession]$Session,
-
-                [Parameter(Mandatory)]
-                [pscustomobject]$LoginState,
-
-                [Parameter(Mandatory)]
-                [string]$Username,
-
-                [Parameter(Mandatory)]
-                [string]$Agent
-            )
-
-            $config = $LoginState.Config
-            $requestBody = [ordered]@{
-                username                       = $Username
-                isOtherIdpSupported            = $true
-                checkPhones                    = $false
-                isRemoteNGCSupported           = $true
-                isCookieBannerShown            = $false
-                isFidoSupported                = $true
-                originalRequest                = $config.sCtx
-                country                        = if ($config.country) { $config.country } else { 'US' }
-                forceotclogin                  = $false
-                isExternalFederationDisallowed = $false
-                isRemoteConnectSupported       = $false
-                federationFlags                = 0
-                isSignup                       = $false
-                flowToken                      = $config.sFT
-                isAccessPassSupported          = $true
-                isQrCodePinSupported           = $true
-            } | ConvertTo-Json -Compress
-
-            $requestHeaders = @{
-                Accept              = 'application/json'
-                Origin              = 'https://login.microsoftonline.com'
-                Referer             = $LoginState.LoginUrl
-                canary              = $config.apiCanary
-                'client-request-id' = ([guid]::NewGuid().Guid)
-                hpgact              = [string]$config.hpgact
-                hpgid               = [string]$config.hpgid
-                hpgrequestid        = ([guid]::NewGuid().Guid)
-            }
-
-            $null = Invoke-RestMethod -Debug:$false -Verbose:$false -Method Post -Uri (Resolve-PurviewEstsUrl -Url $config.urlGetCredentialType) -Headers $requestHeaders -ContentType 'application/json; charset=UTF-8' -Body $requestBody -WebSession $Session -UserAgent $Agent
-        }
-
-        function Get-EncodedCredentialList {
-            param (
-                [Parameter(Mandatory)]
-                [string[]]$PasskeyIds
-            )
-
-            $encodedValues = foreach ($credentialId in $PasskeyIds) {
-                [Convert]::ToBase64String((ConvertFrom-Base64UrlString -Value $credentialId))
-            }
-
-            [string]::Join(',', $encodedValues)
-        }
-
-        function Get-FidoChallengeState {
-            param (
-                [Parameter(Mandatory)]
-                [Microsoft.PowerShell.Commands.WebRequestSession]$Session,
-
-                [Parameter(Mandatory)]
-                [pscustomobject]$LoginState,
-
-                [Parameter(Mandatory)]
-                [string[]]$PasskeyIds,
-
-                [Parameter(Mandatory)]
-                [string]$Username,
-
-                [Parameter(Mandatory)]
-                [string]$Agent
-            )
-
-            $config = $LoginState.Config
-            $resumeUrl = if ($config.PSObject.Properties['urlResume'] -and $config.urlResume) {
-                Resolve-PurviewEstsUrl -Url $config.urlResume
-            }
-            else {
-                'https://login.microsoftonline.com/common/resume?ctx=' + [uri]::EscapeDataString([string]$config.sCtx)
-            }
-
-            $cancelUrl = if ($config.PSObject.Properties['urlLogin'] -and $config.urlLogin) {
-                Resolve-PurviewEstsUrl -Url $config.urlLogin
-            }
-            else {
-                Resolve-PurviewEstsUrl -Url $config.urlCancel
-            }
-
-            $formFields = [ordered]@{
-                allowedIdentities             = 2
-                canary                        = $config.sFT
-                serverChallenge               = $config.sFT
-                postBackUrl                   = Resolve-PurviewEstsUrl -Url $config.urlPost
-                postBackUrlAad                = if ($config.PSObject.Properties['urlPostAad']) { Resolve-PurviewEstsUrl -Url $config.urlPostAad } else { Resolve-PurviewEstsUrl -Url $config.urlPost }
-                cancelUrl                     = $cancelUrl
-                resumeUrl                     = $resumeUrl
-                correlationId                 = $config.correlationId
-                credentialsJson               = Get-EncodedCredentialList -PasskeyIds $PasskeyIds
-                ctx                           = $config.sCtx
-                username                      = $Username
-                hasMsftAuthAppPasskey         = 1
-                hasMsftAndroidAuthAppPasskey  = 1
-                loginCanary                   = $config.canary
-            }
-
-            $fidoResponse = Invoke-WebRequest -Debug:$false -Verbose:$false -Method Post -Uri 'https://login.microsoft.com/common/fido/get?uiflavor=Web' -Body $formFields -ContentType 'application/x-www-form-urlencoded' -WebSession $Session -UserAgent $Agent -Headers @{ Origin = 'https://login.microsoftonline.com'; Referer = 'https://login.microsoftonline.com/' }
-            $fidoConfig = Get-PurviewLoginPageConfig -Content $fidoResponse.Content
-
-            [pscustomobject]@{
-                Config   = $fidoConfig
-                Response = $fidoResponse
-            }
-        }
-
         function Get-AuthenticatorData {
             param (
                 [Parameter(Mandatory)]
@@ -429,6 +491,7 @@
                     }
                 }
                 catch {
+                    $global:Error.Remove($_)
                     throw 'The keyVault.keyId value is not a valid URI.'
                 }
             }
@@ -442,6 +505,14 @@
                 if ($keyVersion) {
                     $keyUri += "/$keyVersion"
                 }
+            }
+
+            $verifiedKeyUri = $null
+            if (-not [uri]::TryCreate($keyUri, [UriKind]::Absolute, [ref]$verifiedKeyUri) -or
+                $verifiedKeyUri.Scheme -ne 'https' -or $verifiedKeyUri.Port -ne 443 -or $verifiedKeyUri.UserInfo -or
+                $verifiedKeyUri.Host -notmatch '\A[a-z0-9-]+\.vault\.azure\.net\z' -or
+                $verifiedKeyUri.AbsolutePath -notmatch '\A/keys/[a-z0-9-]+(?:/[a-z0-9-]+)?\z') {
+                throw 'The software passkey key reference must point to an Azure Key Vault HTTPS key.'
             }
 
             [pscustomobject]@{
@@ -463,7 +534,7 @@
 
             $resource = 'https://vault.azure.net'
 
-            if (Get-Command Get-AzAccessToken -ErrorAction SilentlyContinue) {
+            if (Get-Command Get-AzAccessToken -ErrorAction Ignore) {
                 try {
                     $azParams = @{ ResourceUrl = $resource }
                     if ($TenantId) {
@@ -478,11 +549,12 @@
                     return [string]$azToken.Token
                 }
                 catch {
+                    $global:Error.Remove($_)
                     Write-Verbose "Az module token acquisition failed: $(Get-PurviewSafeFailureDetail -ErrorRecord $_)"
                 }
             }
 
-            if (Get-Command az -ErrorAction SilentlyContinue) {
+            if (Get-Command az -ErrorAction Ignore) {
                 try {
                     $azCliArgs = @('account', 'get-access-token', '--resource', $resource, '--output', 'json')
                     if ($TenantId) {
@@ -497,6 +569,7 @@
                     Write-Verbose "Azure CLI token acquisition failed (exit code $LASTEXITCODE)."
                 }
                 catch {
+                    $global:Error.Remove($_)
                     Write-Verbose "Azure CLI token acquisition failed: $(Get-PurviewSafeFailureDetail -ErrorRecord $_)"
                 }
             }
@@ -507,7 +580,7 @@
                     $imdsUri += '&client_id=' + [uri]::EscapeDataString($ClientId)
                 }
 
-                return (Invoke-RestMethod -Debug:$false -Verbose:$false -Uri $imdsUri -Headers @{ Metadata = 'true' } -TimeoutSec 3 -ErrorAction Stop).access_token
+                return (Invoke-PurviewAuthRestMethod -Uri $imdsUri -Headers @{ Metadata = 'true' } -TimeoutSec 3).access_token
             }
             catch {
                 Write-Verbose "IMDS token acquisition failed: $(Get-PurviewSafeFailureDetail -ErrorRecord $_)"
@@ -567,7 +640,7 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
                 $retryDelayMilliseconds = 1000
                 for ($attempt = 1; $attempt -le 3; $attempt++) {
                     try {
-                        $signResult = Invoke-RestMethod -Debug:$false -Verbose:$false -Uri $signUri -Method Post -Headers $requestHeaders -Body $requestBody -ErrorAction Stop
+                        $signResult = Invoke-PurviewAuthRestMethod -Uri $signUri -Method Post -Headers $requestHeaders -Body $requestBody
                         if (-not $signResult.value) {
                             throw 'Azure Key Vault returned an empty signature value.'
                         }
@@ -610,63 +683,17 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
             } | ConvertTo-Json -Compress
         }
 
-        function Submit-FidoAssertion {
-            param (
-                [Parameter(Mandatory)]
-                [Microsoft.PowerShell.Commands.WebRequestSession]$Session,
-
-                [Parameter(Mandatory)]
-                [pscustomobject]$FidoState,
-
-                [Parameter(Mandatory)]
-                [string]$Assertion,
-
-                [Parameter(Mandatory)]
-                [string]$Agent
-            )
-
-            $config = $FidoState.Config
-            $submitResponse = Invoke-WebRequest -Debug:$false -Verbose:$false -Method Post -Uri (Resolve-PurviewEstsUrl -Url $config.urlPost) -Body ([ordered]@{
-                type         = 23
-                ps           = 23
-                assertion    = $Assertion
-                lmcCanary    = $config.sCrossDomainCanary
-                hpgrequestid = ([guid]::NewGuid().Guid)
-                ctx          = $config.sCtx
-                canary       = $config.canary
-                flowToken    = $config.sFT
-            }) -ContentType 'application/x-www-form-urlencoded' -WebSession $Session -UserAgent $Agent -Headers @{ Origin = 'https://login.microsoft.com'; Referer = 'https://login.microsoft.com/' }
-
-            $cookieCollection = $Session.Cookies.GetCookies([uri]'https://login.microsoftonline.com/')
-            $estsCookie = $cookieCollection['ESTSAUTHPERSISTENT']
-            if (-not $estsCookie -or [string]::IsNullOrWhiteSpace($estsCookie.Value)) {
-                throw 'The ESTS login flow completed without returning an ESTSAUTHPERSISTENT cookie.'
-            }
-
-            $submitFields = if ($submitResponse -and $submitResponse.Content) { Get-HiddenFormFieldMap -Html $submitResponse.Content } else { @{} }
-            $submitAction = if ($submitResponse -and $submitResponse.Content) { Get-FormAction -Html $submitResponse.Content } else { $null }
-
-            [pscustomobject]@{
-                HiddenFields = $submitFields
-                FormAction   = $submitAction
-            }
+        $keyFile = Get-Item -LiteralPath $KeyFilePath -Force -ErrorAction Ignore
+        if (-not (Test-PurviewPasskeyRegularFile $keyFile)) {
+            throw 'The software passkey descriptor must be a regular file.'
         }
-
-        if ($PSVersionTable.PSVersion.Major -lt 7) {
-            throw 'Invoke-PurviewPasskeyAuthentication requires PowerShell 7.0 or later.'
-        }
+        $resolvedKeyFilePath = $keyFile.FullName
 
         try {
-            $resolvedKeyFilePath = (Resolve-Path -LiteralPath $KeyFilePath -ErrorAction Stop).Path
+            $credential = [IO.File]::ReadAllText($resolvedKeyFilePath) | ConvertFrom-Json -Depth 8 -ErrorAction Stop
         }
         catch {
-            throw "The passkey file '$KeyFilePath' could not be resolved."
-        }
-
-        try {
-            $credential = Get-Content -LiteralPath $resolvedKeyFilePath -Raw | ConvertFrom-Json -Depth 8
-        }
-        catch {
+            $global:Error.Remove($_)
             throw "The passkey file '$resolvedKeyFilePath' does not contain valid JSON."
         }
 
@@ -762,6 +789,7 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
                 $privateKeyPem = ConvertTo-PemPrivateKey -PrivateKey $privateKeySource
             }
             catch {
+                $global:Error.Remove($_)
                 throw 'Failed to parse the local private key from the passkey file.'
             }
         }
@@ -774,16 +802,67 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
             username     = $targetUser
         }
 
-        $webSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
-        $webSession.UserAgent = $UserAgent
-        $loginState = Get-PasskeyRequestState -Session $webSession -Agent $UserAgent
-        Invoke-GetCredentialTypeRequest -Session $webSession -LoginState $loginState -Username $passkeyCredential.username -Agent $UserAgent
+        $expectedClientId = [guid]'04b07795-8ddb-461a-bbee-02f9e1bf7b46'
+        $callback = 'msauth.com.msauth.unsignedapp://auth'
+        $authorityTenant = if ($TenantId) { [uri]::EscapeDataString($TenantId) } else { 'organizations' }
+        $authUrl = "https://login.microsoftonline.com/$authorityTenant/oauth2/v2.0/authorize" +
+                   "?response_type=code" +
+                   "&redirect_uri=$callback" +
+                   "&scope=https://graph.microsoft.com/.default" +
+                   "&client_id=04b07795-8ddb-461a-bbee-02f9e1bf7b46" +
+                   "&sso_reload=true" +
+                   "&login_hint=$([uri]::EscapeDataString($targetUser))"
 
-        $fidoState = Get-FidoChallengeState -Session $webSession -LoginState $loginState -PasskeyIds @($passkeyCredential.credentialId) -Username $passkeyCredential.username -Agent $UserAgent
-        $allowedCredentials = @($fidoState.Config.arrFidoAllowList)
-        $credentialIdStandardBase64 = [Convert]::ToBase64String((ConvertFrom-Base64UrlString -Value $passkeyCredential.credentialId))
-        if ($allowedCredentials.Count -gt 0 -and $allowedCredentials -notcontains $credentialIdStandardBase64) {
-            throw 'The supplied software passkey is not present in the ESTS FIDO allow list for this sign-in flow.'
+        $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+        $session.UserAgent = $UserAgent
+
+        Write-Verbose 'Initiating Entra authentication flow'
+        $sessionInfo = (Invoke-PurviewPasskeyLoginRequest -Uri $authUrl -Session $session -AllowNoSession).State
+        if ($sessionInfo.pgid -and $sessionInfo.pgid -cne 'ConvergedSignIn') {
+            throw 'Entra login start requires an unsupported interaction.'
+        }
+        if ($sessionInfo.oGetCredTypeResult.Credentials.HasFido -ne $true -or
+            $sessionInfo.sFidoChallenge -isnot [string] -or [string]::IsNullOrWhiteSpace($sessionInfo.sFidoChallenge)) {
+            throw 'Entra login did not offer a FIDO2 challenge.'
+        }
+
+        Write-Verbose "Submitting pre-verification request..."
+        $credentialsJson = $sessionInfo.oGetCredTypeResult.Credentials.FidoParams.AllowList -join ','
+        $verifyUrl = "https://login.microsoft.com/common/fido/get?uiflavor=Web"
+        $bodyVerify = @{
+            allowedIdentities = 2
+            canary            = $sessionInfo.sFT
+            ServerChallenge   = $sessionInfo.sFT
+            postBackUrl       = $sessionInfo.urlPost
+            postBackUrlAad    = $sessionInfo.urlPostAad
+            postBackUrlMsa    = $sessionInfo.urlPostMsa
+            cancelUrl         = $sessionInfo.urlRefresh
+            resumeUrl         = $sessionInfo.urlResume
+            correlationId     = $sessionInfo.correlationId
+            credentialsJson   = $credentialsJson
+            ctx               = $sessionInfo.sCtx
+            username          = $targetUser
+            loginCanary       = $sessionInfo.canary
+        }
+        $responseInfo = (Invoke-PurviewPasskeyLoginRequest -Uri $verifyUrl -Method Post -Body $bodyVerify -Session $session).State
+        # The FIDO endpoint can label a ready-to-submit assertion as ConvergedSignIn.
+        # Only this pre-verification stage accepts that page with complete assertion inputs.
+        if ($responseInfo.pgid -and $responseInfo.pgid -cne 'ConvergedSignIn') {
+            throw 'Entra passkey pre-verification requires an unsupported interaction.'
+        }
+        foreach ($name in 'sCrossDomainCanary', 'sessionId', 'sCtx', 'canary', 'sFT') {
+            if ($responseInfo[$name] -isnot [string] -or [string]::IsNullOrWhiteSpace($responseInfo[$name])) {
+                throw 'Entra passkey pre-verification returned incomplete or invalid assertion inputs.'
+            }
+        }
+
+        $allowList = @($responseInfo.arrFidoAllowList)
+        if (-not $responseInfo.arrFidoAllowList) {
+            $allowList = @($sessionInfo.oGetCredTypeResult.Credentials.FidoParams.AllowList)
+        }
+        $credentialIdBase64 = [Convert]::ToBase64String((ConvertFrom-Base64UrlString -Value $credentialId))
+        if (($allowList | Where-Object { $_ }) -and $credentialId -cnotin $allowList -and $credentialIdBase64 -cnotin $allowList) {
+            throw 'The supplied software passkey is not present in the Entra FIDO allow list.'
         }
 
         $signatureCounter = 0
@@ -797,29 +876,138 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
             $signatureCounter = [int]$credential.counter
         }
 
-        $assertionParams = @{
-            PasskeyCredential = $passkeyCredential
-            Challenge         = $fidoState.Config.sFidoChallenge
-            SignatureCounter  = $signatureCounter
-            KeyVaultApiVersion = $KeyVaultApiVersion
-        }
-        if ($useKeyVault) {
-            $assertionParams.KeyVaultInfo = $keyVaultInfo
-            $assertionParams.KeyVaultToken = $keyVaultToken
-        }
-        else {
-            $assertionParams.PrivateKeyPem = $privateKeyPem
+        $reservation = $null
+        try {
+            if (-not $useKeyVault) {
+                $reservation = Lock-PurviewPasskeyCounter -KeyFilePath $resolvedKeyFilePath -SignCount $signatureCounter
+                if ($reservation) { $signatureCounter = $reservation.Count }
+            }
+            $assertionParams = @{
+                PasskeyCredential = $passkeyCredential
+                Challenge         = $(if ($responseInfo.sFidoChallenge) { $responseInfo.sFidoChallenge } else { $sessionInfo.sFidoChallenge })
+                SignatureCounter  = $signatureCounter
+                KeyVaultApiVersion = $KeyVaultApiVersion
+            }
+            if ($useKeyVault) {
+                $assertionParams.KeyVaultInfo = $keyVaultInfo
+                $assertionParams.KeyVaultToken = $keyVaultToken
+            }
+            else {
+                $assertionParams.PrivateKeyPem = $privateKeyPem
+            }
+
+            try { $assertion = Get-AssertionPayload @assertionParams }
+            catch {
+                $global:Error.Remove($_)
+                throw 'Software passkey assertion generation failed. Details suppressed.'
+            }
+            $loginUri = "https://login.microsoftonline.com/common/login"
+            $payload = @{
+                type         = 23
+                ps           = 23
+                assertion    = $assertion
+                lmcCanary    = $responseInfo.sCrossDomainCanary
+                hpgrequestid = $responseInfo.sessionId
+                ctx          = $responseInfo.sCtx
+                canary       = $responseInfo.canary
+                flowToken    = $responseInfo.sFT
+            }
+
+            Write-Verbose 'Submitting passkey assertion'
+            $result = Invoke-PurviewPasskeyLoginRequest -Uri $loginUri -Method Post -Body $payload -Session $session -NativeCallback $callback
+            $page = $result.State
+            Assert-PurviewAuthenticationComplete -AuthState $page -AllowPendingPage
+            if ($useKeyVault) { Start-Sleep -Milliseconds 500 }
+
+            if (-not $result.Completed -and -not $page.pgid) {
+                # Reload follows an assertion response without an error or pending interaction.
+                if (-not $sessionInfo.oGetCredTypeResult.FlowToken) { throw 'Entra did not return an SSO reload token.' }
+                $payload.flowToken = $sessionInfo.oGetCredTypeResult.FlowToken
+                Write-Verbose 'Submitting SSO reload'
+                $page = (Invoke-PurviewPasskeyLoginRequest -Uri "${loginUri}?sso_reload=true" -Method Post -Body $payload -Session $session -NativeCallback $callback).State
+                if ($useKeyVault) { Start-Sleep -Milliseconds 500 }
+            }
+        } finally {
+            if ($reservation) { $reservation.Lock.Dispose() }
         }
 
-        $assertion = Get-AssertionPayload @assertionParams
-        $assertionResult = Submit-FidoAssertion -Session $webSession -FidoState $fidoState -Assertion $assertion -Agent $UserAgent
-        $completeParams = @{
-            WebSession          = $webSession
-            UserAgent           = $UserAgent
-            InitialHiddenFields = $assertionResult.HiddenFields
-            InitialFormAction   = $assertionResult.FormAction
+        #region Handle Entra continuation pages
+        $lastPageId = $null
+        $applicationConfirmed = $false
+        for ($interrupts = 0; $page.pgid; $interrupts++) {
+            Assert-PurviewAuthenticationComplete -AuthState $page -AllowPendingPage
+            if ($page.pgid -ceq 'CmsiInterrupt') {
+                if ($applicationConfirmed) { throw 'Application confirmation was already submitted.' }
+                Assert-PurviewPasskeyApplicationClient -Page $page -AuthorizationUri $authUrl -ExpectedClientId $expectedClientId
+            }
+            if ($interrupts -ge 10 -or $page.pgid -ceq $lastPageId) { throw 'Entra passkey continuation did not complete.' }
+            $lastPageId = $page.pgid
+            $method = 'Get'
+            $body = $null
+            switch -CaseSensitive ($page.pgid) {
+                { $_ -cin @('CmsiInterrupt', 'KmsiInterrupt') } {
+                    foreach ($name in 'canary', 'sFT', 'correlationId', 'sCtx') {
+                        if ($page[$name] -isnot [string] -or [string]::IsNullOrWhiteSpace($page[$name])) {
+                            throw 'Entra passkey continuation state is missing or malformed.'
+                        }
+                    }
+                    $method = 'Post'
+                    $body = @{canary=$page.canary; flowToken=$page.sFT; hpgrequestid=$page.correlationId; ctx=$page.sCtx}
+                    if ($page.pgid -ceq 'CmsiInterrupt') {
+                        $uri = 'https://login.microsoftonline.com/appverify'
+                        $body.ContinueAuth = 'true'
+                        $body.iscsrfspeedbump = 'false'
+                        $body.i19 = Get-Random -Minimum 1000 -Maximum 9999
+                        $applicationConfirmed = $true
+                    } else {
+                        $uri = 'https://login.microsoftonline.com/kmsi'
+                        $body.LoginOptions = 1
+                        $body.type = 28
+                        $body.i19 = 4130
+                    }
+                }
+                'ConvergedSignIn' {
+                    $sessionId = if ($page.arrSessions -and $page.arrSessions[0].id) { $page.arrSessions[0].id } else { $page.sessionId }
+                    if ($page.urlLogin -isnot [string] -or [string]::IsNullOrWhiteSpace($page.urlLogin) -or
+                        $sessionId -isnot [string] -or [string]::IsNullOrWhiteSpace($sessionId)) {
+                        throw 'Entra session continuation state is missing or malformed.'
+                    }
+                    try {
+                        $target = [uri]::new([uri]'https://login.microsoftonline.com/', $page.urlLogin)
+                    } catch {
+                        $global:Error.Remove($_)
+                        throw 'Invalid Entra session continuation URL.'
+                    }
+                    $null = Assert-PurviewPasskeyEntraUri $target.AbsoluteUri
+                    if ($target.Host -ne 'login.microsoftonline.com' -or $target.Fragment) { throw 'Untrusted Entra session continuation URL.' }
+                    $builder = [UriBuilder]::new($target)
+                    $query = ConvertFrom-PurviewAuthQueryString -Query $builder.Query
+                    $query.Set('sessionid', $sessionId)
+                    $queryParts = foreach ($name in $query.AllKeys) {
+                        if ($null -eq $name) { $name = [NullString]::Value }
+                        foreach ($value in $query.GetValues($name)) {
+                            $encodedValue = [uri]::EscapeDataString($value)
+                            if ($name -is [NullString]) { $encodedValue }
+                            else { "$([uri]::EscapeDataString($name))=$encodedValue" }
+                        }
+                    }
+                    $builder.Query = $queryParts -join '&'
+                    $uri = $builder.Uri.AbsoluteUri
+                }
+                default { throw 'Entra login requires an unsupported pending interaction.' }
+            }
+            Write-Verbose "Handling interrupt: $($page.pgid)"
+            $page = (Invoke-PurviewPasskeyLoginRequest -Uri $uri -Method $method -Body $body -Session $session -NativeCallback $callback).State
+            Start-Sleep -Milliseconds 300
         }
-        if (-not [string]::IsNullOrWhiteSpace($TenantId)) { $completeParams.TenantId = $TenantId }
-        return Complete-PurviewPortalSignIn @completeParams
+        #endregion
+
+        if ($useKeyVault) { Start-Sleep -Milliseconds 500 }
+
+        Assert-PurviewAuthenticationComplete -AuthState $page
+        if (-not (Get-PurviewBestEstsCookieValue -Session $session)) {
+            throw 'Entra login completed without a supported authentication cookie.'
+        }
+        return Complete-PurviewPortalSignIn -WebSession $session -UserAgent $UserAgent -TenantId $TenantId
     }
 }

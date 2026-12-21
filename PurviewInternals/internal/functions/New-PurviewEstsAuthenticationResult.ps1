@@ -11,6 +11,7 @@ function New-PurviewEstsAuthenticationResult {
         [Microsoft.PowerShell.Commands.WebRequestSession]$WebSession,
 
         [Parameter(Mandatory)]
+        [AllowEmptyString()]
         [string]$EstsAuthCookieValue
     )
 

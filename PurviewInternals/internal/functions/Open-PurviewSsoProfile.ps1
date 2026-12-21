@@ -29,10 +29,16 @@ function Open-PurviewSsoProfile {
     if ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint) {
         throw 'Linked SSO profile directory.'
     }
+    if ($IsLinux -and ($RequireMarker -or -not $ExistingOnly) -and
+        ([IO.File]::GetUnixFileMode($Path) -band [IO.UnixFileMode]'GroupRead, GroupWrite, GroupExecute, OtherRead, OtherWrite, OtherExecute')) {
+        throw 'The dedicated SSO profile directory must be private.'
+    }
     $mode = [IO.FileMode]::CreateNew
     if ($ExistingOnly -or [IO.File]::Exists($marker)) {
-        if ([IO.File]::GetAttributes($marker) -band [IO.FileAttributes]::ReparsePoint) {
-            throw 'Linked SSO marker.'
+        $markerItem = Get-Item -LiteralPath $marker -Force -ErrorAction Stop
+        if (($markerItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            (-not $IsWindows -and $markerItem.UnixStat.ItemType -ne 'File')) {
+            throw 'The SSO marker must be a regular file.'
         }
         $mode = [IO.FileMode]::Open
     }

@@ -1,4 +1,4 @@
-﻿#region Private Helper Functions
+#region Private Helper Functions
 
 function Get-PurviewTotpCode {
     <#
@@ -8,18 +8,60 @@ function Get-PurviewTotpCode {
     param(
         [Parameter(Mandatory)]
         [string]$Secret,
-        [int]$Digits = 6,
-        [int]$Period = 30
+        [ValidateSet(6, 8)][int]$Digits = 6,
+        [ValidateRange(1, 2147483647)][int]$Period = 30,
+        [Nullable[DateTimeOffset]]$Timestamp
     )
 
     # Decode base32
     $base32Chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
-    $cleanSecret = $Secret.ToUpper().TrimEnd('=') -replace '\s', ''
+    $Secret = $Secret.Trim()
+    if ($Secret.StartsWith('otpauth:', [StringComparison]::OrdinalIgnoreCase)) {
+        $uri = $null
+        if (-not [uri]::TryCreate($Secret, [UriKind]::Absolute, [ref]$uri) -or $uri.Host -ne 'totp') {
+            throw 'Expected an otpauth TOTP URI.'
+        }
+        $query = ConvertFrom-PurviewAuthQueryString -Query $uri.Query
+        $secrets = @($query.GetValues('secret'))
+        if ($secrets.Count -ne 1 -or [string]::IsNullOrWhiteSpace($secrets[0])) {
+            throw 'The otpauth URI must contain one Base32 secret.'
+        }
+        if ($query['algorithm'] -and $query['algorithm'] -ne 'SHA1') {
+            throw 'Only SHA1 TOTP secrets are supported.'
+        }
+        $uriDigits = $query['digits']
+        if ($null -ne $uriDigits) {
+            if ($uriDigits -cnotmatch '\A[68]\z') { throw 'The otpauth URI digits value must be 6 or 8.' }
+            if (-not $PSBoundParameters.ContainsKey('Digits')) { $Digits = [int]$uriDigits }
+        }
+        $uriPeriod = $query['period']
+        if ($null -ne $uriPeriod) {
+            $parsedPeriod = 0
+            if ($uriPeriod -cnotmatch '\A[0-9]+\z' -or -not [int]::TryParse($uriPeriod, [ref]$parsedPeriod) -or $parsedPeriod -le 0) {
+                throw 'The otpauth URI period must be a positive integer.'
+            }
+            if (-not $PSBoundParameters.ContainsKey('Period')) { $Period = $parsedPeriod }
+        }
+        $Secret = $secrets[0]
+    }
+    $normalizedSecret = $Secret.ToUpperInvariant() -replace '\s', ''
+    $cleanSecret = $normalizedSecret.TrimEnd('=')
+    $padding = $normalizedSecret.Length - $cleanSecret.Length
+    if ($cleanSecret.Contains('=') -or ($padding -gt 0 -and
+            ($padding -ne ((8 - $cleanSecret.Length % 8) % 8) -or $padding -notin @(1, 3, 4, 6)))) {
+        throw 'The Base32 TOTP secret has invalid padding.'
+    }
+    if ($cleanSecret.Length -eq 0 -or $cleanSecret.Length % 8 -in @(1, 3, 6)) {
+        throw 'The Base32 TOTP secret has an invalid length.'
+    }
     $bits = ""
     foreach ($c in $cleanSecret.ToCharArray()) {
         $idx = $base32Chars.IndexOf($c)
-        if ($idx -lt 0) { throw 'The supplied base32 value contains an invalid character.' }
+        if ($idx -lt 0) { throw 'The TOTP secret contains an invalid Base32 character.' }
         $bits += [Convert]::ToString($idx, 2).PadLeft(5, '0')
+    }
+    if ($bits.Substring($bits.Length - ($bits.Length % 8)).Contains('1')) {
+        throw 'The Base32 TOTP secret has nonzero padding bits.'
     }
     $keyBytes = [byte[]]::new([Math]::Floor($bits.Length / 8))
     for ($i = 0; $i -lt $keyBytes.Length; $i++) {
@@ -27,7 +69,8 @@ function Get-PurviewTotpCode {
     }
 
     # Time counter
-    $epoch = [long][Math]::Floor(([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) / $Period)
+    if ($null -eq $Timestamp) { $Timestamp = [DateTimeOffset]::UtcNow }
+    $epoch = [long][Math]::Floor($Timestamp.ToUnixTimeSeconds() / $Period)
     $counterBytes = [BitConverter]::GetBytes($epoch)
     if ([BitConverter]::IsLittleEndian) { [Array]::Reverse($counterBytes) }
 
@@ -41,12 +84,12 @@ function Get-PurviewTotpCode {
 
     # Dynamic truncation
     $offset = $hash[$hash.Length - 1] -band 0x0F
-    $code = (($hash[$offset] -band 0x7F) -shl 24) -bor
-    ($hash[$offset + 1] -shl 16) -bor
-    ($hash[$offset + 2] -shl 8) -bor
-    $hash[$offset + 3]
+    $code = (([int]$hash[$offset] -band 0x7F) -shl 24) -bor
+    ([int]$hash[$offset + 1] -shl 16) -bor
+    ([int]$hash[$offset + 2] -shl 8) -bor
+    [int]$hash[$offset + 3]
 
-    return ($code % [Math]::Pow(10, $Digits)).ToString().PadLeft($Digits, '0')
+    return ($code % [int][Math]::Pow(10, $Digits)).ToString("D$Digits", [Globalization.CultureInfo]::InvariantCulture)
 }
 
 function Test-PurviewMfaAuthSucceeded {
@@ -174,12 +217,9 @@ function Get-PurviewAuthStateFromResponse {
         return $null
     }
 
-    if ($Response.Content -match '{(.*)}') {
-        try {
-            return $Matches[0] | ConvertFrom-Json
-        } catch {
-            return $null
-        }
+    $content = [string]$Response.Content
+    if ($content.TrimStart().StartsWith('{') -or $content -match '\$Config\s*=\s*\{') {
+        return Get-PurviewLoginPageConfig -Content $content
     }
 
     return $null
@@ -196,7 +236,11 @@ function Resolve-PurviewAuthAbsoluteUri {
         return $null
     }
 
-    return [uri]::new([uri]$BaseUri, $Uri).AbsoluteUri
+    $absolute = $null
+    if (-not [uri]::TryCreate([uri]$BaseUri, $Uri, [ref]$absolute)) {
+        throw 'Entra returned an invalid authentication URL.'
+    }
+    return $absolute.AbsoluteUri
 }
 
 function Get-PurviewBestEstsCookieValue {
@@ -206,17 +250,12 @@ function Get-PurviewBestEstsCookieValue {
     )
 
     $allCookies = @($Session.Cookies.GetCookies('https://login.microsoftonline.com'))
-    $estsCookies = @($allCookies | Where-Object Name -Like 'ESTS*')
-    if (-not $estsCookies) {
-        return $null
-    }
 
     $bestCookie = @(
         $allCookies | Where-Object Name -EQ 'ESTSAUTH'
         $allCookies | Where-Object Name -EQ 'ESTSAUTHPERSISTENT'
         $allCookies | Where-Object Name -EQ 'ESTSAUTHLIGHT'
-        $estsCookies
-    ) | Where-Object { $_ } | Sort-Object { $_.Value.Length } -Descending | Select-Object -First 1
+    ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_.Value) } | Sort-Object { $_.Value.Length } -Descending | Select-Object -First 1
 
     return $bestCookie.Value
 }
@@ -234,156 +273,6 @@ function ConvertTo-PurviewFormUrlEncodedBody {
         ) -join '&')
 }
 
-function Get-PurviewHtmlFormPost {
-    param($Response)
-
-    if ($null -eq $Response -or [string]::IsNullOrWhiteSpace($Response.Content)) {
-        return $null
-    }
-
-    $actionMatch = [regex]::Match($Response.Content, 'action="([^"]+)"')
-    if (-not $actionMatch.Success) {
-        return $null
-    }
-
-    $action = $actionMatch.Groups[1].Value
-
-    $fields = [ordered]@{}
-    foreach ($match in [regex]::Matches($Response.Content, '<input[^>]+name="([^"]+)"[^>]+value="([^"]*)"')) {
-        $fields[$match.Groups[1].Value] = $match.Groups[2].Value
-    }
-
-    if ($fields.Count -eq 0) {
-        return $null
-    }
-
-    return [pscustomobject]@{
-        Action = $action
-        Fields = $fields
-        Body   = ConvertTo-PurviewFormUrlEncodedBody -Data $fields
-    }
-}
-
-function Get-PurviewResponseLocation {
-    param($Response)
-
-    if ($null -eq $Response) {
-        return $null
-    }
-
-    if ($Response.Headers -and $Response.Headers.Location) {
-        return [string]$Response.Headers.Location
-    }
-
-    if ($Response.BaseResponse -and $Response.BaseResponse.Headers -and $Response.BaseResponse.Headers['Location']) {
-        return [string]$Response.BaseResponse.Headers['Location']
-    }
-
-    return $null
-}
-
-function Invoke-PurviewRedirectCapturingWebRequest {
-    param(
-        [Parameter(Mandatory)]
-        [string]$Uri,
-        [Parameter(Mandatory)]
-        [string]$Method,
-        [Microsoft.PowerShell.Commands.WebRequestSession]$Session,
-        $Body,
-        $Headers,
-        [string]$ContentType
-    )
-
-    $requestParams = @{
-        Uri                = $Uri
-        Method             = $Method
-        UseBasicParsing    = $true
-        SkipHttpErrorCheck = $true
-        MaximumRedirection = 0
-        ErrorAction        = 'SilentlyContinue'
-    }
-
-    if ($PSBoundParameters.ContainsKey('Session')) {
-        $requestParams['WebSession'] = $Session
-    }
-
-    if ($PSBoundParameters.ContainsKey('Body') -and $null -ne $Body) {
-        $requestParams['Body'] = $Body
-    }
-
-    if ($PSBoundParameters.ContainsKey('Headers') -and $null -ne $Headers) {
-        $requestParams['Headers'] = $Headers
-    }
-
-    if ($PSBoundParameters.ContainsKey('ContentType') -and -not [string]::IsNullOrWhiteSpace($ContentType)) {
-        $requestParams['ContentType'] = $ContentType
-    }
-
-    $redirectErrors = @()
-    $response = Invoke-WebRequest -Debug:$false -Verbose:$false @requestParams -ErrorVariable +redirectErrors
-    if ($null -ne $response) {
-        return $response
-    }
-
-    foreach ($errorRecord in $redirectErrors) {
-        $redirectResponse = if ($errorRecord.Exception) { $errorRecord.Exception.Response } else { $null }
-        if ($null -ne $redirectResponse -and (Get-PurviewResponseLocation -Response $redirectResponse)) {
-            return $redirectResponse
-        }
-
-        if ($errorRecord.Exception -and $errorRecord.Exception.Message -match 'maximum redirection count has been exceeded') {
-            Write-Verbose 'The web request reached its redirection limit.'
-            continue
-        }
-
-        throw "Sign-in web request failed ($Method). $(Get-PurviewSafeFailureDetail -ErrorRecord $errorRecord)"
-    }
-
-    throw 'The sign-in web request did not return a usable response.'
-}
-
-function Test-PurviewSecurityPortalFormPostResponse {
-    param($Response)
-
-    if ($null -eq $Response -or $null -eq $Response.InputFields) {
-        return $false
-    }
-
-    $requiredFields = @('code', 'id_token', 'state', 'session_state', 'correlation_id')
-    $inputNames = @($Response.InputFields | Where-Object { $_.name } | Select-Object -ExpandProperty name)
-
-    foreach ($field in $requiredFields) {
-        if ($inputNames -notcontains $field) {
-            return $false
-        }
-    }
-
-    return $true
-}
-
-function Complete-PurviewSecurityPortalFormPost {
-    param(
-        $Response,
-        [Parameter(Mandatory)]
-        [Microsoft.PowerShell.Commands.WebRequestSession]$Session
-    )
-
-    $requiredFields = @('code', 'id_token', 'state', 'session_state', 'correlation_id')
-    $body = @{}
-    foreach ($field in $requiredFields) {
-        $body[$field] = $Response.InputFields | Where-Object name -EQ $field | Select-Object -ExpandProperty value
-    }
-
-    $postUri = if ($Response.BaseResponse -and $Response.BaseResponse.ResponseUri) {
-        $Response.BaseResponse.ResponseUri.GetLeftPart([System.UriPartial]::Path)
-    } else {
-        'https://purview.microsoft.com/'
-    }
-
-    Write-Verbose 'Completing the portal form submission.'
-    return Invoke-WebRequest -Debug:$false -UseBasicParsing -Method Post -Uri $postUri -Body $body -WebSession $Session -MaximumRedirection 10 -SkipHttpErrorCheck -Verbose:$false
-}
-
 function Resolve-PurviewAuthenticationResponse {
     param(
         $Response,
@@ -394,7 +283,11 @@ function Resolve-PurviewAuthenticationResponse {
     $currentResponse = $Response
 
     for ($redirectCount = 0; $redirectCount -lt 5 -and $null -ne $currentResponse; $redirectCount++) {
-        $authState = Get-PurviewAuthStateFromResponse -Response $currentResponse
+        $location = Get-PurviewResponseLocation -Response $currentResponse
+        $authState = if (-not $location) { Get-PurviewAuthStateFromResponse -Response $currentResponse }
+        if (-not $location) {
+            Assert-PurviewAuthResponseSuccess -Response $currentResponse -AuthState $authState
+        }
         if ($authState) {
             return [pscustomobject]@{
                 AuthState = $authState
@@ -402,30 +295,34 @@ function Resolve-PurviewAuthenticationResponse {
             }
         }
 
-        if (Test-PurviewSecurityPortalFormPostResponse -Response $currentResponse) {
-            $currentResponse = Complete-PurviewSecurityPortalFormPost -Response $currentResponse -Session $Session
-            continue
+        if (-not $location -and $currentResponse.StatusCode -in 200..299) {
+            $form = Get-PurviewPortalCallbackForm -Forms @(Get-PurviewHtmlFormPost -Response $currentResponse)
+            if ($form) {
+                $currentResponse = Invoke-PurviewRedirectCapturingWebRequest -Method Post -Uri $form.Action.AbsoluteUri -Body $form.HiddenFields -Session $Session
+                Assert-PurviewPortalCallbackResponse -Response $currentResponse
+                break
+            }
         }
 
-        $location = Get-PurviewResponseLocation -Response $currentResponse
         if (-not $location) {
             break
         }
+        if ($redirectCount -eq 4) { throw 'Entra exceeded the authentication redirect limit.' }
 
-        $baseUri = if ($currentResponse.BaseResponse -and $currentResponse.BaseResponse.ResponseUri) {
+        $baseUri = if ($currentResponse.BaseResponse.RequestMessage.RequestUri) {
+            $currentResponse.BaseResponse.RequestMessage.RequestUri
+        }
+        elseif ($currentResponse.BaseResponse -and $currentResponse.BaseResponse.ResponseUri) {
             $currentResponse.BaseResponse.ResponseUri
         } else {
             [uri]'https://login.microsoftonline.com/'
         }
 
-        $nextUri = [uri]::new($baseUri, $location)
-        if ($nextUri.Scheme -notin @('http', 'https')) {
-            Write-Verbose 'Authentication reached the native callback; stopping redirect resolution.'
-            break
-        }
-
+        $nextUri = $null
+        if (-not [uri]::TryCreate($baseUri, $location, [ref]$nextUri)) { throw 'Entra returned an invalid authentication redirect.' }
+        $null = Assert-PurviewPasskeyEntraUri $nextUri
         Write-Verbose 'Following authentication redirect.'
-        $currentResponse = Invoke-WebRequest -Debug:$false -UseBasicParsing -Method Get -Uri $nextUri -WebSession $Session -MaximumRedirection 10 -SkipHttpErrorCheck -Verbose:$false
+        $currentResponse = Invoke-PurviewRedirectCapturingWebRequest -Method Get -Uri $nextUri -WebSession $Session -AllowHttpErrorResponse
     }
 
     return [pscustomobject]@{
@@ -634,10 +531,10 @@ function Invoke-PurviewCredentialAuthentication {
             hpgrequestid = $sessionInfo.correlationId
         }
 
-        $credResponse = Invoke-WebRequest -Debug:$false -UseBasicParsing -Method Post `
-            -Uri (Resolve-PurviewAuthAbsoluteUri -Uri $sessionInfo.urlPost) `
+        $credResponse = Invoke-PurviewRedirectCapturingWebRequest -Method Post `
+            -Uri (Assert-PurviewPasskeyEntraUri (Resolve-PurviewAuthAbsoluteUri -Uri $sessionInfo.urlPost)) `
             -Body $credBody `
-            -WebSession $session -MaximumRedirection 0 -SkipHttpErrorCheck -Verbose:$false
+            -WebSession $session -MaximumRedirection 0 -AllowHttpErrorResponse
     } finally {
         $plainPassword = $null
         if ($passwordHandle -ne [IntPtr]::Zero) {
@@ -667,7 +564,7 @@ function Invoke-PurviewCredentialAuthentication {
         throw "Authentication failed. $msg $(Get-PurviewSafeFailureDetail -ServiceCode $authState.sErrorCode)"
     }
 
-    Write-Verbose "Credential submission succeeded (pgid: $($authState.pgid))"
+    Write-Verbose 'Credential submission succeeded.'
     #endregion
 
     #region Handle MFA challenge (ConvergedTFA)
@@ -746,11 +643,11 @@ function Invoke-PurviewCredentialAuthentication {
             } | ConvertTo-Json
 
             Write-Verbose "Calling SAS/EndAuth with verification code..."
-            $endAuth = Invoke-RestMethod -Debug:$false -Method Post `
+            $endAuth = Invoke-PurviewAuthRestMethod -Method Post `
                 -Uri "https://login.microsoftonline.com/common/SAS/EndAuth" `
                 -Body $endBody -ContentType "application/json" `
                 -Headers $sasHeaders `
-                -WebSession $session -Verbose:$false
+                -WebSession $session
 
             if (-not (Test-PurviewMfaAuthSucceeded -Response $endAuth)) {
                 throw 'MFA verification failed.'
@@ -765,7 +662,7 @@ function Invoke-PurviewCredentialAuthentication {
         $authState = $processOutcome.AuthState
 
         if ($authState) {
-            Write-Verbose "ProcessAuth completed (pgid: $($authState.pgid))"
+            Write-Verbose 'ProcessAuth returned an authentication page.'
         } else {
             Write-Verbose 'ProcessAuth completed with a non-JSON terminal response.'
         }
@@ -787,7 +684,7 @@ function Invoke-PurviewCredentialAuthentication {
                 -Body $skipBody `
                 -ContentType "application/json" `
                 -Headers (Get-PurviewEstsApiHeaderSet -AuthState $authState) `
-                -Session $session
+                -Session $session -AllowHttpErrorResponse
 
             $skipResponseState = Get-PurviewAuthStateFromResponse -Response $skipResponse
 
@@ -806,7 +703,7 @@ function Invoke-PurviewCredentialAuthentication {
                     -Method Post `
                     -Uri "https://login.microsoftonline.com/common/SAS/ProcessAuth" `
                     -Body $formSkipBody `
-                    -Session $session
+                    -Session $session -AllowHttpErrorResponse
 
                 $skipBody = $formSkipBody | ConvertTo-Json
                 $skipResponseState = Get-PurviewAuthStateFromResponse -Response $skipResponse
@@ -821,8 +718,7 @@ function Invoke-PurviewCredentialAuthentication {
     #endregion
 
     #region Handle interrupt pages (CmsiInterrupt, KmsiInterrupt, ConvergedSignIn)
-    # This section is identical to the passkey flow interrupt handling
-    $debug = $authState
+    $interruptState = $authState
 
     $interruptHandlers = @{
         "CmsiInterrupt"   = @{
@@ -831,11 +727,11 @@ function Invoke-PurviewCredentialAuthentication {
             Body   = { @{
                     ContinueAuth    = "true"
                     i19             = Get-Random -Minimum 1000 -Maximum 9999
-                    canary          = $debug.canary
+                    canary          = $interruptState.canary
                     iscsrfspeedbump = "false"
-                    flowToken       = $debug.sFT
-                    hpgrequestid    = $debug.correlationId
-                    ctx             = $debug.sCtx
+                    flowToken       = $interruptState.sFT
+                    hpgrequestid    = $interruptState.correlationId
+                    ctx             = $interruptState.sCtx
                 } }
         }
         "KmsiInterrupt"   = @{
@@ -844,17 +740,17 @@ function Invoke-PurviewCredentialAuthentication {
             Body   = { @{
                     LoginOptions = 1
                     type         = 28
-                    ctx          = $debug.sCtx
-                    hpgrequestid = $debug.correlationId
-                    flowToken    = $debug.sFT
-                    canary       = $debug.canary
+                    ctx          = $interruptState.sCtx
+                    hpgrequestid = $interruptState.correlationId
+                    flowToken    = $interruptState.sFT
+                    canary       = $interruptState.canary
                     i19          = 4130
                 } }
         }
         "ConvergedSignIn" = @{
             Uri    = {
-                $sessionId = if ($null -ne $debug.arrSessions -and $null -ne $debug.arrSessions[0].id) { $debug.arrSessions[0].id } else { $debug.sessionId }
-                Resolve-PurviewAuthAbsoluteUri -Uri "$($debug.urlLogin)&sessionid=$sessionId"
+                $sessionId = if ($null -ne $interruptState.arrSessions -and $null -ne $interruptState.arrSessions[0].id) { $interruptState.arrSessions[0].id } else { $interruptState.sessionId }
+                Assert-PurviewPasskeyEntraUri (Resolve-PurviewAuthAbsoluteUri -Uri (Add-PurviewUriQueryString -Uri $interruptState.urlLogin -Parameters "sessionid=$([uri]::EscapeDataString($sessionId))"))
             }
             Method = "Get"
         }
@@ -863,12 +759,20 @@ function Invoke-PurviewCredentialAuthentication {
     $loopCount = 0
     $lastPageId = $null
     $authFailed = $false
+    $applicationConfirmed = $false
 
-    while ($debug -and $debug.pgid -in $interruptHandlers.Keys) {
-        $currentPageId = $debug.pgid
+    while ($interruptState -and $interruptState.pgid -in $interruptHandlers.Keys) {
+        $currentPageId = $interruptState.pgid
+        if ($currentPageId -eq 'CmsiInterrupt') {
+            if ($applicationConfirmed) { throw 'Entra repeated the application confirmation prompt.' }
+            if ($loginState.LoginUrl) {
+                Assert-PurviewPasskeyApplicationClient -Page $interruptState -AuthorizationUri $loginState.LoginUrl -ExpectedClientId '80ccca67-54bd-44ab-8625-4b79c4dc7775'
+            }
+            $applicationConfirmed = $true
+        }
         if ($currentPageId -eq $lastPageId -or ++$loopCount -gt 10) {
             $authFailed = $true
-            Write-Verbose "Stuck in interrupt loop (lastPageId: $lastPageId, currentPageId: $currentPageId, loopCount: $loopCount)"
+            Write-Verbose 'Stopped the authentication interrupt loop.'
             break
         }
         $lastPageId = $currentPageId
@@ -879,45 +783,34 @@ function Invoke-PurviewCredentialAuthentication {
             Uri                = if ($handler.Uri -is [scriptblock]) { & $handler.Uri } else { $handler.Uri }
             Method             = $handler.Method
             WebSession         = $session
-            UseBasicParsing    = $true
-            SkipHttpErrorCheck = $true
-            MaximumRedirection = 10
+            AllowHttpErrorResponse = $true
         }
         if ($handler.Body) { $reqParams.Body = & $handler.Body }
 
-        $respFinalize = Invoke-WebRequest -Debug:$false -Verbose:$false @reqParams
+        $respFinalize = Invoke-PurviewRedirectCapturingWebRequest @reqParams
         Start-Sleep -Milliseconds 300
 
         $interruptOutcome = Resolve-PurviewAuthenticationResponse -Response $respFinalize -Session $session
-        $debug = $interruptOutcome.AuthState
-        if (-not $debug -or -not $debug.pgid) {
+        $interruptState = $interruptOutcome.AuthState
+        if (-not $interruptState -or -not $interruptState.pgid) {
             break
         }
     }
 
+    Assert-PurviewAuthenticationComplete -AuthState $interruptState
     if ($authFailed) {
         throw "Authentication failed: stuck in interrupt page loop. Verify credentials and MFA configuration."
     }
     #endregion
 
     #region Verify and return ESTSAUTH cookie
-    $allCookies = $session.Cookies.GetCookies("https://login.microsoftonline.com")
-    Write-Verbose "Cookies present: $($allCookies.Name -join ', ')"
-
-    $estsCookies = $allCookies | Where-Object Name -Like "ESTS*"
-    if (-not $estsCookies) {
-        throw "Authentication flow completed but no ESTS authentication cookie was obtained. Verify username, password, and MFA configuration."
+    $bestCookie = Get-PurviewBestEstsCookieValue -Session $session
+    if (-not $bestCookie) {
+        throw 'Authentication completed without a supported ESTS authentication cookie.'
     }
 
-    # Pick the longest cookie (ESTSAUTHPERSISTENT is preferred when available)
-    $bestCookie = @(
-        $allCookies | Where-Object Name -EQ "ESTSAUTH"
-        $allCookies | Where-Object Name -EQ "ESTSAUTHPERSISTENT"
-        $allCookies | Where-Object Name -EQ "ESTSAUTHLIGHT"
-    ) | Where-Object { $_ } | Sort-Object { $_.Value.Length } -Descending | Select-Object -First 1
-
     Write-Verbose 'Obtained an ESTS authentication cookie.'
-    return New-PurviewEstsAuthenticationResult -WebSession $session -EstsAuthCookieValue $bestCookie.Value
+    return New-PurviewEstsAuthenticationResult -WebSession $session -EstsAuthCookieValue $bestCookie
     #endregion
 }
 
