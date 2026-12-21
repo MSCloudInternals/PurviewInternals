@@ -252,6 +252,25 @@ Get-PurviewAIRecommendation -Scenario Oversharing
 Get-PurviewAIBaselineSummary
 ```
 
+## Adaptive scopes, information barriers, and alert policies
+
+```powershell
+Set-PurviewAdaptiveScope -Identity 'Pilot Users' -RawQuery "Department -eq 'Research'" -Description 'Research pilot' -WhatIf
+Set-PurviewInformationBarrierSegment -Identity 'Research' -UserGroupFilter "Department -eq 'Research'" -WhatIf
+Set-PurviewInformationBarrierPolicy -Identity 'Research-HR' -SegmentsBlocked 'HumanResources' -WhatIf
+
+New-PurviewAlertPolicy -Name 'File Deletion Pilot' -Operation 'FileDeleted' -Severity Medium -WhatIf
+Get-PurviewAlertPolicy -Name 'File Deletion Pilot' |
+    Set-PurviewAlertPolicy -Severity High -NotifyUser 'alerts@contoso.com' -PassThru -WhatIf
+Remove-PurviewAlertPolicy -Identity 'File Deletion Pilot' -WhatIf
+```
+
+Use `-Identity` with a name or ID, or pipe records individually to the update and remove cmdlets. `-InputObject` also accepts a response envelope containing records under `ResultData` or `value`. Supply at least one field to update. An information barrier policy accepts either `-SegmentsAllowed` or `-SegmentsBlocked` in a single update. Alert policies default to the `Others` category on creation.
+
+Use `-AdditionalParameters` with create and update cmdlets to pass service fields that lack a typed parameter. For example, an adaptive scope description uses the typed `-Description` parameter, which maps to the service's `Comment` field.
+
+These six cmdlets require confirmation by default. `-WhatIf` previews the action without contacting Purview. Use `-PassThru` on create or update to return the record after the cmdlet verifies a unique match. If verification fails, check the existing record in Purview before retrying the write.
+
 ## DLP compliance policies and rules
 
 The unfiltered `Get` commands return the portal response envelope. Use `-Identity` (alias `-Name`) for a case-insensitive exact match on name or ID. `Get-PurviewDlpComplianceRule -Policy` matches the owning policy fields returned by the portal. Supply the policy ID when the rule records expose the ID alone. Filtered calls return the matching records directly.

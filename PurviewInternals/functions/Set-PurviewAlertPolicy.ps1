@@ -1,0 +1,93 @@
+function Set-PurviewAlertPolicy {
+    <#
+    .SYNOPSIS
+    Updates a Purview alert policy.
+
+    .DESCRIPTION
+    Runs Set-ProtectionAlert through the Purview Admin API after approval.
+    WhatIf previews the operation without sending a request.
+    Supply at least one property to update.
+
+    .PARAMETER Identity
+    Name or ID of the alert policy.
+
+    .PARAMETER InputObject
+    A single alert policy record or a response envelope containing records.
+    Pipe multiple records as separate pipeline items.
+
+    .PARAMETER AdditionalParameters
+    Extra parameters for Set-ProtectionAlert. Use the typed parameters for exposed fields.
+
+    .PARAMETER PassThru
+    Returns the verified record after the change.
+    #>
+    [CmdletBinding(DefaultParameterSetName = 'Identity', SupportsShouldProcess, ConfirmImpact = 'High')]
+    [OutputType([object])]
+    param(
+        [Parameter(Mandatory, Position = 0, ParameterSetName = 'Identity')]
+        [ValidateNotNullOrEmpty()]
+        [string]$Identity,
+
+        [Parameter(Mandatory, ValueFromPipeline, ParameterSetName = 'InputObject')]
+        [object]$InputObject,
+
+        [ValidateSet('Low', 'Medium', 'High', 'Informational')]
+        [string]$Severity,
+
+        [string[]]$NotifyUser,
+
+        [Nullable[bool]]$NotificationEnabled,
+
+        [Nullable[int]]$Threshold,
+
+        [Nullable[int]]$TimeWindow,
+
+        [string]$Filter,
+
+        [string]$Comment,
+
+        [Nullable[bool]]$Disabled,
+
+        [hashtable]$AdditionalParameters,
+
+        [string]$TenantId,
+
+        [switch]$PassThru
+    )
+
+    process {
+        $identities = if ($PSCmdlet.ParameterSetName -eq 'InputObject') {
+            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'PolicyId'
+        }
+        else {
+            Resolve-PurviewCompliancePipelineIdentity -Identity $Identity
+        }
+
+        $parameters = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters
+        $parameters.Remove('Identity')
+        if ($parameters.Count -eq 0) {
+            throw 'Specify at least one update parameter.'
+        }
+
+        foreach ($targetIdentity in $identities) {
+            $targetParameters = $parameters.Clone()
+            $targetParameters.Identity = $targetIdentity
+            $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch; ConnectionRevision = $script:purviewConnectionRevision }
+            if ($PSCmdlet.ShouldProcess($targetIdentity, 'Update Purview alert policy')) {
+                $change = @{
+                    CmdletName         = 'Set-ProtectionAlert'
+                    Parameters         = $targetParameters
+                    RefererPath        = '/alerts/policies'
+                    ClientPage         = 'alertpolicies@scc'
+                    TenantId           = $TenantId
+                    ConnectionGuard    = $connectionGuard
+                    PassThru           = $PassThru
+                    ReadbackCmdlet     = 'Get-ProtectionAlert'
+                    ReadbackIdentity   = $targetIdentity
+                    ResourceIdProperty = 'PolicyId'
+                }
+                Invoke-PurviewComplianceAdminChange @change
+            }
+        }
+    }
+}
