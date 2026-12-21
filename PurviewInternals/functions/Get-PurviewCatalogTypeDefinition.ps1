@@ -1,6 +1,6 @@
 function Get-PurviewCatalogTypeDefinition {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [ValidateSet('Enum', 'Struct', 'Classification', 'Entity', 'Relationship', 'TermTemplate', 'BusinessMetadata', 'PolicyAttribute')]
         [string[]]$TypeCategory,

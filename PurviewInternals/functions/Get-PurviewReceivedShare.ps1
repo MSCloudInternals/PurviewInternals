@@ -1,6 +1,6 @@
 function Get-PurviewReceivedShare {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string]$Id,
 

@@ -1,5 +1,6 @@
 function Get-PurviewForAISetting {
     [CmdletBinding()]
+    [OutputType([pscustomobject])]
     param(
         [string]$TenantId
     )

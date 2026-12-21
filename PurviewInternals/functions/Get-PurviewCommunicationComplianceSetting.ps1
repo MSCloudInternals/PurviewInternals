@@ -1,6 +1,6 @@
 function Get-PurviewCommunicationComplianceSetting {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [ValidateSet('CrossPolicyRemediation', 'PolicyMatchPreservation', 'Privacy')]
         [string[]]$SettingType = @('Privacy', 'CrossPolicyRemediation', 'PolicyMatchPreservation'),

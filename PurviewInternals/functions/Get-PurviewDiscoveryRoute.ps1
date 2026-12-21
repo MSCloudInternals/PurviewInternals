@@ -8,7 +8,7 @@ function Get-PurviewDiscoveryRoute {
     route evidence. Check the workload documentation for public cmdlet qualification.
     #>
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [ValidateSet('All', 'Portal', 'Proxy', 'Service')]
         [string]$Surface = 'All',

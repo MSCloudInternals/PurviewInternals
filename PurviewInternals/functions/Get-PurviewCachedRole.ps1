@@ -1,5 +1,6 @@
 function Get-PurviewCachedRole {
     [CmdletBinding()]
+    [OutputType([pscustomobject])]
     param(
         [string]$Name,
 

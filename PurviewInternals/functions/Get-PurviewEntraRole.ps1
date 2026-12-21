@@ -1,6 +1,6 @@
 function Get-PurviewEntraRole {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string]$Name,
 

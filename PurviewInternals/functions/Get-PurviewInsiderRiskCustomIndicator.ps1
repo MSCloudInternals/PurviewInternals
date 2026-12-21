@@ -1,6 +1,6 @@
 function Get-PurviewInsiderRiskCustomIndicator {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string]$Name,
 

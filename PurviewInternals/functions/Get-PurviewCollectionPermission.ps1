@@ -1,6 +1,6 @@
 function Get-PurviewCollectionPermission {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string[]]$CollectionId = @('root'),
 

@@ -1,6 +1,6 @@
 function Get-PurviewInformationBarrierSegment {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string]$Name,
 
@@ -65,7 +65,7 @@ function Get-PurviewInformationBarrierSegment {
         $membersCount = & $resolveValue $segment @('MembersCount')
         $priority = & $resolveValue $segment @('Priority')
         $guid = & $resolveValue $segment @('Guid')
-        $identity = & $resolveValue $segment @('Identity')
+        $identity = (& $resolveValue $segment @('Identity')) ?? $segmentId
         $exoSegmentId = & $resolveValue $segment @('ExoSegmentId')
         $distributionResults = if ($segment.PSObject.Properties.Name -contains 'DistributionResults') { $segment.DistributionResults } else { $null }
         $policyConstraints = if ($segment.PSObject.Properties.Name -contains 'PolicyConstraints') { @($segment.PolicyConstraints) } else { @() }

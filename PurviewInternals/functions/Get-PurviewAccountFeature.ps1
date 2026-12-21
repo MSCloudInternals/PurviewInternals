@@ -1,6 +1,6 @@
 function Get-PurviewAccountFeature {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string[]]$Name,
 

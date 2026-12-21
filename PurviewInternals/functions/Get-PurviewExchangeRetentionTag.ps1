@@ -1,6 +1,6 @@
 function Get-PurviewExchangeRetentionTag {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string]$Name,
 

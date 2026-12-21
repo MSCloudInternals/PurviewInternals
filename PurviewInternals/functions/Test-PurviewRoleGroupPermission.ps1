@@ -1,6 +1,6 @@
 function Test-PurviewRoleGroupPermission {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [ValidateSet('Get', 'Set')]
         [string[]]$Permission = @('Get', 'Set'),

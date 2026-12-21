@@ -1,6 +1,6 @@
 function Get-PurviewFileQuarantineSite {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string]$Search,
 
@@ -38,14 +38,14 @@ function Get-PurviewFileQuarantineSite {
     }
 
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewFileQuarantineSite' -Headers $headers -TenantId $TenantId -PlaceholderValues $placeholderValues
-    $sites = @()
+    $sites = [System.Collections.Generic.List[object]]::new()
 
     while ($null -ne $response) {
         if ($response.PSObject.Properties.Name -contains 'value') {
-            $sites += @($response.value)
+            $sites.AddRange(@($response.value))
         }
         else {
-            $sites += @($response)
+            $sites.AddRange(@($response))
         }
 
         $nextLink = $response.PSObject.Properties['@odata.nextLink'].Value

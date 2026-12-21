@@ -1,6 +1,6 @@
 function Get-PurviewCommunicationCompliancePolicy {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string]$Name,
 

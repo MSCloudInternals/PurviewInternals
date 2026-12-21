@@ -1,5 +1,6 @@
 function Invoke-PurviewRestMethod {
     [CmdletBinding(DefaultParameterSetName = 'Path')]
+    [OutputType([object])]
     param(
         [Parameter(Mandatory, ParameterSetName = 'Path')]
         [string]$Path,

@@ -1,6 +1,6 @@
 function Get-PurviewInformationBarrierPolicy {
     [CmdletBinding()]
-    [OutputType([object[]])]
+    [OutputType([pscustomobject])]
     param(
         [string]$Name,
 
@@ -62,6 +62,7 @@ function Get-PurviewInformationBarrierPolicy {
         $policyName = & $resolveValue $policy @('Name')
         $displayName = & $resolveValue $policy @('DisplayName')
         $policyId = & $resolveValue $policy @('ImmutableIdentity', 'ExoPolicyId', 'Guid', 'Identity', 'Id')
+        $identity = (& $resolveValue $policy @('Identity')) ?? $policyId
         $assignedSegment = & $resolveValue $policy @('AssignedSegment', 'SegmentA')
         $segmentsBlocked = @($(if ($policy.PSObject.Properties.Name -contains 'SegmentsBlocked') { $policy.SegmentsBlocked } elseif ($policy.PSObject.Properties.Name -contains 'SegmentB' -and -not [string]::IsNullOrWhiteSpace([string]$policy.SegmentB)) { [string]$policy.SegmentB } else { @() }))
         $segmentsAllowed = @($(if ($policy.PSObject.Properties.Name -contains 'SegmentsAllowed') { $policy.SegmentsAllowed } else { @() }))
@@ -82,7 +83,7 @@ function Get-PurviewInformationBarrierPolicy {
             Name                   = if ($null -ne $policyName) { [string]$policyName } else { $null }
             DisplayName            = if ($null -ne $displayName) { [string]$displayName } else { if ($null -ne $policyName) { [string]$policyName } else { $null } }
             PolicyId               = if ($null -ne $policyId) { [string]$policyId } else { $null }
-            Identity               = if ($policy.PSObject.Properties.Name -contains 'Identity') { [string]$policy.Identity } else { $null }
+            Identity               = if ($null -ne $identity) { [string]$identity } else { $null }
             Guid                   = if ($policy.PSObject.Properties.Name -contains 'Guid') { [string]$policy.Guid } else { $null }
             ExoPolicyId            = if ($policy.PSObject.Properties.Name -contains 'ExoPolicyId') { [string]$policy.ExoPolicyId } else { $null }
             State                  = if ($policy.PSObject.Properties.Name -contains 'State') { [string]$policy.State } elseif ($policy.PSObject.Properties.Name -contains 'Status') { [string]$policy.Status } else { $null }

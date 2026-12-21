@@ -49,8 +49,8 @@ function Get-PurviewEndpointDlpJustInTimeProtectionSetting {
         $endpointDeviceConfig = $endpointConfig
     }
 
-    $scope = @()
-    $scopeDisplayName = @()
+    $scope = [System.Collections.Generic.List[object]]::new()
+    $scopeDisplayName = [System.Collections.Generic.List[object]]::new()
     foreach ($location in @($record.EndpointDlpLocation)) {
         if ($null -eq $location) {
             continue
@@ -58,8 +58,8 @@ function Get-PurviewEndpointDlpJustInTimeProtectionSetting {
 
         if ($location -is [string]) {
             if (-not [string]::IsNullOrWhiteSpace($location)) {
-                $scope += [string]$location
-                $scopeDisplayName += [string]$location
+                $scope.Add([string]$location)
+                $scopeDisplayName.Add([string]$location)
             }
 
             continue
@@ -80,11 +80,11 @@ function Get-PurviewEndpointDlpJustInTimeProtectionSetting {
         }
 
         if (-not [string]::IsNullOrWhiteSpace($locationName)) {
-            $scope += $locationName
+            $scope.Add($locationName)
         }
 
         if (-not [string]::IsNullOrWhiteSpace($locationDisplayName)) {
-            $scopeDisplayName += $locationDisplayName
+            $scopeDisplayName.Add($locationDisplayName)
         }
     }
 

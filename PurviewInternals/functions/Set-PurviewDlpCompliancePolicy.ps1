@@ -32,8 +32,8 @@ function Set-PurviewDlpCompliancePolicy {
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
     param(
-        [Parameter(Mandatory)]
-        [Alias('PolicyId', 'Guid', 'Name')]
+        [Parameter(Mandatory, ValueFromPipelineByPropertyName)]
+        [Alias('PolicyId', 'Guid', 'Name', 'DisplayName')]
         [string]$Identity,
 
         [ValidateSet('Enable', 'Disable', 'TestWithNotifications', 'TestWithoutNotifications')]
@@ -86,13 +86,15 @@ function Set-PurviewDlpCompliancePolicy {
         [switch]$PassThru
     )
 
-    $parameters = Get-PurviewDlpCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters
-    if ($parameters.Count -eq 1) {
-        throw 'Specify at least one update parameter.'
-    }
+    process {
+        $parameters = Get-PurviewDlpCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters
+        if ($parameters.Count -eq 1) {
+            throw 'Specify at least one update parameter.'
+        }
 
-    $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch; ConnectionRevision = $script:purviewConnectionRevision }
-    if ($PSCmdlet.ShouldProcess($Identity, 'Update Purview DLP compliance policy')) {
-        Invoke-PurviewDlpComplianceChange -CmdletName 'Set-DlpCompliancePolicy' -Parameters $parameters -TenantId $TenantId -ConnectionGuard $connectionGuard -PassThru:$PassThru -ReadbackIdentity $Identity
+        $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch; ConnectionRevision = $script:purviewConnectionRevision }
+        if ($PSCmdlet.ShouldProcess($Identity, 'Update Purview DLP compliance policy')) {
+            Invoke-PurviewDlpComplianceChange -CmdletName 'Set-DlpCompliancePolicy' -Parameters $parameters -TenantId $TenantId -ConnectionGuard $connectionGuard -PassThru:$PassThru -ReadbackIdentity $Identity
+        }
     }
 }
