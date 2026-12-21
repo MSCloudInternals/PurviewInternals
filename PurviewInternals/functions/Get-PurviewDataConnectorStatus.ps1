@@ -20,6 +20,9 @@ function Get-PurviewDataConnectorStatus {
         $account = Get-PurviewAccount -TenantId $RequestedTenantId
         $resolvedTenantName = [string]$account.TenantProperties.displayName
         if ([string]::IsNullOrWhiteSpace($resolvedTenantName)) {
+            $resolvedTenantName = [string]$account.TenantProperties.name
+        }
+        if ([string]::IsNullOrWhiteSpace($resolvedTenantName)) {
             throw 'Unable to resolve the tenant display name required by the My connectors provisioning route. Pass -TenantName explicitly.'
         }
 

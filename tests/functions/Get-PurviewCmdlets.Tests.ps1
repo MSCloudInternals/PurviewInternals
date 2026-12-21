@@ -4885,13 +4885,15 @@ Describe 'initial Purview cmdlets' {
         }
     }
 
-    It 'returns data connector status with readiness and current jobs' {
-        InModuleScope PurviewInternals {
+    It 'returns data connector status with readiness and current jobs (<Shape>)' -ForEach @(
+        @{ Shape = 'legacy displayName takes precedence'; TenantProperties = @{ displayName = 'Share My Labs'; name = 'Other name' } }
+        @{ Shape = 'live name'; TenantProperties = @{ name = 'Share My Labs'; countryLetterCode = 'US' } }
+        @{ Shape = 'blank displayName'; TenantProperties = @{ displayName = ' '; name = 'Share My Labs' } }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ TenantProperties = $TenantProperties } {
             Mock Get-PurviewAccount {
                 [pscustomobject]@{
-                    TenantProperties = [pscustomobject]@{
-                        displayName = 'Share My Labs'
-                    }
+                    TenantProperties = [pscustomobject]$TenantProperties
                 }
             }
 
@@ -5004,6 +5006,26 @@ Describe 'initial Purview cmdlets' {
             $result.JobCount | Should -Be 1
             $result.Jobs[0].Name | Should -Be 'SlackImport'
             $result.Jobs[0].Id | Should -Be 'job-1'
+            Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 1 -ParameterFilter {
+                $Path -like '/Ingestion/ConnectorProvisioningInfo?*' -and $Body.TenantName -eq 'Share My Labs'
+            }
+        }
+    }
+
+    It 'requires an explicit connector tenant name when both tenant properties are <Shape>' -ForEach @(
+        @{ Shape = 'absent'; TenantProperties = @{ countryLetterCode = 'US' } }
+        @{ Shape = 'blank'; TenantProperties = @{ displayName = ' '; name = '' } }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ TenantProperties = $TenantProperties } {
+            Mock Get-PurviewAccount {
+                [pscustomobject]@{
+                    FriendlyName     = 'Account friendly name'
+                    TenantProperties = [pscustomobject]$TenantProperties
+                }
+            }
+
+            $failure = { Get-PurviewDataConnectorStatus } | Should -Throw -PassThru
+            $failure.Exception.Message | Should -BeExactly 'Unable to resolve the tenant display name required by the My connectors provisioning route. Pass -TenantName explicitly.'
         }
     }
 
@@ -5673,6 +5695,39 @@ Describe 'initial Purview cmdlets' {
             $result[0].MemberNames | Should -Contain 'SecAdmin'
             $result[0].Members[0].UserId | Should -Be 'user-1'
             $result[0].IsAssigned | Should -BeTrue
+        }
+    }
+
+    It 'skips null Entra roles and members while retaining unassigned roles' {
+        InModuleScope PurviewInternals {
+            Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'EntraRole' }
+            Mock Invoke-PurviewRegisteredRoute {
+                @{
+                    data = @{
+                        CurrentPage = @(
+                            @{ Name = 'Null users'; Users = $null }
+                            $null
+                            @{ Name = 'Empty users'; Users = @() }
+                            @{ Name = 'Mixed users'; Users = @($null, @{ Id = 'user-1'; UserName = 'SecAdmin' }) }
+                        )
+                        MorePagesAvailable = $false
+                    }
+                }
+            } -ParameterFilter { $Name -eq 'GetPurviewEntraRole' }
+
+            $roles = @(Get-PurviewEntraRole)
+            $roles | Should -HaveCount 3
+            $roles.DisplayName | Should -Be @('Null users', 'Empty users', 'Mixed users')
+            foreach ($role in $roles[0..1]) {
+                $role.IsAssigned | Should -BeFalse
+                $role.MemberCount | Should -Be 0
+                $role.MemberNames | Should -HaveCount 0
+                $role.Members | Should -HaveCount 0
+            }
+            $roles[2].IsAssigned | Should -BeTrue
+            $roles[2].MemberCount | Should -Be 1
+            $roles[2].MemberNames | Should -Be @('SecAdmin')
+            $roles[2].Members.UserId | Should -Be 'user-1'
         }
     }
 

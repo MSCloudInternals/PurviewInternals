@@ -29,7 +29,9 @@ function Get-PurviewEntraRole {
             $Role
         )
 
-        $members = @($Role.Users | ForEach-Object { ConvertTo-PurviewEntraRoleMemberRecord -Member $_ })
+        $members = @($Role.Users |
+            Where-Object { $null -ne $_ } |
+            ForEach-Object { ConvertTo-PurviewEntraRoleMemberRecord -Member $_ })
         $resolvedTemplateId = [string]$Role.TemplateId
         if (-not [string]::IsNullOrWhiteSpace($resolvedTemplateId)) {
             $resolvedTemplateId = $resolvedTemplateId.Trim()
@@ -60,7 +62,9 @@ function Get-PurviewEntraRole {
         throw "Purview Entra role paging is not yet implemented for this tenant. PagingContext: $pagingContext"
     }
 
-    $output = @($responseData.CurrentPage | ForEach-Object { ConvertTo-PurviewEntraRoleRecord -Role $_ })
+    $output = @($responseData.CurrentPage |
+        Where-Object { $null -ne $_ } |
+        ForEach-Object { ConvertTo-PurviewEntraRoleRecord -Role $_ })
 
     if (-not [string]::IsNullOrWhiteSpace($Name)) {
         $output = @($output | Where-Object { $_.DisplayName -like $Name })
