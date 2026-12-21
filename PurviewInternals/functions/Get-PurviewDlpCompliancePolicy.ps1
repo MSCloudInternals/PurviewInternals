@@ -18,7 +18,7 @@ function Get-PurviewDlpCompliancePolicy {
     }
 
     $routeName = if ($Summary) { 'GetDlpCompliancePolicySummary' } else { 'GetDlpCompliancePolicy' }
-    $response = Invoke-PurviewRegisteredRoute -Name $routeName -TenantId $TenantId
+    $response = Invoke-PurviewRegisteredRoute -Name $routeName -TenantId $TenantId -PreserveJsonArray
 
     if (-not ($Identity)) {
         Resolve-PurviewDataInsightsResult -Response $response -Raw:$Raw -ResourceName $routeName

@@ -259,18 +259,26 @@ function Resolve-PurviewDataInsightsResult {
         return $Response
     }
 
-    if (-not [string]::IsNullOrWhiteSpace([string]$Response.ErrorData.ErrorMessage)) {
+    $properties = if ($Response -is [System.Collections.IDictionary]) {
+        $Response.psbase.Keys
+    }
+    else {
+        $Response.PSObject.Properties.Name
+    }
+
+    if ('ErrorData' -in $properties -and
+        -not [string]::IsNullOrWhiteSpace([string]$Response.ErrorData.ErrorMessage)) {
         throw "Purview DataInsights reported an error for '$ResourceName'."
     }
 
-    if ($Response.PSObject.Properties['ResultData']) {
+    if ('ResultData' -in $properties) {
         if ($null -ne $Response.ResultData) {
             return @($Response.ResultData)
         }
         return
     }
 
-    if ($Response.PSObject.Properties['value']) {
+    if ('value' -in $properties) {
         if ($null -ne $Response.value) {
             return @($Response.value)
         }

@@ -7,6 +7,6 @@ function Get-PurviewForAISetting {
         [switch]$Raw
     )
 
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewForAISetting' -TenantId $TenantId
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewForAISetting' -TenantId $TenantId -PreserveJsonArray
     Resolve-PurviewDataInsightsResult -Response $response -Raw:$Raw -ResourceName 'GetPurviewForAISetting'
 }

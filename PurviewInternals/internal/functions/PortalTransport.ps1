@@ -552,7 +552,9 @@ function Invoke-PurviewRegisteredRoute {
 
         [switch]$AllowUnstable,
 
-        [switch]$RawResponse
+        [switch]$RawResponse,
+
+        [switch]$PreserveJsonArray
     )
 
     $disconnectEpoch = $script:purviewDisconnectEpoch
@@ -657,35 +659,42 @@ function Invoke-PurviewRegisteredRoute {
        'Proxy' {
            if ($Name -eq 'GetMipSavedQueries') {
                # Use the native page context rather than adding generic proxy headers.
-               return Invoke-PurviewPageRequest -ContentExplorer -Method Get -Path "/apiproxy$resolvedPath" -Headers $Headers -WebSession $WebSession -RawResponse:$RawResponse
+               $result = Invoke-PurviewPageRequest -ContentExplorer -Method Get -Path "/apiproxy$resolvedPath" -Headers $Headers -WebSession $WebSession -RawResponse:$RawResponse -PreserveJsonArray:$PreserveJsonArray
            }
-           if ($route.PSObject.Properties['tenantQueryParameterName']) {
-               $invokeParams.TenantQueryParameterName = [string]$route.tenantQueryParameterName
+           else {
+               if ($route.PSObject.Properties['tenantQueryParameterName']) {
+                   $invokeParams.TenantQueryParameterName = [string]$route.tenantQueryParameterName
+               }
+               if ($Name -eq 'GetAuditEnabled') {
+                   # Preserve singleton JSON arrays so status validation can reject them.
+                   return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray)
+               }
+               if ($Name -eq 'GetAuditLogSearch') {
+                   return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray -OpaqueJsonProperty continuationToken)
+               }
+               if ($Name -eq 'GetPurviewClassificationType') {
+                   # Keep the top-level JSON shape for validation by the caller.
+                   return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray -PreserveJsonDateStrings -JsonAsHashtable)
+               }
+               if ($Name -eq 'GetDlpSetting') {
+                   # Set-PolicyConfig echoes WhenChangedUTC as an opaque wire string.
+                   $invokeParams.PreserveJsonDateStrings = $true
+               }
+               if ($Name -eq 'GetCopilotDataShareSettings') {
+                   # Optional settings maps can contain opaque strings.
+                   $invokeParams.PreserveJsonDateStrings = $true
+               }
+               if ($Name -in 'GetPurviewDeviceOnboardingPackage', 'GetPurviewDeviceOffboardingPackage') {
+                   # Keep singleton arrays intact so the package cmdlet can reject them.
+                   return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray)
+               }
+               $result = Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray:$PreserveJsonArray
            }
-           if ($Name -eq 'GetAuditEnabled') {
-               # Preserve singleton JSON arrays so status validation can reject them.
-               return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray)
+
+           if ($PreserveJsonArray -and $result -is [array]) {
+               return ,$result
            }
-           if ($Name -eq 'GetAuditLogSearch') {
-               return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray -OpaqueJsonProperty continuationToken)
-           }
-            if ($Name -eq 'GetPurviewClassificationType') {
-                # Keep the top-level JSON shape for validation by the caller.
-                return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray -PreserveJsonDateStrings -JsonAsHashtable)
-            }
-           if ($Name -eq 'GetDlpSetting') {
-               # Set-PolicyConfig echoes WhenChangedUTC as an opaque wire string.
-               $invokeParams.PreserveJsonDateStrings = $true
-           }
-           if ($Name -eq 'GetCopilotDataShareSettings') {
-               # Optional settings maps can contain opaque strings.
-               $invokeParams.PreserveJsonDateStrings = $true
-           }
-           if ($Name -in 'GetPurviewDeviceOnboardingPackage', 'GetPurviewDeviceOffboardingPackage') {
-               # Keep singleton arrays intact so the package cmdlet can reject them.
-               return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray)
-           }
-           return Invoke-PurviewProxyRequest @invokeParams
+           return $result
        }
        'Service' {
            $serviceInvokeParams = @{}

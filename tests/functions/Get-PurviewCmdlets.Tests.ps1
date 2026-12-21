@@ -1011,20 +1011,79 @@ Describe 'initial Purview cmdlets' {
         }
     }
 
-    It 'reads DLP settings with the Endpoint DLP page headers' {
+    It 'projects DLP settings and groups from one PolicyConfig snapshot' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
+            $script:dlpSnapshotReads = 0
             Mock Invoke-PurviewRegisteredRoute {
-                [pscustomobject]@{ ResultData = @([pscustomobject]@{ Revision = 'first' }) }
+                $script:dlpSnapshotReads++
+                $record = if ($script:dlpSnapshotReads -eq 1) {
+                    [pscustomobject]@{
+                        Revision                      = 'first'
+                        EndpointDlpGlobalSettingsPsws = @(
+                            '{"Value":"true","Setting":"AdvancedClassificationEnabled"}'
+                            '{"Value":" +0042 ","Setting":"DailyBandwidthLimitInMB"}'
+                        )
+                        DlpAppGroupsPsws              = @('{"Name":"Apps","Apps":[{"Name":"Editor","FfeEnabled":"true"}]}')
+                        DlpPrinterGroupsPsws          = @('{"groupName":"Printers","printers":[{"alias":"Office","usbPrinter":"true"}]}')
+                        DlpExtensionGroupsPsws        = @('{"groupName":"Extensions","extensions":["txt"]}')
+                        DlpRemovableMediaGroupsPsws   = @('{"groupName":"Media","removableMedia":[{"alias":"USB"}]}')
+                    }
+                }
+                else {
+                    [pscustomobject]@{
+                        Revision                      = 'second'
+                        EndpointDlpGlobalSettingsPsws = @('{"Value":"false","Setting":"AdvancedClassificationEnabled"}')
+                    }
+                }
+
+                [pscustomobject]@{ value = @($record) }
             }
 
             $result = Get-PurviewDlpSetting -TenantId 'test-tenant'
-            $result.Revision | Should -Be 'first'
+            $result.value[0].Revision | Should -Be 'first'
+            $result.RawPolicyConfig.Revision | Should -Be 'first'
+            $result.EndpointDlpSetting.Raw.Revision | Should -Be 'first'
+            $result.EndpointDlpSetting.SettingCount | Should -Be 2
+            $result.EndpointDlpSetting.AdvancedClassificationEnabled | Should -BeTrue
+            $result.EndpointDlpSetting.DailyBandwidthLimitInMb | Should -BeOfType ([int])
+            $result.EndpointDlpSetting.DailyBandwidthLimitInMb | Should -Be 42
+            $result.ApplicationGroupCount | Should -Be 1
+            $result.ApplicationGroups[0].Applications[0].FastFileEnumerationEnabled | Should -BeTrue
+            $result.PrinterGroupCount | Should -Be 1
+            $result.PrinterGroups[0].Printers[0].UsbPrinter | Should -BeTrue
+            $result.FileExtensionGroupCount | Should -Be 1
+            $result.FileExtensionGroups[0].Extensions[0] | Should -Be 'txt'
+            $result.RemovableMediaGroupCount | Should -Be 1
+            $result.RemovableMediaGroups[0].RemovableMedia[0].Alias | Should -Be 'USB'
             Should -Invoke Invoke-PurviewRegisteredRoute -Exactly -Times 1 -ParameterFilter {
                 $Name -eq 'GetDlpSetting' -and $TenantId -eq 'test-tenant' -and
                     $Headers['x-clientpage'] -eq 'settings_appview@scc-runtime'
             }
-            Should -Invoke Invoke-PurviewRegisteredRoute -Exactly -Times 1
+            $script:dlpSnapshotReads | Should -Be 1
+        }
+    }
+
+    It 'rejects <Failure> in the DLP settings projection and returns the envelope with Raw' -ForEach @(
+        @{ Failure = 'a failed result status'; FixtureJson = '{"ResultStatus":"Failed","ResultData":[{"EndpointDlpGlobalSettingsPsws":[]}]}' }
+        @{ Failure = 'a top-level error message'; FixtureJson = '{"error":{"message":"private-service-message"},"ResultData":[{"EndpointDlpGlobalSettingsPsws":[]}]}' }
+        @{ Failure = 'record-level error data'; FixtureJson = '{"ResultData":[{"ErrorData":{"ErrorMessage":"private-service-message"},"EndpointDlpGlobalSettingsPsws":[]}]}' }
+    ) {
+        Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            ConvertFrom-Json -InputObject $FixtureJson
+        } -ParameterFilter { $Name -eq 'GetDlpSetting' }
+
+        $tenant = 'test-tenant'
+        $failureRecord = { Get-PurviewDlpSetting -TenantId $tenant } |
+            Should -Throw '*Purview PolicyConfig reported an unsuccessful settings read*' -PassThru
+        ($failureRecord | Out-String) | Should -Not -Match 'private-service-message'
+
+        $raw = Get-PurviewDlpSetting -TenantId $tenant -Raw
+        ConvertTo-Json -InputObject $raw -Depth 10 -Compress | Should -BeExactly $FixtureJson
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $Name -eq 'GetDlpSetting' -and $PreserveJsonArray -and $TenantId -eq $tenant -and
+                $Headers['x-clientpage'] -eq 'settings_appview@scc-runtime'
         }
     }
 
@@ -6361,7 +6420,6 @@ Describe 'DataInsights getters' {
         @{ Resource = 'DlpComplianceRule'; Route = 'GetDlpComplianceRule' }
         @{ Resource = 'DlpEdmSchema'; Route = 'GetDlpEdmSchemas' }
         @{ Resource = 'DlpSensitiveInformationType'; Route = 'GetDlpSensitiveInformationType' }
-        @{ Resource = 'DlpSetting'; Route = 'GetDlpSetting' }
         @{ Resource = 'ForAISetting'; Route = 'GetPurviewForAISetting' }
         @{ Resource = 'InsiderRiskPolicy'; Route = 'GetInsiderRiskPolicy' }
         @{ Resource = 'MipSavedQuery'; Route = 'GetMipSavedQueries' }
@@ -6371,8 +6429,6 @@ Describe 'DataInsights getters' {
         @{ Resource = 'SensitivityLabelPolicy'; Route = 'GetSensitivityLabelPolicy' }
     ) {
         BeforeEach {
-            $getter = "Get-Purview$Resource"
-            $tenant = '11111111-1111-1111-1111-111111111111'
             Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} }
             Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { $envelope }
         }
@@ -6382,6 +6438,8 @@ Describe 'DataInsights getters' {
             @{ Count = 1 }
             @{ Count = 2 }
         ) {
+            $getter = "Get-Purview$Resource"
+            $tenant = '11111111-1111-1111-1111-111111111111'
             $records = @(
                 for ($index = 1; $index -le $Count; $index++) {
                     [pscustomobject]@{ Name = "Record $index" }
@@ -6410,6 +6468,8 @@ Describe 'DataInsights getters' {
         }
 
         It 'sanitizes a service error and exposes it only with Raw' {
+            $getter = "Get-Purview$Resource"
+            $tenant = '11111111-1111-1111-1111-111111111111'
             $envelope = [pscustomobject]@{
                 ErrorData = [pscustomobject]@{ ErrorMessage = 'private-service-message' }
                 ResultData = @([pscustomobject]@{ Name = 'Record 1' })
@@ -6417,7 +6477,7 @@ Describe 'DataInsights getters' {
 
             $failure = { & $getter -TenantId $tenant } | Should -Throw "*Purview DataInsights reported an error for '$Route'*" -PassThru
             ($failure | Out-String) | Should -Not -Match 'private-service-message'
-            (& $getter -TenantId $tenant -Raw).ErrorData.ErrorMessage | Should -BeExactly 'private-service-message'
+            (& $getter -TenantId $tenant -Raw).ErrorData.ErrorMessage | Should -BeExactly $envelope.ErrorData.ErrorMessage
         }
     }
 
@@ -6446,6 +6506,95 @@ Describe 'DataInsights getters' {
             @(Resolve-PurviewDataInsightsResult -Response $null) | Should -HaveCount 0
             @(Resolve-PurviewDataInsightsResult -Response $null -Raw) | Should -HaveCount 1
             Resolve-PurviewDataInsightsResult -Response $null -Raw | Should -BeNullOrEmpty
+        }
+    }
+}
+
+Describe 'DataInsights dictionary envelopes' {
+    It 'streams dictionary entries under <CollectionKey>' -ForEach @(
+        @{ CollectionKey = 'ResultData' }
+        @{ CollectionKey = 'value' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ CollectionKey = $CollectionKey } {
+            $records = @([pscustomobject]@{ Name = 'First' }, [pscustomobject]@{ Name = 'Second' })
+            $response = [ordered]@{ $CollectionKey = $records; ErrorData = @{ ErrorMessage = ' ' } }
+            $result = @(Resolve-PurviewDataInsightsResult -Response $response)
+            $result | Should -HaveCount 2
+            $result.Name | Should -Be @('First', 'Second')
+            [object]::ReferenceEquals((Resolve-PurviewDataInsightsResult -Response $response -Raw), $response) |
+                Should -BeTrue
+        }
+    }
+
+    It 'sanitizes a dictionary error before emitting records' {
+        InModuleScope PurviewInternals {
+            $response = @{ ResultData = @('First'); ErrorData = @{ ErrorMessage = 'private-service-message' } }
+            $failure = { Resolve-PurviewDataInsightsResult -Response $response -ResourceName 'Fixture' } |
+                Should -Throw '*Purview DataInsights reported an error for ''Fixture''*' -PassThru
+            ($failure | Out-String) | Should -Not -Match 'private-service-message'
+        }
+    }
+
+    It 'gives a null ResultData key precedence over value' {
+        InModuleScope PurviewInternals {
+            @(Resolve-PurviewDataInsightsResult -Response @{ ResultData = $null; value = @('First') }) |
+                Should -HaveCount 0
+        }
+    }
+}
+
+Describe 'DataInsights top-level JSON through the registered transport' {
+    BeforeEach {
+        InModuleScope PurviewInternals {
+            $script:previousDataInsightsSession = $script:purviewPortalSession
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+        }
+        Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} }
+        Mock Test-PurviewConnectionRefreshRequired -ModuleName PurviewInternals { $false }
+        Mock Invoke-PurviewSessionWebRequest -ModuleName PurviewInternals {
+            [pscustomobject]@{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = $FixtureJson
+            }
+        }
+    }
+
+    AfterEach {
+        InModuleScope PurviewInternals {
+            $script:purviewPortalSession.Dispose()
+            $script:purviewPortalSession = $script:previousDataInsightsSession
+            Remove-Variable previousDataInsightsSession -Scope Script
+        }
+    }
+
+    Context '<Getter>' -ForEach @(
+        @{ Getter = 'Get-PurviewRetentionLabel' }
+        @{ Getter = 'Get-PurviewMipSavedQuery' }
+    ) {
+        It 'preserves <FixtureJson> in Raw and streams the records by default' -ForEach @(
+            @{ FixtureJson = '[]'; IsArray = $true; Count = 0 }
+            @{ FixtureJson = '[{"Name":"A"}]'; IsArray = $true; Count = 1 }
+            @{ FixtureJson = '[{"Name":"A","value":42}]'; IsArray = $true; Count = 1 }
+            @{ FixtureJson = 'null'; IsArray = $false; Count = 0 }
+        ) {
+            $tenant = '11111111-1111-1111-1111-111111111111'
+            $raw = & $Getter -TenantId $tenant -Raw
+            ($raw -is [array]) | Should -Be $IsArray
+            ConvertTo-Json -InputObject $raw -Depth 10 -Compress | Should -BeExactly $FixtureJson
+
+            $rawStream = @(& $Getter -TenantId $tenant -Raw)
+            $rawStream | Should -HaveCount 1
+            ($rawStream[0] -is [array]) | Should -Be $IsArray
+            ConvertTo-Json -InputObject $rawStream[0] -Depth 10 -Compress | Should -BeExactly $FixtureJson
+
+            $records = @(& $Getter -TenantId $tenant)
+            $records | Should -HaveCount $Count
+            if ($Count -gt 0) {
+                $records[0].Name | Should -BeExactly 'A'
+                ConvertTo-Json -InputObject $records -Depth 10 -Compress | Should -BeExactly $FixtureJson
+            }
+            Should -Invoke Invoke-PurviewSessionWebRequest -ModuleName PurviewInternals -Exactly -Times 3
         }
     }
 }

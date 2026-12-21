@@ -44,6 +44,6 @@ function Get-PurviewMipSavedQuery {
     }
     $headers = Get-PurviewPageHeader -Page 'ContentExplorer' -TenantId $TenantId
     $values = @{ PageSize = $PageSize; EncodedFilter = [uri]::EscapeDataString($Filter) }
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetMipSavedQueries' -TenantId $TenantId -Headers $headers -PlaceholderValues $values -AllowUnstable
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetMipSavedQueries' -TenantId $TenantId -Headers $headers -PlaceholderValues $values -AllowUnstable -PreserveJsonArray
     Resolve-PurviewDataInsightsResult -Response $response -Raw:$Raw -ResourceName 'GetMipSavedQueries'
 }

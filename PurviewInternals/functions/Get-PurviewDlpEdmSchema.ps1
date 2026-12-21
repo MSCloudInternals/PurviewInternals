@@ -19,6 +19,6 @@ function Get-PurviewDlpEdmSchema {
         [switch]$Raw
     )
 
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpEdmSchemas' -TenantId $TenantId -AllowUnstable
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpEdmSchemas' -TenantId $TenantId -AllowUnstable -PreserveJsonArray
     Resolve-PurviewDataInsightsResult -Response $response -Raw:$Raw -ResourceName 'GetDlpEdmSchemas'
 }

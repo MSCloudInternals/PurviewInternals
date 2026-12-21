@@ -18,7 +18,7 @@ function Get-PurviewDlpComplianceRule {
         throw '-Raw cannot be combined with -Identity or -Policy.'
     }
 
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpComplianceRule' -TenantId $TenantId
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpComplianceRule' -TenantId $TenantId -PreserveJsonArray
 
     if (-not ($Identity -or $Policy)) {
         Resolve-PurviewDataInsightsResult -Response $response -Raw:$Raw -ResourceName 'GetDlpComplianceRule'

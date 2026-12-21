@@ -7,6 +7,6 @@ function Get-PurviewRetentionLabel {
         [switch]$Raw
     )
 
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetRetentionLabel' -TenantId $TenantId
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetRetentionLabel' -TenantId $TenantId -PreserveJsonArray
     Resolve-PurviewDataInsightsResult -Response $response -Raw:$Raw -ResourceName 'GetRetentionLabel'
 }
