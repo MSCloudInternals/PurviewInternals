@@ -139,3 +139,142 @@ function Invoke-PurviewDlpComplianceChange {
         throw $readbackFailure
     }
 }
+
+function Get-PurviewDlpCommandParameter {
+    param(
+        [System.Management.Automation.CommandInfo]$Command,
+
+        [System.Collections.IDictionary]$BoundParameters
+    )
+
+    $localParameters = @('AdditionalParameters', 'TenantId', 'PassThru') +
+        [System.Management.Automation.PSCmdlet]::CommonParameters +
+        [System.Management.Automation.PSCmdlet]::OptionalCommonParameters
+    $parameters = @{}
+    foreach ($key in $BoundParameters.Keys) {
+        if ($key -notin $localParameters) {
+            $parameters[$key] = $BoundParameters[$key]
+        }
+    }
+
+    if ($parameters.ContainsKey('AdvancedRule')) {
+        $rule = $parameters.AdvancedRule
+        $baseValue = $rule
+        if ($null -ne $rule) {
+            $baseValue = $rule.PSObject.BaseObject
+        }
+        if ($baseValue -is [string] -or $null -eq $rule) {
+            if ([string]::IsNullOrWhiteSpace($baseValue)) {
+                throw 'AdvancedRule requires nonempty JSON.'
+            }
+            try {
+                $document = [System.Text.Json.JsonDocument]::Parse([string]$baseValue)
+                $document.Dispose()
+            }
+            catch {
+                Remove-PurviewRequestErrorRecord -Record $_
+                throw 'AdvancedRule contains invalid JSON.'
+            }
+            $parameters.AdvancedRule = $baseValue
+        }
+        elseif ($rule -is [System.Collections.IDictionary] -or $rule -is [pscustomobject] -or $rule -is [array]) {
+            $parameters.AdvancedRule = ConvertTo-PurviewRequestJson -InputObject $rule -Depth 20 -Description 'AdvancedRule'
+        }
+        else {
+            throw 'AdvancedRule requires JSON text, an object, or an array.'
+        }
+    }
+
+    $reservedNames = @('Identity') + @($Command.Parameters.Keys) + @($Command.Parameters.Values.Aliases)
+    $additionalParameters = $BoundParameters['AdditionalParameters'] ?? @{}
+    foreach ($entry in $additionalParameters.GetEnumerator()) {
+        if ($entry.Key -isnot [string] -or [string]::IsNullOrWhiteSpace($entry.Key) -or $entry.Key -ne $entry.Key.Trim()) {
+            throw 'AdditionalParameters keys must be nonblank parameter names without surrounding whitespace.'
+        }
+        if ($entry.Key -in $reservedNames -or $parameters.ContainsKey($entry.Key)) {
+            throw 'AdditionalParameters contains a duplicate or reserved parameter name. Use the typed parameters when available.'
+        }
+
+        $parameters[$entry.Key] = $entry.Value
+    }
+
+    return $parameters
+}
+
+function Test-PurviewDlpRulePolicy {
+    param(
+        [object]$Rule,
+
+        [string]$Policy,
+
+        [object[]]$WriteRecords
+    )
+
+    if (-not (Test-PurviewDlpAssignedIdentifier -Value $Policy)) {
+        $Policy = ''
+    }
+
+    $guid = [guid]::Empty
+    $targetIsId = [guid]::TryParse($Policy, [ref]$guid)
+    $comparableField = $false
+    $targetMatches = $false
+    foreach ($property in 'Policy', 'PolicyId', 'PolicyGuid', 'PolicyName', 'ParentPolicyId', 'ParentPolicyName') {
+        $value = [string]$Rule.$property
+        if (-not (Test-PurviewDlpAssignedIdentifier -Value $value)) {
+            continue
+        }
+        $valueIsId = [guid]::TryParse($value, [ref]$guid)
+        foreach ($writeRecord in $WriteRecords) {
+            $writtenValue = [string]$writeRecord.$property
+            if (-not (Test-PurviewDlpAssignedIdentifier -Value $writtenValue)) {
+                continue
+            }
+            if ($property -eq 'Policy' -and $valueIsId -ne [guid]::TryParse($writtenValue, [ref]$guid)) {
+                continue
+            }
+            if (-not [string]::Equals($value, $writtenValue, [StringComparison]::OrdinalIgnoreCase)) {
+                return $false
+            }
+        }
+
+        if (-not $Policy) {
+            continue
+        }
+        if ([string]::Equals($value, $Policy, [StringComparison]::OrdinalIgnoreCase)) {
+            $targetMatches = $true
+        }
+
+        # A policy GUID and a policy name cannot corroborate each other.
+        if ($targetIsId -eq $valueIsId -or ($targetIsId -and $property -in 'PolicyId', 'PolicyGuid', 'ParentPolicyId')) {
+            $comparableField = $true
+        }
+    }
+    return $targetMatches -or -not $comparableField
+}
+
+function Test-PurviewDlpIdentifier {
+    param(
+        [object[]]$Values,
+
+        [string]$Target
+    )
+
+    foreach ($value in $Values) {
+        if ([string]::Equals([string]$value, $Target, [StringComparison]::OrdinalIgnoreCase)) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Test-PurviewDlpAssignedIdentifier {
+    param([string]$Value)
+
+    if ([string]::IsNullOrWhiteSpace($Value)) {
+        return $false
+    }
+
+    # Exchange can emit an empty GUID before assigning an identifier.
+    $identifier = [guid]::Empty
+    return -not [guid]::TryParse($Value, [ref]$identifier) -or $identifier -ne [guid]::Empty
+}
