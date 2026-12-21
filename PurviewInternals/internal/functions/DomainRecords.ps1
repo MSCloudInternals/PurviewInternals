@@ -1,0 +1,238 @@
+function Assert-PurviewCatalogSearchResponse {
+    param($Response)
+
+    if ($Response.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject] -or
+        $Response.value -isnot [array] -or $null -ne $Response.error -or $null -ne $Response.ErrorData) {
+        throw 'Purview returned an invalid Catalog search response.'
+    }
+
+    foreach ($row in $Response.value) {
+        if ($row.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) {
+            throw 'Purview returned an invalid result in the Catalog search response.'
+        }
+    }
+}
+
+function ConvertTo-PurviewAuditSearchSummary {
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)]
+        $SearchResult
+    )
+
+    $records = @($SearchResult.Records | Where-Object { $null -ne $_ })
+    $creationTimes = @(
+        $records | ForEach-Object {
+            if (-not [string]::IsNullOrWhiteSpace([string]$_.CreatedTimeUtc)) {
+                [datetime]$_.CreatedTimeUtc
+            } elseif ($_.PSObject.Properties['CreationTime'] -and -not [string]::IsNullOrWhiteSpace([string]$_.CreationTime)) {
+                [datetime]$_.CreationTime
+            } elseif ($_.PSObject.Properties['CreationDate'] -and -not [string]::IsNullOrWhiteSpace([string]$_.CreationDate)) {
+                [datetime]$_.CreationDate
+            }
+        }
+    )
+    $sortedCreationTimes = @($creationTimes | Sort-Object)
+    $operations = @($records | ForEach-Object { if ($_.PSObject.Properties['Operation']) { [string]$_.Operation } } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Sort-Object -Unique)
+    $workloads = @($records | ForEach-Object { if ($_.PSObject.Properties['Workload']) { [string]$_.Workload } } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Sort-Object -Unique)
+    $users = @(
+        $records | ForEach-Object {
+            if (-not [string]::IsNullOrWhiteSpace([string]$_.SearchUser)) {
+                [string]$_.SearchUser
+            } elseif ($_.PSObject.Properties['UserId'] -and -not [string]::IsNullOrWhiteSpace([string]$_.UserId)) {
+                [string]$_.UserId
+            } elseif ($_.PSObject.Properties['UserKey'] -and -not [string]::IsNullOrWhiteSpace([string]$_.UserKey)) {
+                [string]$_.UserKey
+            } elseif ($_.PSObject.Properties['Actor'] -and -not [string]::IsNullOrWhiteSpace([string]$_.Actor)) {
+                [string]$_.Actor
+            }
+        } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Sort-Object -Unique
+    )
+
+    return [pscustomobject][ordered]@{
+        PSTypeName   = 'PurviewPortal.AuditSearchSummary'
+        RecordCount             = $SearchResult.RecordCount
+        TotalCount              = $SearchResult.TotalCount
+        PageNumber              = $SearchResult.PageNumber
+        TotalPages              = $SearchResult.TotalPages
+        PageSize                = $SearchResult.PageSize
+        CurrentPageResultCount  = $SearchResult.CurrentPageResultCount
+        ResultIndexOffset       = $SearchResult.ResultIndexOffset
+        HasMorePages            = [bool]$SearchResult.HasMorePages
+        ContinuationToken       = $SearchResult.ContinuationToken
+        EarliestCreationTime    = if ($sortedCreationTimes.Count -gt 0) { $sortedCreationTimes[0] } else { $null }
+        LatestCreationTime      = if ($sortedCreationTimes.Count -gt 0) { $sortedCreationTimes[-1] } else { $null }
+        UniqueOperationCount    = $operations.Count
+        UniqueWorkloadCount     = $workloads.Count
+        UniqueUserCount         = $users.Count
+        AuditSearchRequestMetadata = $SearchResult.AuditSearchRequestMetadata
+        Raw                     = $SearchResult
+    }
+}
+
+function ConvertTo-PurviewInsiderRiskCustomIndicatorRecord {
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)]
+        $Indicator
+    )
+
+    $name = foreach ($propertyName in 'displayName', 'DisplayName', 'name', 'Name', 'title', 'Title') {
+        if ($Indicator.PSObject.Properties[$propertyName] -and -not [string]::IsNullOrWhiteSpace([string]$Indicator.$propertyName)) {
+            [string]$Indicator.$propertyName
+            break
+        }
+    }
+
+    $id = foreach ($propertyName in 'id', 'Id', 'indicatorId', 'IndicatorId') {
+        if ($Indicator.PSObject.Properties[$propertyName] -and -not [string]::IsNullOrWhiteSpace([string]$Indicator.$propertyName)) {
+            [string]$Indicator.$propertyName
+            break
+        }
+    }
+
+    $type = $null
+    if ($Indicator.PSObject.Properties['inputConfig'] -and $null -ne $Indicator.inputConfig -and $Indicator.inputConfig.PSObject.Properties['Type']) {
+        $type = [string]$Indicator.inputConfig.Type
+    } elseif ($Indicator.PSObject.Properties['type']) {
+        $type = [string]$Indicator.type
+    } elseif ($Indicator.PSObject.Properties['Type']) {
+        $type = [string]$Indicator.Type
+    }
+
+    $isDeleted = $null
+    foreach ($propertyName in 'isDeleted', 'IsDeleted', 'deleted', 'Deleted') {
+        if ($Indicator.PSObject.Properties[$propertyName]) {
+            $isDeleted = [bool]$Indicator.$propertyName
+            break
+        }
+    }
+
+    return [pscustomobject][ordered]@{
+        Name      = $name
+        Id        = $id
+        Type      = $type
+        IsDeleted = $isDeleted
+        Raw       = $Indicator
+    }
+}
+
+function ConvertTo-PurviewInsiderRiskPolicyScoringRecord {
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)]
+        $ScoringDefault
+    )
+
+    return [pscustomobject][ordered]@{
+        Scenario                                 = [string]$ScoringDefault.scenario
+        TriggerGroupingCategoryCount             = @($ScoringDefault.triggerGroupingCategories).Count
+        IndicatorGroupingCategoryCount           = @($ScoringDefault.indicatorGroupingCategories).Count
+        ExtensibleIndicatorGroupingCategoryCount = @($ScoringDefault.extensibleIndicatorGroupingCategories).Count
+        ExtensibleTriggerGroupingCategoryCount   = @($ScoringDefault.extensibleTriggerGroupingCategories).Count
+        Raw                                      = $ScoringDefault
+    }
+}
+
+function ConvertTo-PurviewRoleRecord {
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)]
+        $RoleDefinition,
+
+        $RoleIdentifier = $RoleDefinition.RoleIdentifier
+    )
+
+    $allowedActions = @(
+        $RoleDefinition.RolePermissions.AllowedResourceActions |
+            ForEach-Object { [string]$_ } |
+            Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+            Sort-Object -Unique
+    )
+
+    return [pscustomobject][ordered]@{
+        DisplayName        = [string]$RoleDefinition.DisplayName
+        Name               = [string]$RoleIdentifier.Name
+        RoleId             = [string]$RoleIdentifier.RoleId
+        RoleType           = [string]$RoleIdentifier.RoleType
+        Description        = [string]$RoleDefinition.Description
+        IsEnabled          = [bool]$RoleDefinition.IsEnabled
+        IsBuiltIn          = [bool]$RoleDefinition.IsBuiltIn
+        IsCustom           = -not [bool]$RoleDefinition.IsBuiltIn
+        AllowedActionCount = $allowedActions.Count
+        AllowedActions     = $allowedActions
+        Raw                = $RoleDefinition
+    }
+}
+
+function Find-PurviewInformationBarrierRecord {
+    [CmdletBinding()]
+    [OutputType([object])]
+    param(
+        [Parameter(Mandatory)]
+        [object[]]$Records,
+
+        [Parameter(Mandatory)]
+        [string]$Identity,
+
+        [Parameter(Mandatory)]
+        [string[]]$IdentityProperties,
+
+        [Parameter(Mandatory)]
+        [string]$RecordType
+    )
+
+    $matchedRecords = @(
+        $Records | Where-Object {
+            $record = $_
+            foreach ($propertyName in $IdentityProperties) {
+                if ($record.PSObject.Properties.Name -notcontains $propertyName) {
+                    continue
+                }
+
+                if ([string]::IsNullOrWhiteSpace([string]$record.$propertyName)) {
+                    continue
+                }
+
+                if ([string]$record.$propertyName -eq $Identity) {
+                    return $true
+                }
+            }
+
+            return $false
+        }
+    )
+
+    if ($matchedRecords.Count -eq 0) {
+        throw "No Information Barriers $RecordType matched identity '$Identity'."
+    }
+
+    if ($matchedRecords.Count -gt 1) {
+        throw "Multiple Information Barriers $RecordType records matched identity '$Identity'. Use a more specific identity."
+    }
+
+    return $matchedRecords[0]
+}
+
+function Resolve-PurviewInsiderRiskTenantId {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [string]$RequestedTenantId
+    )
+
+    if (-not [string]::IsNullOrWhiteSpace($RequestedTenantId)) {
+        return $RequestedTenantId
+    }
+
+    $connection = Get-PurviewConnection
+    if ($connection -and $connection.PSObject.Properties['TenantId'] -and -not [string]::IsNullOrWhiteSpace([string]$connection.TenantId)) {
+        return [string]$connection.TenantId
+    }
+
+    throw 'A TenantId is required for Insider Risk settings when no active Purview connection is available.'
+}
