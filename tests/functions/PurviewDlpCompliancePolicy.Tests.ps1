@@ -312,6 +312,12 @@ Describe 'DLP compliance policy and rule commands' {
             ReadResult = '{"value":[{"Name":"Wanted","RuleId":"r2","PolicyId":"a0000000-0000-0000-0000-000000000001"}]}'
         }
         @{
+            Scenario = 'an assigned ImmutableId that conflicts with the write result'; Command = 'New-PurviewDlpComplianceRule'
+            Options = @{ Name = 'Wanted'; Policy = 'Pilot' }
+            WriteResult = '{"value":[{"Name":"Wanted","Guid":"42a6e5d0-a031-4fe5-b241-1371bf84dbb6","ImmutableId":"11111111-1111-1111-1111-111111111111"}]}'
+            ReadResult = '{"value":[{"Name":"Wanted","Guid":"42a6e5d0-a031-4fe5-b241-1371bf84dbb6","ImmutableId":"22222222-2222-2222-2222-222222222222"}]}'
+        }
+        @{
             Scenario = 'a policy ID that conflicts with the rule write result'; Command = 'New-PurviewDlpComplianceRule'
             Options = @{ Name = 'Wanted'; Policy = 'Pilot' }
             WriteResult = '{"value":[{"Name":"Wanted","RuleId":"r1","PolicyId":"11111111-1111-1111-1111-111111111111"}]}'
@@ -368,6 +374,48 @@ Describe 'DLP compliance policy and rule commands' {
         (New-PurviewDlpComplianceRule -Name 'Wanted' -Policy $OwningPolicy -PassThru -Confirm:$false).RuleId |
             Should -BeExactly 'r1'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly
+    }
+
+    It 'reads back a created rule with placeholder identifiers in the <PlaceholderResponse> response' -ForEach @(
+        @{
+            PlaceholderResponse = 'write'
+            WriteImmutableId = '00000000-0000-0000-0000-000000000000'
+            ReadImmutableId = 'ae8e6384-5137-4d55-a497-5d7bb65f64d7'
+            WritePolicyId = '00000000-0000-0000-0000-000000000000'
+            ReadPolicyId = '11111111-1111-1111-1111-111111111111'
+        }
+        @{
+            PlaceholderResponse = 'readback'
+            WriteImmutableId = 'ae8e6384-5137-4d55-a497-5d7bb65f64d7'
+            ReadImmutableId = '{00000000-0000-0000-0000-000000000000}'
+            WritePolicyId = '11111111-1111-1111-1111-111111111111'
+            ReadPolicyId = '{00000000-0000-0000-0000-000000000000}'
+        }
+    ) {
+        $expectedId = '42a6e5d0-a031-4fe5-b241-1371bf84dbb6'
+        Mock Invoke-WebRequest {
+            $isReadback = (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq 'Get-DlpComplianceRule'
+            $record = @{
+                Name = 'Wanted'
+                Guid = $expectedId
+                ExchangeObjectId = $expectedId
+                ImmutableId = if ($isReadback) { $ReadImmutableId } else { $WriteImmutableId }
+                PolicyId = if ($isReadback) { $ReadPolicyId } else { $WritePolicyId }
+            }
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = ConvertTo-Json -InputObject @{ value = @($record) } -Compress
+            }
+        } -ModuleName PurviewInternals
+
+        $rule = New-PurviewDlpComplianceRule -Name 'Wanted' -Policy '11111111-1111-1111-1111-111111111111' -PassThru -Confirm:$false
+
+        $rule.Guid | Should -BeExactly $expectedId
+        $rule.ExchangeObjectId | Should -BeExactly $expectedId
+        $rule.ImmutableId | Should -BeExactly $ReadImmutableId
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly
+        Should -Invoke Start-Sleep -ModuleName PurviewInternals -Times 0 -Exactly
     }
 
     It 'recognizes a nested <Field> rejection without disclosing service data' -ForEach @(

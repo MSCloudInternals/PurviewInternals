@@ -58,7 +58,7 @@ function Invoke-PurviewDlpComplianceChange {
         foreach ($property in $stableProperties) {
             $identifiers = @(
                 foreach ($writeRecord in $writeRecords) {
-                    if (-not [string]::IsNullOrWhiteSpace([string]$writeRecord.$property)) {
+                    if (Test-PurviewDlpAssignedIdentifier -Value $writeRecord.$property) {
                         [string]$writeRecord.$property
                     }
                 }
@@ -102,7 +102,7 @@ function Invoke-PurviewDlpComplianceChange {
                     $stableMatch = $null
                     foreach ($property in $writeIdentifiers.Keys) {
                         $actual = [string]$record.$property
-                        if ([string]::IsNullOrWhiteSpace($actual)) {
+                        if (-not (Test-PurviewDlpAssignedIdentifier -Value $actual)) {
                             continue
                         }
                         $differences = $writeIdentifiers[$property] | Where-Object {
