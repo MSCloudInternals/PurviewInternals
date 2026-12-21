@@ -5,7 +5,14 @@ Describe 'Get-PurviewDevicePackage descriptor validation' {
 
     It 'rejects <Shape> with a sanitized terminating error' -ForEach @(
         @{ Shape = 'an empty response'; Descriptor = '' }
+        @{ Shape = 'a blank response'; Descriptor = ' ' }
+        @{ Shape = 'a non-string response'; Descriptor = 42 }
         @{ Shape = 'a response without separators'; Descriptor = 'synthetic-private-value' }
+        @{ Shape = 'a direct non-web URI'; Descriptor = 'ftp://example.test/package' }
+        @{ Shape = 'a direct URI with credentials'; Descriptor = 'https://user:synthetic-private-value@example.test/package' }
+        @{ Shape = 'a direct URI with unescaped whitespace'; Descriptor = 'https://example.test/pack age' }
+        @{ Shape = 'a direct URI with a control character'; Descriptor = "https://example.test/package`t" }
+        @{ Shape = 'a descriptor with one separator'; Descriptor = 'https://example.test/package;synthetic-private-value' }
         @{ Shape = 'a missing URL'; Descriptor = ';05/30/2026 07:24:29;1001' }
         @{ Shape = 'a relative URL'; Descriptor = 'synthetic-private-value;05/30/2026 07:24:29;1001' }
         @{ Shape = 'a non-web URI'; Descriptor = 'file:///synthetic-private-value;05/30/2026 07:24:29;1001' }
@@ -96,5 +103,30 @@ Describe 'Get-PurviewDevicePackage HTTP response shape' {
         $package.DownloadUri.AbsoluteUri | Should -BeExactly 'https://example.test/package'
         $package.GeneratedAt | Should -Be ([datetime]'2026-05-30T07:24:29')
         $package.DownloadTokenKind | Should -Be 1001
+    }
+
+    It 'accepts a direct HTTPS download URI on the <PackageType> route' -ForEach @(
+        @{ PackageType = 'Onboarding'; WireType = 0 }
+        @{ PackageType = 'Offboarding'; WireType = 1 }
+    ) {
+        $downloadUrl = 'https://example.test/Dlp/Packagedownload?token=synthetic-private-value'
+        Mock Invoke-WebRequest -ModuleName PurviewInternals {
+            [pscustomobject]@{
+                Headers = @{ 'Content-Type' = 'text/plain' }
+                Content = $downloadUrl
+            }
+        }
+
+        $package = Get-PurviewDevicePackage -PackageType $PackageType
+        $package.PSObject.TypeNames[0] | Should -BeExactly 'PurviewPortal.DevicePackage'
+        $package.PackageType | Should -BeExactly $PackageType
+        $package.DownloadUri | Should -BeOfType ([uri])
+        $package.DownloadUri.AbsoluteUri | Should -BeExactly $downloadUrl
+        ($null -eq $package.GeneratedAt) | Should -BeTrue
+        ($null -eq $package.DownloadTokenKind) | Should -BeTrue
+        $package.Raw | Should -BeExactly $downloadUrl
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $Uri -like "*packageType=$WireType&mgmtTool=4"
+        }
     }
 }
