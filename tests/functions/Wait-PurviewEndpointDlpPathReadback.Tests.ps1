@@ -155,7 +155,7 @@ Describe 'Endpoint DLP path write confirmation' {
                     @{ Settings = $Persisted; Fallback = $PersistedFallback }
                 )
                 $script:pathHoldFirstRead = $Timeout
-                Mock Get-PurviewEndpointDlpPageHeader { @{} }
+                Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'EndpointDlp' }
                 Mock Get-PurviewPortalRequestHeader { @{} }
                 Mock Start-Sleep {}
                 Mock Invoke-PurviewRegisteredRoute {

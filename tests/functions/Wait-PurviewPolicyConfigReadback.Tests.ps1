@@ -135,7 +135,7 @@ Describe 'Endpoint DLP PolicyConfig write confirmation' {
 
 Describe 'Endpoint DLP PolicyConfig write preflight' {
     BeforeEach {
-        Mock Get-PurviewEndpointDlpPageHeader { @{} } -ModuleName PurviewInternals
+        Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'EndpointDlp' } -ModuleName PurviewInternals
         Mock Invoke-PurviewAdminApiCommand {} -ModuleName PurviewInternals
     }
 
@@ -144,9 +144,9 @@ Describe 'Endpoint DLP PolicyConfig write preflight' {
         @{ Scenario = 'an empty value envelope'; Response = '{"value":[]}' }
         @{ Scenario = 'a null ResultData payload'; Response = '{"ResultData":null}' }
         @{ Scenario = 'a null entry'; Response = '{"value":[null]}' }
-        @{ Scenario = 'a scalar entry'; Response = '{"ResultData":[42]}' }
-        @{ Scenario = 'an empty object entry'; Response = '{"value":[{}]}' }
-        @{ Scenario = 'a metadata-only entry'; Response = '{"ResultData":[{"@odata.context":"fixture"}]}' }
+        @{ Scenario = 'a scalar entry'; Response = '{"ResultData":[42]}'; ExpectedMessage = 'Purview PolicyConfig returned a malformed settings record.' }
+        @{ Scenario = 'an empty object entry'; Response = '{"value":[{}]}'; ExpectedMessage = 'Purview PolicyConfig returned an unrecognized settings record.' }
+        @{ Scenario = 'a metadata-only entry'; Response = '{"ResultData":[{"@odata.context":"fixture"}]}'; ExpectedMessage = 'Purview PolicyConfig returned an unrecognized settings record.' }
     ) {
         $fixture = $Response | ConvertFrom-Json
         Mock Invoke-PurviewRegisteredRoute { $fixture }.GetNewClosure() -ModuleName PurviewInternals
@@ -160,7 +160,7 @@ Describe 'Endpoint DLP PolicyConfig write preflight' {
         }
 
         Should -Invoke Invoke-PurviewAdminApiCommand -Times 0 -Exactly -ModuleName PurviewInternals
-        $failure.Exception.Message | Should -BeExactly 'Purview PolicyConfig did not include a settings record.'
+        $failure.Exception.Message | Should -BeExactly ($ExpectedMessage ?? 'Purview PolicyConfig did not include a settings record.')
     }
 
     It 'rejects <Scenario> before dispatch' -ForEach @(

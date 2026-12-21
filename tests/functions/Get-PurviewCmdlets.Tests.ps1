@@ -3097,9 +3097,7 @@ Describe 'initial Purview cmdlets' {
             }
         }
 
-        # Main accepts singleton containers. The stricter settings reader in #92
-        # rejects these upstream, independently of the shared list fixtures below.
-        It 'accepts a singleton evidence container on main (<Source>)' -Tag 'MainSingleton' -ForEach @(
+        It 'accepts a singleton evidence container (<Source>)' -Tag 'MainSingleton' -ForEach @(
             @{ Source = 'PSWS string' }
             @{ Source = 'PSWS object' }
             @{ Source = 'legacy JSON object' }

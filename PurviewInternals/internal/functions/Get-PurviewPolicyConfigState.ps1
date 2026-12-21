@@ -4,7 +4,9 @@ function Get-PurviewPolicyConfigState {
     param(
         [string]$TenantId,
 
-        [hashtable]$Headers
+        [hashtable]$Headers,
+
+        [switch]$AllowSingletonEndpointDlpSettings
     )
 
     $assertSuccessfulRead = {
@@ -184,7 +186,7 @@ function Get-PurviewPolicyConfigState {
         }
     }
 
-    $endpointSettings = ConvertFrom-PurviewEndpointDlpSettingsRecord -Record $record
+    $endpointSettings = ConvertFrom-PurviewEndpointDlpSettingsRecord -Record $record -AllowSingleton:$AllowSingletonEndpointDlpSettings
 
     $printerGroups = & $getGroupCollection -PswsProperty 'DlpPrinterGroupsPsws' -GroupedProperty 'DlpPrinterGroups' -CollectionProperty 'printers'
     $removableMediaGroups = & $getGroupCollection -PswsProperty 'DlpRemovableMediaGroupsPsws' -GroupedProperty 'DlpRemovableMediaGroups' -CollectionProperty 'removableMedia'

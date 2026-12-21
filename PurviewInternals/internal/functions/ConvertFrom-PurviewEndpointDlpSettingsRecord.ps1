@@ -1,6 +1,8 @@
 function ConvertFrom-PurviewEndpointDlpSettingsRecord {
     param(
-        [object]$Record
+        [object]$Record,
+
+        [switch]$AllowSingleton
     )
 
     $endpointSettings = @()
@@ -14,7 +16,7 @@ function ConvertFrom-PurviewEndpointDlpSettingsRecord {
         $usePsws = $null -ne $pswsSettings -and @($pswsSettings).Count -gt 0
         $settingsRows = $pswsSettings
         if (-not $usePsws) {
-            if ($fallbackSettings -is [System.Collections.IList]) {
+            if ($fallbackSettings -is [System.Collections.IList] -or ($AllowSingleton -and $fallbackSettings -is [pscustomobject])) {
                 $settingsRows = $fallbackSettings
             }
             elseif ($null -ne $fallbackSettings) {
@@ -22,12 +24,19 @@ function ConvertFrom-PurviewEndpointDlpSettingsRecord {
                     throw $unreadableSettings
                 }
                 if (-not [string]::IsNullOrWhiteSpace($fallbackSettings)) {
-                    if (-not $fallbackSettings.TrimStart().StartsWith('[')) {
+                    $json = $fallbackSettings.TrimStart()
+                    if (-not ($json.StartsWith('[') -or ($AllowSingleton -and $json.StartsWith('{')))) {
                         throw $unreadableSettings
                     }
                     $settingsRows = ConvertFrom-Json -InputObject $fallbackSettings -Depth 100 -NoEnumerate -ErrorAction Stop
                 }
             }
+        }
+
+        # Evidence collection also accepts a single settings object.
+        if ($AllowSingleton -and ($settingsRows -is [pscustomobject] -or
+            ($usePsws -and $settingsRows -is [string] -and $settingsRows.TrimStart().StartsWith('{')))) {
+            $settingsRows = @($settingsRows)
         }
 
         if ($settingsRows -isnot [System.Collections.IList]) {

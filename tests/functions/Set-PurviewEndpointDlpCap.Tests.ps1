@@ -34,7 +34,7 @@ Describe 'Endpoint DLP cap write confirmation' {
                     '{"Setting":"AuditFileActivity","Value":"true"}'
                     '{}'
                 )
-                Mock Get-PurviewEndpointDlpPageHeader { @{} }
+                Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'EndpointDlp' }
                 Mock Start-Sleep {}
                 Mock Invoke-PurviewRegisteredRoute {
                     if ($null -ne $script:capWrite) {
@@ -139,7 +139,7 @@ Describe 'Endpoint DLP cap write confirmation' {
                 $script:mixedCapRow = $CapRow
                 $script:mixedSiblingRow = $SiblingRow
                 $script:mixedOtherRow = $OtherRow
-                Mock Get-PurviewEndpointDlpPageHeader { @{} }
+                Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'EndpointDlp' }
                 Mock Start-Sleep {}
                 Mock Invoke-PurviewRegisteredRoute {
                     $snapshot = $script:mixedSnapshots[0]

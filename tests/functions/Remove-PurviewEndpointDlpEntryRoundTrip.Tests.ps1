@@ -33,7 +33,7 @@ Describe 'Endpoint DLP removal HTTP payload round-trip' {
                         $script:removalBaseline += $sibling
                     }
 
-                    Mock Get-PurviewEndpointDlpPageHeader { @{} }
+                    Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'EndpointDlp' }
                     Mock Get-PurviewPortalRequestHeader { @{} }
                     Mock Start-Sleep {}
                     Mock Invoke-PurviewRegisteredRoute {

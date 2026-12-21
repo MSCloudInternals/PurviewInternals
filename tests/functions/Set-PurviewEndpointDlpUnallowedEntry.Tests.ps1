@@ -22,7 +22,7 @@ Describe 'Endpoint DLP restriction updates through PolicyConfig' {
                 )
                 $script:restrictionDispatch = $null
 
-                Mock Get-PurviewEndpointDlpPageHeader { @{} }
+                Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'EndpointDlp' }
                 Mock Get-PurviewPortalRequestHeader { @{} }
                 Mock Start-Sleep {}
                 Mock Invoke-PurviewRegisteredRoute {
