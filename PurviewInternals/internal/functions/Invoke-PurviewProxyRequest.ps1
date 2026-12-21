@@ -159,6 +159,21 @@ function Invoke-PurviewProxyRequest {
         $invokeParams.ErrorAction = 'Ignore'
         $invokeParams.Debug = $false
     }
+    elseif (-not $mergedHeaders.ContainsKey('x-xsrf-token')) {
+        $proxyUri = [uri]$requestUri
+        if ($proxyUri.Scheme -eq 'https' -and $proxyUri.Host -eq 'purview.microsoft.com' -and $proxyUri.Port -eq 443) {
+            $sessionDefaults = Get-PurviewSessionDefault -WebSession $resolvedSession
+            if ($sessionDefaults.Shared -or 'x-xsrf-token' -notin $sessionDefaults.Headers.psbase.Keys) {
+                $xsrfCookie = Find-PurviewSessionCookie -WebSession $resolvedSession -Name 'XSRF-TOKEN' -EnsurePurviewHost
+                if ($xsrfCookie -and -not [string]::IsNullOrWhiteSpace([string]$xsrfCookie.Value)) {
+                    $mergedHeaders['x-xsrf-token'] = [uri]::UnescapeDataString([string]$xsrfCookie.Value)
+                    # Keep the cookie-derived header on the Purview origin.
+                    $invokeParams.MaximumRedirection = 0
+                    $invokeParams.Debug = $false
+                }
+            }
+        }
+    }
 
     Set-PurviewWebRequestBody -Request $invokeParams -Options $PSBoundParameters
 

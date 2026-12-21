@@ -4,9 +4,22 @@ function Get-PurviewDlpCompliancePolicy {
     param(
         [switch]$Summary,
 
-        [string]$TenantId
+        [string]$TenantId,
+
+        [Alias('Name', 'PolicyId', 'Guid')]
+        [ValidateNotNullOrEmpty()]
+        [string]$Identity
     )
 
     $routeName = if ($Summary) { 'GetDlpCompliancePolicySummary' } else { 'GetDlpCompliancePolicy' }
-    return Invoke-PurviewRegisteredRoute -Name $routeName -TenantId $TenantId
+    $response = Invoke-PurviewRegisteredRoute -Name $routeName -TenantId $TenantId
+
+    if (-not $Identity) {
+        return $response
+    }
+
+    $records = $response.ResultData ?? $response.value
+    $records | Where-Object {
+        @($_.Name, $_.DisplayName, $_.Identity, $_.PolicyId, $_.Guid, $_.ImmutableId, $_.Id) -contains $Identity
+    }
 }

@@ -22,11 +22,14 @@ function Invoke-PurviewAdminApiCommand {
         [switch]$RawResponse
     )
 
-    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch }
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:purviewPortalSession }
     if (-not $resolvedSession) {
         $ErrorActionPreference = 'Stop'
         throw 'No Purview portal session is available. Run Connect-PurviewPortal first or provide -WebSession.'
+    }
+    if ([object]::ReferenceEquals($resolvedSession, $script:purviewPortalSession)) {
+        $connectionGuard.ConnectionRevision = $script:purviewConnectionRevision
     }
 
     $resolvedTenantId = Resolve-PurviewSessionTenantId -WebSession $resolvedSession -TenantId $TenantId
@@ -89,7 +92,7 @@ function Invoke-PurviewAdminApiCommand {
     $failedStatusCode = $null
     $dispatchStarted = $false
     try {
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+        Assert-PurviewConnectionNotDisconnected @connectionGuard
         $dispatchStarted = $true
         # Admin uses the tenant in the URL and defaults x-tid to that tenant.
         # A session's tenantid default can point at a different tenant.
@@ -102,14 +105,14 @@ function Invoke-PurviewAdminApiCommand {
             }
         }
 
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+        Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
         if ($RawResponse) {
             return $response
         }
 
         $content = $response.Content
         $contentType = [string]$response.Headers['Content-Type']
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+        Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
         if (Test-PurviewUnexpectedHtmlResponse -Content $content) {
             throw "Purview admin InvokeCommand returned HTML instead of the expected payload for $CmdletName."
         }
@@ -126,11 +129,12 @@ function Invoke-PurviewAdminApiCommand {
             }
         }
 
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+        Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
     }
     catch {
-        if (-not $dispatchStarted -or $isRead -or $_.FullyQualifiedErrorId -like 'PurviewPortalDisconnected*') {
-            Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch:$dispatchStarted
+        if (-not $dispatchStarted -or $isRead -or $_.FullyQualifiedErrorId -like 'PurviewPortalDisconnected*' -or
+            $_.FullyQualifiedErrorId -like 'PurviewPortalConnectionChanged*') {
+            Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch:$dispatchStarted
         }
         if ($isRead) {
             if ($null -eq $response) {

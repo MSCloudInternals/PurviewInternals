@@ -1,0 +1,301 @@
+Describe 'DLP compliance policy and rule commands' {
+    BeforeDiscovery {
+        $operations = @(
+            @{
+                Verb = 'New'; Kind = 'Policy'
+                Options = @{ Name = 'Devices Pilot'; EndpointDlpLocation = @('All'); ExchangeLocationException = @('Excluded'); Priority = 0 }
+                Expected = @{ Name = 'Devices Pilot'; Mode = 'Enable'; EndpointDlpLocation = @('All'); ExchangeLocationException = @('Excluded'); Priority = 0 }
+            }
+            @{
+                Verb = 'Set'; Kind = 'Policy'
+                Options = @{ Name = 'Devices Pilot'; Mode = 'TestWithNotifications'; AddEndpointDlpLocation = @('All'); RemoveExchangeLocation = @('Excluded'); Comment = '' }
+                Expected = @{ Identity = 'Devices Pilot'; Mode = 'TestWithNotifications'; AddEndpointDlpLocation = @('All'); RemoveExchangeLocation = @('Excluded'); Comment = '' }
+            }
+            @{
+                Verb = 'Remove'; Kind = 'Policy'
+                Options = @{ PolicyId = 'Devices Pilot' }
+                Expected = @{ Identity = 'Devices Pilot' }
+            }
+            @{
+                Verb = 'New'; Kind = 'Rule'
+                Options = @{ Name = 'Pilot Rule'; Policy = 'Devices Pilot'; AdvancedRule = @(@{ Condition = 'synthetic' }); Disabled = $false }
+                Expected = @{ Name = 'Pilot Rule'; Policy = 'Devices Pilot'; AdvancedRule = '[{"Condition":"synthetic"}]'; Disabled = $false }
+            }
+            @{
+                Verb = 'Set'; Kind = 'Rule'
+                Options = @{ RuleId = 'Pilot Rule'; AdvancedRule = ' { "Condition": "synthetic" } '; BlockAccess = $true; ReportSeverityLevel = 'Low' }
+                Expected = @{ Identity = 'Pilot Rule'; AdvancedRule = ' { "Condition": "synthetic" } '; BlockAccess = $true; ReportSeverityLevel = 'Low' }
+            }
+            @{
+                Verb = 'Remove'; Kind = 'Rule'
+                Options = @{ Guid = 'Pilot Rule' }
+                Expected = @{ Identity = 'Pilot Rule' }
+            }
+        )
+        $createsAndUpdates = $operations | Where-Object Verb -ne Remove
+    }
+
+    BeforeEach {
+        InModuleScope PurviewInternals {
+            $script:dlpTestConnection = @{
+                Session = $script:purviewPortalSession
+                Connection = $script:purviewPortalConnection
+                Headers = $script:purviewPortalHeaders
+                Epoch = $script:purviewDisconnectEpoch
+                Revision = $script:purviewConnectionRevision
+            }
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $script:purviewPortalSession.Cookies.Add([Net.Cookie]::new('XSRF-TOKEN', 'fake%3Atoken', '/', 'purview.microsoft.com'))
+            $script:purviewPortalConnection = [pscustomobject]@{ TenantId = 'synthetic-default-tenant' }
+            $script:purviewPortalHeaders = @{}
+            $script:purviewDisconnectEpoch = [object]::new()
+            $script:purviewConnectionRevision = [object]::new()
+        }
+        Mock Test-PurviewConnectionRefreshRequired { $false } -ModuleName PurviewInternals
+        Mock Invoke-WebRequest { throw 'Unexpected offline web request.' } -ModuleName PurviewInternals
+    }
+
+    AfterEach {
+        InModuleScope PurviewInternals {
+            $script:purviewPortalSession.Dispose()
+            $script:purviewPortalSession = $script:dlpTestConnection.Session
+            $script:purviewPortalConnection = $script:dlpTestConnection.Connection
+            $script:purviewPortalHeaders = $script:dlpTestConnection.Headers
+            $script:purviewDisconnectEpoch = $script:dlpTestConnection.Epoch
+            $script:purviewConnectionRevision = $script:dlpTestConnection.Revision
+            Remove-Variable dlpTestConnection -Scope Script
+        }
+    }
+
+    It '<Verb> policy/rule <Kind> sends the Admin API command and bound parameters' -ForEach $operations {
+        $arguments = $Options.Clone()
+        $expectedParameters = $Expected.Clone()
+        if ($Verb -ne 'Remove') {
+            $arguments.AdditionalParameters = @{ AdvancedOption = @('extra'); AnotherOption = $false }
+            $expectedParameters.AdvancedOption = @('extra')
+            $expectedParameters.AnotherOption = $false
+        }
+        $expectedCmdlet = "$Verb-DlpCompliance$Kind"
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"value":[]}' }
+        } -ModuleName PurviewInternals
+
+        & "$Verb-PurviewDlpCompliance$Kind" @arguments -TenantId 'synthetic-override' -Confirm:$false -Verbose:$false |
+            Should -BeNullOrEmpty
+
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter {
+            $inputCommand = (ConvertFrom-Json -InputObject $Body -AsHashtable).CmdletInput
+            $inputCommand.CmdletName | Should -BeExactly $expectedCmdlet
+            $inputCommand.Parameters.Count | Should -Be $expectedParameters.Count
+            foreach ($key in $expectedParameters.Keys) {
+                $inputCommand.Parameters.Contains($key) | Should -BeTrue
+                if ($expectedParameters[$key] -is [array]) {
+                    ($inputCommand.Parameters[$key] -is [array]) | Should -BeTrue
+                }
+                $inputCommand.Parameters[$key] | Should -Be $expectedParameters[$key]
+            }
+            $Uri -eq 'https://purview.microsoft.com/apiproxy/admin/Beta/synthetic-override/InvokeCommand' -and
+                $Method -eq 'Post' -and $Headers['x-tid'] -eq 'synthetic-override' -and
+                $Headers['x-servicetype'] -eq 'Ucc' -and $Headers['x-clientpkgversion'] -eq '1.1.722.14' -and
+                $Headers['x-clientpage'] -eq 'datalosspreventionpolicies@mip' -and
+                $Headers['Referer'] -eq 'https://purview.microsoft.com/datalossprevention/policies'
+        }
+    }
+
+    It '<Verb> <Kind> makes zero requests and emits no objects on WhatIf' -ForEach $operations {
+        $arguments = $Options.Clone()
+        if ($Verb -ne 'Remove') {
+            $arguments.PassThru = $true
+        }
+        @(& "$Verb-PurviewDlpCompliance$Kind" @arguments -WhatIf).Count | Should -Be 0
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 0 -Exactly
+        Should -Invoke Test-PurviewConnectionRefreshRequired -ModuleName PurviewInternals -Times 0 -Exactly
+    }
+
+    It '<Verb> <Kind> reads back the approved change with PassThru' -ForEach $createsAndUpdates {
+        $expectedRead = "Get-DlpCompliance$Kind"
+        $readbackParameters = if ($Verb -eq 'New' -and $Kind -eq 'Rule') {
+            @{ Policy = $Expected.Policy }
+        }
+        else {
+            @{ Identity = $Expected.Identity ?? $Expected.Name }
+        }
+        Mock Invoke-WebRequest {
+            $cmdlet = (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName
+            $payload = switch ($cmdlet) {
+                'Get-DlpCompliancePolicy' { '{"value":[{"Name":"Devices Pilot","Revision":"readback"}]}' }
+                'Get-DlpComplianceRule' {
+                    if ((ConvertFrom-Json -InputObject $Body).CmdletInput.Parameters.Policy) {
+                        '{"value":[{"Name":"Other Rule"},{"Name":"Pilot Rule","Revision":"readback"}]}'
+                    }
+                    else {
+                        '{"value":[{"Name":"Pilot Rule","Revision":"readback"}]}'
+                    }
+                }
+                default { '{"value":[{"Name":"write response"}]}' }
+            }
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $payload }
+        } -ModuleName PurviewInternals
+
+        $records = @(& "$Verb-PurviewDlpCompliance$Kind" @Options -PassThru -Confirm:$false)
+
+        $records.Count | Should -Be 1
+        $records[0].Revision | Should -Be 'readback'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter {
+            $inputCommand = (ConvertFrom-Json -InputObject $Body -AsHashtable).CmdletInput
+            if ($inputCommand.CmdletName -ne $expectedRead) { return $false }
+            foreach ($key in $readbackParameters.Keys) {
+                $inputCommand.Parameters[$key] | Should -Be $readbackParameters[$key]
+            }
+            $Uri -eq 'https://purview.microsoft.com/apiproxy/admin/Beta/synthetic-default-tenant/InvokeCommand'
+        }
+    }
+
+    It '<Verb> <Kind> rejects blank or reserved AdditionalParameters keys' -ForEach $createsAndUpdates {
+        foreach ($key in @('', ' ', 'pRiOrItY', 'TenantId', 'Confirm', 'Name')) {
+            $arguments = $Options.Clone()
+            $arguments.AdditionalParameters = @{ $key = 'invalid' }
+            { & "$Verb-PurviewDlpCompliance$Kind" @arguments -Confirm:$false } |
+                Should -Throw '*AdditionalParameters*'
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 0 -Exactly
+    }
+
+    It 'rejects an update without changes for <Kind>' -ForEach @(@{ Kind = 'Policy' }, @{ Kind = 'Rule' }) {
+        { & "Set-PurviewDlpCompliance$Kind" -Identity 'synthetic' -AdditionalParameters @{} -Confirm:$false } |
+            Should -Throw '*at least one update parameter*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 0 -Exactly
+    }
+
+    It 'allows an update using only additional parameters' {
+        Mock Invoke-PurviewAdminApiCommand {} -ModuleName PurviewInternals
+
+        Set-PurviewDlpComplianceRule -Identity 'Pilot Rule' -AdditionalParameters @{ AdvancedOption = $false } -Confirm:$false
+
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $CmdletName -eq 'Set-DlpComplianceRule' -and $Parameters.ContainsKey('AdvancedOption') -and
+                $Parameters.AdvancedOption -eq $false
+        }
+    }
+
+    It 'serializes an AdvancedRule <Shape> as a JSON object' -ForEach @(
+        @{ Shape = 'hashtable'; AdvancedRule = @{ Condition = 'synthetic' } }
+        @{ Shape = 'custom object'; AdvancedRule = [pscustomobject]@{ Condition = 'synthetic' } }
+    ) {
+        Mock Invoke-PurviewAdminApiCommand {} -ModuleName PurviewInternals
+
+        Set-PurviewDlpComplianceRule -Identity 'Pilot Rule' -AdvancedRule $AdvancedRule -Confirm:$false
+
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $Parameters.AdvancedRule -ceq '{"Condition":"synthetic"}'
+        }
+    }
+
+    It '<Verb> <Kind> surfaces Admin API rejection without exposing response details' -ForEach $operations {
+        $arguments = $Options.Clone()
+        if ($Verb -ne 'Remove') {
+            $arguments.PassThru = $true
+        }
+        foreach ($payload in @(
+            '{"ErrorData":{"ErrorMessage":"private detail"}}',
+            '{"error":{"message":"private detail"}}',
+            '{"error":{"code":"private detail"}}',
+            '{"ResultStatus":"Failure"}'
+        )) {
+            Mock Invoke-WebRequest {
+                @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $payload }
+            } -ModuleName PurviewInternals
+
+            { & "$Verb-PurviewDlpCompliance$Kind" @arguments -Confirm:$false } |
+                Should -Throw -ExpectedMessage "Purview reported that $Verb-DlpCompliance$Kind failed."
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 4 -Exactly
+    }
+
+    It 'blocks dispatch after a <Change> during Admin API request preparation' -ForEach @(
+        @{ Change = 'disconnect'; ErrorId = 'PurviewPortalDisconnected*' }
+        @{ Change = 'revision change'; ErrorId = 'PurviewPortalConnectionChanged*' }
+    ) {
+        Mock Get-PurviewPortalRequestHeader {
+            & (Get-Module PurviewInternals) {
+                param($ConnectionChange)
+                if ($ConnectionChange -eq 'disconnect') {
+                    $script:purviewDisconnectEpoch = [object]::new()
+                }
+                else {
+                    $script:purviewConnectionRevision = [object]::new()
+                }
+            } $Change
+            @{}
+        } -ModuleName PurviewInternals
+
+        { Remove-PurviewDlpComplianceRule -Identity 'Pilot Rule' -Confirm:$false } |
+            Should -Throw -ErrorId $ErrorId
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 0 -Exactly
+    }
+
+    It 'blocks readback after a <Change> during mutation dispatch' -ForEach @(
+        @{ Change = 'disconnect'; ErrorId = 'PurviewPortalDisconnected*' }
+        @{ Change = 'revision change'; ErrorId = 'PurviewPortalConnectionChanged*' }
+    ) {
+        Mock Invoke-WebRequest {
+            & (Get-Module PurviewInternals) {
+                param($ConnectionChange)
+                if ($ConnectionChange -eq 'disconnect') {
+                    $script:purviewDisconnectEpoch = [object]::new()
+                }
+                else {
+                    $script:purviewConnectionRevision = [object]::new()
+                }
+            } $Change
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"value":[]}' }
+        } -ModuleName PurviewInternals
+
+        { New-PurviewDlpCompliancePolicy -Name 'Devices Pilot' -PassThru -Confirm:$false } |
+            Should -Throw -ErrorId $ErrorId -ExpectedMessage '*A request was already attempted*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly
+    }
+
+    It 'discards readback results when the active connection changes during readback' {
+        Mock Invoke-WebRequest {
+            if ((ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq 'Get-DlpCompliancePolicy') {
+                & (Get-Module PurviewInternals) { $script:purviewConnectionRevision = [object]::new() }
+            }
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"value":[{"Name":"Devices Pilot"}]}' }
+        } -ModuleName PurviewInternals
+
+        { Set-PurviewDlpCompliancePolicy -Identity 'Devices Pilot' -Priority 0 -PassThru -Confirm:$false } |
+            Should -Throw -ErrorId 'PurviewPortalConnectionChanged*' -ExpectedMessage '*A request was already attempted*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly
+    }
+
+    It 'filters DI policy and rule records and sends the decoded XSRF header' {
+        Mock Invoke-WebRequest {
+            $payload = if ($Uri -match 'DlpCompliancePolicy') {
+                '{"ResultData":[{"Name":"Devices Pilot","Guid":"policy-id"},{"Name":"Other"}]}'
+            }
+            else {
+                '{"ResultData":[{"Name":"Pilot Rule","PolicyId":"policy-id"},{"Name":"Pilot Rule","PolicyId":"other-id"},{"Name":"Other Rule","PolicyId":"policy-id"}]}'
+            }
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $payload }
+        } -ModuleName PurviewInternals
+
+        (Get-PurviewDlpCompliancePolicy).ResultData.Count | Should -Be 2
+        (Get-PurviewDlpCompliancePolicy -Name 'devices pilot').Guid | Should -Be 'policy-id'
+        (Get-PurviewDlpCompliancePolicy -Summary -Identity 'policy-id').Name | Should -Be 'Devices Pilot'
+        Get-PurviewDlpCompliancePolicy -Identity 'missing' | Should -BeNullOrEmpty
+        (Get-PurviewDlpComplianceRule).ResultData.Count | Should -Be 3
+        @(Get-PurviewDlpComplianceRule -Policy 'policy-id').Count | Should -Be 2
+        $rules = @(Get-PurviewDlpComplianceRule -Policy 'policy-id' -Identity 'Pilot Rule')
+        $rules.Count | Should -Be 1
+        $rules[0].PolicyId | Should -Be 'policy-id'
+        Get-PurviewDlpComplianceRule -Identity 'missing' | Should -BeNullOrEmpty
+
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 8 -Exactly -ParameterFilter {
+            $Method -eq 'Get' -and $Uri -like 'https://purview.microsoft.com/apiproxy/di/find/DlpCompliance*' -and
+                $Headers['x-xsrf-token'] -ceq 'fake:token'
+        }
+    }
+}

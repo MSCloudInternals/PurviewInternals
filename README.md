@@ -94,7 +94,10 @@ Disconnect-PurviewPortal
 | `Get-PurviewDevice` | Query endpoint device inventory with bounded paging. |
 | `Get-PurviewDeviceHealth` | Retrieve endpoint device health counts. |
 | `Get-PurviewEndpointDlpMachineStatusHistory` | Retrieve aggregate Endpoint DLP machine counts over time. |
-| `Get-PurviewDlpCompliancePolicy` | List DLP compliance policies. |
+| `Get-PurviewDlpCompliancePolicy` | List, summarize, or filter DLP compliance policies. |
+| `Get-PurviewDlpComplianceRule` | List DLP compliance rules or filter by policy and rule identity. |
+| `New-PurviewDlpCompliancePolicy`, `Set-PurviewDlpCompliancePolicy`, `Remove-PurviewDlpCompliancePolicy` | Manage DLP compliance policies, including Endpoint DLP device scope. [Usage examples](docs/usage-reference.md#dlp-compliance-policies-and-rules). |
+| `New-PurviewDlpComplianceRule`, `Set-PurviewDlpComplianceRule`, `Remove-PurviewDlpComplianceRule` | Manage DLP compliance rules. [Usage examples](docs/usage-reference.md#dlp-compliance-policies-and-rules). |
 | `Get-PurviewDlpEdmSchema` | Inspect the directory response for DLP Exact Data Match schemas. [Usage example](docs/usage-reference.md#dlp-exact-data-match-schema-diagnostics). |
 | `Get-PurviewMipSavedQuery` | Inspect one saved-query response using the native Content Explorer tenant filter and page size of 100 by default. |
 | `Get-PurviewSensitivityLabel` | List sensitivity labels. |
