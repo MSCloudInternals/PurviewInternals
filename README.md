@@ -98,6 +98,11 @@ Disconnect-PurviewPortal
 | `Set-PurviewInformationBarrierSegment` | Update an information barrier segment's user group filter. |
 | `Set-PurviewInformationBarrierPolicy` | Update an information barrier policy's state, segment rules, or moderation setting. |
 | `New-PurviewAlertPolicy`, `Set-PurviewAlertPolicy`, `Remove-PurviewAlertPolicy` | Create, update, or remove an alert policy. [Usage examples](docs/usage-reference.md#adaptive-scopes-information-barriers-and-alert-policies). |
+| `New-PurviewSensitivityLabel`, `Set-PurviewSensitivityLabel`, `Remove-PurviewSensitivityLabel` | Manage sensitivity labels. |
+| `New-PurviewSensitivityLabelPolicy`, `Set-PurviewSensitivityLabelPolicy`, `Remove-PurviewSensitivityLabelPolicy` | Manage sensitivity label publishing policies. |
+| `New-PurviewRetentionLabel`, `Set-PurviewRetentionLabel`, `Remove-PurviewRetentionLabel` | Manage retention labels. |
+| `New-PurviewRetentionPolicy`, `Set-PurviewRetentionPolicy`, `Remove-PurviewRetentionPolicy` | Manage retention policies and their locations. |
+| `Get-PurviewRetentionRule`, `New-PurviewRetentionRule`, `Set-PurviewRetentionRule`, `Remove-PurviewRetentionRule` | List and manage rules within retention policies. [Usage examples](docs/usage-reference.md#sensitivity-labels-and-retention). |
 | `Get-PurviewDlpCompliancePolicy` | List, summarize, or filter DLP compliance policies. |
 | `Get-PurviewDlpComplianceRule` | List DLP compliance rules or filter by policy and rule identity. |
 | `New-PurviewDlpCompliancePolicy`, `Set-PurviewDlpCompliancePolicy`, `Remove-PurviewDlpCompliancePolicy` | Manage DLP compliance policies, including Endpoint DLP device scope. [Usage examples](docs/usage-reference.md#dlp-compliance-policies-and-rules). |

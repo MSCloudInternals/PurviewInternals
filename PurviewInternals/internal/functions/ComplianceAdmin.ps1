@@ -50,7 +50,8 @@ function Resolve-PurviewCompliancePipelineIdentity {
         throw 'Supply a single compliance record or response envelope. Pipe records individually to process a collection.'
     }
 
-    $identityFields = @('Identity', 'Guid', 'ImmutableId', 'Name', 'DisplayName', 'ScopeId', 'SegmentId', 'PolicyId') + $ResourceIdProperty
+    $identityOrder = @('Identity', 'Guid') + $ResourceIdProperty + @('ImmutableId', 'ExchangeObjectId', 'Id', 'Name', 'DisplayName')
+    $identityFields = $identityOrder + @('ScopeId', 'SegmentId', 'PolicyId')
     $properties = if ($InputObject -is [System.Collections.IDictionary]) { $InputObject.psbase.Keys } else { $InputObject.PSObject.Properties.Name }
     $envelopeFields = @('ResultData', 'value').Where({ $_ -in $properties })
     if ($envelopeFields.Count -gt 1 -or
@@ -67,7 +68,6 @@ function Resolve-PurviewCompliancePipelineIdentity {
         $records = $collection
     }
 
-    $identityOrder = @('Identity', 'Guid') + $ResourceIdProperty + @('ImmutableId', 'Name', 'DisplayName')
     foreach ($record in $records) {
         if ($null -eq $record -or
             ($record -is [System.Collections.IEnumerable] -and $record -isnot [System.Collections.IDictionary])) {

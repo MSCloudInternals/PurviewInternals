@@ -124,6 +124,7 @@ Get-PurviewRecordsManagementSetting
 Get-PurviewRetentionLabel
 Get-PurviewRetentionLabelPolicy
 Get-PurviewRetentionPolicy
+Get-PurviewRetentionRule
 Get-PurviewExchangeRetentionPolicy
 Get-PurviewExchangeRetentionTag
 Get-PurviewSensitivityLabel
@@ -263,6 +264,31 @@ New-PurviewAlertPolicy -Name 'File Deletion Pilot' -Operation 'FileDeleted' -Sev
 Get-PurviewAlertPolicy -Name 'File Deletion Pilot' |
     Set-PurviewAlertPolicy -Severity High -NotifyUser 'alerts@contoso.com' -PassThru -WhatIf
 Remove-PurviewAlertPolicy -Identity 'File Deletion Pilot' -WhatIf
+```
+
+## Sensitivity labels and retention
+
+| Resource | List | Create | Update | Remove |
+| --- | --- | --- | --- | --- |
+| Sensitivity label | `Get-PurviewSensitivityLabel` | `New-PurviewSensitivityLabel` | `Set-PurviewSensitivityLabel` | `Remove-PurviewSensitivityLabel` |
+| Sensitivity label policy | `Get-PurviewSensitivityLabelPolicy` | `New-PurviewSensitivityLabelPolicy` | `Set-PurviewSensitivityLabelPolicy` | `Remove-PurviewSensitivityLabelPolicy` |
+| Retention label | `Get-PurviewRetentionLabel` | `New-PurviewRetentionLabel` | `Set-PurviewRetentionLabel` | `Remove-PurviewRetentionLabel` |
+| Retention policy | `Get-PurviewRetentionPolicy` | `New-PurviewRetentionPolicy` | `Set-PurviewRetentionPolicy` | `Remove-PurviewRetentionPolicy` |
+| Retention rule | `Get-PurviewRetentionRule` | `New-PurviewRetentionRule` | `Set-PurviewRetentionRule` | `Remove-PurviewRetentionRule` |
+
+Use `-WhatIf` to preview writes without sending a request. Writes prompt for confirmation by default. Setters and removers accept a name or identifier with `-Identity`, or records individually through the pipeline. Each setter requires at least one update. Create and update commands accept `-AdditionalParameters` for service fields beyond the typed parameters and `-PassThru` to return a record verified by readback.
+
+Retention durations accept a day count or `Unlimited`. A retention rule requires its parent policy when created. `Get-PurviewRetentionRule` streams records and applies exact, case-insensitive matching for `-Identity` and `-Policy`. Use `-Raw` by itself to return the service envelope.
+
+```powershell
+New-PurviewSensitivityLabel -Name 'Pilot label' -DisplayName 'Pilot label' -WhatIf
+New-PurviewSensitivityLabelPolicy -Name 'Pilot publishing' -Labels 'Pilot label' -WhatIf
+New-PurviewRetentionLabel -Name 'Keep one year' -RetentionDuration 365 -RetentionAction Keep -WhatIf
+New-PurviewRetentionPolicy -Name 'Pilot retention' -Enabled $false -WhatIf
+New-PurviewRetentionRule -Name 'Pilot rule' -Policy 'Pilot retention' -RetentionDuration 365 -RetentionComplianceAction Keep -WhatIf
+Get-PurviewRetentionRule -Policy 'Pilot retention' -Identity 'Pilot rule' |
+    Set-PurviewRetentionRule -RetentionDuration 730 -PassThru -WhatIf
+Remove-PurviewRetentionRule -Identity 'Pilot rule' -WhatIf
 ```
 
 Use `-Identity` with a name or ID, or pipe records individually to the update and remove cmdlets. `-InputObject` also accepts a response envelope containing records under `ResultData` or `value`. Supply at least one field to update. An information barrier policy accepts either `-SegmentsAllowed` or `-SegmentsBlocked` in a single update. Alert policies default to the `Others` category on creation.
