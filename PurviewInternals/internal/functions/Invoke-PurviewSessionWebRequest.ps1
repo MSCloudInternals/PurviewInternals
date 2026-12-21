@@ -98,6 +98,7 @@ function Invoke-PurviewSessionWebRequest {
     # Invoke-WebRequest mutates Headers and UserAgent before transport, even
     # on failure. Nested calls inherit defaults but unwind to their caller.
     $session = $Request.WebSession
+    $priorMaximumRedirection = $session.MaximumRedirection
     $defaults = Get-PurviewSessionDefault -WebSession $session
     $frame = @{
         Session = $session
@@ -114,6 +115,9 @@ function Invoke-PurviewSessionWebRequest {
     }
     finally {
         $null = $script:purviewRequestFrames.Remove($frame)
+        if ($Request.ContainsKey('MaximumRedirection')) {
+            $session.MaximumRedirection = $priorMaximumRedirection
+        }
         if ([object]::ReferenceEquals($session, $frame.Session) -and
             [object]::ReferenceEquals($session.Headers, $frame.RequestHeaders)) {
             $session.Headers = $frame.PriorHeaders

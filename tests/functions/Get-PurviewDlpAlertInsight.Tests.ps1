@@ -1,3 +1,7 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidGlobalVars', '', Justification = 'The test runner reads fixture state from its isolated runspace after the command terminates.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Some fixture arguments are accepted for compatibility with the replaced commands.')]
+param()
+
 Describe 'Get-PurviewDlpAlertInsight report counts' {
     BeforeEach {
         Mock Get-PurviewHomePageHeader -ModuleName PurviewInternals { @{} }
@@ -185,9 +189,10 @@ Describe 'Get-PurviewDlpAlertInsight report counts' {
                     function script:Test-PurviewConnectionRefreshRequired { $false }
                     function script:Invoke-WebRequest {
                         [CmdletBinding()]
-                        param($Uri, $Method, $WebSession, $Headers)
+                        param($Uri, $Method, $WebSession, $Headers, $MaximumRedirection, $SkipHttpErrorCheck)
                         $global:alertInsightFixtureReads++
                         if ($global:alertInsightFixtureReads -ne 1 -or $Method -ne 'GET' -or
+                            -not $SkipHttpErrorCheck -or $MaximumRedirection -ne 0 -or $Headers['x-xsrf-token'] -ne 'synthetic-xsrf' -or
                             ([uri]$Uri).AbsolutePath -ne '/apiproxy/di/find/DlpAlertAgentPolicyInsights') {
                             throw 'Unexpected fixture read.'
                         }

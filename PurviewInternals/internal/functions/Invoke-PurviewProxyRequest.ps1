@@ -122,12 +122,23 @@ function Invoke-PurviewProxyRequest {
         }
     }
 
+    $proxyUri = [uri]$requestUri
+    $isPurviewOrigin = $proxyUri.Scheme -eq 'https' -and $proxyUri.Host -eq 'purview.microsoft.com' -and
+        $proxyUri.Port -eq 443 -and -not $proxyUri.UserInfo
+    $excludedHeaders = @()
+    if (-not $isPurviewOrigin) {
+        $mergedHeaders.Remove('x-xsrf-token')
+        $excludedHeaders = @('x-xsrf-token')
+    }
+
     $invokeParams = @{
         Uri         = $requestUri
         Method      = $Method
         WebSession  = $resolvedSession
         Headers     = $mergedHeaders
-        ErrorAction = 'Stop'
+        ErrorAction = 'Ignore'
+        Debug       = $false
+        SkipHttpErrorCheck = $true
     }
     $hasAuditContinuation = [bool]$mergedHeaders['x-ms-continuationtoken']
     $continuationSession = $null
@@ -153,30 +164,49 @@ function Invoke-PurviewProxyRequest {
         $invokeParams.WebSession = $continuationSession
         $invokeParams.MaximumRedirection = 0
         $invokeParams.MaximumRetryCount = 0
-        # With zero redirects, this switch only prevents a raw downgrade error before status handling.
+        # With redirects disabled, handle a downgrade as an HTTP status.
         $invokeParams.AllowInsecureRedirect = $true
-        $invokeParams.SkipHttpErrorCheck = $true
-        $invokeParams.ErrorAction = 'Ignore'
-        $invokeParams.Debug = $false
+    }
+    elseif ($isPurviewOrigin) {
+        $sessionDefaults = Get-PurviewSessionDefault -WebSession $resolvedSession
+        $hasDefaultXsrf = -not $sessionDefaults.Shared -and 'x-xsrf-token' -in $sessionDefaults.Headers.psbase.Keys
+        if (-not $mergedHeaders.ContainsKey('x-xsrf-token') -and -not $hasDefaultXsrf) {
+            $xsrfCookie = Find-PurviewSessionCookie -WebSession $resolvedSession -Name 'XSRF-TOKEN' -EnsurePurviewHost
+            if ($xsrfCookie -and $xsrfCookie.Value -notmatch '%(?![a-fA-F0-9]{2})') {
+                $xsrfToken = [uri]::UnescapeDataString([string]$xsrfCookie.Value)
+                if (-not [string]::IsNullOrWhiteSpace($xsrfToken) -and $xsrfToken -notmatch '[\x00-\x1f\x7f]') {
+                    $mergedHeaders['x-xsrf-token'] = $xsrfToken
+                }
+            }
+        }
+        if ($mergedHeaders.ContainsKey('x-xsrf-token') -or $hasDefaultXsrf) {
+            $invokeParams.MaximumRedirection = 0
+        }
     }
 
     Set-PurviewWebRequestBody -Request $invokeParams -Options $PSBoundParameters
 
     $response = $null
     $dispatchStarted = $false
+    $statusCode = $null
     try {
         Assert-PurviewConnectionNotDisconnected @connectionGuard
         $dispatchStarted = $true
-        $response = Invoke-PurviewSessionWebRequest -Request $invokeParams
-        if (($hasAuditContinuation -or $GraphContinuation) -and ([int]$response.StatusCode -lt 200 -or [int]$response.StatusCode -ge 300)) {
-            throw 'Purview did not return a successful continuation response.'
+        $response = Invoke-PurviewSessionWebRequest -Request $invokeParams -ExcludeDefaultHeaders $excludedHeaders
+        $statusCode = $response.StatusCode
+        if ($null -eq $response -or ($null -eq $statusCode -and ($hasAuditContinuation -or $GraphContinuation)) -or
+            ($null -ne $statusCode -and ($statusCode -lt 200 -or $statusCode -ge 300))) {
+            throw 'Purview did not return a successful proxy response.'
         }
     }
     catch {
+        if ($_.Exception -is [Microsoft.PowerShell.Commands.HttpResponseException]) {
+            $statusCode = [int]$_.Exception.Response.StatusCode
+        }
+        Remove-PurviewRequestErrorRecord -Record $_
         Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch:$dispatchStarted
         if ($hasAuditContinuation) {
             $message = 'Purview audit continuation failed. Run Connect-PurviewPortal to reconnect and retry from the first page.'
-            $statusCode = [int]$response.StatusCode
             if ($statusCode -ge 100 -and $statusCode -le 599) {
                 $message += " HTTP $statusCode."
             }
@@ -185,7 +215,11 @@ function Invoke-PurviewProxyRequest {
         if ($GraphContinuation) {
             throw 'Purview Graph continuation request failed.'
         }
-        throw "Purview apiproxy request failed for $Method $requestUri. $($_.Exception.Message)"
+        $message = "Purview apiproxy request failed for $Method."
+        if ($statusCode -ge 100 -and $statusCode -le 599) {
+            $message += " HTTP $statusCode."
+        }
+        throw $message
     }
     finally {
         if ($continuationSession) {
@@ -210,7 +244,7 @@ function Invoke-PurviewProxyRequest {
     if ($contentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($content)) {
         try {
             $dateKind = if ($PreserveJsonDateStrings) { 'String' } else { 'Default' }
-            $result = $content | ConvertFrom-Json -Depth 50 -NoEnumerate:$PreserveJsonArray -DateKind $dateKind -AsHashtable:$JsonAsHashtable
+            $result = $content | ConvertFrom-Json -Depth 50 -NoEnumerate:$PreserveJsonArray -DateKind $dateKind -AsHashtable:$JsonAsHashtable -ErrorAction Stop
             if ($OpaqueJsonProperty -and $result.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]) {
                 $property = $result.PSObject.Properties[$OpaqueJsonProperty]
                 # Recover only the opaque field if JSON date decoding changed its type.
@@ -222,6 +256,7 @@ function Invoke-PurviewProxyRequest {
             $jsonParsed = $true
         }
         catch {
+            Remove-PurviewRequestErrorRecord -Record $_
             $result = $content
         }
     }

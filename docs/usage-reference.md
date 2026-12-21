@@ -253,6 +253,28 @@ Get-PurviewAIRecommendation -Scenario Oversharing
 Get-PurviewAIBaselineSummary
 ```
 
+## DLP compliance policies and rules
+
+The unfiltered `Get` commands return the portal response envelope. Use `-Identity` (alias `-Name`) for a case-insensitive exact match on name or ID. `Get-PurviewDlpComplianceRule -Policy` matches the owning policy fields returned by the portal. Supply the policy ID when the rule records expose the ID alone. Filtered calls return the matching records directly.
+
+```powershell
+Get-PurviewDlpCompliancePolicy -Summary
+Get-PurviewDlpCompliancePolicy -Identity 'Devices Pilot'
+Get-PurviewDlpComplianceRule -Policy '55555555-5555-5555-5555-555555555555'
+Get-PurviewDlpComplianceRule -Identity 'Devices Pilot Rule'
+```
+
+The lifecycle commands support `-WhatIf`, which previews the operation without making a request. `New` and `Set` support `-PassThru` to read back the affected record after an approved write. When no matching record is visible or a transient read fails, `-PassThru` makes up to three read attempts, 1.5 seconds apart. An ambiguous result stops readback immediately. If readback cannot confirm exactly one record, the cmdlet reports that the write completed and readback failed. Use `-AdditionalParameters` for advanced Admin API options. `-AdvancedRule` accepts JSON text or a PowerShell object or array to serialize.
+
+```powershell
+New-PurviewDlpCompliancePolicy -Name 'Devices Pilot' -EndpointDlpLocation All -Mode TestWithoutNotifications -WhatIf
+Set-PurviewDlpCompliancePolicy -Identity 'Devices Pilot' -Mode TestWithNotifications -WhatIf
+New-PurviewDlpComplianceRule -Name 'Devices Pilot Rule' -Policy 'Devices Pilot' -Comment 'Pilot rule' -WhatIf
+Set-PurviewDlpComplianceRule -Identity 'Devices Pilot Rule' -ReportSeverityLevel Low -WhatIf
+Remove-PurviewDlpComplianceRule -Identity 'Devices Pilot Rule' -WhatIf
+Remove-PurviewDlpCompliancePolicy -Identity 'Devices Pilot' -WhatIf
+```
+
 ## DLP Exact Data Match schema diagnostics
 
 `Get-PurviewDlpEdmSchema` sends one directory GET with the portal's exact

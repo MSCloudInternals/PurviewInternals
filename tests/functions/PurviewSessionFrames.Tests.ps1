@@ -131,7 +131,7 @@ Describe 'Persistent session defaults during dispatch' {
             $headers = @{ 'x-extra' = 'once'; 'User-Agent' = 'outer-agent'; 'Content-Type' = 'application/x-www-form-urlencoded' }
             $invoke = { Invoke-PurviewRestMethod -WebSession $session -Path '/api/outer' -TenantId once -Headers $headers }
             if ($Fail) {
-                $invoke | Should -Throw '*synthetic nested failure*'
+                $invoke | Should -Throw '*Purview apiproxy request failed for Post.*'
             }
             else { & $invoke | Should -Be 'ok' }
             $script:frameOptions.Restored | Should -BeTrue
@@ -359,12 +359,16 @@ Describe 'Persistent session defaults during dispatch' {
                 $afterReconnect = $script:frameRequests[3].Wire
                 $committed = $script:frameIndependent.Headers
                 $audit.ContainsKey('Authorization') | Should -BeFalse
-                foreach ($headers in $audit, $graph, $committed, $afterReconnect) {
+                foreach ($headers in $audit, $graph, $committed) {
                     foreach ($key in 'Proxy-Authorization', 'Cookie', 'x-xsrf-token') {
                         $headers.ContainsKey($key) | Should -BeFalse -Because "$key belongs to the owner"
                     }
                     $headers['x-extra'] | Should -Be 'baseline'
                 }
+                $afterReconnect['x-xsrf-token'] | Should -BeExactly 'fixture'
+                $afterReconnect['x-extra'] | Should -Be 'baseline'
+                $afterReconnect.ContainsKey('Proxy-Authorization') | Should -BeFalse
+                $afterReconnect.ContainsKey('Cookie') | Should -BeFalse
                 $audit['x-ms-continuationtoken'] | Should -BeExactly 'caller'
                 $graph.Authorization | Should -BeExactly 'Bearer synthetic-caller'
                 $graph.ContainsKey('x-ms-continuationtoken') | Should -BeFalse

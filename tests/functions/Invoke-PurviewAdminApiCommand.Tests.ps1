@@ -243,13 +243,13 @@ Describe 'Invoke-PurviewAdminApiCommand' {
             }
         }
 
-        It 'keeps the original transport diagnostic for a read' {
+        It 'reports a read transport failure with a redacted diagnostic' {
             InModuleScope PurviewInternals {
                 Mock Invoke-WebRequest { throw 'Synthetic read failure' }
 
                 {
                     Invoke-PurviewAdminApiCommand -CmdletName 'Get-RetentionPolicy' -RefererPath '/settings' -ClientPage 'settings'
-                } | Should -Throw '*request failed for Get-RetentionPolicy*Synthetic read failure'
+                } | Should -Throw 'Purview admin InvokeCommand request failed for Get-RetentionPolicy.'
                 Should -Invoke Invoke-WebRequest -Exactly -Times 1
             }
         }
@@ -279,16 +279,17 @@ Describe 'A public Purview write with an unknown outcome' {
         $exercise = {
             param($ManifestPath, $Action)
 
-            $global:PurviewTestReads = 0
-            $global:PurviewTestWrites = 0
+            $counts = @{ Reads = 0; Writes = 0 }
+            Set-Variable -Name PurviewTestCounts -Value $counts -Scope Global
             $module = Import-Module $ManifestPath -PassThru -ErrorAction Stop
             & $module {
+                param($Counts)
+                $script:purviewTestCounts = $Counts
                 $script:purviewPortalConnection = [pscustomobject]@{ TenantId = 'synthetic-tenant' }
                 $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
 
                 function script:Invoke-PurviewRegisteredRoute {
-                    param($Name, $TenantId, $Headers)
-                    $global:PurviewTestReads++
+                    $script:purviewTestCounts.Reads++
                     [pscustomobject]@{
                         ResultData = @([pscustomobject]@{
                             WhenChangedUTC = '2026-01-02T03:04:05Z'
@@ -307,12 +308,13 @@ Describe 'A public Purview write with an unknown outcome' {
 
                 function script:Invoke-WebRequest {
                     [CmdletBinding()]
+                    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'The stub accepts the transport arguments and always throws a timeout.')]
                     param($Uri, $Method, $WebSession, $Headers, $Body, $ContentType, $MaximumRetryCount, $MaximumRedirection, $SkipHttpErrorCheck)
-                    $global:PurviewTestWrites++
+                    $script:purviewTestCounts.Writes++
                     Write-Debug 'synthetic-write-wire-detail'
                     throw [System.TimeoutException]::new('synthetic-timeout')
                 }
-            }
+            } $counts
 
             $parameters = @{ Location = 'https://example.test/new'; PassThru = $true; Confirm = $false; Debug = $true }
             if ($Action) {
@@ -336,8 +338,9 @@ Describe 'A public Purview write with an unknown outcome' {
             }
 
             $state = $runner.Runspace.SessionStateProxy
-            $state.GetVariable('PurviewTestReads') | Should -Be 1
-            $state.GetVariable('PurviewTestWrites') | Should -Be 1
+            $counts = $state.GetVariable('PurviewTestCounts')
+            $counts.Reads | Should -Be 1
+            $counts.Writes | Should -Be 1
             $output | Should -HaveCount 0
             $errorIds = @($runner.Streams.Error.FullyQualifiedErrorId)
             if ($invocationFailure -is [System.Management.Automation.IContainsErrorRecord]) {
@@ -352,28 +355,74 @@ Describe 'A public Purview write with an unknown outcome' {
     }
 }
 
-Describe 'Purview admin write diagnostics with the native web cmdlet' {
-    It 'handles <Status> with wire debug set to <WireDebug>' -ForEach @(
-        @{ Status = 307; WireDebug = $false }
-        @{ Status = 429; WireDebug = $false }
-        @{ Status = 500; WireDebug = $false }
-        @{ Status = 307; WireDebug = $true }
-        @{ Status = 429; WireDebug = $true }
-        @{ Status = 500; WireDebug = $true }
-        @{ Status = 0; WireDebug = $true }
+Describe 'Purview authenticated request diagnostics with the native web cmdlet' {
+    It 'removes a caught HTTP transport record from <Surface> error history' -ForEach @(
+        @{ Surface = 'Admin readback' }
+        @{ Surface = 'Proxy' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ RequestSurface = $Surface } {
+            param($RequestSurface)
+
+            $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            try {
+                $session.Cookies.Add([Net.Cookie]::new('XSRF-TOKEN', 'synthetic-transport-xsrf', '/', 'purview.microsoft.com'))
+                Mock Invoke-WebRequest {
+                    $httpResponse = [Net.Http.HttpResponseMessage]::new([Net.HttpStatusCode]::InternalServerError)
+                    $httpResponse.RequestMessage = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Post, [uri]$Uri)
+                    $httpResponse.RequestMessage.Headers.Add('x-xsrf-token', $Headers['x-xsrf-token'])
+                    $httpResponse.Content = [Net.Http.StringContent]::new('synthetic-transport-body')
+                    throw [Microsoft.PowerShell.Commands.HttpResponseException]::new('synthetic-transport-body', $httpResponse)
+                }
+
+                Write-Error 'synthetic-previous-error' -ErrorAction SilentlyContinue
+                $history = Get-Variable -Name Error -Scope Global -ValueOnly
+                $priorError = $history[0]
+                $priorHistory = @($history)
+                $isProxyRequest = $RequestSurface -eq 'Proxy'
+                $failure = {
+                    if ($isProxyRequest) {
+                        Invoke-PurviewProxyRequest -Path '/di/find/DlpCompliancePolicy' -WebSession $session -Debug
+                    }
+                    else {
+                        Invoke-PurviewAdminApiCommand -CmdletName 'Get-DlpCompliancePolicy' -RefererPath '/' -ClientPage '/' -TenantId synthetic -WebSession $session -Debug
+                    }
+                } | Should -Throw '*HTTP 500.' -PassThru
+
+                $newHistory = @($history | Where-Object { $priorHistory -notcontains $_ })
+                (($newHistory + @($failure)) | Get-Error | Out-String) | Should -Not -Match 'synthetic-transport-xsrf|synthetic-transport-body'
+                @($newHistory | Where-Object { $_.Exception -is [Microsoft.PowerShell.Commands.HttpResponseException] }) | Should -BeNullOrEmpty
+                $history.Contains($priorError) | Should -BeTrue
+            }
+            finally {
+                $session.Dispose()
+            }
+        }
+    }
+
+    It 'handles <Status> on <Surface> with wire debug set to <WireDebug>' -ForEach @(
+        @{ Surface = 'Admin write'; Status = 307; WireDebug = $false }
+        @{ Surface = 'Admin write'; Status = 429; WireDebug = $false }
+        @{ Surface = 'Admin write'; Status = 500; WireDebug = $false }
+        @{ Surface = 'Admin write'; Status = 307; WireDebug = $true }
+        @{ Surface = 'Admin write'; Status = 429; WireDebug = $true }
+        @{ Surface = 'Admin write'; Status = 500; WireDebug = $true }
+        @{ Surface = 'Admin write'; Status = 0; WireDebug = $true }
+        @{ Surface = 'Admin readback'; Status = 307; WireDebug = $true }
+        @{ Surface = 'Admin readback'; Status = 500; WireDebug = $true }
+        @{ Surface = 'Proxy'; Status = 500; WireDebug = $true }
     ) {
         $invoke = {
-            param($ManifestPath, $LoopbackUri, $EnableDebug)
+            param($ManifestPath, $LoopbackUri, $EnableDebug, $Surface)
 
             $module = Import-Module $ManifestPath -PassThru -ErrorAction Stop
             & $module {
-                param($Uri, $WireDebug)
+                param($Uri, $WireDebug, $RequestSurface)
 
                 $script:SyntheticLoopbackUri = $Uri
                 function script:Invoke-WebRequest {
                     [CmdletBinding()]
                     param($Uri, $Method, $WebSession, $Headers, $Body, $ContentType,
-                        $MaximumRedirection, $MaximumRetryCount, $SkipHttpErrorCheck)
+                        $MaximumRedirection, $MaximumRetryCount, $SkipHttpErrorCheck, $AllowInsecureRedirect)
                     $PSBoundParameters.Uri = $script:SyntheticLoopbackUri
                     Microsoft.PowerShell.Utility\Invoke-WebRequest @PSBoundParameters -NoProxy -ConnectionTimeoutSeconds 5 -OperationTimeoutSeconds 5
                 }
@@ -396,7 +445,15 @@ Describe 'Purview admin write diagnostics with the native web cmdlet' {
                 $failure = $null
                 $response = $null
                 try {
-                    $response = Invoke-PurviewAdminApiCommand @parameters
+                    if ($RequestSurface -eq 'Proxy') {
+                        $response = Invoke-PurviewProxyRequest -Path '/di/find/DlpCompliancePolicy' -WebSession $session -Debug:$WireDebug
+                    }
+                    else {
+                        if ($RequestSurface -eq 'Admin readback') {
+                            $parameters.CmdletName = 'Get-DlpCompliancePolicy'
+                        }
+                        $response = Invoke-PurviewAdminApiCommand @parameters
+                    }
                 }
                 catch {
                     $failure = $_
@@ -419,24 +476,28 @@ Describe 'Purview admin write diagnostics with the native web cmdlet' {
                         $_.Exception -is [Microsoft.PowerShell.Commands.HttpResponseException]
                     })
                 }
-            } $LoopbackUri $EnableDebug
+            } $LoopbackUri $EnableDebug $Surface
         }
 
         $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+        $redirectListener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
         $runner = [powershell]::Create()
         $client = $null
         $reader = $null
         try {
             $listener.Start()
+            $redirectListener.Start()
+            $redirectPort = ([System.Net.IPEndPoint]$redirectListener.LocalEndpoint).Port
             $uri = [uri]('http://127.0.0.1:{0}/invoke' -f ([System.Net.IPEndPoint]$listener.LocalEndpoint).Port)
             $manifest = Join-Path (Get-Module PurviewInternals).ModuleBase 'PurviewInternals.psd1'
-            $null = $runner.AddScript($invoke.ToString()).AddArgument($manifest).AddArgument($uri).AddArgument($WireDebug)
+            $null = $runner.AddScript($invoke.ToString()).AddArgument($manifest).AddArgument($uri).AddArgument($WireDebug).AddArgument($Surface)
             $operation = $runner.BeginInvoke()
             $client = $listener.AcceptTcpClientAsync().WaitAsync([timespan]::FromSeconds(8)).GetAwaiter().GetResult()
             $stream = $client.GetStream()
             $stream.ReadTimeout = 5000
             $reader = [System.IO.StreamReader]::new($stream, [System.Text.Encoding]::ASCII, $false, 1024, $true)
-            $reader.ReadLine() | Should -Be 'POST /invoke HTTP/1.1'
+            $expectedMethod = if ($Surface -eq 'Proxy') { 'GET' } else { 'POST' }
+            $reader.ReadLine() | Should -Be "$expectedMethod /invoke HTTP/1.1"
             $requestHeaders = @{}
             while ($line = $reader.ReadLine()) {
                 $name, $value = $line -split ':', 2
@@ -444,12 +505,19 @@ Describe 'Purview admin write diagnostics with the native web cmdlet' {
             }
             $requestHeaders['x-xsrf-token'] | Should -BeExactly 'synthetic-purview-xsrf-canary'
             $requestHeaders['Cookie'] | Should -Match 'sccauth=synthetic-purview-cookie-canary'
-            $length = [int]$requestHeaders['Content-Length']
-            $length | Should -BeGreaterThan 0
-            $length | Should -BeLessThan 2048
-            $body = [char[]]::new($length)
-            $reader.ReadBlock($body, 0, $length) | Should -Be $length
-            ($body -join '') | Should -Match 'synthetic-purview-write-canary'
+            if ($Surface -ne 'Proxy') {
+                $length = [int]$requestHeaders['Content-Length']
+                $length | Should -BeGreaterThan 0
+                $length | Should -BeLessThan 2048
+                $body = [char[]]::new($length)
+                $reader.ReadBlock($body, 0, $length) | Should -Be $length
+                if ($Surface -eq 'Admin readback') {
+                    ($body -join '') | Should -Match 'Get-DlpCompliancePolicy'
+                }
+                else {
+                    ($body -join '') | Should -Match 'synthetic-purview-write-canary'
+                }
+            }
 
             $responseBody = 'synthetic-purview-response-canary'
             # Status 0 simulates a transport failure by dropping the advertised response body.
@@ -459,7 +527,7 @@ Describe 'Purview admin write diagnostics with the native web cmdlet' {
                 'Content-Type: text/plain'
                 "Content-Length: $($responseBody.Length)"
                 'Connection: close'
-                if ($Status -eq 307) { 'Location: /replay' }
+                if ($Status -eq 307) { "Location: http://127.0.0.1:$redirectPort/replay" }
             )
             $lineEnd = [string][char]13 + [char]10
             $wireResponse = ($responseHeaders -join $lineEnd) + $lineEnd + $lineEnd
@@ -471,16 +539,19 @@ Describe 'Purview admin write diagnostics with the native web cmdlet' {
             $operation.AsyncWaitHandle.WaitOne([timespan]::FromSeconds(8)) | Should -BeTrue
             $results = $runner.EndInvoke($operation)
             $listener.Pending() | Should -BeFalse
+            $redirectListener.Pending() | Should -BeFalse
             $results | Should -HaveCount 1
             $result = $results[0]
             $result.ReturnedResult | Should -BeFalse
-            $result.ErrorId | Should -BeExactly 'PurviewAdminCommandOutcomeUnknown'
+            if ($Surface -eq 'Admin write') {
+                $result.ErrorId | Should -BeExactly 'PurviewAdminCommandOutcomeUnknown'
+            }
             $result.EmittedCanary | Should -BeFalse
             if ($Status) {
                 $result.Message | Should -Match "HTTP $Status\."
-                $result.HistoryCanary | Should -BeFalse
-                $result.RequestInHistory | Should -BeFalse
             }
+            $result.HistoryCanary | Should -BeFalse
+            $result.RequestInHistory | Should -BeFalse
             $debugText = $runner.Streams.Debug.Message -join ' '
             ($debugText -match 'synthetic-purview-debug-control') | Should -Be $WireDebug
             $debugText | Should -Not -Match 'synthetic-purview-(?:xsrf|cookie|write|response)-canary'
@@ -489,6 +560,7 @@ Describe 'Purview admin write diagnostics with the native web cmdlet' {
             if ($reader) { $reader.Dispose() }
             if ($client) { $client.Dispose() }
             $listener.Stop()
+            $redirectListener.Stop()
             $runner.Dispose()
         }
     }

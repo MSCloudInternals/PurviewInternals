@@ -20,10 +20,10 @@ if ($Focused -and $Path.Count -gt 0) {
 
 $hasSelection = $Path.Count -gt 0 -or $FullName.Count -gt 0
 
-Write-Host 'Starting Tests'
-Write-Host 'Importing Module'
+Write-Information 'Starting Tests' -InformationAction Continue
+Write-Information 'Importing Module' -InformationAction Continue
 
-$global:testroot = $PSScriptRoot
+Set-Variable -Name testroot -Value $PSScriptRoot -Scope Global
 $repositoryRoot = Join-Path $PSScriptRoot '..'
 $moduleRoot = Join-Path $repositoryRoot 'PurviewInternals'
 
@@ -34,7 +34,7 @@ Import-Module Pester -RequiredVersion 6.2.0 -ErrorAction Stop
 
 $pester = (Get-Command Invoke-Pester -Module Pester).Module
 $suite = if ($hasSelection) { 'Targeted' } elseif ($Focused) { 'Focused' } else { 'Full' }
-Write-Host "$suite suite on PowerShell $($PSVersionTable.PSVersion) ($((Get-Process -Id $PID).Path)), Pester $($pester.Version)"
+Write-Information "$suite suite on PowerShell $($PSVersionTable.PSVersion) ($((Get-Process -Id $PID).Path)), Pester $($pester.Version)" -InformationAction Continue
 
 $config = [PesterConfiguration]::Default
 if ($Focused) {
@@ -54,6 +54,8 @@ if ($Focused) {
         (Join-Path $PSScriptRoot 'functions/Get-PurviewDevice.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Get-PurviewDeviceHealth.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Get-PurviewDlpAlertInsight.Tests.ps1')
+        (Join-Path $PSScriptRoot 'functions/Invoke-PurviewProxyRequest.Tests.ps1')
+        (Join-Path $PSScriptRoot 'functions/PurviewDlpCompliancePolicy.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Get-PurviewEDiscoveryCase.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Get-PurviewAuditSearchHistory.Tests.ps1')
     )
@@ -76,7 +78,7 @@ $config.Output.Verbosity = $Output
 
 $results = Invoke-Pester -Configuration $config
 
-Write-Host "Passed: $($results.PassedCount), failed: $($results.FailedCount), skipped: $($results.SkippedCount), total: $($results.TotalCount)"
+Write-Information "Passed: $($results.PassedCount), failed: $($results.FailedCount), skipped: $($results.SkippedCount), total: $($results.TotalCount)" -InformationAction Continue
 
 if ($results.Result -ne 'Passed' -or $results.TotalCount -eq 0 -or ($hasSelection -and $results.PassedCount -eq 0)) {
     throw "Pester returned $($results.Result) with $($results.PassedCount) passed and $($results.FailedCount) failed across $($results.TotalCount) tests."
