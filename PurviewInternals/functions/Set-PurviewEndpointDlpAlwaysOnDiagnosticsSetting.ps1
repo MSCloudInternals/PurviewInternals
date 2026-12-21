@@ -116,7 +116,7 @@ function Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting {
         return
     }
 
-    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings) -PreserveEndpointDlpWireRows
+    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings)
 
     if ($PSCmdlet.ShouldProcess('Always-on diagnostics', 'Update Purview endpoint DLP always-on diagnostics settings')) {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision

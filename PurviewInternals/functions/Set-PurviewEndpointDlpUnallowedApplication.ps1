@@ -17,8 +17,7 @@ function Set-PurviewEndpointDlpUnallowedApplication {
         throw "-Name and -Executable must contain the same number of values. Received $($Name.Count) name value(s) and $($Executable.Count) executable value(s)."
     }
 
-    $requestedByName = [ordered]@{}
-    for ($index = 0; $index -lt $Name.Count; $index++) {
+    $requested = @(for ($index = 0; $index -lt $Name.Count; $index++) {
         $resolvedName = $Name[$index]
         $resolvedExecutable = $Executable[$index]
 
@@ -30,20 +29,20 @@ function Set-PurviewEndpointDlpUnallowedApplication {
             throw 'Application executable names cannot be empty.'
         }
 
-        $requestedByName[$resolvedName] = [pscustomobject][ordered]@{
+        [pscustomobject][ordered]@{
             Value      = $resolvedName
             Executable = $resolvedExecutable
             Setting    = 'UnallowedApp'
             FfeEnabled = 'false'
         }
-    }
+    })
 
     $disconnectEpoch = $script:purviewDisconnectEpoch
     $connectionRevision = $script:purviewConnectionRevision
     $headers = Get-PurviewPageHeader -Page 'EndpointDlp' -TenantId $TenantId
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-    $mutation = Get-PurviewEndpointDlpUnallowedEntryMutation -Rows $state.EndpointDlpSettings -SettingName 'UnallowedApp' -Requested $requestedByName
+    $mutation = Get-PurviewEndpointDlpUnallowedEntryMutation -Rows $state.EndpointDlpSettings -SettingName 'UnallowedApp' -Requested $requested
     $updatedSettings = $mutation.Rows
 
     if (-not $mutation.Changed) {
@@ -57,9 +56,9 @@ function Set-PurviewEndpointDlpUnallowedApplication {
         return
     }
 
-    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings) -PreserveEndpointDlpWireRows
+    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings)
 
-    if ($PSCmdlet.ShouldProcess(($requestedByName.Keys -join ', '), 'Update Purview endpoint DLP restricted apps')) {
+    if ($PSCmdlet.ShouldProcess(($Name -join ', '), 'Update Purview endpoint DLP restricted apps')) {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch

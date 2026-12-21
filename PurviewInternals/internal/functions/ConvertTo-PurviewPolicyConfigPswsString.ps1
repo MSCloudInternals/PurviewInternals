@@ -10,20 +10,5 @@ function ConvertTo-PurviewPolicyConfigPswsString {
         return '{}'
     }
 
-    $resolvedObject = if ($InputObject -is [string]) {
-        ConvertFrom-PurviewJsonValue -Value $InputObject
-    }
-    else {
-        $InputObject
-    }
-
-    if ($null -eq $resolvedObject) {
-        return '{}'
-    }
-
-    if ($resolvedObject.PSObject.Properties.Name -contains 'Value' -and $resolvedObject.Value -is [string]) {
-        $resolvedObject.Value = ConvertFrom-PurviewJsonValue -Value $resolvedObject.Value
-    }
-
-    return ($resolvedObject | ConvertTo-Json -Depth 25 -Compress)
+    return ConvertTo-Json -InputObject $InputObject -Depth 100 -Compress
 }

@@ -23,9 +23,7 @@ function Get-PurviewPolicyConfigMutationParameter {
         [AllowNull()]
         [object[]]$EndpointDlpSettings,
 
-        [switch]$ClearPlaceholderOnlyEndpointDlpSettings,
-
-        [switch]$PreserveEndpointDlpWireRows
+        [switch]$ClearPlaceholderOnlyEndpointDlpSettings
     )
 
         # Set-PolicyConfig carries the endpoint list even for group and quarantine edits.
@@ -46,14 +44,11 @@ function Get-PurviewPolicyConfigMutationParameter {
         }
 
         $wireRows = @(foreach ($row in $resolvedEndpointDlpSettings) {
-            if (-not $PreserveEndpointDlpWireRows) {
-                ConvertTo-PurviewPolicyConfigPswsString -InputObject $row
-            }
-            elseif ($State.OriginalEndpointDlpPswsRows -and $State.OriginalEndpointDlpPswsRows.ContainsKey($row)) {
+            if ($null -ne $row -and $State.OriginalEndpointDlpPswsRows -and $State.OriginalEndpointDlpPswsRows.ContainsKey($row)) {
                 $State.OriginalEndpointDlpPswsRows[$row]
             }
             else {
-                ConvertTo-Json -InputObject $row -Depth 100 -Compress
+                ConvertTo-PurviewPolicyConfigPswsString -InputObject $row
             }
         })
 

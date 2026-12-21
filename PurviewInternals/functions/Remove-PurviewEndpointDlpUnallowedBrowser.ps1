@@ -50,7 +50,7 @@ function Remove-PurviewEndpointDlpUnallowedBrowser {
         throw 'No endpoint DLP unallowed browsers matched the supplied filters.'
     }
 
-    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings) -PreserveEndpointDlpWireRows -ClearPlaceholderOnlyEndpointDlpSettings
+    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings) -ClearPlaceholderOnlyEndpointDlpSettings
 
     if ($PSCmdlet.ShouldProcess(($matchedBrowsers.Value -join ', '), 'Remove Purview endpoint DLP unallowed browsers')) {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision

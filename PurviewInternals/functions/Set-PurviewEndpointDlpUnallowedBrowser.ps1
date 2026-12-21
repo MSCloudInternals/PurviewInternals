@@ -17,8 +17,7 @@ function Set-PurviewEndpointDlpUnallowedBrowser {
         throw "-Name and -Executable must contain the same number of values. Received $($Name.Count) name value(s) and $($Executable.Count) executable value(s)."
     }
 
-    $requestedByName = [ordered]@{}
-    for ($index = 0; $index -lt $Name.Count; $index++) {
+    $requested = @(for ($index = 0; $index -lt $Name.Count; $index++) {
         $resolvedName = $Name[$index]
         $resolvedExecutable = $Executable[$index]
 
@@ -30,19 +29,19 @@ function Set-PurviewEndpointDlpUnallowedBrowser {
             throw 'Browser executable names cannot be empty.'
         }
 
-        $requestedByName[$resolvedName] = [pscustomobject][ordered]@{
+        [pscustomobject][ordered]@{
             Value      = $resolvedName
             Executable = $resolvedExecutable
             Setting    = 'UnallowedBrowser'
         }
-    }
+    })
 
     $disconnectEpoch = $script:purviewDisconnectEpoch
     $connectionRevision = $script:purviewConnectionRevision
     $headers = Get-PurviewPageHeader -Page 'EndpointDlp' -TenantId $TenantId
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-    $mutation = Get-PurviewEndpointDlpUnallowedEntryMutation -Rows $state.EndpointDlpSettings -SettingName 'UnallowedBrowser' -Requested $requestedByName
+    $mutation = Get-PurviewEndpointDlpUnallowedEntryMutation -Rows $state.EndpointDlpSettings -SettingName 'UnallowedBrowser' -Requested $requested
     $updatedSettings = $mutation.Rows
 
     if (-not $mutation.Changed) {
@@ -56,9 +55,9 @@ function Set-PurviewEndpointDlpUnallowedBrowser {
         return
     }
 
-    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings) -PreserveEndpointDlpWireRows
+    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings)
 
-    if ($PSCmdlet.ShouldProcess(($requestedByName.Keys -join ', '), 'Update Purview endpoint DLP unallowed browsers')) {
+    if ($PSCmdlet.ShouldProcess(($Name -join ', '), 'Update Purview endpoint DLP unallowed browsers')) {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch

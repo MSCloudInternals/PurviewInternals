@@ -4124,7 +4124,8 @@ Describe 'initial Purview cmdlets' {
             $extensionGroups = $wire.DlpExtensionGroups | ConvertFrom-Json -Depth 20
             $extensionGroups.groups[0].groupName | Should -Be 'Engineering Files'
             $extensionGroups.groups[0].PSObject.Properties.Name | Should -Not -Contain 'groupId'
-            (($wire.EndpointDlpGlobalSettingsPsws | Select-Object -Last 1) | ConvertFrom-Json -Depth 20).Value.FileEvidenceIsEnabled | Should -BeTrue
+            $evidenceRow = ($wire.EndpointDlpGlobalSettingsPsws | Select-Object -Last 1) | ConvertFrom-Json -Depth 20
+            $evidenceRow.Value | Should -BeExactly '{"FileEvidenceIsEnabled":true}'
         }
     }
 

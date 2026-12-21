@@ -12,12 +12,103 @@ Describe 'Endpoint DLP PolicyConfig safety' {
             $record = $scenarioState.Baseline
             if ($writes.Count) {
                 $record = [pscustomobject]@{ EndpointDlpGlobalSettingsPsws = $writes[0].EndpointDlpGlobalSettingsPsws }
-                if ($scenarioState.Transient -and $reads.Count -eq 2) {
+                if ($scenarioState.Transient -and ($reads.Count -eq 2 -or $scenarioState.RepeatTransient)) {
                     $record = [pscustomobject]@{ EndpointDlpGlobalSettingsPsws = $scenarioState.Transient }
                 }
             }
             [pscustomobject]@{ ResultData = @($record) }
         } -ModuleName PurviewInternals -ParameterFilter { $Name -eq 'GetDlpSetting' }
+    }
+
+    It 'rejects duplicate names before dispatch in <Command>' -ForEach @(
+        @{ Command = 'Set-PurviewEndpointDlpUnallowedApplication' }
+        @{ Command = 'Set-PurviewEndpointDlpUnallowedBrowser' }
+    ) {
+        $scenarioState.Baseline = [pscustomobject]@{ EndpointDlpGlobalSettingsPsws = @() }
+
+        { & $Command -Name 'Editor', 'editor' -Executable 'first.exe', 'second.exe' -Confirm:$false } |
+            Should -Throw -ExpectedMessage '*Each -Name value must be unique*'
+        $writes | Should -HaveCount 0
+    }
+
+    It 'retries readback when a surviving restriction <Scenario>' -ForEach @(
+        @{ Scenario = 'flips FfeEnabled'; Property = 'FfeEnabled'; Value = $true }
+        @{ Scenario = 'drops FfeEnabled'; Property = 'FfeEnabled'; Missing = $true }
+        @{ Scenario = 'alters nested metadata'; Property = 'Metadata'; Value = @{ Values = @('second', 'first'); Enabled = $true } }
+    ) {
+        $toRemove = '{"Setting":"UnallowedBrowser","Value":"Target","Executable":"target.exe"}'
+        $sibling = [ordered]@{
+            Setting = 'UnallowedApp'
+            Value = 'Editor'
+            Executable = 'editor.exe'
+            FfeEnabled = 'false'
+            Metadata = [ordered]@{ Enabled = $true; Values = @('first', 'second') }
+        }
+        $scenarioState.Baseline = [pscustomobject]@{
+            EndpointDlpGlobalSettingsPsws = @($toRemove, (ConvertTo-Json -InputObject $sibling -Depth 10 -Compress))
+        }
+        if ($Missing) {
+            $sibling.Remove($Property)
+        }
+        else {
+            $sibling[$Property] = $Value
+        }
+        $scenarioState.Transient = @(ConvertTo-Json -InputObject $sibling -Depth 10 -Compress)
+
+        Remove-PurviewEndpointDlpUnallowedBrowser -Name 'Target' -Confirm:$false
+
+        $writes | Should -HaveCount 1
+        $reads | Should -HaveCount 3
+        Should -Invoke Start-Sleep -ModuleName PurviewInternals -Times 1 -Exactly
+    }
+
+    It 'sanitizes nested JSON failures in <Scenario> and error history' -ForEach @(
+        @{ Scenario = 'the endpoint settings getter'; Expected = 'Failed to parse a Purview JSON value.' }
+        @{ Scenario = 'the evidence getter'; Expected = 'Failed to parse a Purview JSON value.' }
+        @{ Scenario = 'the evidence setter'; Expected = 'EvidenceStoreSettings contains invalid JSON in its Value.' }
+        @{ Scenario = 'a failed bounded readback'; Expected = '*after 5 attempts*'; Readback = $true }
+    ) {
+        $badNested = '{"SyntheticNestedProperty":{"SYNTHETIC_NESTED_RESPONSE":!}}'
+        $badRow = ConvertTo-Json -InputObject @{ Setting = 'EvidenceStoreSettings'; Value = $badNested } -Compress
+        if ($Readback) {
+            $scenarioState.Baseline = [pscustomobject]@{
+                EndpointDlpGlobalSettingsPsws = @('{"Setting":"PathExclusion","Value":"C:\\Original"}')
+            }
+            $scenarioState.Transient = @(
+                '{"Setting":"PathExclusion","Value":"C:\\Original"}'
+                '{"Setting":"PathExclusion","Value":"C:\\New"}'
+                $badRow
+            )
+            $scenarioState.RepeatTransient = $true
+        }
+        else {
+            $scenarioState.Baseline = [pscustomobject]@{ EndpointDlpGlobalSettingsPsws = @($badRow) }
+        }
+
+        $failure = $null
+        try {
+            switch ($Scenario) {
+                'the endpoint settings getter' { Get-PurviewEndpointDlpSetting }
+                'the evidence getter' { Get-PurviewEndpointDlpEvidenceCollectionSetting }
+                'the evidence setter' { Set-PurviewEndpointDlpEvidenceCollectionSetting -RetentionDays 30 -Confirm:$false }
+                'a failed bounded readback' { Set-PurviewEndpointDlpPathExclusion -Platform Windows -Path 'C:\New' -Confirm:$false }
+            }
+        }
+        catch {
+            $failure = $_
+        }
+
+        $failure.Exception.Message | Should -BeLike $Expected
+        $failure.Exception.InnerException | Should -BeNullOrEmpty
+        ($global:Error | Out-String) | Should -Not -Match 'SyntheticNestedProperty|SYNTHETIC_NESTED_RESPONSE'
+        if ($Readback) {
+            $failure.FullyQualifiedErrorId | Should -BeLike 'PurviewEndpointDlpWriteUnconfirmed*'
+            $writes | Should -HaveCount 1
+            $reads | Should -HaveCount 6
+        }
+        else {
+            $writes | Should -HaveCount 0
+        }
     }
 
     Context '<Format> baseline' -ForEach @(
@@ -161,5 +252,51 @@ Describe 'Endpoint DLP PolicyConfig safety' {
         $reads | Should -HaveCount 3
         Should -Invoke Start-Sleep -ModuleName PurviewInternals -Times 1 -Exactly
         $result.Name | Should -Contain 'Keep'
+    }
+}
+
+Describe 'PolicyConfig writers preserve restrictions across the HTTP payload' {
+    It 'round-trips PSWS rows through <Command>' -ForEach @(
+        @{ Command = 'Set-PurviewEndpointDlpAuditFileActivitySetting'; Arguments = @{ Enabled = $true } }
+        @{ Command = 'Set-PurviewRemovableMediaGroup'; Arguments = @{ Name = 'USB'; RemovableMedia = @([pscustomobject]@{ Alias = 'Drive'; SerialNumberId = 'fixture' }) } }
+        @{ Command = 'Set-PurviewEndpointDlpPrinterGroup'; Arguments = @{ Name = 'Printers'; Printer = @([pscustomobject]@{ Alias = 'Lab'; FriendlyPrinterName = 'Fixture' }) } }
+    ) {
+        $rows = @(
+            ' {"Setting":"UnallowedApp", "Value":"[123]", "Executable":"editor.exe"}'
+            '{"Setting":"MacPathExclusion","Value":"","Extra":"untouched"}'
+        )
+        $wireRequests = [System.Collections.Generic.List[object]]::new()
+        Mock Get-PurviewPageHeader { @{} } -ModuleName PurviewInternals -ParameterFilter { $Page -eq 'EndpointDlp' }
+        Mock Get-PurviewPortalRequestHeader { @{} } -ModuleName PurviewInternals
+        Mock Invoke-PurviewRegisteredRoute {
+            $settings = if ($wireRequests.Count) { $wireRequests[0].Parameters.EndpointDlpGlobalSettingsPsws } else { $rows }
+            [pscustomobject]@{ ResultData = @([pscustomobject]@{ EndpointDlpGlobalSettingsPsws = @($settings) }) }
+        } -ModuleName PurviewInternals -ParameterFilter { $Name -eq 'GetDlpSetting' }
+        Mock Invoke-WebRequest { throw 'Unexpected HTTP request.' } -ModuleName PurviewInternals
+        Mock Invoke-WebRequest {
+            $wireRequests.Add((ConvertFrom-Json -InputObject $Body -DateKind String).CmdletInput)
+            [pscustomobject]@{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"value":[]}' }
+        } -ModuleName PurviewInternals -ParameterFilter { $Method -eq 'Post' -and $Uri -like '*/admin/Beta/tenant-test/InvokeCommand' }
+
+        InModuleScope PurviewInternals -Parameters @{ Command = $Command; Arguments = $Arguments } {
+            $previous = $script:purviewPortalSession
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            try {
+                & $Command @Arguments -TenantId 'tenant-test' -Confirm:$false
+            }
+            finally {
+                $script:purviewPortalSession.Dispose()
+                $script:purviewPortalSession = $previous
+            }
+        }
+
+        $wireRequests | Should -HaveCount 1
+        $wireRequests[0].CmdletName | Should -BeExactly 'Set-PolicyConfig'
+        $wire = $wireRequests[0].Parameters.EndpointDlpGlobalSettingsPsws
+        $wire[0] | Should -BeExactly $rows[0]
+        $wire[1] | Should -BeExactly $rows[1]
+        $settings = Get-PurviewEndpointDlpSetting -TenantId 'tenant-test'
+        $settings.UnallowedApps[0].Name | Should -BeExactly '[123]'
+        $settings.SettingsByName['MacPathExclusion'][0].Raw.Value | Should -BeExactly ''
     }
 }

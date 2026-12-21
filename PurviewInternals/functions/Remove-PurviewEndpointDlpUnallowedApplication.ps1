@@ -50,7 +50,7 @@ function Remove-PurviewEndpointDlpUnallowedApplication {
         throw 'No endpoint DLP restricted apps matched the supplied filters.'
     }
 
-    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings) -PreserveEndpointDlpWireRows -ClearPlaceholderOnlyEndpointDlpSettings
+    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings) -ClearPlaceholderOnlyEndpointDlpSettings
 
     if ($PSCmdlet.ShouldProcess(($matchedApplications.Value -join ', '), 'Remove Purview endpoint DLP restricted apps')) {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision

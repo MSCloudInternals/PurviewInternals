@@ -27,6 +27,7 @@ function ConvertFrom-PurviewJsonValue {
         return $trimmedValue | ConvertFrom-Json -Depth 100 -ErrorAction Stop
     }
     catch {
-        throw "Failed to parse a Purview JSON value. $($_.Exception.Message)"
+        Remove-PurviewRequestErrorRecord -Record $_
+        throw 'Failed to parse a Purview JSON value.'
     }
 }
