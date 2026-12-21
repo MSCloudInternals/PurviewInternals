@@ -12,7 +12,7 @@ function Connect-PurviewPortal {
     Chromium profile. A later invocation with the same browser and profile can
     reuse that profile's sign-in state. Supported connection paths include:
       - interactive browser sign-in (default, or -Browser / -BrowserSignIn)
-      - browser-managed SSO (-SSO -Visible -TenantId)
+      - browser-managed SSO (-SSO, optionally with -Visible or -TenantId)
       - validated session reset (-ResetWebSession)
       - manual portal cookies (-SccAuth and optional -Xsrf)
       - existing WebRequestSession (-WebSession)
@@ -77,12 +77,13 @@ function Connect-PurviewPortal {
     Explicitly selects the interactive Chromium browser sign-in flow. Alias: BrowserSignIn.
 
     .PARAMETER SSO
-    Uses browser-managed sign-in with a dedicated SSO profile. Specify -Visible
-    and -TenantId with a tenant GUID. Default validation checks the candidate
-    session's Graph organization before publication. Verify the account separately.
+    Uses browser-managed sign-in with a dedicated SSO profile. Headless sign-in
+    reuses a signed-in profile or supported Windows browser SSO. Use -Visible
+    to complete interactive sign-in. The candidate session's Graph organization
+    identifies the tenant before publication.
 
     .PARAMETER Visible
-    Required with SSO. Complete any sign-in prompts in the browser.
+    Opens the SSO browser window to complete any sign-in prompts.
 
     .PARAMETER ResetWebSession
     Validates a new web session from the active portal session and releases
@@ -103,11 +104,13 @@ function Connect-PurviewPortal {
     Temporary Access Pass, and phone sign-in flows.
 
     .PARAMETER TenantId
-    Visible SSO requires a nonempty GUID for -TenantId. Other connection modes
-    that accept -TenantId use it as an optional tenant routing selector.
+    For SSO, optionally selects a nonempty GUID. The Graph organization must
+    match that GUID. With no tenant specified, SSO derives it from Graph.
+    Other connection modes use this as an optional tenant routing selector.
 
     .PARAMETER TimeoutSeconds
-    Sets the timeout budget for browser startup/sign-in, credential MFA, or phone sign-in.
+    Sets the timeout budget for browser startup and sign-in, credential MFA,
+    or phone sign-in. SSO defaults to 30 seconds headless or 180 seconds visible.
 
     .PARAMETER SkipValidation
     Skips the optional portal validation probes. Ordinary session setup can still
@@ -337,11 +340,11 @@ function Connect-PurviewPortal {
         switch ($PSCmdlet.ParameterSetName) {
             'SSO' {
                 $ErrorActionPreference = 'Stop'
-                if (-not $SSO -or -not $Visible) { throw 'Specify -SSO -Visible with -TenantId.' }
-                if ($TenantId -cnotmatch '\A[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\z' -or [guid]$TenantId -eq [guid]::Empty) {
-                    throw 'SSO requires a tenant GUID in -TenantId.'
+                if (-not $SSO) { throw 'Specify -SSO to use the dedicated SSO profile.' }
+                if ($PSBoundParameters.ContainsKey('TenantId') -and ($TenantId -cnotmatch '\A[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\z' -or [guid]$TenantId -eq [guid]::Empty)) {
+                    throw 'When supplied, -TenantId must be a nonempty tenant GUID.'
                 }
-                if (-not $PSBoundParameters.ContainsKey('TimeoutSeconds')) { $TimeoutSeconds = 180 }
+                if (-not $PSBoundParameters.ContainsKey('TimeoutSeconds')) { $TimeoutSeconds = if ($Visible) { 180 } else { 30 } }
                 $launch = @{
                     SSO = $true
                     Visible = $Visible

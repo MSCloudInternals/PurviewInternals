@@ -54,7 +54,6 @@ function Connect-PurviewAuthArtifactSet {
         else {
             $newSession = New-Object Microsoft.PowerShell.Commands.WebRequestSession
             $newSession.UserAgent = $resolvedUserAgent
-            $null = Invoke-WebRequest -Debug:$false -Verbose:$false -MaximumRedirection 10 -ErrorAction SilentlyContinue -WebSession $newSession -Method Get -Uri 'https://login.microsoftonline.com/error'
             $newSession
         }
 
@@ -114,7 +113,18 @@ function Connect-PurviewAuthArtifactSet {
         }
 
         Assert-PurviewConnectionNotDisconnected @ConnectionGuard
-        return Set-PurviewConnectionSettingsCore -ConnectionGuard $ConnectionGuard -WebSession $session -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource 'BrowserEstsCookie' -AuthFlow 'BrowserSignIn'
+        return Invoke-PurviewIsolatedConnection -BrowserSession -Settings @{
+            ConnectionGuard = $ConnectionGuard
+            WebSession = $session
+            TenantId = $TenantId
+            ClientVersion = $ClientVersion
+            UserAgent = $resolvedUserAgent
+            BrowserPath = $BrowserPath
+            BrowserProfilePath = $BrowserProfilePath
+            SkipValidation = $SkipValidation
+            AuthSource = 'BrowserEstsCookie'
+            AuthFlow = 'BrowserSignIn'
+        }
     }
 
     if ($SccAuthCookieValue) {
@@ -138,7 +148,18 @@ function Connect-PurviewAuthArtifactSet {
     }
 
     Assert-PurviewConnectionNotDisconnected @ConnectionGuard
-    return Set-PurviewConnectionSettingsCore -ConnectionGuard $ConnectionGuard -WebSession $session -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -BrowserPath $BrowserPath -BrowserProfilePath $BrowserProfilePath -SkipValidation:$SkipValidation -AuthSource 'BrowserEstsCookie' -AuthFlow 'BrowserSignIn'
+    return Invoke-PurviewIsolatedConnection -BrowserSession -Settings @{
+        ConnectionGuard = $ConnectionGuard
+        WebSession = $session
+        TenantId = $TenantId
+        ClientVersion = $ClientVersion
+        UserAgent = $resolvedUserAgent
+        BrowserPath = $BrowserPath
+        BrowserProfilePath = $BrowserProfilePath
+        SkipValidation = $SkipValidation
+        AuthSource = 'BrowserEstsCookie'
+        AuthFlow = 'BrowserSignIn'
+    }
 }
 
 function Invoke-PurviewIsolatedConnection {

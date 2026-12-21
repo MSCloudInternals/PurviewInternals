@@ -1,4 +1,4 @@
-﻿function Get-PurviewSasProcessRequestState {
+function Get-PurviewSasProcessRequestState {
     [OutputType([string])]
     [CmdletBinding()]
     param(
@@ -76,11 +76,11 @@ function Invoke-PurviewSasBeginAuth {
     } | ConvertTo-Json
 
     Write-Verbose 'Calling SAS/BeginAuth...'
-    $beginAuth = Invoke-RestMethod -Debug:$false -Method Post `
-        -Uri $BeginAuthUri `
+    $beginAuth = Invoke-PurviewAuthRestMethod -Method Post `
+        -Uri (Assert-PurviewPasskeyEntraUri $BeginAuthUri) `
         -Body $beginBody -ContentType 'application/json' `
         -Headers $Headers `
-        -WebSession $Session -Verbose:$false
+        -WebSession $Session
 
     $isPushDuplicateBeginAuth = (
         $SelectedMethod -eq 'PhoneAppNotification' -and
@@ -162,11 +162,11 @@ function Invoke-PurviewSasPushNotificationPolling {
                 $pollParams += "lastPollEnd=$lastPollEnd"
             }
 
-            $pollUri = Add-PurviewUriQueryString -Uri $EndAuthUri -Parameters $pollParams
+            $pollUri = Add-PurviewUriQueryString -Uri (Assert-PurviewPasskeyEntraUri $EndAuthUri) -Parameters $pollParams
             $pollBody = $null
-            $pollResult = Invoke-RestMethod -Debug:$false -Method Get `
-                -Uri $pollUri `
-                -WebSession $Session -Verbose:$false
+            $pollResult = Invoke-PurviewAuthRestMethod -Method Get `
+                -Uri (Assert-PurviewPasskeyEntraUri $pollUri) `
+                -WebSession $Session
 
             $shouldFallbackToPostPolling = (
                 $pollResult -and
@@ -189,11 +189,11 @@ function Invoke-PurviewSasPushNotificationPolling {
                 } | ConvertTo-Json
 
                 $pollUri = $EndAuthUri
-                $pollResult = Invoke-RestMethod -Debug:$false -Method Post `
-                    -Uri $pollUri `
+                $pollResult = Invoke-PurviewAuthRestMethod -Method Post `
+                    -Uri (Assert-PurviewPasskeyEntraUri $pollUri) `
                     -Body $pollBody -ContentType 'application/json' `
                     -Headers $Headers `
-                    -WebSession $Session -Verbose:$false
+                    -WebSession $Session
             }
         } else {
             $pollBody = @{
@@ -206,11 +206,11 @@ function Invoke-PurviewSasPushNotificationPolling {
             } | ConvertTo-Json
 
             $pollUri = $EndAuthUri
-            $pollResult = Invoke-RestMethod -Debug:$false -Method Post `
-                -Uri $pollUri `
+            $pollResult = Invoke-PurviewAuthRestMethod -Method Post `
+                -Uri (Assert-PurviewPasskeyEntraUri $pollUri) `
                 -Body $pollBody -ContentType 'application/json' `
                 -Headers $Headers `
-                -WebSession $Session -Verbose:$false
+                -WebSession $Session
         }
 
         $pollEnded = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
@@ -303,11 +303,11 @@ function Invoke-PurviewSasProcessAuth {
     Write-Verbose 'Calling SAS/ProcessAuth...'
     $processResponse = Invoke-PurviewRedirectCapturingWebRequest `
         -Method Post `
-        -Uri $ProcessAuthUri `
+        -Uri (Assert-PurviewPasskeyEntraUri $ProcessAuthUri) `
         -Body $processBody `
         -ContentType $processContentType `
         -Headers $Headers `
-        -Session $Session
+        -Session $Session -AllowHttpErrorResponse
 
     $processResponseState = Get-PurviewAuthStateFromResponse -Response $processResponse
 
@@ -341,11 +341,11 @@ function Invoke-PurviewSasProcessAuth {
         Write-Verbose 'ProcessAuth returned a retryable request parsing error. Retrying with login-form style field names.'
         $processResponse = Invoke-PurviewRedirectCapturingWebRequest `
             -Method Post `
-            -Uri $ProcessAuthUri `
+            -Uri (Assert-PurviewPasskeyEntraUri $ProcessAuthUri) `
             -Body $formProcessBody `
             -ContentType 'application/x-www-form-urlencoded' `
             -Headers $Headers `
-            -Session $Session
+            -Session $Session -AllowHttpErrorResponse
 
         $processResponseState = Get-PurviewAuthStateFromResponse -Response $processResponse
     }

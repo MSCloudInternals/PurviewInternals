@@ -151,5 +151,5 @@ function Invoke-PurviewCookiePrimingRequest {
         ErrorAction = 'Stop'
     }
     if ($Bootstrap) { $request.MaximumRedirection = 20 }
-    $null = Invoke-PurviewSessionWebRequest -Request $request
+    $null = Invoke-PurviewIsolatedAuthRequest -Request $request -SessionTransport
 }

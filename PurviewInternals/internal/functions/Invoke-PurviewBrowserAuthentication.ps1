@@ -78,6 +78,7 @@ function Find-PurviewLinuxSystemUtility {
 }
 
 function Get-PurviewLinuxPathMetadata {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification = 'Preserves the existing internal function name.')]
     param([string]$Path, [string]$StatPath, [switch]$FollowLink)
 
     $arguments = @('-c', '%f %u', '--', $Path)
@@ -302,7 +303,9 @@ function Get-PurviewBrowserLaunchArgumentList {
 
         [string]$BrowserPath,
 
-        [string]$UserAgent
+        [string]$UserAgent,
+
+        [switch]$Headless
     )
 
     $arguments = @(
@@ -315,6 +318,8 @@ function Get-PurviewBrowserLaunchArgumentList {
         '--disable-default-apps'
     )
 
+
+    if ($Headless) { $arguments = @('--headless=new') + $arguments }
 
     if ($UsePrivateSession) {
         $launcherName = ($BrowserPath -split '[\\/]')[-1]
@@ -339,6 +344,7 @@ function Get-PurviewBrowserLaunchArgumentList {
 }
 
 function Start-PurviewBrowserOutputDrain {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper called during browser sign-in.')]
     param(
         [System.Diagnostics.Process]$Process,
         [System.Threading.CancellationToken]$CancellationToken
@@ -350,6 +356,7 @@ function Start-PurviewBrowserOutputDrain {
 }
 
 function Close-PurviewBrowserProcessResources {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification = 'Preserves the existing internal function name.')]
     param([System.Diagnostics.Process]$Process)
 
     $cancellation = $Process.PSObject.Properties['PurviewOutputDrainCancellation'].Value
@@ -388,7 +395,9 @@ function Start-PurviewBrowserProcess {
         [string]$BrowserPath,
 
         [Parameter(Mandatory)]
-        [string[]]$ArgumentList
+        [string[]]$ArgumentList,
+
+        [long]$DeadlineMilliseconds
     )
 
     if ($IsLinux) {
@@ -420,11 +429,12 @@ function Start-PurviewBrowserProcess {
                 $started = $false
                 try { $started = $process.Id -gt 0 }
                 catch {
+                    $global:Error.Remove($_)
                     # A Process without an associated child has no Id.
                 }
 
                 try {
-                    if ($started) { Stop-PurviewBrowserProcess -Process $process }
+                    if ($started) { Stop-PurviewBrowserProcess -Process $process -DeadlineMilliseconds $DeadlineMilliseconds }
                     else { Close-PurviewBrowserProcessResources -Process $process }
                 }
                 catch {
@@ -439,10 +449,13 @@ function Start-PurviewBrowserProcess {
 }
 
 function Get-PurviewBrowserMonotonicMilliseconds {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification = 'Preserves the existing internal function name.')]
+    param()
     return [long][Math]::Floor([System.Diagnostics.Stopwatch]::GetTimestamp() * 1000.0 / [System.Diagnostics.Stopwatch]::Frequency)
 }
 
 function Get-PurviewBrowserRemainingMilliseconds {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification = 'Preserves the existing internal function name.')]
     param([long]$DeadlineMilliseconds)
 
     return [int][Math]::Max(0, $DeadlineMilliseconds - (Get-PurviewBrowserMonotonicMilliseconds))
@@ -631,6 +644,7 @@ function Get-PurviewBrowserTargetList {
     }
 
 function Invoke-PurviewBrowserDevToolsCommand {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseLiteralInitializerForHashtable', '', Justification = 'Protocol field names require ordinal case-sensitive comparison.')]
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
@@ -893,18 +907,24 @@ function Stop-PurviewBrowserProcess {
 
         [string]$BrowserWebSocketUrl,
 
-        [ValidateRange(1, 60000)]
-        [int]$CloseTimeoutMilliseconds = 5000
+        [ValidateRange(0, 60000)]
+        [int]$CloseTimeoutMilliseconds = 5000,
+
+        [long]$DeadlineMilliseconds
     )
 
     $ErrorActionPreference = 'Stop'
     try {
-        if ($BrowserWebSocketUrl) {
+        if ($DeadlineMilliseconds) {
+            $CloseTimeoutMilliseconds = [Math]::Min($CloseTimeoutMilliseconds, (Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $DeadlineMilliseconds))
+        }
+        if ($BrowserWebSocketUrl -and $CloseTimeoutMilliseconds -gt 0) {
             $closeTimer = [System.Diagnostics.Stopwatch]::StartNew()
             try {
                 $null = Invoke-PurviewBrowserDevToolsCommand -WebSocketUrl $BrowserWebSocketUrl -Method 'Browser.close' -TimeoutMilliseconds $CloseTimeoutMilliseconds
             }
             catch {
+                $global:Error.Remove($_)
                 Write-Verbose 'Graceful browser shutdown did not complete.'
             }
 
@@ -932,22 +952,30 @@ function Stop-PurviewBrowserProcess {
         }
 
         Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue
-        $null = Wait-PurviewBrowserProcessExit -Process $Process -TimeoutMilliseconds 1000
+        $remaining = if ($DeadlineMilliseconds) {
+            [Math]::Min(1000, (Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $DeadlineMilliseconds))
+        } else { 1000 }
+        if ($remaining -gt 0) {
+            $null = Wait-PurviewBrowserProcessExit -Process $Process -TimeoutMilliseconds $remaining
+        }
     }
     catch {
-        # An unknown shutdown outcome must not replace the caller's result or error.
+        $global:Error.Remove($_)
+        Write-Verbose 'Browser process cleanup did not complete.'
     }
     finally {
         if ($Process -is [System.Diagnostics.Process]) {
             try { Close-PurviewBrowserProcessResources -Process $Process }
             catch {
-                # A handle-disposal failure must not replace the caller's outcome.
+                $global:Error.Remove($_)
+                Write-Verbose 'Browser process resources could not be closed.'
             }
         }
     }
 }
 
 function New-PurviewBrowserTemporaryProfile {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper called during browser sign-in.')]
     param(
         [Parameter(Mandatory)]
         [string]$Prefix
@@ -1007,7 +1035,6 @@ function Invoke-PurviewBrowserAuthentication {
         if (-not ($IsWindows -or $IsLinux -or $IsMacOS) -or ($IsMacOS -and (-not $BrowserPath -or -not $ProfilePath))) {
             throw 'Browser SSO supports Windows and Linux, or macOS with explicit -BrowserPath and -ProfilePath.'
         }
-        if (-not $Visible) { throw 'SSO requires -Visible.' }
         if ($PrivateSession -or $Username) { throw 'SSO requires a dedicated persistent profile without a username hint.' }
     }
 
@@ -1025,6 +1052,9 @@ function Invoke-PurviewBrowserAuthentication {
     $deadline = $startedAt + ($TimeoutSeconds * 1000)
     $pollInterval = 2000
     $resolvedBrowserPath = Resolve-PurviewBrowserPath -BrowserPath $BrowserPath
+    $headlessSso = $SSO -and -not $Visible
+    $headlessRetry = 'Retry with -SSO -Visible to sign in and warm the dedicated profile.'
+    $requiresWarmProfile = $headlessSso -and -not $IsWindows
     $useDefaultProfile = -not $PrivateSession -and -not $ProfilePath
     $requestedProfilePath = if (-not $PrivateSession) {
         if ($ProfilePath) {
@@ -1110,7 +1140,7 @@ function Invoke-PurviewBrowserAuthentication {
             if ($attemptUsesPrivateSession) {
                 $attemptProfilePath = New-PurviewBrowserTemporaryProfile -Prefix $attempt.TemporaryProfilePrefix
             }
-            elseif ($IsLinux -and $useDefaultProfile) {
+            elseif ($IsLinux -and $useDefaultProfile -and -not $requiresWarmProfile) {
                 $attemptProfilePath = Get-PurviewBrowserDefaultProfilePath -Create -SSO:$SSO
             }
             elseif (-not $SSO -and -not (Test-Path -LiteralPath $attemptProfilePath)) {
@@ -1122,21 +1152,21 @@ function Invoke-PurviewBrowserAuthentication {
             }
             if (-not $attemptUsesPrivateSession) {
                 $diagnostic.Stage = 'ProfileLease'
-                $profileLease = Open-PurviewSsoProfile -Path $attemptProfilePath -ExistingOnly:(-not $SSO) -ErrorAction Stop
+                $profileLease = Open-PurviewSsoProfile -Path $attemptProfilePath -ExistingOnly:(-not $SSO -or $requiresWarmProfile) -RequireMarker:$requiresWarmProfile -ErrorAction Stop
                 $diagnostic.Stage = 'ProfilePreparation'
                 if ((Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $deadline) -le 0) {
                     throw [TimeoutException]::new()
                 }
             }
             $debugPort = Get-PurviewUnusedTcpPort
-            $arguments = Get-PurviewBrowserLaunchArgumentList -UsePrivateSession:$attemptUsesPrivateSession -DebugPort $debugPort -ProfileDirectory $attemptProfilePath -StartUrl $startUri -BrowserPath $resolvedBrowserPath -UserAgent $UserAgent
+            $arguments = Get-PurviewBrowserLaunchArgumentList -UsePrivateSession:$attemptUsesPrivateSession -DebugPort $debugPort -ProfileDirectory $attemptProfilePath -StartUrl $startUri -BrowserPath $resolvedBrowserPath -UserAgent $UserAgent -Headless:$headlessSso
             if ((Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $deadline) -le 0) {
                 throw [TimeoutException]::new()
             }
 
             $diagnostic.Stage = 'BrowserLaunch'
             $launchAttempted = $true
-            $browserProcess = Start-PurviewBrowserProcess -BrowserPath $resolvedBrowserPath -ArgumentList $arguments -ErrorAction Stop
+            $browserProcess = Start-PurviewBrowserProcess -BrowserPath $resolvedBrowserPath -ArgumentList $arguments -DeadlineMilliseconds $deadline -ErrorAction Stop
             if (-not $browserProcess) {
                 throw [InvalidOperationException]::new('The browser launcher returned no process.')
             }
@@ -1216,10 +1246,11 @@ function Invoke-PurviewBrowserAuthentication {
             }
 
             if ($targetContext -and $targetContext.EndpointClosed) {
+                $endpointGuidance = if ($headlessSso) { $headlessRetry } else { 'Check the dedicated browser window and reconnect when ready.' }
                 $ErrorActionPreference = 'Stop'
                 $diagnostic.ElapsedMilliseconds = [long]((Get-PurviewBrowserMonotonicMilliseconds) - $startedAt)
                 throw [System.Management.Automation.ErrorRecord]::new(
-                    [InvalidOperationException]::new("The browser sign-in endpoint became unavailable after $($diagnostic.ElapsedMilliseconds) ms. Check the dedicated browser window and reconnect when ready."),
+                    [InvalidOperationException]::new("The browser sign-in endpoint became unavailable after $($diagnostic.ElapsedMilliseconds) ms. $endpointGuidance"),
                     'PurviewBrowserEndpointUnavailable', 'ResourceUnavailable', $diagnostic
                 )
             }
@@ -1253,7 +1284,7 @@ function Invoke-PurviewBrowserAuthentication {
                 )
             }
 
-            $retryHint = 'Reconnect when ready.'
+            $retryHint = if ($headlessSso) { $headlessRetry } else { 'Reconnect when ready.' }
             $canRecover = ($attemptIndex + 1) -lt $attemptConfigurations.Count
             if ($elapsed -ge ($TimeoutSeconds * 1000) -or
                 (-not $canRecover -and $diagnostic.Stage -eq 'DevToolsStartup' -and $cause -is [TimeoutException])) {
@@ -1265,6 +1296,7 @@ function Invoke-PurviewBrowserAuthentication {
 
             if ($diagnostic.Stage -eq 'ProfileLease' -or ($SSO -and $diagnostic.Stage -eq 'ProfilePreparation')) {
                 $ErrorActionPreference = 'Stop'
+                if ($headlessSso) { throw "Headless SSO needs a closed, dedicated profile. $retryHint" }
                 throw 'SSO needs a closed, dedicated profile. Use a new empty -ProfilePath or close any browser using the SSO profile.'
             }
 
@@ -1274,14 +1306,14 @@ function Invoke-PurviewBrowserAuthentication {
             }
 
             throw [System.Management.Automation.ErrorRecord]::new(
-                [InvalidOperationException]::new("Purview browser sign-in failed at $($diagnostic.Stage) after $elapsed ms. Check the browser executable and profile, then reconnect."),
+                [InvalidOperationException]::new("Purview browser sign-in failed at $($diagnostic.Stage) after $elapsed ms. Check the browser executable and profile. $retryHint"),
                 'PurviewBrowserSignInFailed', 'ConnectionError', $diagnostic
             )
         }
         finally {
             try {
                 if ($browserProcess) {
-                    Stop-PurviewBrowserProcess -Process $browserProcess -BrowserWebSocketUrl $browserWebSocketUrl
+                    Stop-PurviewBrowserProcess -Process $browserProcess -BrowserWebSocketUrl $browserWebSocketUrl -DeadlineMilliseconds $deadline
                 }
             }
             finally {

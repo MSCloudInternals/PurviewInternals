@@ -9,8 +9,23 @@ function Get-PurviewLoginPageConfig {
         [string]$Content
     )
 
+    $json = Get-PurviewEntraConfigurationJson -Content $Content
+    try {
+        return ConvertFrom-Json -InputObject $json -Depth 32 -ErrorAction Stop
+    }
+    catch {
+        $global:Error.Remove($_)
+        throw 'The ESTS page configuration contains invalid JSON.'
+    }
+}
+
+
+function Get-PurviewEntraConfigurationJson {
+    param([AllowEmptyString()][string]$Content, [switch]$AllowJsonObject)
+
     $assignmentMatch = [regex]::Match($Content, '\$Config\s*=\s*\{')
     if (-not $assignmentMatch.Success) {
+        if ($AllowJsonObject -and $Content.TrimStart().StartsWith('{')) { return $Content }
         throw 'Failed to parse the ESTS page configuration block.'
     }
 
@@ -63,5 +78,5 @@ function Get-PurviewLoginPageConfig {
         throw 'Failed to parse the ESTS page configuration block.'
     }
 
-    return $Content.Substring($startIndex, ($endIndex - $startIndex) + 1) | ConvertFrom-Json -Depth 32
+    return $Content.Substring($startIndex, $endIndex - $startIndex + 1)
 }

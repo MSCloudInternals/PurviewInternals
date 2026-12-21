@@ -79,6 +79,32 @@ Describe 'Dedicated Purview browser SSO' {
             Should -Invoke Stop-PurviewBrowserProcess -Exactly -Times 1
         }
 
+        It 'uses a warm profile headlessly and resolves its tenant through Graph' {
+            $lease = Open-PurviewSsoProfile -Path $script:ssoRoot
+            $lease.Dispose()
+            $connection = Connect-PurviewPortal -SSO -BrowserPath $script:ssoBrowser -ProfilePath $script:ssoRoot
+            $script:ssoArguments | Should -Contain '--headless=new'
+            $script:ssoArguments[-1] | Should -Be 'https://purview.microsoft.com/'
+            $script:ssoDeadline | Should -Be 30000
+            $connection.TenantId | Should -Be $script:ssoTenant
+            $connection.AuthFlow | Should -Be 'BrowserSsoHeadless'
+            (Get-PurviewConnection -Status).HasRetainedBrowserProfile | Should -BeTrue
+            (Get-PurviewConnection -Status).ResourceTenantVerification | Should -Be 'Verified'
+        }
+
+        It 'guides a cold headless session to visible sign-in' {
+            Mock Get-PurviewBrowserCookieJar {}
+            { Connect-PurviewPortal -SSO -BrowserPath $script:ssoBrowser -ProfilePath $script:ssoRoot -TimeoutSeconds 30 } |
+                Should -Throw '*-SSO -Visible*'
+        }
+
+        It 'discovers the Graph tenant in a visible session without tenant routing' {
+            $connection = Connect-PurviewPortal -SSO -Visible -BrowserPath $script:ssoBrowser -ProfilePath $script:ssoRoot
+            $connection.TenantId | Should -Be $script:ssoTenant
+            $connection.AuthFlow | Should -Be 'BrowserSsoVisible'
+            $script:ssoArguments[-1] | Should -Be 'https://purview.microsoft.com/'
+        }
+
         It 'waits for the portal rather than bootstrapping ESTS-only state' {
             Mock Get-PurviewBrowserCookieJar {
                 @{ domain = 'login.microsoftonline.com'; name = 'ESTSAUTHPERSISTENT'; value = 'fixture'; path = '/' }
@@ -108,7 +134,7 @@ Describe 'Dedicated Purview browser SSO' {
             @{ Case = 'changed candidate cookie' }
         ) {
             $options = $script:ssoOptions
-            $null = Connect-PurviewPortal -ProfilePath $script:ssoRoot -BrowserPath $script:ssoBrowser -SkipValidation
+            $null = Connect-PurviewPortal -ProfilePath ($script:ssoRoot + '-prior') -BrowserPath $script:ssoBrowser -SkipValidation
             $script:purviewConnectionIdentity = @{ marker = 'prior' }
             $script:purviewAccessTokenCache = @{ marker = 'prior' }
             $script:purviewAccessTokenCacheFingerprint = 'prior'
@@ -375,8 +401,7 @@ Describe 'Dedicated Purview browser SSO' {
 
         It 'rejects invalid routes and conflicting inputs before discovery' {
             { Connect-PurviewPortal -SSO -Visible -TenantId 'bad&route' } | Should -Throw '*GUID*'
-            { Connect-PurviewPortal -SSO -TenantId $script:ssoTenant } | Should -Throw '*Visible*'
-            { Connect-PurviewPortal -SSO -Visible } | Should -Throw '*GUID*'
+            { Connect-PurviewPortal -SSO -TenantId 'invalid' } | Should -Throw '*GUID*'
             { Connect-PurviewPortal -SSO -Visible -TenantId ([guid]::Empty) } | Should -Throw '*GUID*'
             { Connect-PurviewPortal -SSO:$false } | Should -Throw
             { Connect-PurviewPortal -SSO -Visible -TenantId $script:ssoTenant -SkipValidation } | Should -Throw

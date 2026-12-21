@@ -85,32 +85,6 @@ function Complete-PurviewPortalSignIn {
         )
     }
 
-    function Get-ResponseLocation {
-        param(
-            $Response
-        )
-
-        if ($null -eq $Response) {
-            return $null
-        }
-
-        if ($Response.Headers) {
-            if ($Response.Headers.Location) {
-                return [string]$Response.Headers.Location
-            }
-
-            if ($Response.Headers['Location']) {
-                return [string](@($Response.Headers['Location'])[0])
-            }
-        }
-
-        if ($Response.BaseResponse -and $Response.BaseResponse.Headers -and $Response.BaseResponse.Headers['Location']) {
-            return [string]$Response.BaseResponse.Headers['Location']
-        }
-
-        return $null
-    }
-
     function Get-AuthorizeInterruptState {
         param(
             $Response
@@ -168,6 +142,9 @@ function Complete-PurviewPortalSignIn {
             }
 
             $currentAuthState = Get-AuthorizeInterruptState -Response $currentResponse
+            if ($currentMissingFields.Count -eq 0) {
+                Assert-PurviewAuthenticationComplete -AuthState $currentAuthState
+            }
             if ($currentMissingFields.Count -eq 0 -or -not $currentAuthState -or [string]::IsNullOrWhiteSpace([string]$currentAuthState.pgid)) {
                 return [pscustomobject]@{
                     Response      = $currentResponse
@@ -204,6 +181,7 @@ function Complete-PurviewPortalSignIn {
 
             switch ($currentPageId) {
                 'CmsiInterrupt' {
+                    Assert-PurviewPasskeyApplicationClient -Page $currentAuthState -AuthorizationUri $authorizeUrl -ExpectedClientId '80ccca67-54bd-44ab-8625-4b79c4dc7775'
                     $interruptMethod = 'POST'
                     $interruptUri = 'https://login.microsoftonline.com/appverify'
                     $interruptBody = @{
@@ -241,7 +219,7 @@ function Complete-PurviewPortalSignIn {
                         break
                     }
 
-                    $interruptUri = Resolve-PurviewEstsUrl -Url "$($currentAuthState.urlLogin)&sessionid=$sessionId"
+                    $interruptUri = Resolve-PurviewEstsUrl -Url (Add-PurviewUriQueryString -Uri $currentAuthState.urlLogin -Parameters "sessionid=$([uri]::EscapeDataString([string]$sessionId))")
                 }
             }
 
@@ -249,25 +227,7 @@ function Complete-PurviewPortalSignIn {
                 break
             }
 
-            $requestParams = @{
-                Uri                = $interruptUri
-                Method             = $interruptMethod
-                WebSession         = $WebSession
-                MaximumRedirection = 10
-                UserAgent          = $UserAgent
-                ErrorAction        = 'Stop'
-            }
-
-            if ($interruptMethod -eq 'POST' -and $null -ne $interruptBody) {
-                $requestParams.Body = $interruptBody
-            }
-
-            try {
-                $currentResponse = Invoke-WebRequest -Debug:$false -Verbose:$false @requestParams
-            }
-            catch {
-                throw "The Purview portal authorize handoff failed. $(Get-PurviewSafeFailureDetail -ErrorRecord $_)"
-            }
+            $currentResponse = Invoke-PurviewEntraPageRequest -Uri $interruptUri -Method $interruptMethod -Body $interruptBody -Session $WebSession -UserAgent $UserAgent
         }
 
         $finalContent = if ($currentResponse -and $currentResponse.PSObject.Properties['Content']) {
@@ -309,17 +269,7 @@ function Complete-PurviewPortalSignIn {
             'https://purview.microsoft.com/'
         }
 
-        $portalBootstrapResponse = $null
-        try {
-            $portalBootstrapResponse = Invoke-WebRequest -Debug:$false -Verbose:$false -MaximumRedirection 0 -WebSession $WebSession -Method Get -Uri $portalUri -UserAgent $UserAgent -ErrorAction Stop
-        }
-        catch {
-            if (-not $_.Exception.Response) {
-                throw "The Purview portal bootstrap failed. $(Get-PurviewSafeFailureDetail -ErrorRecord $_)"
-            }
-
-            $portalBootstrapResponse = $_.Exception.Response
-        }
+        $portalBootstrapResponse = Invoke-PurviewRedirectCapturingWebRequest -Uri $portalUri -Method Get -Session $WebSession -UserAgent $UserAgent
 
         $portalBootstrapContent = if ($portalBootstrapResponse.PSObject.Properties['Content']) {
             [string]$portalBootstrapResponse.Content
@@ -335,7 +285,7 @@ function Complete-PurviewPortalSignIn {
 
         $missingFields = @(Get-MissingRequiredFieldName -Fields $hiddenFields)
         if ($missingFields.Count -gt 0) {
-            $authorizeUrl = Get-ResponseLocation -Response $portalBootstrapResponse
+            $authorizeUrl = Get-PurviewResponseLocation -Response $portalBootstrapResponse
             if (-not [string]::IsNullOrWhiteSpace($authorizeUrl)) {
                 $authorizeUrl = Resolve-PurviewEstsUrl -Url $authorizeUrl
             }
@@ -344,12 +294,7 @@ function Complete-PurviewPortalSignIn {
                 throw 'Failed to determine the Purview portal authorize URL.'
             }
 
-            try {
-                $authorizeResponse = Invoke-WebRequest -Debug:$false -Verbose:$false -MaximumRedirection 20 -WebSession $WebSession -Method Get -Uri $authorizeUrl -UserAgent $UserAgent -ErrorAction Stop
-            }
-            catch {
-                throw "The Purview portal authorize request failed. $(Get-PurviewSafeFailureDetail -ErrorRecord $_)"
-            }
+            $authorizeResponse = Invoke-PurviewEntraPageRequest -Uri $authorizeUrl -Session $WebSession -UserAgent $UserAgent -AllowHttpErrorResponse
 
             $authorizeResult = Resolve-AuthorizeInterruptResult -Response $authorizeResponse
             $hiddenFields = $authorizeResult.HiddenFields
@@ -381,18 +326,7 @@ function Complete-PurviewPortalSignIn {
 
     # The callback can set sccauth on a redirect response. Keep the form body
     # on the fixed callback endpoint and let subsequent portal requests use the cookie.
-    $landingResponse = $null
-    try {
-        $landingResponse = Invoke-WebRequest -Debug:$false -Verbose:$false -MaximumRedirection 0 -SkipHttpErrorCheck -WebSession $WebSession -Method Post -Uri $landingUri -Body $hiddenFields -UserAgent $UserAgent -ErrorAction Stop
-    }
-    catch {
-        if (($_.FullyQualifiedErrorId -split ',', 2)[0] -ne 'MaximumRedirectExceeded') {
-            throw "Failed to complete the Purview portal landing flow. $(Get-PurviewSafeFailureDetail -ErrorRecord $_)"
-        }
-    }
-    if ($landingResponse -and ([int]$landingResponse.StatusCode -lt 200 -or [int]$landingResponse.StatusCode -ge 400)) {
-        throw 'The Purview callback returned an unsuccessful response.'
-    }
+    $null = Invoke-PurviewRedirectCapturingWebRequest -Session $WebSession -Method Post -Uri $landingUri -Body $hiddenFields -UserAgent $UserAgent
 
     $portalCookie = Find-PurviewSessionCookie -WebSession $WebSession -Name 'sccauth' -EnsurePurviewHost
     if (-not $portalCookie -or [string]::IsNullOrWhiteSpace([string]$portalCookie.Value)) {

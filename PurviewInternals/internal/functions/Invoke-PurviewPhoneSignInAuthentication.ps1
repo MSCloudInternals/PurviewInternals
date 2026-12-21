@@ -8,15 +8,17 @@
     }
 
     try {
-        return $Response.Content | ConvertFrom-Json -Depth 30
+        return $Response.Content | ConvertFrom-Json -Depth 30 -ErrorAction Stop
     } catch {
+        $global:Error.Remove($_)
         Write-Verbose 'Response content was not a plain JSON payload.'
     }
 
     if ($Response.Content -match '{(.*)}') {
         try {
-            return $Matches[0] | ConvertFrom-Json -Depth 30
+            return $Matches[0] | ConvertFrom-Json -Depth 30 -ErrorAction Stop
         } catch {
+            $global:Error.Remove($_)
             Write-Verbose 'Embedded JSON payload could not be parsed.'
         }
     }
@@ -35,13 +37,10 @@ function Get-PurviewPhoneSignInQueryValue {
         [string]$Name
     )
 
-    $pattern = '(?:\?|&)' + [regex]::Escape($Name) + '=([^&]*)'
-    $match = [regex]::Match($Uri, $pattern)
-    if (-not $match.Success) {
-        return $null
-    }
-
-    return [uri]::UnescapeDataString(($match.Groups[1].Value -replace '\+', ' '))
+    $parsed = $null
+    if (-not [uri]::TryCreate($Uri, [UriKind]::Absolute, [ref]$parsed)) { return }
+    $query = ConvertFrom-PurviewAuthQueryString -Query $parsed.Query
+    return $query[$Name]
 }
 
 function Get-PurviewPhoneSignInBrowserHeaderSet {
@@ -266,7 +265,7 @@ function Invoke-PurviewPhoneSignInStartRemoteNgcChallenge {
     $sessionLookupKey = $null
     $lastError = $null
     for ($attempt = 1; $attempt -le 2; $attempt++) {
-        $challengeResponse = Invoke-RestMethod -Debug:$false -Verbose:$false -Uri $challengeUri -Method Post -WebSession $Session -Headers $headers -Body $challengeBody -ContentType 'application/json; charset=UTF-8' -ErrorAction Stop
+        $challengeResponse = Invoke-PurviewAuthRestMethod -Uri (Assert-PurviewPasskeyEntraUri $challengeUri) -Method Post -WebSession $Session -Headers $headers -Body $challengeBody -ContentType 'application/json; charset=UTF-8'
 
         if ($challengeResponse.error -and $challengeResponse.error.code) {
             $lastError = "Phone sign-in challenge start failed. $(Get-PurviewSafeFailureDetail -ServiceCode $challengeResponse.error.code)"
@@ -378,7 +377,7 @@ function Invoke-PurviewPhoneSignInGetCredentialType {
         isQrCodePinSupported           = $true
     } | ConvertTo-Json -Compress
 
-    return Invoke-RestMethod -Debug:$false -Verbose:$false -Uri 'https://login.microsoftonline.com/common/GetCredentialType?mkt=en-US' -Method Post -WebSession $Session -Headers $credHeaders -Body $credentialTypeBody -ContentType 'application/json; charset=UTF-8' -ErrorAction Stop
+    return Invoke-PurviewAuthRestMethod -Uri 'https://login.microsoftonline.com/common/GetCredentialType?mkt=en-US' -Method Post -WebSession $Session -Headers $credHeaders -Body $credentialTypeBody -ContentType 'application/json; charset=UTF-8'
 }
 
 function Invoke-PurviewPhoneSignInFidoBootstrap {
@@ -429,7 +428,7 @@ function Invoke-PurviewPhoneSignInFidoBootstrap {
         -Accept 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7' `
         -IncludeUpgradeInsecureRequests
 
-    $verifyResponse = Invoke-WebRequest -Debug:$false -UseBasicParsing -Uri 'https://login.microsoft.com/common/fido/get?uiflavor=Web' -Method Post -Body $verifyBody -Headers $verifyHeaders -WebSession $Session -MaximumRedirection 0 -SkipHttpErrorCheck -Verbose:$false
+    $verifyResponse = Invoke-PurviewRedirectCapturingWebRequest -Uri 'https://login.microsoft.com/common/fido/get?uiflavor=Web' -Method Post -Body $verifyBody -Headers $verifyHeaders -WebSession $Session -MaximumRedirection 0 -AllowHttpErrorResponse
     if ($verifyResponse.StatusCode -ge 400) {
         throw "Phone sign-in initialization failed with HTTP $($verifyResponse.StatusCode)."
     }
@@ -576,7 +575,7 @@ function Test-PurviewPhoneSignInApproved {
         3 { return $false }
         6 { return $false }
         1 { throw 'Phone sign-in was denied.' }
-        default { throw "Phone sign-in polling returned unexpected AuthorizationState '$($PollResponse.AuthorizationState)'." }
+        default { throw "Phone sign-in polling returned an unexpected authorization state." }
     }
 }
 
@@ -602,7 +601,7 @@ function Invoke-PurviewPhoneSignInPollSession {
     )
 
     if ($AuthState.iRemoteNgcPollingType -ne 2) {
-        throw "Phone sign-in exposed unsupported polling type '$($AuthState.iRemoteNgcPollingType)'."
+        throw "Phone sign-in exposed an unsupported polling type."
     }
 
     $pollUri = Resolve-PurviewAuthAbsoluteUri -Uri $AuthState.urlSessionState
@@ -621,7 +620,7 @@ function Invoke-PurviewPhoneSignInPollSession {
     $nextReminder = (Get-Date).AddSeconds($reminderInterval)
 
     do {
-        $pollResponse = Invoke-RestMethod -Debug:$false -Verbose:$false -Uri $pollUri -Method Post -WebSession $Session -Headers $headers -Body (@{ DeviceCode = $SessionIdentifier } | ConvertTo-Json -Compress) -ContentType 'application/json; charset=UTF-8' -ErrorAction Stop
+        $pollResponse = Invoke-PurviewAuthRestMethod -Uri (Assert-PurviewPasskeyEntraUri $pollUri) -Method Post -WebSession $Session -Headers $headers -Body (@{ DeviceCode = $SessionIdentifier } | ConvertTo-Json -Compress) -ContentType 'application/json; charset=UTF-8'
         if (Test-PurviewPhoneSignInApproved -PollResponse $pollResponse) {
             return
         }
@@ -698,7 +697,7 @@ function Invoke-PurviewPhoneSignInSubmitApprovedSession {
     }
 
     $postUri = Resolve-PurviewAuthAbsoluteUri -Uri $AuthState.urlPost
-    $submitResponse = Invoke-PurviewRedirectCapturingWebRequest -Uri $postUri -Method Post -Session $Session -Body $body -ContentType 'application/x-www-form-urlencoded'
+    $submitResponse = Invoke-PurviewRedirectCapturingWebRequest -Uri (Assert-PurviewPasskeyEntraUri $postUri) -Method Post -Session $Session -Body $body -ContentType 'application/x-www-form-urlencoded'
     return Resolve-PurviewAuthenticationResponse -Response $submitResponse -Session $Session
 }
 
@@ -779,13 +778,10 @@ function Invoke-PurviewPhoneSignInAuthentication {
     if (Test-PurviewPhoneSignInSasReady -AuthState $authState) {
         $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
         $sasOutcome = Invoke-PurviewPhoneSignInSasAuthentication -Username $Username -AuthState $authState -Session $session -Deadline $deadline
+        Assert-PurviewAuthenticationComplete -AuthState $sasOutcome.Outcome.AuthState
         $currentCookie = Get-PurviewBestEstsCookieValue -Session $session
         if ($currentCookie) {
             return New-PhoneSignInAuthenticationResult -Session $session -CookieValue $currentCookie
-        }
-
-        if ($sasOutcome.Outcome.AuthState -and $sasOutcome.Outcome.AuthState.sErrorCode) {
-            throw "Phone sign-in failed. $(Get-PurviewSafeFailureDetail -ServiceCode $sasOutcome.Outcome.AuthState.sErrorCode)"
         }
 
         throw 'Phone sign-in completed, but no ESTS authentication cookie was captured.'
@@ -831,13 +827,10 @@ function Invoke-PurviewPhoneSignInAuthentication {
             -SessionIdentifier $challenge.SessionIdentifier `
             -DisplayCode $displayCode
 
+        Assert-PurviewAuthenticationComplete -AuthState $submitResult.AuthState
         $currentCookie = Get-PurviewBestEstsCookieValue -Session $session
         if ($currentCookie) {
             return New-PhoneSignInAuthenticationResult -Session $session -CookieValue $currentCookie
-        }
-
-        if ($submitResult.AuthState -and $submitResult.AuthState.sErrorCode) {
-            throw "Phone sign-in login submission failed. $(Get-PurviewSafeFailureDetail -ServiceCode $submitResult.AuthState.sErrorCode)"
         }
 
         throw 'Phone sign-in completed and approved, but no ESTS authentication cookie was captured.'
@@ -851,13 +844,10 @@ function Invoke-PurviewPhoneSignInAuthentication {
 
     if (Test-PurviewPhoneSignInSasReady -AuthState $fidoBootstrap.AuthState) {
         $sasOutcome = Invoke-PurviewPhoneSignInSasAuthentication -Username $Username -AuthState $fidoBootstrap.AuthState -Session $session -Deadline $deadline -BootstrapNumberCode $numberCode
+        Assert-PurviewAuthenticationComplete -AuthState $sasOutcome.Outcome.AuthState
         $currentCookie = Get-PurviewBestEstsCookieValue -Session $session
         if ($currentCookie) {
             return New-PhoneSignInAuthenticationResult -Session $session -CookieValue $currentCookie
-        }
-
-        if ($sasOutcome.Outcome.AuthState -and $sasOutcome.Outcome.AuthState.sErrorCode) {
-            throw "Phone sign-in failed. $(Get-PurviewSafeFailureDetail -ServiceCode $sasOutcome.Outcome.AuthState.sErrorCode)"
         }
 
         throw 'Phone sign-in completed, but no ESTS authentication cookie was captured.'
@@ -868,7 +858,7 @@ function Invoke-PurviewPhoneSignInAuthentication {
         -Accept 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7' `
         -IncludeUpgradeInsecureRequests
 
-    $resumeResponse = Invoke-PurviewRedirectCapturingWebRequest -Uri $fidoBootstrap.ResumeUri -Method Get -Session $session -Headers $resumeHeaders
+    $resumeResponse = Invoke-PurviewRedirectCapturingWebRequest -Uri (Assert-PurviewPasskeyEntraUri $fidoBootstrap.ResumeUri) -Method Get -Session $session -Headers $resumeHeaders
     $resumeOutcome = Resolve-PurviewAuthenticationResponse -Response $resumeResponse -Session $session
     $currentAuthState = $resumeOutcome.AuthState
     if (-not $currentAuthState) {
@@ -877,13 +867,10 @@ function Invoke-PurviewPhoneSignInAuthentication {
 
     if (Test-PurviewPhoneSignInSasReady -AuthState $currentAuthState) {
         $sasOutcome = Invoke-PurviewPhoneSignInSasAuthentication -Username $Username -AuthState $currentAuthState -Session $session -Deadline $deadline -BootstrapNumberCode $numberCode
+        Assert-PurviewAuthenticationComplete -AuthState $sasOutcome.Outcome.AuthState
         $currentCookie = Get-PurviewBestEstsCookieValue -Session $session
         if ($currentCookie) {
             return New-PhoneSignInAuthenticationResult -Session $session -CookieValue $currentCookie
-        }
-
-        if ($sasOutcome.Outcome.AuthState -and $sasOutcome.Outcome.AuthState.sErrorCode) {
-            throw "Phone sign-in failed. $(Get-PurviewSafeFailureDetail -ServiceCode $sasOutcome.Outcome.AuthState.sErrorCode)"
         }
 
         throw 'Phone sign-in completed, but no ESTS authentication cookie was captured.'
@@ -893,14 +880,5 @@ function Invoke-PurviewPhoneSignInAuthentication {
         throw "Phone sign-in reached the login.microsoft.com FIDO/passkey interstitial, but that branch requires the browser-native passkey/Auth App bridge before the resume URL becomes inline PhoneAppNotification. Use Connect-PurviewPortalByBrowser for this account or tenant."
     }
 
-    $supportedMethods = @()
-    if ($currentAuthState.arrUserProofs) {
-        $supportedMethods = @(Get-PurviewSupportedMfaOption -AuthState $currentAuthState)
-    }
-
-    $offeredMethods = @($currentAuthState.arrUserProofs | ForEach-Object authMethodId | Where-Object { $_ } | Sort-Object -Unique)
-    $offeredMethodsText = if ($offeredMethods) { $offeredMethods -join ', ' } else { 'none returned by service' }
-    $supportedMethodsText = if ($supportedMethods) { ($supportedMethods | ForEach-Object AuthMethodId) -join ', ' } else { 'none' }
-
-    throw "Phone sign-in did not transition into inline Authenticator approval after the resume step. Resume page '$($currentAuthState.pgid)' exposed supported inline methods '$supportedMethodsText' and offered methods '$offeredMethodsText'."
+    throw 'Phone sign-in requires another interaction. Complete authentication in the browser.'
 }
