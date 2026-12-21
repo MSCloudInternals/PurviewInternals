@@ -1,7 +1,7 @@
 Describe 'Portal, Service, and Proxy request bodies at the web boundary' {
     BeforeEach {
         Mock Get-PurviewAccessToken -ModuleName PurviewInternals { @{ AccessToken = 'synthetic' } }
-        Mock Get-PurviewAdaptiveScopePageHeader -ModuleName PurviewInternals { @{} }
+        Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} } -ParameterFilter { $Page -eq 'AdaptiveScope' }
         Mock Test-PurviewConnectionRefreshRequired -ModuleName PurviewInternals { $false }
         Mock Invoke-WebRequest -ModuleName PurviewInternals {
             [pscustomobject]@{

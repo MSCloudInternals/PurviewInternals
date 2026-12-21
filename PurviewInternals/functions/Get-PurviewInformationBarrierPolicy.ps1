@@ -7,7 +7,7 @@ function Get-PurviewInformationBarrierPolicy {
         [string]$TenantId
     )
 
-    $headers = Get-PurviewInformationBarrierPageHeader -TenantId $TenantId -RefererPath '/informationbarrier/policies'
+    $headers = Get-PurviewPageHeader -Page 'InformationBarrier' -TenantId $TenantId -RefererPath '/informationbarrier/policies'
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewInformationBarrierPolicy' -Headers $headers -TenantId $TenantId
     $policies = @($response.ResultData)
 

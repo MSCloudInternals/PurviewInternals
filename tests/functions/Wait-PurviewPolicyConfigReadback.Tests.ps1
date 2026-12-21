@@ -24,7 +24,7 @@ Describe 'Endpoint DLP PolicyConfig write confirmation' {
                     FfeEnabled = 'false'
                 } | ConvertTo-Json -Compress
 
-                Mock Get-PurviewEndpointDlpPageHeader { @{} }
+                Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'EndpointDlp' }
                 Mock Get-PurviewPortalRequestHeader { @{} }
                 Mock Start-Sleep {}
                 Mock Invoke-PurviewRegisteredRoute {

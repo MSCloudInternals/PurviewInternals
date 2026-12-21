@@ -63,7 +63,7 @@ function Get-PurviewAdaptiveScope {
         return [datetime]$Value
     }
 
-    $headers = Get-PurviewAdaptiveScopePageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'AdaptiveScope' -TenantId $TenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewAdaptiveScope' -Headers $headers -TenantId $TenantId
     $scopes = @($response.ResultData)
 

@@ -81,8 +81,8 @@ function Get-PurviewDataConnectorStatus {
     }
 
     $resolvedTenantName = Resolve-PurviewDataConnectorStatusTenantName -RequestedTenantName $TenantName -RequestedTenantId $TenantId
-    $catalogHeaders = Get-PurviewDataConnectorPageHeader -TenantId $TenantId
-    $headers = Get-PurviewDataConnectorStatusPageHeader -TenantId $TenantId
+    $catalogHeaders = Get-PurviewPageHeader -Page 'DataConnector' -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'DataConnectorStatus' -TenantId $TenantId
     $tenantLicenseRoute = Get-PurviewRegisteredRoute -Name 'GetPurviewDataConnectorTenantLicense'
     $provisioningRoute = Get-PurviewRegisteredRoute -Name 'GetPurviewDataConnectorProvisioningInfo'
     $licenseRoute = Get-PurviewRegisteredRoute -Name 'GetPurviewDataConnectorLicenseStatus'

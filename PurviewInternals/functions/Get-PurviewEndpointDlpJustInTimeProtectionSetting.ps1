@@ -5,7 +5,7 @@ function Get-PurviewEndpointDlpJustInTimeProtectionSetting {
         [string]$TenantId
     )
 
-    $headers = Get-PurviewJustInTimeProtectionPageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'JustInTimeProtection' -TenantId $TenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewEndpointDlpJustInTimeProtection' -Headers $headers -TenantId $TenantId
 
     if ($response.ErrorData.ErrorMessage) {

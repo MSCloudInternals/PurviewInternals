@@ -15,7 +15,7 @@ function Get-PurviewDevicePackage {
         'GetPurviewDeviceOnboardingPackage'
     }
 
-    $headers = Get-PurviewDevicePackagePageHeader -PackageType $PackageType -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'DevicePackage' -PackageType $PackageType -TenantId $TenantId
     $response = Invoke-PurviewRegisteredRoute -Name $routeName -Headers $headers -TenantId $TenantId
     $invalidDescriptor = 'Purview returned an unrecognized package descriptor.'
     if ($response -isnot [string]) {

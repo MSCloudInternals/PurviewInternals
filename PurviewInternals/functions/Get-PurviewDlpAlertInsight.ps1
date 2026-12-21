@@ -10,7 +10,7 @@ function Get-PurviewDlpAlertInsight {
     )
 
     try {
-        $headers = Get-PurviewHomePageHeader -TenantId $TenantId -ErrorAction Stop
+        $headers = Get-PurviewPageHeader -Page 'Home' -TenantId $TenantId -ErrorAction Stop
         $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpAlertAgentPolicyInsight' -TenantId $TenantId -Headers $headers -ErrorAction Stop
     }
     catch {

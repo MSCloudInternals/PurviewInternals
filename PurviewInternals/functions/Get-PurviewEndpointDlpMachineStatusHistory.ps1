@@ -50,7 +50,7 @@ function Get-PurviewEndpointDlpMachineStatusHistory {
     )
     $path += '?' + ($query -join '&')
 
-    $headers = Get-PurviewDeviceHealthPageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'DeviceHealth' -TenantId $TenantId
     $response = Invoke-PurviewProxyRequest -Path $path -Method ([string]$route.method) -Headers $headers -TenantId $TenantId -PreserveJsonArray -PreserveJsonDateStrings
     if ($response -isnot [array]) {
         throw [System.IO.InvalidDataException]::new('Purview Endpoint DLP machine status history returned an unexpected response shape.')

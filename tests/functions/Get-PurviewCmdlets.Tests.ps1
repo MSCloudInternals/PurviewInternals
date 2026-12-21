@@ -1,7 +1,7 @@
 Describe 'initial Purview cmdlets' {
     BeforeEach {
         InModuleScope PurviewInternals {
-            function New-TestJwt {
+            function ConvertTo-TestJwt {
                 param(
                     [Parameter(Mandatory)]
                     [hashtable]$Payload
@@ -21,7 +21,7 @@ Describe 'initial Purview cmdlets' {
                 return "$header.$payloadSegment."
             }
 
-            $script:testToken = New-TestJwt -Payload @{
+            $script:testToken = ConvertTo-TestJwt -Payload @{
                 tid                = '11111111-1111-1111-1111-111111111111'
                 aud                = 'https://graph.microsoft.com/'
                 preferred_username = 'admin@contoso.com'
@@ -205,11 +205,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns the proxy audit bootstrap state' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewAuditPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'auditsearch@auditlogsearch'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'Audit' }
 
             Mock Invoke-PurviewRegisteredRoute { $true } -ParameterFilter {
                 $Name -eq 'GetAuditEnabled' -and
@@ -221,11 +221,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns the audit search result envelope from the stable registry-backed route' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewAuditPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'auditsearch@auditlogsearch'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'Audit' }
 
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
@@ -395,11 +395,11 @@ Describe 'initial Purview cmdlets' {
                 }
             } -ParameterFilter { $Name -eq 'GetProtectionAlert' }
 
-            Mock Get-PurviewComplianceAlertsPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'compliancealerts@scc'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'ComplianceAlerts' }
 
             $result = Get-PurviewAlertPolicy -EnabledOnly
             $result | Should -HaveCount 1
@@ -641,7 +641,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns a combined data security overview object' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewHomePageHeader { @{ 'x-xsrf-token' = 'token' } }
+            Mock Get-PurviewPageHeader { @{ 'x-xsrf-token' = 'token' } } -ParameterFilter { $Page -eq 'Home' }
 
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
@@ -839,7 +839,7 @@ Describe 'initial Purview cmdlets' {
     It 'returns Insider Risk tenant status through the live-backed settings route' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewConnection { [pscustomobject]@{ TenantId = '11111111-1111-1111-1111-111111111111' } }
-            Mock Get-PurviewInsiderRiskPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'InsiderRisk' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     isComplianceOnboarded   = $true
@@ -861,7 +861,7 @@ Describe 'initial Purview cmdlets' {
     It 'returns Insider Risk cloud app status through the live-backed settings route' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewConnection { [pscustomobject]@{ TenantId = '11111111-1111-1111-1111-111111111111' } }
-            Mock Get-PurviewInsiderRiskPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'InsiderRisk' }
             Mock Invoke-PurviewRegisteredRoute { [pscustomobject]@{ value = $true } } -ParameterFilter { $Name -eq 'GetPurviewInsiderRiskMcasEnabled' -and $Headers['x-clientpage'] -eq 'settings_appview@scc-runtime' }
 
             $result = Get-PurviewInsiderRiskCloudAppStatus
@@ -874,7 +874,7 @@ Describe 'initial Purview cmdlets' {
     It 'returns Insider Risk indicator limits through the live-backed settings route' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewConnection { [pscustomobject]@{ TenantId = '11111111-1111-1111-1111-111111111111' } }
-            Mock Get-PurviewInsiderRiskPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'InsiderRisk' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     variantLimits = [pscustomobject]@{
@@ -893,7 +893,7 @@ Describe 'initial Purview cmdlets' {
     It 'returns Insider Risk custom indicators with admin-friendly filtering' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewConnection { [pscustomobject]@{ TenantId = '11111111-1111-1111-1111-111111111111' } }
-            Mock Get-PurviewInsiderRiskPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'InsiderRisk' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     value = @(
@@ -931,7 +931,7 @@ Describe 'initial Purview cmdlets' {
     It 'returns Insider Risk policy scoring defaults with scenario filtering' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewConnection { [pscustomobject]@{ TenantId = '11111111-1111-1111-1111-111111111111' } }
-            Mock Get-PurviewInsiderRiskPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'InsiderRisk' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     value = @(
@@ -1013,7 +1013,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'projects DLP settings and groups from one PolicyConfig snapshot' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             $script:dlpSnapshotReads = 0
             Mock Invoke-PurviewRegisteredRoute {
                 $script:dlpSnapshotReads++
@@ -1065,7 +1065,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns endpoint DLP settings with normalized values' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -1276,11 +1276,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns the DLP file quarantine setting from PolicyConfig' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewFileQuarantinePageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'settings_appview@scc-runtime'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'FileQuarantine' }
             Mock Get-PurviewPolicyConfigState {
                 [pscustomobject]@{
                     Record = [pscustomobject]@{
@@ -1300,11 +1300,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns file quarantine site options with paging and admin-friendly filters' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewFileQuarantinePageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'settings_appview@scc-runtime'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'FileQuarantine' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     value = @(
@@ -1386,11 +1386,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns Information Barriers analytics settings from the overview route' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewInformationBarrierPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'informationbarrieroverviewpurview@mip'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'InformationBarrier' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -1414,11 +1414,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns Information Barriers segments from the segment list route' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewInformationBarrierPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'informationbarriersegmentspurview@mip'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'InformationBarrier' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -1464,11 +1464,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns Information Barriers policies from the policy list route' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewInformationBarrierPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'informationbarrierpoliciespurview@mip'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'InformationBarrier' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -1512,11 +1512,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns Information Barriers policy applications from the applications route' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewInformationBarrierPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'informationbarrierapplicationspurview@mip'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'InformationBarrier' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -1793,12 +1793,12 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns endpoint just-in-time protection from the dedicated route' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewJustInTimeProtectionPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'settings_appview@scc-runtime'
                     'x-xsrf-token' = 'token'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'JustInTimeProtection' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -1887,12 +1887,12 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns the endpoint on-demand diagnostics collection setting from the dedicated route' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewDeviceDiagnosticsPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'settings_appview@scc-runtime'
                     'x-xsrf-token' = 'token'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'DeviceDiagnostics' }
             Mock Invoke-PurviewPageRequest {
                 [pscustomobject]@{
                     isEnabled = $true
@@ -1909,7 +1909,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'updates endpoint always-on diagnostics retention through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -1962,7 +1962,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'updates endpoint always-on diagnostics storage through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -2006,7 +2006,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'updates endpoint always-on diagnostics enabled state through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -2070,12 +2070,12 @@ Describe 'initial Purview cmdlets' {
                     }
                 }
             }
-            Mock Get-PurviewDeviceDiagnosticsPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'settings_appview@scc-runtime'
                     'x-xsrf-token' = 'token'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'DeviceDiagnostics' }
             Mock Invoke-PurviewPageRequest {
                 $script:lastOnDemandDiagnosticsMutation = $Body
                 [pscustomobject]@{
@@ -2132,7 +2132,7 @@ Describe 'initial Purview cmdlets' {
         InModuleScope PurviewInternals {
             $script:lastDlpFileQuarantineMutation = $null
 
-            Mock Get-PurviewFileQuarantinePageHeader { @{} }
+            Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'FileQuarantine' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @([pscustomobject]@{
@@ -2177,7 +2177,7 @@ Describe 'initial Purview cmdlets' {
             $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             try {
                 Mock Start-Sleep {}
-                Mock Get-PurviewFileQuarantinePageHeader { @{} }
+                Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'FileQuarantine' }
                 Mock Get-PurviewPortalRequestHeader { @{} }
                 $script:quarantineUsePsws = $UsePsws
                 Mock Invoke-PurviewRegisteredRoute {
@@ -2275,7 +2275,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'does not dispatch a file quarantine write without a fresh token' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewFileQuarantinePageHeader { @{} }
+            Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'FileQuarantine' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{ ResultData = @([pscustomobject]@{ EndpointDlpGlobalSettingsPsws = @() }) }
             }
@@ -2614,7 +2614,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns endpoint application groups with normalized application records' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -2714,7 +2714,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'updates endpoint application groups through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -2772,7 +2772,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'updates endpoint business justification settings through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -2813,7 +2813,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'updates endpoint audit file activity settings through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -2853,7 +2853,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'updates endpoint evidence collection settings through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -2894,7 +2894,7 @@ Describe 'initial Purview cmdlets' {
 
     Context 'endpoint evidence retention' {
         BeforeEach {
-            Mock Get-PurviewEndpointDlpPageHeader { @{} } -ModuleName PurviewInternals
+            Mock Get-PurviewPageHeader { @{} } -ModuleName PurviewInternals -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute { $fixture } -ModuleName PurviewInternals -ParameterFilter { $Name -eq 'GetDlpSetting' }
             Mock Invoke-WebRequest { throw 'Unexpected HTTP request.' } -ModuleName PurviewInternals
 
@@ -3079,7 +3079,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'updates endpoint network share coverage settings through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3118,7 +3118,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'updates endpoint advanced classification settings through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3163,7 +3163,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'updates endpoint onboarded server settings through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3203,7 +3203,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'removes endpoint application groups through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3237,7 +3237,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'updates endpoint cloud service domains through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3282,7 +3282,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'removes endpoint cloud service domains through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3320,7 +3320,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'updates Windows endpoint path exclusions through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3369,7 +3369,7 @@ Describe 'initial Purview cmdlets' {
             $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             try {
                 Mock Test-PurviewConnectionRefreshRequired { $false }
-                Mock Get-PurviewEndpointDlpPageHeader { @{} }
+                Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'EndpointDlp' }
                 Mock Invoke-WebRequest {
                     [pscustomobject]@{
                         Headers = @{ 'Content-Type' = 'application/json' }
@@ -3407,7 +3407,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'treats Windows endpoint path exclusions as case-insensitive for no-op updates' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3437,7 +3437,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'updates Mac endpoint path exclusions through Set-PolicyConfig with a JSON settings array and null PSWS settings' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3474,7 +3474,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'removes endpoint path exclusions through Set-PolicyConfig with a JSON settings array' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3513,7 +3513,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'updates endpoint default path exclusion settings through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3558,7 +3558,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'updates endpoint unallowed browsers through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             $script:lastEndpointDlpMutation = $null
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
@@ -3608,7 +3608,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'removes endpoint unallowed browsers through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             $script:lastEndpointDlpMutation = $null
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
@@ -3655,7 +3655,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'updates endpoint unallowed applications through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             $script:lastEndpointDlpMutation = $null
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
@@ -3703,7 +3703,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'removes endpoint unallowed applications through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             $script:lastEndpointDlpMutation = $null
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
@@ -3751,7 +3751,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns removable media groups with filtering and normalized device fields' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3781,7 +3781,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns endpoint printer groups with filtering and normalized printer fields' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3811,7 +3811,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns endpoint file extension groups with filtering and normalized values' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3842,7 +3842,7 @@ Describe 'initial Purview cmdlets' {
         InModuleScope PurviewInternals {
             $script:capturedPolicyConfigParameters = $null
 
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3904,7 +3904,7 @@ Describe 'initial Purview cmdlets' {
         InModuleScope PurviewInternals {
             $script:capturedPolicyConfigParameters = $null
 
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -3966,7 +3966,7 @@ Describe 'initial Purview cmdlets' {
         InModuleScope PurviewInternals {
             $script:capturedPolicyConfigParameters = $null
 
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -4017,7 +4017,7 @@ Describe 'initial Purview cmdlets' {
         InModuleScope PurviewInternals {
             $script:capturedPolicyConfigParameters = $null
 
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -4075,7 +4075,7 @@ Describe 'initial Purview cmdlets' {
         InModuleScope PurviewInternals {
             $script:capturedPolicyConfigParameters = $null
 
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -4113,7 +4113,7 @@ Describe 'initial Purview cmdlets' {
         InModuleScope PurviewInternals {
             $script:capturedPolicyConfigParameters = $null
 
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -4157,7 +4157,7 @@ Describe 'initial Purview cmdlets' {
         InModuleScope PurviewInternals {
             $script:capturedPolicyConfigParameters = $null
 
-            Mock Get-PurviewEndpointDlpPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } }
+            Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -4193,7 +4193,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns DLP alert insights with admin-friendly counts and filtering' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewHomePageHeader { @{ 'x-xsrf-token' = 'token' } }
+            Mock Get-PurviewPageHeader { @{ 'x-xsrf-token' = 'token' } } -ParameterFilter { $Page -eq 'Home' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -4238,7 +4238,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns DSI investigations through the registry-backed route' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewDsiPageHeader { @{ 'x-xsrf-token' = 'token' } }
+            Mock Get-PurviewPageHeader { @{ 'x-xsrf-token' = 'token' } } -ParameterFilter { $Page -eq 'Dsi' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     value = @(
@@ -4258,7 +4258,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns premium usage with admin-friendly combined breakdowns' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewLicenseUsagePageHeader { @{ 'x-xsrf-token' = 'token' } }
+            Mock Get-PurviewPageHeader { @{ 'x-xsrf-token' = 'token' } } -ParameterFilter { $Page -eq 'LicenseUsage' }
             Mock Invoke-PurviewPageRequest {
                 [pscustomobject]@{
                     licenseSummary = [pscustomobject]@{
@@ -4629,11 +4629,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns Communication Compliance notice templates through the live-backed list route' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewCommunicationCompliancePageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'settings_appview@scc-runtime'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'CommunicationCompliance' }
 
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
@@ -4662,11 +4662,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns Communication Compliance settings with parsed values' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewCommunicationCompliancePageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'settings_appview@scc-runtime'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'CommunicationCompliance' }
 
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
@@ -4725,11 +4725,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns the communication compliance service setting through the live-backed route' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewCommunicationCompliancePageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'settings_appview@scc-runtime'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'CommunicationCompliance' }
 
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
@@ -4748,11 +4748,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns normalized Communication Compliance capability checks' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewCommunicationCompliancePageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'settings_appview@scc-runtime'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'CommunicationCompliance' }
 
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
@@ -4786,12 +4786,12 @@ Describe 'initial Purview cmdlets' {
                 }
             } -ParameterFilter { $Name -eq 'GetPurviewDataConnectorCatalog' }
 
-            Mock Get-PurviewDataConnectorPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage'  = 'dataconnector_allconnectors@datagovernance'
                     'x-servicetype' = 'Ingestion'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'DataConnector' }
 
             Mock Invoke-PurviewProxyRequest {
                 [pscustomobject]@{
@@ -4867,12 +4867,12 @@ Describe 'initial Purview cmdlets' {
                 }
             } -ParameterFilter { $Name -eq 'GetPurviewDataConnectorCatalog' }
 
-            Mock Get-PurviewDataConnectorPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage'  = 'dataconnector_allconnectors@datagovernance'
                     'x-servicetype' = 'Ingestion'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'DataConnector' }
 
             Mock Invoke-PurviewProxyRequest {
                 [pscustomobject]@{
@@ -4924,18 +4924,18 @@ Describe 'initial Purview cmdlets' {
                 }
             } -ParameterFilter { $Name -eq 'GetPurviewDataConnectorJob' }
 
-            Mock Get-PurviewDataConnectorPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'dataconnector_allconnectors@datagovernance'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'DataConnector' }
 
-            Mock Get-PurviewDataConnectorStatusPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'dataconnector_myconnectors@datagovernance'
                     'x-servicetype' = 'Ingestion'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'DataConnectorStatus' }
 
             Mock Invoke-PurviewProxyRequest {
                 [pscustomobject]@{
@@ -5016,11 +5016,11 @@ Describe 'initial Purview cmdlets' {
                 }
             } -ParameterFilter { $Name -eq 'GetPurviewDeviceFilter' }
 
-            Mock Get-PurviewDevicePageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'Devices@wicd-cloud'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'Device' }
 
             Mock Invoke-PurviewProxyRequest {
                 [pscustomobject]@{
@@ -5054,11 +5054,11 @@ Describe 'initial Purview cmdlets' {
                 }
             } -ParameterFilter { $Name -eq 'GetPurviewDevice' }
 
-            Mock Get-PurviewDevicePageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'Devices@wicd-cloud'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'Device' }
 
             Mock Invoke-PurviewProxyRequest {
                 @(
@@ -5127,11 +5127,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns device health counts from the live-backed report queries' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewDeviceHealthPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'reportdeviceshealth@mip'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'DeviceHealth' }
 
             Mock Invoke-PurviewRegisteredRoute { [pscustomobject]@{ Count = 2 } } -ParameterFilter { $Name -eq 'GetPurviewDeviceUpdatedCountLast1Day' -and $Headers['x-clientpage'] -eq 'reportdeviceshealth@mip' }
             Mock Invoke-PurviewRegisteredRoute { [pscustomobject]@{ Count = 2 } } -ParameterFilter { $Name -eq 'GetPurviewDeviceCountLast1Day' -and $Headers['x-clientpage'] -eq 'reportdeviceshealth@mip' }
@@ -5150,17 +5150,17 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns device package download metadata for onboarding and offboarding' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewDevicePackagePageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'Onboarding@wicd-cloud'
                 }
-            } -ParameterFilter { $PackageType -eq 'Onboarding' }
+            } -ParameterFilter { $Page -eq 'DevicePackage' -and $PackageType -eq 'Onboarding' }
 
-            Mock Get-PurviewDevicePackagePageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'Offboarding@wicd-cloud'
                 }
-            } -ParameterFilter { $PackageType -eq 'Offboarding' }
+            } -ParameterFilter { $Page -eq 'DevicePackage' -and $PackageType -eq 'Offboarding' }
 
             Mock Invoke-PurviewRegisteredRoute {
                 'https://api-us3.securitycenter.microsoft.com/Dlp/Packagedownload?token=onboarding;05/30/2026 07:24:29;1001'
@@ -5193,11 +5193,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns OCR settings with admin-friendly normalized properties' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewOcrPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'opticalcharacterrecognition@mip'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'Ocr' }
 
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
@@ -5335,11 +5335,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns normalized Purview role groups through the registry-backed route' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewPermissionsPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'purviewpermissions@permission'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'Permissions' }
 
             Mock Invoke-PurviewRegisteredRoute {
                 @(
@@ -5396,11 +5396,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns normalized Purview role definitions with admin-friendly filters' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewPermissionsPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'purviewpermissions@permission'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'Permissions' }
 
             Mock Invoke-PurviewRegisteredRoute {
                 @(
@@ -5458,11 +5458,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns detailed Purview role groups with resolved roles and assignments' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewPermissionsPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'purviewpermissions@permission'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'Permissions' }
 
             Mock Invoke-PurviewRegisteredRoute {
                 @(
@@ -5570,11 +5570,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns live-backed Purview role group permission probes' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewPermissionsPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'purviewpermissions@permission'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'Permissions' }
 
             Mock Get-PurviewRegisteredRoute {
                 [pscustomobject]@{
@@ -5618,11 +5618,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns Microsoft Entra roles with admin-friendly filters' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEntraRolePageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'purviewaadpermissions@scc'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'EntraRole' }
 
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
@@ -5678,11 +5678,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'throws when Microsoft Entra roles indicate paging is required' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEntraRolePageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'purviewaadpermissions@scc'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'EntraRole' }
 
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
@@ -5702,11 +5702,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns administrative units with paging and admin-friendly filters' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewAdministrativeUnitPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'administrativeUnit@permission'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'AdministrativeUnit' }
 
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
@@ -5762,11 +5762,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'filters administrative units by exact id' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewAdministrativeUnitPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'administrativeUnit@permission'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'AdministrativeUnit' }
 
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
@@ -5798,11 +5798,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns the administrative unit permission probe result through the administrative-unit page header' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewAdministrativeUnitPageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'administrativeUnit@permission'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'AdministrativeUnit' }
 
             Mock Get-PurviewRegisteredRoute {
                 [pscustomobject]@{
@@ -5843,11 +5843,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns shaped adaptive scope records through the adaptive-scope page header' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewAdaptiveScopePageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'adaptivescope@permission'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'AdaptiveScope' }
 
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
@@ -5980,11 +5980,11 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns the live-backed adaptive scope permission probe' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewAdaptiveScopePageHeader {
+            Mock Get-PurviewPageHeader {
                 @{
                     'x-clientpage' = 'adaptivescope@permission'
                 }
-            }
+            } -ParameterFilter { $Page -eq 'AdaptiveScope' }
 
             Mock Get-PurviewRegisteredRoute {
                 [pscustomobject]@{

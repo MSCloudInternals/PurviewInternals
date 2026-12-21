@@ -9,7 +9,7 @@ function Get-PurviewRemovableMediaGroup {
         [string]$TenantId
     )
 
-    $headers = Get-PurviewEndpointDlpPageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'EndpointDlp' -TenantId $TenantId
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
     return ConvertTo-PurviewRemovableMediaGroup -State $state -Name $Name -Id $Id
 }

@@ -5,7 +5,7 @@ function Test-PurviewAdministrativeUnitPermission {
         [string]$TenantId
     )
 
-    $headers = Get-PurviewAdministrativeUnitPageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'AdministrativeUnit' -TenantId $TenantId
     $route = Get-PurviewRegisteredRoute -Name 'TestPurviewRoleGroupPermission'
     $body = [ordered]@{
         Version             = [string]$route.body.Version

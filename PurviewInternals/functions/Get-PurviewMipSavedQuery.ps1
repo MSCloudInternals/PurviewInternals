@@ -38,7 +38,7 @@ function Get-PurviewMipSavedQuery {
         $TenantId = $root.ToString('D')
         $Filter = "OrganizationalUnitRoot eq $TenantId and FeatureName eq 'ContentExplorer'"
     }
-    $headers = Get-PurviewContentExplorerPageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'ContentExplorer' -TenantId $TenantId
     $values = @{ PageSize = $PageSize; EncodedFilter = [uri]::EscapeDataString($Filter) }
     return Invoke-PurviewRegisteredRoute -Name 'GetMipSavedQueries' -TenantId $TenantId -Headers $headers -PlaceholderValues $values -AllowUnstable
 }

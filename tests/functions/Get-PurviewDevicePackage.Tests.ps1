@@ -1,6 +1,6 @@
 Describe 'Get-PurviewDevicePackage descriptor validation' {
     BeforeEach {
-        Mock Get-PurviewDevicePackagePageHeader -ModuleName PurviewInternals { @{} }
+        Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} } -ParameterFilter { $Page -eq 'DevicePackage' }
     }
 
     It 'rejects <Shape> with a sanitized terminating error' -ForEach @(
@@ -45,7 +45,7 @@ Describe 'Get-PurviewDevicePackage HTTP response shape' {
             $script:previousDevicePackageSession = $script:purviewPortalSession
             $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
         }
-        Mock Get-PurviewDevicePackagePageHeader -ModuleName PurviewInternals { @{} }
+        Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} } -ParameterFilter { $Page -eq 'DevicePackage' }
         Mock Test-PurviewConnectionRefreshRequired -ModuleName PurviewInternals { $false }
         Mock Invoke-WebRequest -ModuleName PurviewInternals {
             $content = switch -Wildcard ($Uri) {

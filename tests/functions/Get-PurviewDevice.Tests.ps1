@@ -1,6 +1,6 @@
 Describe 'Get-PurviewDevice paging' {
     BeforeEach {
-        Mock Get-PurviewDevicePageHeader -ModuleName PurviewInternals { @{} }
+        Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} } -ParameterFilter { $Page -eq 'Device' }
         Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals { throw 'Unexpected device page request.' }
     }
 
@@ -93,7 +93,7 @@ Describe 'Get-PurviewDevice HTTP response parsing' {
             $script:previousDeviceTestSession = $script:purviewPortalSession
             $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
         }
-        Mock Get-PurviewDevicePageHeader -ModuleName PurviewInternals { @{} }
+        Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} } -ParameterFilter { $Page -eq 'Device' }
         Mock Test-PurviewConnectionRefreshRequired -ModuleName PurviewInternals { $false }
         Mock Invoke-WebRequest -ModuleName PurviewInternals { throw 'Unexpected device page request.' }
         Mock Invoke-WebRequest -ModuleName PurviewInternals {

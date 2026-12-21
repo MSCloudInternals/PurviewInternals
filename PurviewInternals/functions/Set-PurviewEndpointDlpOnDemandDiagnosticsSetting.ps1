@@ -22,7 +22,7 @@ function Set-PurviewEndpointDlpOnDemandDiagnosticsSetting {
         return
     }
 
-    $headers = Get-PurviewDeviceDiagnosticsPageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'DeviceDiagnostics' -TenantId $TenantId
     $body = [ordered]@{
         isEnabled   = $Enabled
         customError = $true

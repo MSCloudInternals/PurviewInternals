@@ -7,7 +7,7 @@ function Get-PurviewInvestigation {
         [string]$TenantId
     )
 
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetInvestigation' -TenantId $TenantId -Headers (Get-PurviewDsiPageHeader -TenantId $TenantId)
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetInvestigation' -TenantId $TenantId -Headers (Get-PurviewPageHeader -Page 'Dsi' -TenantId $TenantId)
     $investigations = @($response.value)
 
     if (-not [string]::IsNullOrWhiteSpace($Name)) {

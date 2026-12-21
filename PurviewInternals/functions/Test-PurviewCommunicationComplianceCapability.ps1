@@ -7,7 +7,7 @@ function Test-PurviewCommunicationComplianceCapability {
         [string]$TenantId
     )
 
-    $headers = Get-PurviewCommunicationCompliancePageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'CommunicationCompliance' -TenantId $TenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'TestCommunicationComplianceCapability' -Headers $headers -TenantId $TenantId -Body ([ordered]@{
             CBACAlias = $Alias
         })

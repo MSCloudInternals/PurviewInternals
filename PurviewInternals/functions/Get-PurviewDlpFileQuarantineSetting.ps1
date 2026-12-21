@@ -5,7 +5,7 @@ function Get-PurviewDlpFileQuarantineSetting {
         [string]$TenantId
     )
 
-    $headers = Get-PurviewFileQuarantinePageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'FileQuarantine' -TenantId $TenantId
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
     return ConvertTo-PurviewDlpFileQuarantineSetting -Record $state.Record
 }

@@ -17,7 +17,7 @@ function Get-PurviewEndpointDlpApplicationGroup {
         [string]$TenantId
     )
 
-    $headers = Get-PurviewEndpointDlpPageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'EndpointDlp' -TenantId $TenantId
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
     $projectionParameters = @{
         State            = $state

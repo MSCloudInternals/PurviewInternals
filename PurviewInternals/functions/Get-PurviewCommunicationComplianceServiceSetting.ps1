@@ -5,7 +5,7 @@ function Get-PurviewCommunicationComplianceServiceSetting {
         [string]$TenantId
     )
 
-    $headers = Get-PurviewCommunicationCompliancePageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'CommunicationCompliance' -TenantId $TenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetCommunicationComplianceServiceSetting' -Headers $headers -TenantId $TenantId
 
     return [pscustomobject][ordered]@{

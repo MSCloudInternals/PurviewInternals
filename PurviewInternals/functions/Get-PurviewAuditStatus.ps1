@@ -5,7 +5,7 @@ function Get-PurviewAuditStatus {
         [string]$TenantId
     )
 
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetAuditEnabled' -Headers (Get-PurviewAuditPageHeader -TenantId $TenantId) -TenantId $TenantId -ErrorAction Stop
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetAuditEnabled' -Headers (Get-PurviewPageHeader -Page 'Audit' -TenantId $TenantId) -TenantId $TenantId -ErrorAction Stop
     if ($response -is [bool]) {
         return $response
     }

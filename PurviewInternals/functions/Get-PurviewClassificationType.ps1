@@ -30,7 +30,7 @@ function Get-PurviewClassificationType {
         $placeholders.Types = $encodedTypes -join ','
     }
 
-    $headers = Get-PurviewHomePageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'Home' -TenantId $TenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewClassificationType' -TenantId $TenantId -Headers $headers -PlaceholderValues $placeholders
     if ($response -isnot [array]) {
         throw 'Purview GetTypesV2 returned an unexpected response. Expected an array of classification definitions.'

@@ -44,8 +44,8 @@ Describe 'Graph paging for <Command>' -ForEach @(
 ) {
     It 'rejects invalid links before calling the authenticated proxy' {
         InModuleScope PurviewInternals -Parameters @{ Command = $Command; Collection = $Collection } {
-            Mock Get-PurviewAdministrativeUnitPageHeader { @{} }
-            Mock Get-PurviewFileQuarantinePageHeader { @{} }
+            Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'AdministrativeUnit' }
+            Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'FileQuarantine' }
             Mock Invoke-WebRequest {}
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{ value = @(); '@odata.nextLink' = $next }
@@ -73,8 +73,8 @@ Describe 'Graph paging for <Command>' -ForEach @(
 
     It 'preserves opaque queries and stops a cycle across Graph and proxy aliases' {
         InModuleScope PurviewInternals -Parameters @{ Command = $Command; Collection = $Collection } {
-            Mock Get-PurviewAdministrativeUnitPageHeader { @{} }
-            Mock Get-PurviewFileQuarantinePageHeader { @{} }
+            Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'AdministrativeUnit' }
+            Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'FileQuarantine' }
             Mock Invoke-WebRequest {}
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{ value = @(); '@odata.nextLink' = $next }
@@ -96,8 +96,8 @@ Describe 'Graph paging for <Command>' -ForEach @(
         InModuleScope PurviewInternals -Parameters @{ Command = $Command; Collection = $Collection } {
             $query = '?$skiptoken=A%2Bb/apiproxy/di/opaque%3D&$top=2'
             $expected = "https://purview.microsoft.com/apiproxy/msgraph/v1.0/$Collection$query"
-            Mock Get-PurviewAdministrativeUnitPageHeader { @{} }
-            Mock Get-PurviewFileQuarantinePageHeader { @{} }
+            Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'AdministrativeUnit' }
+            Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'FileQuarantine' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{ value = @(); '@odata.nextLink' = "https://graph.microsoft.com/v1.0/$Collection$query" }
             }
@@ -125,8 +125,8 @@ Describe 'Graph paging for <Command>' -ForEach @(
 
     It 'rejects redirects on an isolated continuation session without following them' {
         InModuleScope PurviewInternals -Parameters @{ Command = $Command; Collection = $Collection } {
-            Mock Get-PurviewAdministrativeUnitPageHeader { @{} }
-            Mock Get-PurviewFileQuarantinePageHeader { @{} }
+            Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'AdministrativeUnit' }
+            Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'FileQuarantine' }
             Mock Invoke-WebRequest {}
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{ value = @(); '@odata.nextLink' = $next }

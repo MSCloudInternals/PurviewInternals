@@ -25,7 +25,7 @@ function Get-PurviewAuditSearchResult {
         [int]$PageSize = 150
     )
 
-    $headers = Get-PurviewAuditPageHeader -TenantId $TenantId -IncludeAcceptedStatusCode
+    $headers = Get-PurviewPageHeader -Page 'Audit' -TenantId $TenantId -IncludeAcceptedStatusCode
     $headers['x-ms-continuationtoken'] = $ContinuationToken
 
     $response = Invoke-PurviewRegisteredRoute -Name 'GetAuditLogSearch' -Headers $headers -TenantId $TenantId -PlaceholderValues @{ PageSize = $PageSize } -ErrorAction Stop

@@ -16,7 +16,7 @@ function Get-PurviewPremiumUsage {
 
     $reportDate = $asOfUtc.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [System.Globalization.CultureInfo]::InvariantCulture)
     $encodedReportDate = [uri]::EscapeDataString($reportDate)
-    $headers = Get-PurviewLicenseUsagePageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'LicenseUsage' -TenantId $TenantId
 
     $tenantUsage = Invoke-PurviewPageRequest -Method Get -Path "/apiproxy/cbill/LicenseUsage/E5TenantUsage?date=$encodedReportDate" -Headers $headers
     $solutionBreakdown = Invoke-PurviewPageRequest -Method Get -Path "/apiproxy/cbill/LicenseUsage/E5TenantSolutionBreakdown?date=$encodedReportDate" -Headers $headers

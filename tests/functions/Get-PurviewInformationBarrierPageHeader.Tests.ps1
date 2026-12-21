@@ -1,4 +1,4 @@
-Describe 'Get-PurviewInformationBarrierPageHeader' {
+Describe 'Get-PurviewPageHeader InformationBarrier profile' {
     It 'maps each supported Information Barriers page to the live client page value' {
         InModuleScope PurviewInternals {
             $capturedClientPages = [System.Collections.Generic.List[string]]::new()
@@ -14,10 +14,10 @@ Describe 'Get-PurviewInformationBarrierPageHeader' {
                 }
             }
 
-            $overviewHeaders = Get-PurviewInformationBarrierPageHeader -RefererPath '/informationbarrier/overview'
-            $segmentHeaders = Get-PurviewInformationBarrierPageHeader -RefererPath '/informationbarrier/segments'
-            $policyHeaders = Get-PurviewInformationBarrierPageHeader -RefererPath '/informationbarrier/policies'
-            $applicationHeaders = Get-PurviewInformationBarrierPageHeader -RefererPath '/informationbarrier/applications'
+            $overviewHeaders = Get-PurviewPageHeader -Page 'InformationBarrier' -RefererPath '/informationbarrier/overview'
+            $segmentHeaders = Get-PurviewPageHeader -Page 'InformationBarrier' -RefererPath '/informationbarrier/segments'
+            $policyHeaders = Get-PurviewPageHeader -Page 'InformationBarrier' -RefererPath '/informationbarrier/policies'
+            $applicationHeaders = Get-PurviewPageHeader -Page 'InformationBarrier' -RefererPath '/informationbarrier/applications'
 
             $overviewHeaders['x-clientpage'] | Should -Be 'informationbarrieroverviewpurview@mip'
             $segmentHeaders['x-clientpage'] | Should -Be 'informationbarriersegmentspurview@mip'
@@ -34,7 +34,7 @@ Describe 'Get-PurviewInformationBarrierPageHeader' {
 
     It 'rejects unsupported Information Barriers page paths' {
         InModuleScope PurviewInternals {
-            { Get-PurviewInformationBarrierPageHeader -RefererPath '/informationbarrier/unknown' } | Should -Throw 'Unsupported Information Barriers referer path: /informationbarrier/unknown'
+            { Get-PurviewPageHeader -Page 'InformationBarrier' -RefererPath '/informationbarrier/unknown' } | Should -Throw 'Unsupported Information Barriers referer path: /informationbarrier/unknown'
         }
     }
 }
