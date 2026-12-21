@@ -79,7 +79,7 @@ function shouldTrackMutationRequest(urlString, portalHost) {
 
 async function dismissStartupDialogs(page) {
   await page.evaluate(() => {
-    for (const element of Array.from(document.querySelectorAll('[role="dialog"], .fui-DialogSurface__backdrop, [data-is-focus-trap-zone="true"]'))) {
+    for (const element of Array.from(document.querySelectorAll('[role="dialog" i], .fui-DialogSurface__backdrop, [data-is-focus-trap-zone="true"]'))) {
       const text = (element.textContent || '').replace(/\s+/g, ' ').trim();
       if (!text
         || /Welcome to the new Microsoft Purview portal|Switch back to the classic portal/i.test(text)
@@ -94,19 +94,20 @@ async function dismissStartupDialogs(page) {
 
 // The selector and the dispatch guard resolve the same grid contract in the browser.
 function createMutationGridActionEngine(expectedButton, guardSelector) {
-  const gridSelector = '[role="grid"]';
-  const rowSelector = '[role="row"]';
-  const gridBoundary = '[role~="grid"], [role~="table"], [role~="treegrid"], table, caption';
-  const rowBoundary = `${gridBoundary}, [role~="row"], tr`;
-  const cellBoundary = '[role~="gridcell"], [role~="cell"], [role~="columnheader"], [role~="rowheader"], td, th';
+  const gridSelector = '[role="grid" i]';
+  const rowSelector = '[role="row" i]';
+  const gridBoundary = '[role~="grid" i], [role~="table" i], [role~="treegrid" i], table, caption';
+  const rowBoundary = `${gridBoundary}, [role~="row" i], tr`;
+  const cellBoundary = '[role~="gridcell" i], [role~="cell" i], [role~="columnheader" i], [role~="rowheader" i], td, th';
   const ownershipBoundary = `${rowBoundary}, ${cellBoundary}`;
-  const cellOwnershipBoundary = `${ownershipBoundary}, [role~="rowgroup"], thead, tbody, tfoot`;
+  const cellOwnershipBoundary = `${ownershipBoundary}, [role~="rowgroup" i], thead, tbody, tfoot`;
   const hiddenSelector = '[hidden], [aria-hidden="true" i]';
 
-  function hidden(element) {
+  function hidden(element, includeAria = true) {
     for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) {
       const { display, visibility } = getComputedStyle(ancestor);
-      if (ancestor.matches(hiddenSelector) || display === 'none' || visibility === 'hidden' || visibility === 'collapse') {
+      const hiddenAttribute = includeAria ? ancestor.matches(hiddenSelector) : ancestor.hasAttribute('hidden');
+      if (hiddenAttribute || display === 'none' || visibility === 'hidden' || visibility === 'collapse') {
         return true;
       }
     }
@@ -118,40 +119,57 @@ function createMutationGridActionEngine(expectedButton, guardSelector) {
       return null;
     }
 
-    // innerText accounts for rendered whitespace and CSS visibility. Walk the
-    // explicit hidden subtrees separately because aria-hidden does not affect layout.
-    function contents(node) {
-      if (node.nodeType === Node.TEXT_NODE) {
-        return node.data;
-      }
-      if (node.nodeType !== Node.ELEMENT_NODE || hidden(node)) {
-        return '';
-      }
-      if (node.matches('br')) {
-        return '\n';
-      }
-      const text = node.querySelector(hiddenSelector) || typeof node.innerText !== 'string'
-        ? Array.from(node.childNodes, contents).join('')
-        : node.innerText;
-      const { display } = getComputedStyle(node);
-      return /^(block|flex|grid|table|list-item|flow-root)/.test(display) ? `\n${text}\n` : text;
-    }
-    return contents(element).trim();
+    return element.innerText?.trim() ?? element.textContent.trim();
   }
 
-  function referencedLabel(button) {
+  function matchesName(cell, groupName) {
+    if (hidden(cell) || cell.innerText?.trim() !== groupName) {
+      return false;
+    }
+
+    const text = [];
+    const walker = cell.ownerDocument.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (hidden(parent, false)) {
+        continue;
+      }
+      const ariaHidden = parent.closest('[aria-hidden="true" i]');
+      if (node.data.trim()) {
+        if (ariaHidden) {
+          return false;
+        }
+        for (let ancestor = parent; ancestor; ancestor = ancestor.parentElement) {
+          if (getComputedStyle(ancestor).opacity === '0') {
+            return false;
+          }
+        }
+      }
+      if (!ariaHidden) {
+        text.push(node.data);
+      }
+    }
+    return text.join('').trim() === groupName;
+  }
+
+  function referencedLabels(button) {
     const labelIds = button.getAttribute('aria-labelledby');
     if (labelIds === null) {
-      return null;
+      return [];
     }
-    return labelIds.trim().split(/\s+/).map(id => {
+    const descendantLabels = [];
+    const text = labelIds.trim().split(/\s+/).map(id => {
       const label = button.ownerDocument.getElementById(id);
-      // A directly referenced label can supply text even when hidden.
       if (!label) {
         return '';
       }
+      for (const descendant of label.querySelectorAll('[aria-label]')) {
+        descendantLabels.push(descendant.getAttribute('aria-label').trim());
+      }
+      // A directly referenced label can supply text even when hidden.
       return label.getAttribute('aria-label')?.trim() || (visibleText(label) ?? label.textContent);
     }).join(' ').replace(/\s+/g, ' ').trim();
+    return [text, ...descendantLabels];
   }
 
   function singleCell(element) {
@@ -184,7 +202,7 @@ function createMutationGridActionEngine(expectedButton, guardSelector) {
       return owner?.matches(rowSelector) && owner.parentElement?.closest(ownershipBoundary) === grid ? owner : null;
     }
     const inGrid = selector => Array.from(grid.querySelectorAll(selector)).filter(element => owningRow(element));
-    const headers = inGrid('[role="columnheader"]');
+    const headers = inGrid('[role="columnheader" i]');
     const nameHeaders = headers.filter(header => /^(?:group )?name$/i.test(visibleText(header) ?? ''));
     const [nameHeader] = nameHeaders;
     const nameIndex = nameHeader?.getAttribute('aria-colindex');
@@ -194,11 +212,8 @@ function createMutationGridActionEngine(expectedButton, guardSelector) {
       throw new Error('Unable to identify a unique name column in the mutation grid.');
     }
 
-    const nameCells = inGrid('[role="gridcell"]').filter(cell => cell.getAttribute('aria-colindex') === nameIndex);
-    const matches = nameCells.filter(cell => {
-      const text = visibleText(cell);
-      return text !== null && text === groupName;
-    });
+    const nameCells = inGrid('[role="gridcell" i]').filter(cell => cell.getAttribute('aria-colindex') === nameIndex);
+    const matches = nameCells.filter(cell => matchesName(cell, groupName));
     if (matches.length > 1) {
       throw new Error('Ambiguous exact name cell in the mutation grid.');
     }
@@ -224,7 +239,8 @@ function createMutationGridActionEngine(expectedButton, guardSelector) {
     if (!button) {
       return;
     }
-    const labels = [button.getAttribute('title') || null, button.getAttribute('aria-label'), referencedLabel(button)];
+    const labels = [button.getAttribute('title') || null, button.getAttribute('aria-label'),
+      visibleText(button) || null, ...referencedLabels(button)];
     if (labels.some(label => label !== null && label !== actionTitle)) {
       throw new Error('Conflicting labels on the matching action.');
     }
@@ -275,11 +291,14 @@ function createMutationGridActionEngine(expectedButton, guardSelector) {
     }
     try {
       if (!blocked && stillOwnsAction() && event.composedPath().includes(expectedButton)) {
-        if (event.type === 'pointerdown') {
+        const atButton = event.currentTarget === expectedButton;
+        if (event.type === 'pointerdown' && atButton) {
           sawPointerDown = true;
         }
         if (event.type !== 'click' || sawPointerDown) {
-          dispatched = event.type === 'click';
+          if (event.type === 'click' && atButton) {
+            dispatched = true;
+          }
           return;
         }
       }
@@ -305,8 +324,10 @@ function createMutationGridActionEngine(expectedButton, guardSelector) {
         throw new Error('The mutation grid action changed before click dispatch.');
       }
       const options = { capture: true, signal: listeners.signal };
+      // Earlier capture listeners on the same event target run first and can already have side effects.
       for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
         view.addEventListener(type, guardPointer, options);
+        expectedButton.addEventListener(type, guardPointer, options);
       }
       for (const type of ['keydown', 'keypress', 'keyup']) {
         view.addEventListener(type, guardKey, options);
@@ -359,7 +380,7 @@ async function clickGridRowAction(page, sectionLabel, groupName, actionTitle, ti
 }
 
 async function confirmDeleteIfPrompted(page) {
-  const confirmDialog = page.locator('[role="dialog"]').filter({ has: page.getByRole('button', { name: /^Delete$/i }) }).last();
+  const confirmDialog = page.locator('[role="dialog" i]').filter({ has: page.getByRole('button', { name: /^Delete$/i }) }).last();
   if (await confirmDialog.count()) {
     const deleteButton = confirmDialog.getByRole('button', { name: /^Delete$/i }).last();
     if (await deleteButton.isVisible().catch(() => false)) {
@@ -425,7 +446,7 @@ async function addFileExtensionToDialog(page, dialog, extensionValue) {
 async function addPrinterToDialog(page, dialog, flow, aliasValue, printerName) {
   await dialog.getByRole('menuitem', { name: flow.addMenuItem, exact: true }).click();
   await page.waitForTimeout(1200);
-  const addDialog = page.locator(`[role="dialog"][aria-label="${flow.addDialogLabel}"]`);
+  const addDialog = page.locator(`[role="dialog" i][aria-label="${flow.addDialogLabel}"]`);
   await addDialog.getByLabel('Alias', { exact: true }).fill(aliasValue);
   await addDialog.locator('input[type="checkbox"]').first().check({ force: true });
   await addDialog.getByLabel('Friendly printer name', { exact: true }).fill(printerName);
@@ -436,9 +457,9 @@ async function addPrinterToDialog(page, dialog, flow, aliasValue, printerName) {
 async function addRemovableMediaToDialog(page, dialog, flow, aliasValue, serialValue) {
   await dialog.getByRole('menuitem', { name: flow.addMenuItem, exact: true }).click();
   await page.waitForTimeout(1200);
-  const addDialog = page.locator(`[role="dialog"][aria-label="${flow.addDialogLabel}"]`);
+  const addDialog = page.locator(`[role="dialog" i][aria-label="${flow.addDialogLabel}"]`);
   await addDialog.locator('input[type="text"]').first().fill(aliasValue);
-  await addDialog.locator('[role="combobox"]').first().click();
+  await addDialog.locator('[role="combobox" i]').first().click();
   await page.waitForTimeout(500);
   await page.getByRole('option', { name: flow.deviceTypeOption || 'Removable USB', exact: true }).click();
   await addDialog.locator('input[type="checkbox"]').nth(3).check({ force: true });
@@ -453,14 +474,35 @@ async function verifyMutationGroupName(input, groupName) {
   }
 }
 
-async function fillMutationGroupName(dialog, groupName) {
-  const input = dialog.getByLabel('Group name', { exact: true });
-  await input.fill(groupName);
-  await verifyMutationGroupName(input, groupName);
+async function createMutationGroup(dialog, outputPath, sectionLabel, groupName, addDetails) {
+  const originalDialog = await dialog.elementHandle();
+  let input;
+  let save;
+  try {
+    input = await dialog.getByLabel('Group name', { exact: true }).elementHandle();
+    await input.fill(groupName);
+    await verifyMutationGroupName(input, groupName);
+    await addDetails();
+
+    save = await dialog.getByRole('button', { name: 'Save', exact: true }).elementHandle();
+    await save.scrollIntoViewIfNeeded();
+    await save.waitForElementState('enabled');
+    const sameDialog = await input.evaluate((field, { originalDialog, save }) =>
+      originalDialog.isConnected && field.isConnected && save.isConnected
+      && field.closest('[role="dialog" i]') === originalDialog
+      && save.closest('[role="dialog" i]') === originalDialog, { originalDialog, save });
+    if (!sameDialog) {
+      throw new Error('The mutation create dialog changed before Save.');
+    }
+    await verifyMutationGroupName(input, groupName);
+    recordMutationCreate(outputPath, sectionLabel, groupName);
+    await save.click();
+  } finally {
+    await Promise.all([save?.dispose(), input?.dispose(), originalDialog.dispose()]);
+  }
 }
 
-async function submitMutationCreate(dialog, outputPath, sectionLabel, groupName) {
-  await verifyMutationGroupName(dialog.getByLabel('Group name', { exact: true }), groupName);
+function recordMutationCreate(outputPath, sectionLabel, groupName) {
   const receiptPath = `${outputPath}.recovery.jsonl`;
   ensureParentDirectory(receiptPath);
   const receipt = fs.openSync(receiptPath, 'a+', 0o600);
@@ -474,7 +516,6 @@ async function submitMutationCreate(dialog, outputPath, sectionLabel, groupName)
   } finally {
     fs.closeSync(receipt);
   }
-  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
 }
 
 async function executeFileExtensionGroupFlow({ page, flow, portalHost, mutationEvents, outputPath }) {
@@ -487,22 +528,21 @@ async function executeFileExtensionGroupFlow({ page, flow, portalHost, mutationE
   });
   await page.waitForTimeout(15000);
   await dismissStartupDialogs(page);
-  await page.locator(`[role="button"][aria-label="${flow.sectionLabel}"]`).first().click();
+  await page.locator(`[role="button" i][aria-label="${flow.sectionLabel}"]`).first().click();
   await page.waitForTimeout(1200);
 
   let marker = mutationEvents.length;
   await page.getByRole('menuitem', { name: flow.createMenuItem, exact: true }).click();
   await page.waitForTimeout(1200);
-  let dialog = page.locator(`[role="dialog"][aria-label="${flow.createDialogLabel}"]`);
-  await fillMutationGroupName(dialog, createdName);
-  await addFileExtensionToDialog(page, dialog, extensionValue);
-  await submitMutationCreate(dialog, outputPath, flow.sectionLabel, createdName);
+  let dialog = page.locator(`[role="dialog" i][aria-label="${flow.createDialogLabel}"]`);
+  await createMutationGroup(dialog, outputPath, flow.sectionLabel, createdName,
+    () => addFileExtensionToDialog(page, dialog, extensionValue));
   const createResult = await collectMutationStepResult({ page, mutationEvents, startIndex: marker, action: 'create', groupName: createdName });
 
   marker = mutationEvents.length;
   await clickGridRowAction(page, flow.sectionLabel, createdName, 'Edit');
   await page.waitForTimeout(1200);
-  dialog = page.locator(`[role="dialog"][aria-label="${flow.editDialogLabel}"]`);
+  dialog = page.locator(`[role="dialog" i][aria-label="${flow.editDialogLabel}"]`);
   await addFileExtensionToDialog(page, dialog, extensionEditValue);
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   const editResult = await collectMutationStepResult({ page, mutationEvents, startIndex: marker, action: 'edit', groupName: createdName });
@@ -532,22 +572,21 @@ async function executePrinterGroupFlow({ page, flow, portalHost, mutationEvents,
   });
   await page.waitForTimeout(15000);
   await dismissStartupDialogs(page);
-  await page.locator(`[role="button"][aria-label="${flow.sectionLabel}"]`).first().click();
+  await page.locator(`[role="button" i][aria-label="${flow.sectionLabel}"]`).first().click();
   await page.waitForTimeout(1200);
 
   let marker = mutationEvents.length;
   await page.getByRole('menuitem', { name: flow.createMenuItem, exact: true }).click();
   await page.waitForTimeout(1200);
-  let dialog = page.locator(`[role="dialog"][aria-label="${flow.createDialogLabel}"]`);
-  await fillMutationGroupName(dialog, createdName);
-  await addPrinterToDialog(page, dialog, flow, aliasValue, printerName);
-  await submitMutationCreate(dialog, outputPath, flow.sectionLabel, createdName);
+  let dialog = page.locator(`[role="dialog" i][aria-label="${flow.createDialogLabel}"]`);
+  await createMutationGroup(dialog, outputPath, flow.sectionLabel, createdName,
+    () => addPrinterToDialog(page, dialog, flow, aliasValue, printerName));
   const createResult = await collectMutationStepResult({ page, mutationEvents, startIndex: marker, action: 'create', groupName: createdName });
 
   marker = mutationEvents.length;
   await clickGridRowAction(page, flow.sectionLabel, createdName, 'Edit');
   await page.waitForTimeout(1200);
-  dialog = page.locator(`[role="dialog"][aria-label="${flow.editDialogLabel}"]`);
+  dialog = page.locator(`[role="dialog" i][aria-label="${flow.editDialogLabel}"]`);
   await addPrinterToDialog(page, dialog, flow, editAliasValue, editPrinterName);
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   const editResult = await collectMutationStepResult({ page, mutationEvents, startIndex: marker, action: 'edit', groupName: createdName });
@@ -577,22 +616,21 @@ async function executeRemovableMediaGroupFlow({ page, flow, portalHost, mutation
   });
   await page.waitForTimeout(15000);
   await dismissStartupDialogs(page);
-  await page.locator(`[role="button"][aria-label="${flow.sectionLabel}"]`).first().click();
+  await page.locator(`[role="button" i][aria-label="${flow.sectionLabel}"]`).first().click();
   await page.waitForTimeout(1200);
 
   let marker = mutationEvents.length;
   await page.getByRole('menuitem', { name: flow.createMenuItem, exact: true }).click();
   await page.waitForTimeout(1200);
-  let dialog = page.locator(`[role="dialog"][aria-label="${flow.createDialogLabel}"]`);
-  await fillMutationGroupName(dialog, createdName);
-  await addRemovableMediaToDialog(page, dialog, flow, aliasValue, serialValue);
-  await submitMutationCreate(dialog, outputPath, flow.sectionLabel, createdName);
+  let dialog = page.locator(`[role="dialog" i][aria-label="${flow.createDialogLabel}"]`);
+  await createMutationGroup(dialog, outputPath, flow.sectionLabel, createdName,
+    () => addRemovableMediaToDialog(page, dialog, flow, aliasValue, serialValue));
   const createResult = await collectMutationStepResult({ page, mutationEvents, startIndex: marker, action: 'create', groupName: createdName });
 
   marker = mutationEvents.length;
   await clickGridRowAction(page, flow.sectionLabel, createdName, 'Edit');
   await page.waitForTimeout(1200);
-  dialog = page.locator(`[role="dialog"][aria-label="${flow.editDialogLabel}"]`);
+  dialog = page.locator(`[role="dialog" i][aria-label="${flow.editDialogLabel}"]`);
   await addRemovableMediaToDialog(page, dialog, flow, editAliasValue, editSerialValue);
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   const editResult = await collectMutationStepResult({ page, mutationEvents, startIndex: marker, action: 'edit', groupName: createdName });

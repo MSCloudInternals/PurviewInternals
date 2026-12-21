@@ -90,7 +90,7 @@ test('rejects exact text from a native row nested in the name cell', async ({ pa
   expect(await clicks(page)).toEqual([]);
 });
 
-for (const role of ['table', 'treegrid']) {
+for (const role of ['table', 'treegrid', 'TABLE', 'TreeGrid']) {
   test(`ignores both rows and action buttons inside a nested ARIA ${role}`, async ({ page }) => {
     await loadGrid(page, grid(
       `<div role="${role}">${row(groupName, remove)}</div>`
@@ -101,6 +101,17 @@ for (const role of ['table', 'treegrid']) {
     expect(await clicks(page)).toEqual([]);
   });
 }
+
+test('recognizes mixed-case grid roles and excludes mixed-case nested grids', async ({ page }) => {
+  const nested = grid(row('Decoy group', remove), sectionLabel).replace('role="grid"', 'role="GrId"');
+  const markup = grid(row(groupName, edit) + nested)
+    .replace(/role="(grid|row|gridcell|columnheader)"/g, (_, role) =>
+      `role="${role === 'grid' ? 'GrId' : role.toUpperCase()}"`);
+  await loadGrid(page, markup);
+  await click(page);
+  await expect(click(page, 'Delete', 350, 'Decoy group')).rejects.toThrow(/Timeout .* exceeded/);
+  expect(await clicks(page)).toEqual(['edit']);
+});
 
 test('ignores indexed ARIA rows inside a nested native table', async ({ page }) => {
   await loadGrid(page, grid(`<table><tbody><tr role="row">
@@ -237,7 +248,7 @@ test('accepts a consistent aria-labelledby action label', async ({ page }) => {
   expect(await clicks(page)).toEqual(['delete']);
 });
 
-for (const attribute of ['hidden', 'aria-hidden="true"', 'style="display:none"', 'style="visibility:hidden"']) {
+for (const attribute of ['hidden', 'style="display:none"', 'style="visibility:hidden"']) {
   test(`ignores name fragments suppressed by ${attribute}`, async ({ page }) => {
     await loadGrid(page, grid(row(`Tar<span ${attribute}>get</span>`, remove)));
 
@@ -245,6 +256,33 @@ for (const attribute of ['hidden', 'aria-hidden="true"', 'style="display:none"',
     expect(await clicks(page)).toEqual([]);
     await click(page, 'Delete', 1000, 'Tar');
     expect(await clicks(page)).toEqual(['delete']);
+  });
+}
+
+for (const [label, markup, name] of [
+  ['visually rendered aria-hidden suffix', 'Target<span aria-hidden="true"> archive</span>', 'Target'],
+  ['collapsed double spaces', 'Copilot  Printer 123', 'Copilot Printer 123'],
+  ['CSS-transformed casing', '<span style="text-transform: capitalize">target</span>', 'Target'],
+  ['transparent text', 'Tar<span style="opacity: 0">get</span>', 'Target'],
+]) {
+  test(`rejects an apparent Name match with ${label}`, async ({ page }) => {
+    await loadGrid(page, grid(row(markup, remove)));
+    await expect(click(page, 'Delete', 350, name)).rejects.toThrow(/Timeout .* exceeded/);
+    expect(await clicks(page)).toEqual([]);
+  });
+}
+
+for (const [label, button, reference] of [
+  ['visible text', '<button title="Edit">Delete</button>', ''],
+  ['visible text and a nested accessible label', '<button title="Edit" aria-labelledby="ref">Delete</button>',
+    '<span id="ref"><span role="img" aria-label="Delete">Edit</span></span>'],
+  ['a nested accessible label alone', '<button title="Edit" aria-labelledby="ref">Edit</button>',
+    '<span id="ref"><span role="img" aria-label="Delete">Edit</span></span>'],
+]) {
+  test(`rejects Edit when ${label} indicates Delete`, async ({ page }) => {
+    await loadGrid(page, grid(row(groupName, button)) + reference);
+    await expect(click(page)).rejects.toThrow(/Conflicting labels/);
+    expect(await clicks(page)).toEqual([]);
   });
 }
 
@@ -410,6 +448,31 @@ for (const change of ['navigation', 'document replacement']) {
   });
 }
 
+for (const change of ['move button', 'rename row', 'stop propagation']) {
+  test(`does not report a click when document capture intervenes: ${change}`, async ({ page }) => {
+    await loadGrid(page, grid(row(groupName, remove) + row('Decoy group', '')));
+    await page.evaluate(change => {
+      const button = document.querySelector('#delete');
+      button.addEventListener('click', () => window.fixtureClicks.push('target'));
+      document.addEventListener('click', event => {
+        window.fixtureDocumentCapture = true;
+        const row = button.closest('[role="row"]');
+        if (change === 'move button') {
+          row.nextElementSibling.querySelector('[aria-colindex="3"]').append(button);
+        } else if (change === 'rename row') {
+          row.querySelector('[aria-colindex="2"]').textContent = 'Decoy group';
+        } else {
+          event.stopImmediatePropagation();
+        }
+      }, { capture: true, once: true });
+    }, change);
+
+    await expect(click(page, 'Delete')).rejects.toThrow(/changed before click dispatch/);
+    expect(await page.evaluate(() => window.fixtureDocumentCapture)).toBe(true);
+    expect(await clicks(page)).toEqual([]);
+  });
+}
+
 test('a pre-existing window capture listener sees one trusted pointer sequence and click', async ({ page }) => {
   await loadGrid(page, grid(row(groupName, remove)));
   await page.evaluate(() => {
@@ -486,7 +549,7 @@ test('blocks click when mousedown sets aria-disabled', async ({ page }) => {
   expect(await clicks(page)).toEqual([]);
 });
 
-test('a maxlength-truncated group name aborts the flow before a receipt or submit', async ({ page }, testInfo) => {
+async function createGroupFixture(page, testInfo, { inputAttributes = '', saveAttributes = '' } = {}) {
   const outputPath = testInfo.outputPath('capture.json');
   const portalHost = 'portal.example.test';
   await page.route('**/*', route => new URL(route.request().url()).host === portalHost
@@ -495,10 +558,10 @@ test('a maxlength-truncated group name aborts the flow before a receipt or submi
       <button role="menuitem">New group</button>
       <div role="dialog" aria-label="Create group">
         <form onsubmit="event.preventDefault(); window.fixtureSaves++">
-          <label>Group name <input maxlength="20"></label>
+          <label>Group name <input ${inputAttributes}></label>
           <label>File extension <input></label>
-          <button type="button">Add</button>
-          <button type="submit">Save</button>
+          <button type="button" onclick="window.fixtureAdded = true">Add</button>
+          <button type="submit" ${saveAttributes}>Save</button>
         </form>
       </div>
       <script>window.fixtureSaves = 0</script>` })
@@ -512,7 +575,7 @@ test('a maxlength-truncated group name aborts the flow before a receipt or submi
     async waitForTimeout() {},
   };
 
-  await expect(runPurviewBrowserCapture({ page: fixturePage }, {
+  const capture = runPurviewBrowserCapture({ page: fixturePage }, {
     capturePlan: {
       PortalHost: portalHost,
       MutationFlows: [{
@@ -526,10 +589,43 @@ test('a maxlength-truncated group name aborts the flow before a receipt or submi
     discoveryPlan: {},
     outputPath,
     includeMutationFlows: true,
-  })).rejects.toThrow(/Group name input differs/);
+  });
+  return { capture, outputPath };
+}
 
+test('a maxlength-truncated group name aborts the flow before a receipt or submit', async ({ page }, testInfo) => {
+  const { capture, outputPath } = await createGroupFixture(page, testInfo, { inputAttributes: 'maxlength="20"' });
+  await expect(capture).rejects.toThrow(/Group name input differs/);
   await expect(page.getByLabel('Group name')).toHaveValue('Synthetic recovery f');
   expect(await page.evaluate(() => window.fixtureSaves)).toBe(0);
   expect(fs.existsSync(outputPath)).toBe(false);
   expect(fs.existsSync(outputPath + '.recovery.jsonl')).toBe(false);
 });
+
+for (const change of ['change the name', 'replace the dialog']) {
+  test(`aborts when the form changes while Save is disabled: ${change}`, async ({ page }, testInfo) => {
+    const { capture, outputPath } = await createGroupFixture(page, testInfo, { saveAttributes: 'disabled' });
+    const aborted = expect(capture).rejects.toThrow(change === 'change the name'
+      ? /Group name input differs/
+      : /create dialog changed|not attached/);
+    await page.waitForFunction(() => window.fixtureAdded);
+    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await page.evaluate(change => {
+      let dialog = document.querySelector('[role="dialog"]');
+      const input = dialog.querySelector('input');
+      if (change === 'replace the dialog') {
+        const replacement = dialog.cloneNode(true);
+        replacement.querySelector('input').value = input.value;
+        dialog.replaceWith(replacement);
+        dialog = replacement;
+      } else {
+        input.value = 'Different group';
+      }
+      dialog.querySelector('button[type="submit"]').disabled = false;
+    }, change);
+
+    await aborted;
+    expect(await page.evaluate(() => window.fixtureSaves)).toBe(0);
+    expect(fs.existsSync(outputPath + '.recovery.jsonl')).toBe(false);
+  });
+}

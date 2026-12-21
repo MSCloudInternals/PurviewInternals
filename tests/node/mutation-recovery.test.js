@@ -16,24 +16,34 @@ function mockPage({ onSave = () => {}, failAction = 'Edit' } = {}) {
   let filledGroupName;
   const saves = [];
   const gridCalls = [];
+  const dialogHandle = { async dispose() {} };
+  const saveControl = {
+    async click() {
+      onSave(filledGroupName, saves.length);
+      saves.push(filledGroupName);
+    },
+    async elementHandle() { return saveControl; },
+    async scrollIntoViewIfNeeded() {},
+    async waitForElementState() {},
+    async dispose() {},
+  };
   const locator = {
     first: () => locator,
     nth: () => locator,
     locator: () => locator,
     getByRole(role, { name }) {
-      return role === 'button' && name === 'Save' ? {
-        async click() {
-          onSave(filledGroupName, saves.length);
-          saves.push(filledGroupName);
-        },
-      } : locator;
+      return role === 'button' && name === 'Save' ? saveControl : locator;
     },
     getByLabel(name) {
       return name === 'Group name' ? {
+        async elementHandle() { return this; },
         async fill(value) { filledGroupName = value; },
         async inputValue() { return filledGroupName; },
+        async evaluate() { return true; },
+        async dispose() {},
       } : locator;
     },
+    async elementHandle() { return dialogHandle; },
     async fill() {},
     async check() {},
     async click() {},
