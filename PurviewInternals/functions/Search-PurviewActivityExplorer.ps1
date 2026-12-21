@@ -64,7 +64,6 @@ function Search-PurviewActivityExplorer {
         throw 'StartTime must be less than or equal to EndTime.'
     }
 
-    $headers = Get-PurviewPortalRequestHeader -TenantId $TenantId -RefererPath '/settings/application-settings/datalossprevention?settingid=AnalyticsSettings' -ClientPage 'settings_appview@scc-runtime' -ClientPackageVersion '1.1.722.14'
     $resolvedTenantId = if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
         $TenantId
     }
@@ -79,8 +78,13 @@ function Search-PurviewActivityExplorer {
         throw 'No Purview tenant ID is available. Run Connect-PurviewPortal first or provide -TenantId.'
     }
 
+    $headers = @{
+        referer         = 'https://purview.microsoft.com/datalossprevention/activityexplorer'
+        'x-clientpage'  = 'datalosspreventionactivityexplorer@mip'
+        'x-featurename' = 'MIPActivityExplorer'
+    }
     $path = '/apiproxy/di/search/LabelAnalyticsActivityData?tenantid={0}&startTime={1}&endTime={2}&StoreType=DataInsightsKusto' -f [uri]::EscapeDataString($resolvedTenantId), [uri]::EscapeDataString($resolvedStartTime.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [System.Globalization.CultureInfo]::InvariantCulture)), [uri]::EscapeDataString($resolvedEndTime.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [System.Globalization.CultureInfo]::InvariantCulture))
-    $response = Invoke-PurviewPageRequest -Method Post -Path $path -Headers $headers -Body @{
+    $body = @{
         QueryFilter = @{
             Filter = @{
                 Name      = 'Activity'
@@ -98,16 +102,22 @@ function Search-PurviewActivityExplorer {
         PageSize    = $PageSize
         WaterMark   = if ($PSBoundParameters.ContainsKey('WaterMark')) { $WaterMark } else { '' }
     }
+    $bodyJson = ConvertTo-Json -InputObject $body -Depth 10 -Compress
+    $response = Invoke-PurviewProxyRequest -Method Post -Path $path -Headers $headers -Body $bodyJson -ContentType 'text/plain' -TenantId $resolvedTenantId -OpaqueJsonProperty 'WaterMark'
 
     if ($response.ErrorData.ErrorMessage) {
-        throw "Activity Explorer search is unavailable. $($response.ErrorData.ErrorMessage)"
+        throw 'Activity Explorer search is unavailable.'
     }
 
-    if ($AsPage -and ($response.LastPage -isnot [bool] -or $response.ResultData -isnot [array])) {
+    if ($response.LastPage -isnot [bool] -or $response.ResultData -isnot [array]) {
         throw 'Activity Explorer did not return a usable page with LastPage and ResultData.'
     }
 
-    $records = foreach ($item in @($response.ResultData)) {
+    if (-not $response.LastPage -and ($response.WaterMark -isnot [string] -or [string]::IsNullOrWhiteSpace($response.WaterMark))) {
+        throw 'Activity Explorer indicated another page but did not return a usable WaterMark.'
+    }
+
+    $records = @(foreach ($item in $response.ResultData) {
         $record = ConvertFrom-PurviewJsonValue -Value $item
 
         [pscustomobject][ordered]@{
@@ -130,18 +140,14 @@ function Search-PurviewActivityExplorer {
             AssociatedAdminUnits = if ($record.PSObject.Properties.Name -contains 'AssociatedAdminUnits') { @($record.AssociatedAdminUnits) } else { @() }
             Raw                = $record
         }
-    }
+    })
 
     if (-not $AsPage) {
-        return @($records)
+        return $records
     }
 
     $nextPageParameters = $null
     if (-not $response.LastPage) {
-        if ($response.WaterMark -isnot [string] -or [string]::IsNullOrWhiteSpace($response.WaterMark)) {
-            throw 'Activity Explorer indicated another page but did not return a usable WaterMark.'
-        }
-
         $nextPageParameters = @{
             StartTime = $resolvedStartTime
             EndTime   = $resolvedEndTime
@@ -153,7 +159,7 @@ function Search-PurviewActivityExplorer {
     }
 
     [pscustomobject]@{
-        Records            = @($records ?? @())
+        Records            = $records
         HasMorePages       = -not $response.LastPage
         NextPageParameters = $nextPageParameters
     }

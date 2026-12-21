@@ -32,11 +32,10 @@ Describe 'Invoke-PurviewPageRequest' {
         }
     }
 
-    It 'terminates Activity Explorer with redacted HTTP 400 diagnostics' {
+    It 'terminates page requests with redacted HTTP 400 diagnostics' {
         InModuleScope PurviewInternals {
             $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             Mock Test-PurviewConnectionRefreshRequired { $false }
-            Mock Get-PurviewPortalRequestHeader { @{ 'request-id' = 'synthetic-private-request' } }
             Mock Invoke-WebRequest {
                 $response = [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::BadRequest)
                 try {
@@ -60,7 +59,9 @@ Describe 'Invoke-PurviewPageRequest' {
             $before = [datetime]::UtcNow
             $completed = $false
             $failure = try {
-                Search-PurviewActivityExplorer -TenantId 'synthetic-private-tenant' -WaterMark 'synthetic-private-watermark' -ErrorAction SilentlyContinue
+                Invoke-PurviewPageRequest -Method Post -Path '/apiproxy/di/test?tenantid=synthetic-private-tenant' -Headers @{
+                    'request-id' = 'synthetic-private-request'
+                } -Body @{ WaterMark = 'synthetic-private-watermark' } -ErrorAction SilentlyContinue
                 $completed = $true
             }
             catch { $_ }
@@ -175,7 +176,7 @@ Describe 'Invoke-PurviewPageRequest' {
     }
 }
 
-Describe 'Activity Explorer error collections with the native web cmdlet' {
+Describe 'Page request error collections with the native web cmdlet' {
     It 'handles <Scenario> at the public boundary' -ForEach @(
         @{ Scenario = 'HTTP 400'; Redirect = $false; NoResponse = $false }
         @{ Scenario = 'HTTP 200 with unexpected HTML'; Redirect = $false; NoResponse = $false; UnexpectedHtml = $true }
@@ -196,7 +197,6 @@ Describe 'Activity Explorer error collections with the native web cmdlet' {
                 $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
                 if ($BlockRedirect) { $script:purviewPortalSession.MaximumRedirection = 0 }
                 function script:Test-PurviewConnectionRefreshRequired { $false }
-                function script:Get-PurviewPortalRequestHeader { @{ 'request-id' = 'synthetic-page-request-canary' } }
                 function script:Invoke-WebRequest {
                     [CmdletBinding()]
                     param($Uri, $Method, $WebSession, $Headers, $Body, $ContentType, [switch]$SkipHttpErrorCheck)
@@ -207,11 +207,14 @@ Describe 'Activity Explorer error collections with the native web cmdlet' {
                 }
             } $LoopbackUri $ForceStop $BlockRedirect
 
+            $pageRequest = & $module { Get-Command Invoke-PurviewPageRequest }
             $before = @($Error)
             $pageErrors = @()
             $failure = $null
             $result = try {
-                Search-PurviewActivityExplorer -TenantId 'synthetic-page-tenant-canary' -WaterMark 'synthetic-page-watermark-canary' -ErrorVariable pageErrors -ErrorAction SilentlyContinue
+                & $pageRequest -Method Post -Path '/apiproxy/di/test?tenantid=synthetic-page-tenant-canary' -Headers @{
+                    'request-id' = 'synthetic-page-request-canary'
+                } -Body @{ WaterMark = 'synthetic-page-watermark-canary' } -ErrorVariable pageErrors -ErrorAction SilentlyContinue
             }
             catch { $failure = $_ }
             $history = @($Error | Where-Object { $before -notcontains $_ })

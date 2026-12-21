@@ -53,6 +53,37 @@ Describe 'Invoke-PurviewProxyRequest' {
         }
     }
 
+    It 'sends Activity Explorer JSON as text/plain with a decoded XSRF header and one tenant selector' {
+        InModuleScope PurviewInternals {
+            $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            try {
+                $session.Cookies.Add([Net.Cookie]::new('XSRF-TOKEN', 'fake%3Atoken', '/', 'purview.microsoft.com'))
+                Mock Invoke-WebRequest {
+                    [pscustomobject]@{
+                        StatusCode  = 200
+                        Uri         = $Uri
+                        ContentType = $ContentType
+                        Body        = $Body
+                        Headers     = $Headers
+                    }
+                }
+
+                $path = '/apiproxy/di/search/LabelAnalyticsActivityData?tenantid=synthetic&StoreType=DataInsightsKusto'
+                $bodyJson = '{"PageSize":5,"WaterMark":"opaque+cursor/="}'
+                $dispatch = Invoke-PurviewProxyRequest -Path $path -TenantId 'synthetic' -Method Post -WebSession $session -Body $bodyJson -ContentType 'text/plain' -RawResponse
+
+                $dispatch.Uri | Should -BeExactly "https://purview.microsoft.com$path"
+                $dispatch.ContentType | Should -BeExactly 'text/plain'
+                $dispatch.Body | Should -BeExactly $bodyJson
+                $dispatch.Headers['x-xsrf-token'] | Should -BeExactly 'fake:token'
+                Should -Invoke Invoke-WebRequest -Times 1 -Exactly
+            }
+            finally {
+                $session.Dispose()
+            }
+        }
+    }
+
     It 'merges DI proxy tenant selectors for <Scenario>' -ForEach @(
         @{ Scenario = 'explicit tenant'; Options = @{ TenantId = 'synthetic-B' }; QueryTenant = 'synthetic-B'; TenantHeader = 'synthetic-B'; XTid = 'synthetic-B' }
         @{ Scenario = 'omitted tenant'; Options = @{}; QueryTenant = 'synthetic-A'; TenantHeader = 'synthetic-A'; XTid = 'synthetic-A' }
