@@ -59,12 +59,14 @@ function Invoke-PurviewDlpComplianceChange {
             throw $readbackFailure
         }
 
-        $idProperty = if ($readbackCmdlet -eq 'Get-DlpComplianceRule') { 'RuleId' } else { 'PolicyId' }
+        $isRule = $readbackCmdlet -eq 'Get-DlpComplianceRule'
+        $idProperty = if ($isRule) { 'RuleId' } else { 'PolicyId' }
         $stableProperties = @($idProperty, 'Guid', 'ImmutableId', 'ExchangeObjectId')
+        $writeRecords = @($response) + @($response.value)
         $writeIdentifiers = @{}
         foreach ($property in $stableProperties) {
             $identifiers = @(
-                foreach ($writeRecord in @($response) + @($response.value)) {
+                foreach ($writeRecord in $writeRecords) {
                     if (-not [string]::IsNullOrWhiteSpace([string]$writeRecord.$property)) {
                         [string]$writeRecord.$property
                     }
@@ -78,7 +80,7 @@ function Invoke-PurviewDlpComplianceChange {
         $stableRecords = [Collections.Generic.List[object]]::new()
         $identityRecords = @(
             foreach ($record in $readback.value) {
-                if ($ReadbackPolicy -and -not (Test-PurviewDlpRulePolicy -Rule $record -Policy $ReadbackPolicy)) {
+                if ($isRule -and -not (Test-PurviewDlpRulePolicy -Rule $record -Policy $ReadbackPolicy -WriteRecords $writeRecords)) {
                     continue
                 }
 

@@ -11,6 +11,30 @@ function Get-PurviewAdminApiErrorMessage {
         return $null
     }
 
+    if ($Response -is [string]) {
+        if (-not $Response.TrimStart().StartsWith('{')) {
+            return $null
+        }
+
+        try {
+            $parsed = ConvertFrom-Json -InputObject $Response -Depth 20 -ErrorAction SilentlyContinue -ErrorVariable parseErrors
+        }
+        catch {
+            Remove-PurviewRequestErrorRecord -Record $_
+            return $null
+        }
+        finally {
+            foreach ($parseError in $parseErrors) {
+                Remove-PurviewRequestErrorRecord -Record $parseError
+            }
+        }
+
+        if ((Get-PurviewAdminApiErrorMessage -Response $parsed) -or $parsed.ResultStatus -in 'Failed', 'Failure', 'Error') {
+            return 'Purview reported an error in an Admin API text response.'
+        }
+        return $null
+    }
+
     if (-not [string]::IsNullOrWhiteSpace([string]$Response.error.message) -or
         -not [string]::IsNullOrWhiteSpace([string]$Response.error.code)) {
         return 'Purview reported an OData error.'

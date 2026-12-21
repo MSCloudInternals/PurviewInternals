@@ -309,6 +309,24 @@ Describe 'DLP compliance policy and rule commands' {
             ReadResult = '{"value":[{"Name":"Wanted","RuleId":"r2","PolicyId":"a0000000-0000-0000-0000-000000000001"}]}'
         }
         @{
+            Scenario = 'a policy ID that conflicts with the rule write result'; Command = 'New-PurviewDlpComplianceRule'
+            Options = @{ Name = 'Wanted'; Policy = 'Pilot' }
+            WriteResult = '{"value":[{"Name":"Wanted","RuleId":"r1","PolicyId":"11111111-1111-1111-1111-111111111111"}]}'
+            ReadResult = '{"value":[{"Name":"Wanted","RuleId":"r1","PolicyName":"Pilot","PolicyId":"22222222-2222-2222-2222-222222222222"}]}'
+        }
+        @{
+            Scenario = 'a mismatched PolicyGuid'; Command = 'New-PurviewDlpComplianceRule'
+            Options = @{ Name = 'Wanted'; Policy = '11111111-1111-1111-1111-111111111111' }
+            WriteResult = '{"value":[]}'
+            ReadResult = '{"value":[{"Name":"Wanted","PolicyGuid":"22222222-2222-2222-2222-222222222222"}]}'
+        }
+        @{
+            Scenario = 'a mismatched PolicyName'; Command = 'New-PurviewDlpComplianceRule'
+            Options = @{ Name = 'Wanted'; Policy = 'Pilot' }
+            WriteResult = '{"value":[]}'
+            ReadResult = '{"value":[{"Name":"Wanted","PolicyName":"Different"}]}'
+        }
+        @{
             Scenario = 'a policy ID that conflicts with the write result'; Command = 'New-PurviewDlpCompliancePolicy'
             Options = @{ Name = 'Wanted' }
             WriteResult = '{"PolicyId":"p1"}'
@@ -375,6 +393,21 @@ Describe 'DLP compliance policy and rule commands' {
             $response = ConvertFrom-Json '{"value":[{"ResultStatus":"Success","ErrorMessage":" ","ErrorData":{}},{"ErrorData":[]}]}'
             Get-PurviewAdminApiErrorMessage -Response $response | Should -BeNullOrEmpty
         }
+    }
+
+    It 'rejects an Admin API text response containing a JSON error' {
+        Mock Invoke-WebRequest {
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'text/plain' }
+                Content = '  {"error":{"message":"synthetic-private-service-data"}}'
+            }
+        } -ModuleName PurviewInternals
+
+        $failure = { Remove-PurviewDlpComplianceRule -Identity 'Wanted' -Confirm:$false } |
+            Should -Throw -PassThru
+        $failure.Exception.Message | Should -BeExactly 'Purview reported that Remove-DlpComplianceRule failed.'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly
     }
 
     It 'filters a bare <Kind> JSON array with ordinal identity comparisons' -ForEach @(
