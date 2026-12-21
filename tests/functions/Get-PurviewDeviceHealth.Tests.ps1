@@ -1,6 +1,11 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidGlobalVars', '', Justification = 'The test runner reads fixture state from its isolated runspace after the command terminates.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'Headers', Justification = 'The offline route stub accepts the arguments sent by the cmdlet.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'TenantId', Justification = 'The offline route stub accepts the arguments sent by the cmdlet.')]
+param()
+
 Describe 'Get-PurviewDeviceHealth count reporting' {
     BeforeEach {
-        Mock Get-PurviewDeviceHealthPageHeader -ModuleName PurviewInternals { @{} }
+        Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} } -ParameterFilter { $Page -eq 'DeviceHealth' }
         Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { [pscustomobject]@{ Count = 2 } }
     }
 
@@ -76,7 +81,7 @@ Describe 'Get-PurviewDeviceHealth count reporting' {
                 $global:deviceHealthFixtureContinued = $false
                 $module = Import-Module $Manifest -PassThru -ErrorAction Stop
                 & $module {
-                    function script:Get-PurviewDeviceHealthPageHeader { @{} }
+                    function script:Get-PurviewPageHeader { @{} }
                     function script:Invoke-PurviewRegisteredRoute {
                         param($Name, $Headers, $TenantId)
                         $global:deviceHealthFixtureSends.Add($Name)

@@ -7,7 +7,7 @@ function Get-PurviewCommunicationComplianceNoticeTemplate {
         [string]$TenantId
     )
 
-    $headers = Get-PurviewCommunicationCompliancePageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'CommunicationCompliance' -TenantId $TenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetCommunicationComplianceNoticeTemplate' -Headers $headers -TenantId $TenantId
     $templates = if ($response -and $response.PSObject.Properties['value']) {
         @($response.value)

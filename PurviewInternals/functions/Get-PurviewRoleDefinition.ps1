@@ -16,7 +16,7 @@ function Get-PurviewRoleDefinition {
         [string]$TenantId
     )
 
-    $headers = Get-PurviewPermissionsPageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'Permissions' -TenantId $TenantId
     $response = @(Invoke-PurviewRegisteredRoute -Name 'GetPurviewRoleDefinition' -Headers $headers -TenantId $TenantId)
     $output = @($response | ForEach-Object { ConvertTo-PurviewRoleRecord -RoleDefinition $_ })
 

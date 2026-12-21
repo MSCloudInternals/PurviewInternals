@@ -4,7 +4,7 @@ param()
 
 Describe 'Get-PurviewDlpAlertInsight report counts' {
     BeforeEach {
-        Mock Get-PurviewHomePageHeader -ModuleName PurviewInternals { @{} }
+        Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} } -ParameterFilter { $Page -eq 'Home' }
         Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { throw 'Unexpected alert insight request.' }
     }
 
@@ -82,9 +82,9 @@ Describe 'Get-PurviewDlpAlertInsight report counts' {
                     param($Mode)
                     $script:alertInsightFixtureMode = $Mode
 
-                    function script:Get-PurviewHomePageHeader {
+                    function script:Get-PurviewPageHeader {
                         [CmdletBinding()]
-                        param($TenantId)
+                        param($Page, $TenantId)
                         @{}
                     }
 

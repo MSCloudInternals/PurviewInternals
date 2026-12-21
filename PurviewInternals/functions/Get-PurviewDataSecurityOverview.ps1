@@ -5,9 +5,9 @@ function Get-PurviewDataSecurityOverview {
         [string]$TenantId
     )
 
-    $overallProtectionStatus = Invoke-PurviewRegisteredRoute -Name 'GetOverallProtectionStatus' -TenantId $TenantId -Headers (Get-PurviewHomePageHeader -TenantId $TenantId -IncludeAcceptedStatusCode)
-    $scanStatus = Invoke-PurviewRegisteredRoute -Name 'GetHomeScanStatusAggregate' -TenantId $TenantId -Headers (Get-PurviewHomePageHeader -TenantId $TenantId -Accept 'application/json;odata.metadata=none')
-    $sensitiveInformationTypeWorkloads = Invoke-PurviewRegisteredRoute -Name 'GetHomeSensitiveInformationTypeWorkloadAggregate' -TenantId $TenantId -Headers (Get-PurviewHomePageHeader -TenantId $TenantId -Accept 'application/json;odata.metadata=none')
+    $overallProtectionStatus = Invoke-PurviewRegisteredRoute -Name 'GetOverallProtectionStatus' -TenantId $TenantId -Headers (Get-PurviewPageHeader -Page 'Home' -TenantId $TenantId -IncludeAcceptedStatusCode)
+    $scanStatus = Invoke-PurviewRegisteredRoute -Name 'GetHomeScanStatusAggregate' -TenantId $TenantId -Headers (Get-PurviewPageHeader -Page 'Home' -TenantId $TenantId -Accept 'application/json;odata.metadata=none')
+    $sensitiveInformationTypeWorkloads = Invoke-PurviewRegisteredRoute -Name 'GetHomeSensitiveInformationTypeWorkloadAggregate' -TenantId $TenantId -Headers (Get-PurviewPageHeader -Page 'Home' -TenantId $TenantId -Accept 'application/json;odata.metadata=none')
 
     $clouds = @($overallProtectionStatus.Clouds)
     $scanStatusRecords = @($scanStatus.Records)

@@ -8,7 +8,7 @@ function Get-PurviewDeviceFilter {
     )
 
     $route = Get-PurviewRegisteredRoute -Name 'GetPurviewDeviceFilter'
-    $headers = Get-PurviewDevicePageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'Device' -TenantId $TenantId
     $response = Invoke-PurviewProxyRequest -Path ('{0}?lookingBackInDays={1}' -f ([string]$route.path), $LookingBackInDays) -Method ([string]$route.method) -Headers $headers -TenantId $TenantId
 
     return [pscustomobject][ordered]@{

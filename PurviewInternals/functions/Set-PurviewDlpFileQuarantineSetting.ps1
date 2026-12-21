@@ -28,7 +28,7 @@ function Set-PurviewDlpFileQuarantineSetting {
 
     $disconnectEpoch = $script:purviewDisconnectEpoch
     $connectionRevision = $script:purviewConnectionRevision
-    $headers = Get-PurviewFileQuarantinePageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'FileQuarantine' -TenantId $TenantId
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     $currentSetting = ConvertTo-PurviewDlpFileQuarantineSetting -Record $state.Record

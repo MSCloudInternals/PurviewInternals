@@ -5,7 +5,7 @@ function Get-PurviewInformationBarrierAnalyticsSetting {
         [string]$TenantId
     )
 
-    $headers = Get-PurviewInformationBarrierPageHeader -TenantId $TenantId -RefererPath '/informationbarrier/overview'
+    $headers = Get-PurviewPageHeader -Page 'InformationBarrier' -TenantId $TenantId -RefererPath '/informationbarrier/overview'
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewInformationBarrierAnalyticsSetting' -Headers $headers -TenantId $TenantId
 
     if ($response.ErrorData.ErrorMessage) {

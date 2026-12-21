@@ -5,7 +5,7 @@ function Get-PurviewEndpointDlpOnDemandDiagnosticsSetting {
         [string]$TenantId
     )
 
-    $headers = Get-PurviewDeviceDiagnosticsPageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'DeviceDiagnostics' -TenantId $TenantId
     $response = Invoke-PurviewPageRequest -Method Get -Path '/apiproxy/edlp/dlpInternalApi/api/cloud/dlp/logCollectionsSetting' -Headers $headers
 
     return [pscustomobject][ordered]@{

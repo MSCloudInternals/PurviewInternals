@@ -54,7 +54,7 @@ function Get-PurviewDevice {
     }
 
     $route = Get-PurviewRegisteredRoute -Name 'GetPurviewDevice'
-    $headers = Get-PurviewDevicePageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'Device' -TenantId $TenantId
     function ConvertTo-OrderedDeviceValue ($Value) {
         if ($Value -is [pscustomobject]) {
             $properties = $Value.PSObject.Properties

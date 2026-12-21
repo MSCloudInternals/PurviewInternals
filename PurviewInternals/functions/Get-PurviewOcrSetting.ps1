@@ -5,7 +5,7 @@ function Get-PurviewOcrSetting {
         [string]$TenantId
     )
 
-    $headers = Get-PurviewOcrPageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'Ocr' -TenantId $TenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewOcrConfiguration' -Headers $headers -TenantId $TenantId
 
     if ($response.ErrorData.ErrorMessage) {

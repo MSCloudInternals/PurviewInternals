@@ -522,7 +522,7 @@ Describe 'Invoke-PurviewRegisteredRoute' {
 
     It 'uses the requested page size and opaque continuation on the audit proxy route' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewAuditPageHeader { @{} }
+            Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'Audit' }
             Mock Invoke-PurviewProxyRequest {
                 [pscustomobject]@{ pageResult = @(); pageSize = 1 }
             }

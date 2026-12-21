@@ -32,7 +32,7 @@ function Get-PurviewAdministrativeUnit {
     }
 
     $seenLinks = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    $headers = Get-PurviewAdministrativeUnitPageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'AdministrativeUnit' -TenantId $TenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewAdministrativeUnit' -Headers $headers -TenantId $TenantId
     $administrativeUnits = @()
 

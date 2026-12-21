@@ -4,5 +4,5 @@ function Get-PurviewAdminAuditLogConfig {
         [string]$TenantId
     )
 
-    return Invoke-PurviewRegisteredRoute -Name 'GetAdminAuditLogConfig' -Headers (Get-PurviewAuditPageHeader -TenantId $TenantId) -TenantId $TenantId
+    return Invoke-PurviewRegisteredRoute -Name 'GetAdminAuditLogConfig' -Headers (Get-PurviewPageHeader -Page 'Audit' -TenantId $TenantId) -TenantId $TenantId
 }

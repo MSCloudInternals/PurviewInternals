@@ -20,7 +20,7 @@ function Get-PurviewDataConnector {
     )
 
     $route = Get-PurviewRegisteredRoute -Name 'GetPurviewDataConnectorCatalog'
-    $headers = Get-PurviewDataConnectorPageHeader -TenantId $TenantId -Ingestion
+    $headers = Get-PurviewPageHeader -Page 'DataConnector' -TenantId $TenantId -Ingestion
     $requestPath = '{0}?correlationId={1}&locale=en-us' -f ([string]$route.path), [uri]::EscapeDataString(([guid]::NewGuid()).Guid)
     $response = Invoke-PurviewProxyRequest -Path $requestPath -Method ([string]$route.method) -Headers $headers -TenantId $TenantId
 

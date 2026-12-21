@@ -34,8 +34,15 @@ try {
 
         function script:Invoke-WebRequest { throw 'Network access is disabled in the synthetic harness.' }
         function script:Invoke-RestMethod { throw 'Network access is disabled in the synthetic harness.' }
-        function script:Get-PurviewDevicePageHeader { param($TenantId) @{} }
-        function script:Get-PurviewAuditPageHeader { param($TenantId, [switch]$IncludeAcceptedStatusCode) @{} }
+        function script:Get-PurviewPageHeader {
+            param([string]$Page)
+
+            if ($Page -notin @('Device', 'Audit')) {
+                throw 'Unexpected synthetic page profile.'
+            }
+
+            @{}
+        }
 
         function script:Invoke-PurviewProxyRequest {
             param($Path, $Method, $Headers, $TenantId, [switch]$RawResponse)

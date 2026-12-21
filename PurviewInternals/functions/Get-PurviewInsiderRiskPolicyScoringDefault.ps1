@@ -8,7 +8,7 @@ function Get-PurviewInsiderRiskPolicyScoringDefault {
     )
 
     $resolvedTenantId = Resolve-PurviewInsiderRiskTenantId -RequestedTenantId $TenantId
-    $headers = Get-PurviewInsiderRiskPageHeader -TenantId $resolvedTenantId
+    $headers = Get-PurviewPageHeader -Page 'InsiderRisk' -TenantId $resolvedTenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewInsiderRiskPolicyScoringDefault' -Headers $headers -TenantId $resolvedTenantId
     $records = @(@($response.value) | ForEach-Object { ConvertTo-PurviewInsiderRiskPolicyScoringRecord -ScoringDefault $_ })
 

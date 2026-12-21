@@ -1,9 +1,12 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'FixtureJson', Justification = 'The Pester route mock consumes the fixture supplied to InModuleScope.')]
+param()
+
 Describe 'PolicyConfig write preflight failures' {
     It 'reads all three projections when the result envelope has an empty error template' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewPortalRequestHeader { @{} }
-            Mock Get-PurviewFileQuarantinePageHeader { @{} }
-            Mock Get-PurviewEndpointDlpPageHeader { @{} }
+            Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'FileQuarantine' }
+            Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ErrorData = [pscustomobject]@{ ErrorType = ''; ErrorMessage = ''; ErrorCode = '' }
@@ -24,7 +27,7 @@ Describe 'PolicyConfig write preflight failures' {
 
     It 'uses the first record of a valid bare settings array' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewEndpointDlpPageHeader { @{} }
+            Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 ConvertFrom-Json -InputObject '[{"EndpointDlpGlobalSettingsPsws":[],"WhenChangedUTC":"fixture-first"},{"EndpointDlpGlobalSettingsPsws":[],"WhenChangedUTC":"fixture-second"}]' -NoEnumerate
             } -ParameterFilter { $Name -eq 'GetDlpSetting' }
@@ -83,7 +86,7 @@ Describe 'PolicyConfig write preflight failures' {
         InModuleScope PurviewInternals -Parameters @{ FixtureJson = $FixtureJson } {
             param($FixtureJson)
 
-            Mock Get-PurviewEndpointDlpPageHeader { @{} }
+            Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
                 if ($null -eq $FixtureJson) {
                     return 'broken'

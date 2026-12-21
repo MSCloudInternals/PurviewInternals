@@ -20,7 +20,7 @@ function Set-PurviewEndpointDlpBusinessJustificationSetting {
     $desiredValue = $modeMap[$Mode]
     $disconnectEpoch = $script:purviewDisconnectEpoch
     $connectionRevision = $script:purviewConnectionRevision
-    $headers = Get-PurviewEndpointDlpPageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'EndpointDlp' -TenantId $TenantId
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     $existingSettings = @($state.EndpointDlpSettings)

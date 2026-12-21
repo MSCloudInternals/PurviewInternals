@@ -8,7 +8,7 @@ function Test-PurviewRoleGroupPermission {
         [string]$TenantId
     )
 
-    $headers = Get-PurviewPermissionsPageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'Permissions' -TenantId $TenantId
     $route = Get-PurviewRegisteredRoute -Name 'TestPurviewRoleGroupPermission'
     $permissions = foreach ($permissionAction in $Permission) {
         $permissionName = 'microsoft.compliance/RoleGroup/{0}' -f $permissionAction

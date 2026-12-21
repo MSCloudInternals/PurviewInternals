@@ -47,11 +47,11 @@ Describe 'Get-PurviewEndpointDlpMachineStatusHistory proxy dispatch' {
     }
 
     It 'rejects a missing cutoff before preparing or dispatching a request' {
-        Mock Get-PurviewDeviceHealthPageHeader -ModuleName PurviewInternals { throw 'Unexpected header preparation.' }
+        Mock Get-PurviewPageHeader -ModuleName PurviewInternals { throw 'Unexpected header preparation.' } -ParameterFilter { $Page -eq 'DeviceHealth' }
 
         { Get-PurviewEndpointDlpMachineStatusHistory -LookingBackInDays 7 } |
             Should -Throw '*Specify -LastPolicyUpdateTime*' -ErrorId 'PurviewEndpointDlpMachineStatusHistoryMissingCutoff,Get-PurviewEndpointDlpMachineStatusHistory'
-        Should -Invoke Get-PurviewDeviceHealthPageHeader -ModuleName PurviewInternals -Exactly -Times 0
+        Should -Invoke Get-PurviewPageHeader -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter { $Page -eq 'DeviceHealth' }
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
     }
 

@@ -31,7 +31,7 @@ function Get-PurviewFileQuarantineSite {
     }
 
     $seenLinks = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    $headers = Get-PurviewFileQuarantinePageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'FileQuarantine' -TenantId $TenantId
     $placeholderValues = @{
         EncodedSiteSearch = [uri]::EscapeDataString([string]$Search)
         SiteTop           = [string]$Top

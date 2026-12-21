@@ -1,3 +1,6 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', 'stableServiceRoutes', Justification = 'Pester consumes the discovery variable as data for the Service route cases.')]
+param()
+
 Describe 'Invoke-PurviewRestMethod' {
     BeforeEach {
         InModuleScope PurviewInternals {
@@ -276,10 +279,10 @@ Describe 'Session-bound Portal and Proxy tenant routing' {
 
     It 'keeps tenant selectors out of independent page headers and referers' {
         InModuleScope PurviewInternals {
-            $headers = Get-PurviewAuditPageHeader -WebSession $script:independentSession
+            $headers = Get-PurviewPageHeader -Page 'Audit' -WebSession $script:independentSession
             $headers.Referer | Should -BeExactly 'https://purview.microsoft.com/audit/auditsearch'
             $headers.ContainsKey('x-tid') | Should -BeFalse
-            $headers = Get-PurviewAuditPageHeader -WebSession $script:independentSession -TenantId own
+            $headers = Get-PurviewPageHeader -Page 'Audit' -WebSession $script:independentSession -TenantId own
             $headers.Referer | Should -BeExactly 'https://purview.microsoft.com/audit/auditsearch?tid=own'
             $headers['x-tid'] | Should -Be 'own'
         }

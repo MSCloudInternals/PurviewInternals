@@ -11,7 +11,7 @@ function Get-PurviewAlertPolicy {
         [string]$TenantId
     )
 
-    $headers = Get-PurviewComplianceAlertsPageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'ComplianceAlerts' -TenantId $TenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetProtectionAlert' -Headers $headers -TenantId $TenantId
     $policies = @($response.ResultData)
 

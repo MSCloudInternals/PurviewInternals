@@ -1,6 +1,6 @@
 Describe 'Get-PurviewDevice page repeats' {
     BeforeEach {
-        Mock Get-PurviewDevicePageHeader -ModuleName PurviewInternals { @{} }
+        Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} } -ParameterFilter { $Page -eq 'Device' }
         Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals { $null }
     }
 
@@ -72,7 +72,7 @@ Describe 'Get-PurviewDevice HTTP page repeats' {
             $script:previousDeviceRepeatSession = $script:purviewPortalSession
             $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
         }
-        Mock Get-PurviewDevicePageHeader -ModuleName PurviewInternals { @{} }
+        Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} } -ParameterFilter { $Page -eq 'Device' }
         Mock Test-PurviewConnectionRefreshRequired -ModuleName PurviewInternals { $false }
         Mock Invoke-WebRequest -ModuleName PurviewInternals {
             $content = switch -Wildcard ($Uri) {

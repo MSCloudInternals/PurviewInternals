@@ -1,9 +1,14 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidGlobalVars', '', Justification = 'The test runner reads fixture state from its isolated runspace after the command terminates.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', 'previousSession', Justification = 'Pester passes the saved session from BeforeEach to AfterEach.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', 'BodyFixture', Justification = 'Pester resolves the response body from the shared HTTP mock.')]
+param()
+
 Describe 'Purview audit enabled status' {
     BeforeEach {
         $module = Get-Module PurviewInternals
         $previousSession = & $module { $script:purviewPortalSession }
         & $module { $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new() }
-        Mock Get-PurviewAuditPageHeader -ModuleName PurviewInternals { @{} }
+        Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} } -ParameterFilter { $Page -eq 'Audit' }
         Mock Get-PurviewPortalContextHeaders -ModuleName PurviewInternals { @{} }
         Mock Test-PurviewConnectionRefreshRequired -ModuleName PurviewInternals { $false }
         Mock Invoke-WebRequest -ModuleName PurviewInternals {
@@ -57,7 +62,7 @@ Describe 'Purview audit enabled status' {
 
 Describe 'Purview audit search history paging' {
     BeforeEach {
-        Mock Get-PurviewAuditPageHeader -ModuleName PurviewInternals { @{} }
+        Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} } -ParameterFilter { $Page -eq 'Audit' }
         Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { throw 'Unexpected audit history request.' }
     }
 
@@ -208,7 +213,7 @@ Describe 'Purview audit search history paging' {
         $summary = $emptyPage | Get-PurviewAuditSearchSummary
         $summary.RecordCount | Should -Be 0
         $summary.UniqueUserCount | Should -Be 0
-        Should -Invoke Get-PurviewAuditPageHeader -ModuleName PurviewInternals -Exactly -Times 0
+        Should -Invoke Get-PurviewPageHeader -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter { $Page -eq 'Audit' }
         Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 0
     }
 
@@ -226,7 +231,7 @@ Describe 'Purview audit search history paging' {
                 $global:auditSummaryFixtureContinued = $false
                 $module = Import-Module $Manifest -PassThru -ErrorAction Stop
                 & $module {
-                    function script:Get-PurviewAuditPageHeader {
+                    function script:Get-PurviewPageHeader {
                         $global:auditSummaryFixtureReads++
                         throw 'Unexpected audit fixture header preparation.'
                     }
@@ -424,7 +429,7 @@ Describe 'Audit continuation wire diagnostics' {
             $previousSession = $script:purviewPortalSession
             $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             $script:purviewPortalSession = $session
-            Mock Get-PurviewAuditPageHeader { @{} }
+            Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'Audit' }
             Mock Get-PurviewPortalContextHeaders { @{} }
             Mock Test-PurviewConnectionRefreshRequired { $false }
             Mock Invoke-WebRequest {
@@ -458,7 +463,7 @@ Describe 'Audit continuation wire diagnostics' {
             $previousSession = $script:purviewPortalSession
             $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             $script:purviewPortalSession = $session
-            Mock Get-PurviewAuditPageHeader { @{} }
+            Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'Audit' }
             Mock Get-PurviewPortalContextHeaders { @{} }
             Mock Test-PurviewConnectionRefreshRequired { $false }
             Mock Invoke-WebRequest {
@@ -498,7 +503,7 @@ Describe 'Audit continuation wire diagnostics' {
     It 'suppresses the web debug stream when a continuation token is sent' {
         InModuleScope PurviewInternals {
             $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
-            Mock Get-PurviewAuditPageHeader { @{} }
+            Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'Audit' }
             Mock Get-PurviewPortalContextHeaders { @{} }
             Mock Test-PurviewConnectionRefreshRequired { $false }
             Mock Invoke-WebRequest {

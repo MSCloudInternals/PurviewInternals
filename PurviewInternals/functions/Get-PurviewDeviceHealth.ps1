@@ -13,7 +13,7 @@ function Get-PurviewDeviceHealth {
         [string]$TenantId
     )
 
-    $headers = Get-PurviewDeviceHealthPageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'DeviceHealth' -TenantId $TenantId
     $routes = [ordered]@{
         UpdatedLast1Day = 'GetPurviewDeviceUpdatedCountLast1Day'
         Last1Day        = 'GetPurviewDeviceCountLast1Day'

@@ -6,7 +6,7 @@ function Get-PurviewInsiderRiskIndicatorLimit {
     )
 
     $resolvedTenantId = Resolve-PurviewInsiderRiskTenantId -RequestedTenantId $TenantId
-    $headers = Get-PurviewInsiderRiskPageHeader -TenantId $resolvedTenantId
+    $headers = Get-PurviewPageHeader -Page 'InsiderRisk' -TenantId $resolvedTenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewInsiderRiskIndicatorLimit' -Headers $headers -TenantId $resolvedTenantId
     $variantLimits = if ($response.PSObject.Properties['variantLimits']) { $response.variantLimits } else { $null }
 

@@ -48,7 +48,7 @@ function Get-PurviewEntraRole {
         }
     }
 
-    $headers = Get-PurviewEntraRolePageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'EntraRole' -TenantId $TenantId
     $requestBody = @{
         filter = @{}
     }

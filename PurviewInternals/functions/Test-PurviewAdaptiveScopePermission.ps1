@@ -5,7 +5,7 @@ function Test-PurviewAdaptiveScopePermission {
         [string]$TenantId
     )
 
-    $headers = Get-PurviewAdaptiveScopePageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'AdaptiveScope' -TenantId $TenantId
     $route = Get-PurviewRegisteredRoute -Name 'TestPurviewRoleGroupPermission'
     $body = [ordered]@{
         Version             = [string]$route.body.Version

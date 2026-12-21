@@ -1,6 +1,6 @@
 Describe 'Endpoint DLP read projections' {
     BeforeEach {
-        Mock Get-PurviewEndpointDlpPageHeader -ModuleName PurviewInternals { @{} }
+        Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} } -ParameterFilter { $Page -eq 'EndpointDlp' }
         Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
             [pscustomobject]@{
                 ResultData = @([pscustomobject]@{

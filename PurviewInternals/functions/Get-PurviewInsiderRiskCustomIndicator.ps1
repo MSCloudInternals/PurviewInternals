@@ -10,7 +10,7 @@ function Get-PurviewInsiderRiskCustomIndicator {
     )
 
     $resolvedTenantId = Resolve-PurviewInsiderRiskTenantId -RequestedTenantId $TenantId
-    $headers = Get-PurviewInsiderRiskPageHeader -TenantId $resolvedTenantId
+    $headers = Get-PurviewPageHeader -Page 'InsiderRisk' -TenantId $resolvedTenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewInsiderRiskCustomIndicator' -Headers $headers -TenantId $resolvedTenantId
     $records = @(@($response.value) | ForEach-Object { ConvertTo-PurviewInsiderRiskCustomIndicatorRecord -Indicator $_ })
 

@@ -8,7 +8,7 @@ function Get-PurviewCommunicationComplianceSetting {
         [string]$TenantId
     )
 
-    $headers = Get-PurviewCommunicationCompliancePageHeader -TenantId $TenantId
+    $headers = Get-PurviewPageHeader -Page 'CommunicationCompliance' -TenantId $TenantId
     $routeNamesBySettingType = @{
         CrossPolicyRemediation = 'GetCommunicationComplianceCrossPolicyRemediationSetting'
         PolicyMatchPreservation = 'GetCommunicationCompliancePolicyMatchPreservationSetting'

@@ -6,7 +6,7 @@ function Get-PurviewInsiderRiskCloudAppStatus {
     )
 
     $resolvedTenantId = Resolve-PurviewInsiderRiskTenantId -RequestedTenantId $TenantId
-    $headers = Get-PurviewInsiderRiskPageHeader -TenantId $resolvedTenantId
+    $headers = Get-PurviewPageHeader -Page 'InsiderRisk' -TenantId $resolvedTenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewInsiderRiskMcasEnabled' -Headers $headers -TenantId $resolvedTenantId
     $isEnabled = [bool]$response.value
 
