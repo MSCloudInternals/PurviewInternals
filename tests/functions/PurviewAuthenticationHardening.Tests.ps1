@@ -722,3 +722,149 @@ Describe 'Purview callback review regressions' {
         }
     }
 }
+
+Describe 'Terminal Purview callback validation' {
+    InModuleScope PurviewInternals {
+        BeforeEach {
+            $script:roundTwoForm = '<form action="https://purview.microsoft.com/"><input type="hidden" name="code" value="c1"><input type="hidden" name="id_token" value="t1"><input type="hidden" name="state" value="s1"><input type="hidden" name="session_state" value="ss1"></form>'
+            $script:roundTwoBootstrapPage = $script:roundTwoForm
+            $script:roundTwoCallback = @{ StatusCode = 200; Content = '' }
+            $script:roundTwoSetEsts = $true
+            $script:roundTwoSetScc = $true
+            Mock Get-PurviewPortalLoginState { @{ Config = @{ urlPost = '/common/login' } } }
+            Mock Invoke-WebRequest { throw 'Unexpected offline request.' }
+            Mock Invoke-WebRequest -ParameterFilter { "$Uri" -eq 'https://login.microsoftonline.com/common/login' } {
+                if ($script:roundTwoSetEsts) {
+                    $WebSession.Cookies.Add([Net.Cookie]::new('ESTSAUTH', 'offline-fixture', '/', 'login.microsoftonline.com'))
+                }
+                @{ StatusCode = 200; Content = $script:roundTwoBootstrapPage }
+            }
+            Mock Invoke-WebRequest -ParameterFilter { "$Uri" -eq 'https://purview.microsoft.com/' -and $Method -eq 'Get' } {
+                @{ StatusCode = 200; Content = $script:roundTwoBootstrapPage }
+            }
+            Mock Invoke-WebRequest -ParameterFilter { "$Uri" -eq 'https://purview.microsoft.com/' -and $Method -eq 'Post' } {
+                if ($script:roundTwoSetScc) {
+                    $WebSession.Cookies.Add([Net.Cookie]::new('sccauth', 'portal-fixture', '/', 'purview.microsoft.com'))
+                }
+                $script:roundTwoCallback
+            }
+        }
+
+        It 'rejects <Case> on <Flow> despite a completion cookie' -ForEach @(
+            foreach ($flow in 'TAP', 'Portal') {
+                @{ Flow = $flow; Case = 'pending JSON'; Status = 200; Content = '{"pgid":"ConvergedTFA"}'; Expected = '*requires an interaction*' }
+                @{ Flow = $flow; Case = 'denied JSON'; Status = 200; Content = '{"error":"access_denied"}'; Expected = '*Entra authentication failed*' }
+                @{ Flow = $flow; Case = 'denied Config'; Status = 200; Content = '<script>$Config={"sErrorCode":"50126"};</script>'; Expected = '*50126*' }
+                @{ Flow = $flow; Case = 'redirect error query'; Status = 302; Location = '/?error=access_denied'; Expected = '*reported an authentication error*' }
+                @{ Flow = $flow; Case = 'redirect error description'; Status = 303; Location = '/?error_description='; Expected = '*reported an authentication error*' }
+                @{ Flow = $flow; Case = 'foreign redirect'; Status = 302; Location = 'https://other.invalid/'; Expected = '*unexpected destination*' }
+                @{ Flow = $flow; Case = 'HTTP 307 to a foreign host'; Status = 307; Location = 'https://other.invalid/'; Expected = '*POST-preserving redirect*' }
+                @{ Flow = $flow; Case = 'HTTP 308 to a foreign host'; Status = 308; Location = 'https://other.invalid/'; Expected = '*POST-preserving redirect*' }
+            }
+        ) {
+            $script:roundTwoCallback = @{ StatusCode = $Status; Content = $Content; Headers = @{ Location = $Location } }
+            if ($Flow -eq 'TAP') {
+                $tap = [Net.NetworkCredential]::new('', 'fixture').SecurePassword
+                { Invoke-PurviewTemporaryAccessPassAuthentication -Username 'offline@example.test' -TemporaryAccessPass $tap -TenantId 'fixture' } |
+                    Should -Throw $Expected
+            }
+            else {
+                $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                try { { Complete-PurviewPortalSignIn -WebSession $session } | Should -Throw $Expected }
+                finally { $session.Dispose() }
+            }
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { "$Uri" -eq 'https://purview.microsoft.com/' -and $Method -eq 'Post' }
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly -ParameterFilter { "$Uri" -like '*other.invalid*' }
+        }
+
+        It 'requires a valid cookie after a successful TAP callback' {
+            $script:roundTwoSetEsts = $false
+            $script:roundTwoSetScc = $false
+            $tap = [Net.NetworkCredential]::new('', 'fixture').SecurePassword
+            { Invoke-PurviewTemporaryAccessPassAuthentication -Username 'offline@example.test' -TemporaryAccessPass $tap -TenantId 'fixture' } |
+                Should -Throw '*No supported authentication cookie*'
+        }
+
+        It 'retains the Entra artifact after a validated same-origin TAP redirect' {
+            $script:roundTwoSetScc = $false
+            $script:roundTwoCallback = @{ StatusCode = 302; Headers = @{ Location = '/home?tab=fixture' } }
+            $tap = [Net.NetworkCredential]::new('', 'fixture').SecurePassword
+            $auth = Invoke-PurviewTemporaryAccessPassAuthentication -Username 'offline@example.test' -TemporaryAccessPass $tap -TenantId 'fixture'
+            try { $auth.EstsAuthCookieValue | Should -Be 'offline-fixture' }
+            finally { $auth.WebSession.Dispose() }
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly -ParameterFilter { "$Uri" -like 'https://purview.microsoft.com/home*' }
+        }
+
+        It 'returns the verified TAP portal session when only sccauth is set' {
+            $script:roundTwoSetEsts = $false
+            $tap = [Net.NetworkCredential]::new('', 'fixture').SecurePassword
+            $auth = Invoke-PurviewTemporaryAccessPassAuthentication -Username 'offline@example.test' -TemporaryAccessPass $tap -TenantId 'fixture'
+            try {
+                $auth.EstsAuthCookieValue | Should -BeNullOrEmpty
+                $auth.WebSession.Cookies.GetCookies('https://purview.microsoft.com/')['sccauth'].Value | Should -Be 'portal-fixture'
+            }
+            finally { $auth.WebSession.Dispose() }
+        }
+
+        It 'rejects <Case> in direct bootstrap before posting its hidden fields' -ForEach @(
+            @{ Case = 'a pending page'; Config = '<script>$Config={"pgid":"ConvergedTFA"};</script>'; Expected = '*requires an interaction*' }
+            @{ Case = 'explicit MFA'; Config = '<script>$Config={"mfaRequired":true};</script>'; Expected = '*requires an interaction*' }
+            @{ Case = 'unsuccessful state'; Config = '<script>$Config={"Success":false};</script>'; Expected = '*requires an interaction*' }
+            @{ Case = 'a denial'; Config = '<script>$Config={"sErrorCode":"50126"};</script>'; Expected = '*50126*' }
+            @{ Case = 'a foreign action'; Action = 'https://other.invalid/'; Expected = '*unexpected Purview callback destination*' }
+        ) {
+            $script:roundTwoBootstrapPage = $script:roundTwoForm + $Config
+            if ($Action) { $script:roundTwoBootstrapPage = $script:roundTwoForm.Replace('https://purview.microsoft.com/', $Action) }
+            $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            try { { Complete-PurviewPortalSignIn -WebSession $session } | Should -Throw $Expected }
+            finally { $session.Dispose() }
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly -ParameterFilter { $Method -eq 'Post' }
+        }
+
+        It 'rejects split and ambiguous callback forms before TAP submits a portal request' -ForEach @(
+            @{ Case = 'split'; Expected = '*incomplete Purview callback form*' }
+            @{ Case = 'ambiguous'; Expected = '*ambiguous Purview callback forms*' }
+        ) {
+            if ($Case -eq 'split') {
+                $script:roundTwoBootstrapPage = $script:roundTwoForm.Replace('<input type="hidden" name="id_token"', '</form><form action="https://other.invalid/"><input type="hidden" name="id_token"')
+            }
+            else { $script:roundTwoBootstrapPage = $script:roundTwoForm + $script:roundTwoForm }
+            $tap = [Net.NetworkCredential]::new('', 'fixture').SecurePassword
+            { Invoke-PurviewTemporaryAccessPassAuthentication -Username 'offline@example.test' -TemporaryAccessPass $tap -TenantId 'fixture' } |
+                Should -Throw $Expected
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly -ParameterFilter { "$Uri" -like 'https://purview.microsoft.com/*' -or "$Uri" -like '*other.invalid*' }
+        }
+
+        It 'ignores markup in comments and quoted attributes while collecting callback fields' {
+            $script:roundTwoBootstrapPage = @'
+<form action="https://purview.microsoft.com/">
+<input type="hidden" name="code" value="c1">
+<!-- <input type="hidden" name="id_token" value="comment"> -->
+<div title='<input type="hidden" name="state" value="attribute">'></div>
+<input type="hidden" name="session_state" value="ss1">
+</form>
+'@
+            $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            try { { Complete-PurviewPortalSignIn -WebSession $session } | Should -Throw '*incomplete Purview callback form*' }
+            finally { $session.Dispose() }
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly -ParameterFilter { $Method -eq 'Post' }
+        }
+
+        It 'decodes and encodes single-quoted TAP form attributes' {
+            $script:roundTwoBootstrapPage = @'
+<form action='https:&#47;&#47;purview.microsoft.com&#47;'>
+<input value='abc&#43;d&#61;' type='hidden' name='c&#111;de'>
+<input name='id_token' value='fixture' type='hidden'>
+<input name='state' type='hidden' value='state'>
+<input type='hidden' name='session_state' value='session'>
+</form>
+'@
+            $tap = [Net.NetworkCredential]::new('', 'fixture').SecurePassword
+            $auth = Invoke-PurviewTemporaryAccessPassAuthentication -Username 'offline@example.test' -TemporaryAccessPass $tap -TenantId 'fixture'
+            $auth.WebSession.Dispose()
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter {
+                "$Uri" -eq 'https://purview.microsoft.com/' -and $Method -eq 'Post' -and $Body -cmatch '(?:^|&)code=abc%2Bd%3D(?:&|$)'
+            }
+        }
+    }
+}

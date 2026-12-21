@@ -102,6 +102,7 @@ function Invoke-PurviewTemporaryAccessPassAuthentication {
     $currentBody = $encodedLoginBody
 
     $completed = $false
+    $portalCallbackCompleted = $false
     for ($step = 0; $step -lt 15; $step++) {
         $currentUrl = Assert-PurviewPasskeyEntraUri $currentUrl
         $response = Invoke-PurviewRedirectCapturingWebRequest -Uri $currentUrl -Method $currentMethod -Session $session -Body $currentBody -AllowHttpErrorResponse
@@ -112,7 +113,7 @@ function Invoke-PurviewTemporaryAccessPassAuthentication {
             }
             $nextUri = [uri](Resolve-PurviewAuthAbsoluteUri -Uri $location -BaseUri $currentUrl)
             $query = ConvertFrom-PurviewAuthQueryString -Query $nextUri.Query
-            if ($query['error']) { throw 'TAP authentication redirected to an error page.' }
+            if ('error' -in $query.AllKeys -or 'error_description' -in $query.AllKeys) { throw 'TAP authentication redirected to an error page.' }
             if ($query.GetValues('code')) {
                 if (-not (Test-PurviewAuthCallbackUri -Uri $nextUri) -or
                     $query.GetValues('code').Count -ne 1 -or [string]::IsNullOrWhiteSpace($query['code'])) {
@@ -130,25 +131,24 @@ function Invoke-PurviewTemporaryAccessPassAuthentication {
         $parsedState = Get-PurviewAuthStateFromResponse -Response $response
         Assert-PurviewAuthenticationComplete -AuthState $parsedState
         if ($response.StatusCode -notin 200..299) { throw 'TAP authentication returned an unsuccessful response.' }
-        $formPost = Get-PurviewHtmlFormPost -Response $response
-        if ($formPost) {
-            $formUri = [uri](Resolve-PurviewAuthAbsoluteUri -Uri $formPost.Action -BaseUri $currentUrl)
-            if ((Test-PurviewAuthCallbackUri -Uri $formUri) -and -not $formUri.Query) {
-                foreach ($field in 'code', 'id_token', 'state', 'session_state') {
-                    if ([string]::IsNullOrWhiteSpace([string]$formPost.Fields[$field])) {
-                        throw 'TAP authentication returned an incomplete Purview callback form.'
-                    }
-                }
-                $callbackResponse = Invoke-PurviewRedirectCapturingWebRequest -Uri 'https://purview.microsoft.com/' -Method Post -Session $session -Body $formPost.Body -ContentType 'application/x-www-form-urlencoded'
-                if (-not (Get-PurviewResponseLocation -Response $callbackResponse)) {
-                    Assert-PurviewAuthResponseSuccess -Response $callbackResponse
-                }
-                $completed = $true
-                break
-            }
-            $currentUrl = $formUri.AbsoluteUri
+        $forms = @(Get-PurviewHtmlFormPost -Response $response -BaseUri $currentUrl)
+        $callbackForm = Get-PurviewPortalCallbackForm -Forms $forms
+        if ($callbackForm) {
+            $body = ConvertTo-PurviewFormUrlEncodedBody -Data $callbackForm.HiddenFields
+            $callbackResponse = Invoke-PurviewRedirectCapturingWebRequest -Uri $callbackForm.Action.AbsoluteUri -Method Post -Session $session -Body $body -ContentType 'application/x-www-form-urlencoded'
+            Assert-PurviewPortalCallbackResponse -Response $callbackResponse
+            $portalCallbackCompleted = $true
+            $completed = $true
+            break
+        }
+
+        $continuationForms = @($forms | Where-Object { $_.Action -and $_.Fields.psbase.Count })
+        if ($continuationForms.Count -gt 1) { throw 'TAP authentication returned ambiguous continuation forms.' }
+        if ($continuationForms.Count -eq 1) {
+            $form = $continuationForms[0]
+            $currentUrl = $form.Action.AbsoluteUri
             $currentMethod = 'POST'
-            $currentBody = $formPost.Body
+            $currentBody = ConvertTo-PurviewFormUrlEncodedBody -Data $form.Fields
             continue
         }
         $completed = $true
@@ -157,18 +157,12 @@ function Invoke-PurviewTemporaryAccessPassAuthentication {
     if (-not $completed) { throw 'TAP authentication exceeded the continuation limit.' }
 
     $bestCookie = Get-PurviewBestEstsCookieValue -Session $session
-    if (-not $bestCookie) {
-        throw 'No ESTS authentication cookie was found after TAP authentication.'
+    $portalCookie = if ($portalCallbackCompleted) {
+        Find-PurviewSessionCookie -WebSession $session -Name 'sccauth' -EnsurePurviewHost
+    }
+    if (-not $bestCookie -and [string]::IsNullOrWhiteSpace($portalCookie.Value)) {
+        throw 'No supported authentication cookie was found after TAP authentication.'
     }
 
-    Write-Verbose 'Obtained an ESTS authentication cookie.'
-    return New-PurviewEstsAuthenticationResult -WebSession $session -EstsAuthCookieValue $bestCookie
-}
-
-
-function Test-PurviewAuthCallbackUri {
-    param([uri]$Uri)
-
-    return $Uri.IsAbsoluteUri -and $Uri.Scheme -eq 'https' -and $Uri.Host -eq 'purview.microsoft.com' -and
-        $Uri.Port -eq 443 -and -not $Uri.UserInfo -and $Uri.AbsolutePath -ceq '/' -and -not $Uri.Fragment
+    return New-PurviewEstsAuthenticationResult -WebSession $session -EstsAuthCookieValue ([string]$bestCookie)
 }

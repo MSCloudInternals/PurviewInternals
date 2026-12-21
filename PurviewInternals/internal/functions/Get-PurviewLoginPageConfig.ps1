@@ -3,6 +3,7 @@ function Get-PurviewLoginPageConfig {
     .SYNOPSIS
         Parses the ESTS $Config JSON block from an Entra sign-in page.
     #>
+    [OutputType([pscustomobject], [hashtable])]
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]

@@ -273,79 +273,6 @@ function ConvertTo-PurviewFormUrlEncodedBody {
         ) -join '&')
 }
 
-function Get-PurviewHtmlFormPost {
-    param($Response)
-
-    if ($null -eq $Response -or [string]::IsNullOrWhiteSpace($Response.Content)) {
-        return $null
-    }
-
-    $actionMatch = [regex]::Match($Response.Content, 'action="([^"]+)"')
-    if (-not $actionMatch.Success) {
-        return $null
-    }
-
-    $action = $actionMatch.Groups[1].Value
-
-    $fields = [ordered]@{}
-    foreach ($match in [regex]::Matches($Response.Content, '<input[^>]+name="([^"]+)"[^>]+value="([^"]*)"')) {
-        $fields[$match.Groups[1].Value] = $match.Groups[2].Value
-    }
-
-    if ($fields.Count -eq 0) {
-        return $null
-    }
-
-    return [pscustomobject]@{
-        Action = $action
-        Fields = $fields
-        Body   = ConvertTo-PurviewFormUrlEncodedBody -Data $fields
-    }
-}
-
-function Test-PurviewSecurityPortalFormPostResponse {
-    param($Response)
-
-    if ($null -eq $Response -or $null -eq $Response.InputFields) {
-        return $false
-    }
-
-    $requiredFields = @('code', 'id_token', 'state', 'session_state', 'correlation_id')
-    $inputNames = @($Response.InputFields | Where-Object { $_.name } | Select-Object -ExpandProperty name)
-
-    foreach ($field in $requiredFields) {
-        if ($inputNames -notcontains $field) {
-            return $false
-        }
-    }
-
-    return $true
-}
-
-function Complete-PurviewSecurityPortalFormPost {
-    param(
-        $Response,
-        [Parameter(Mandatory)]
-        [Microsoft.PowerShell.Commands.WebRequestSession]$Session
-    )
-
-    $requiredFields = @('code', 'id_token', 'state', 'session_state', 'correlation_id')
-    $body = @{}
-    foreach ($field in $requiredFields) {
-        $body[$field] = $Response.InputFields | Where-Object name -EQ $field | Select-Object -ExpandProperty value
-    }
-
-    $postUri = if ($Response.BaseResponse -and $Response.BaseResponse.ResponseUri) {
-        $Response.BaseResponse.ResponseUri.GetLeftPart([System.UriPartial]::Path)
-    } else {
-        'https://purview.microsoft.com/'
-    }
-
-    if ($postUri -ne 'https://purview.microsoft.com/') { throw 'Unexpected Purview form destination.' }
-    Write-Verbose 'Completing the portal form submission.'
-    return Invoke-PurviewRedirectCapturingWebRequest -Method Post -Uri $postUri -Body $body -WebSession $Session
-}
-
 function Resolve-PurviewAuthenticationResponse {
     param(
         $Response,
@@ -368,13 +295,13 @@ function Resolve-PurviewAuthenticationResponse {
             }
         }
 
-        if (-not $location -and $currentResponse.StatusCode -in 200..299 -and
-            (Test-PurviewSecurityPortalFormPostResponse -Response $currentResponse)) {
-            $currentResponse = Complete-PurviewSecurityPortalFormPost -Response $currentResponse -Session $Session
-            if (-not (Get-PurviewResponseLocation -Response $currentResponse)) {
-                Assert-PurviewAuthResponseSuccess -Response $currentResponse
+        if (-not $location -and $currentResponse.StatusCode -in 200..299) {
+            $form = Get-PurviewPortalCallbackForm -Forms @(Get-PurviewHtmlFormPost -Response $currentResponse)
+            if ($form) {
+                $currentResponse = Invoke-PurviewRedirectCapturingWebRequest -Method Post -Uri $form.Action.AbsoluteUri -Body $form.HiddenFields -Session $Session
+                Assert-PurviewPortalCallbackResponse -Response $currentResponse
+                break
             }
-            break
         }
 
         if (-not $location) {

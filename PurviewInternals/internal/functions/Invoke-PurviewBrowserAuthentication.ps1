@@ -1,4 +1,5 @@
 function Resolve-PurviewBrowserPath {
+    [OutputType([string])]
     [CmdletBinding()]
     param(
         [string]$BrowserPath
