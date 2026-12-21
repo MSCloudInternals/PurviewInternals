@@ -3,11 +3,10 @@ function Set-PurviewEndpointDlpEvidenceCollectionSetting {
     [OutputType([object])]
     param(
         [Parameter(ValueFromPipelineByPropertyName)]
-        [bool]$Enabled,
+        [Nullable[bool]]$Enabled,
 
         [Parameter(ValueFromPipelineByPropertyName)]
-        [ValidateSet(7, 30, 60)]
-        [int]$RetentionDays,
+        [Nullable[int]]$RetentionDays,
 
         [string]$TenantId,
 
@@ -26,8 +25,18 @@ function Set-PurviewEndpointDlpEvidenceCollectionSetting {
             $null = $PSBoundParameters.Remove($parameter)
         }
 
+        foreach ($parameter in 'Enabled', 'RetentionDays') {
+            if ($null -eq $boundParameters[$parameter]) {
+                $boundParameters.Remove($parameter)
+            }
+        }
+
         if (-not $boundParameters.ContainsKey('Enabled') -and -not $boundParameters.ContainsKey('RetentionDays')) {
             throw 'Specify at least one evidence collection setting to update.'
+        }
+
+        if ($boundParameters.ContainsKey('RetentionDays') -and $RetentionDays -notin 7, 30, 60) {
+            throw 'RetentionDays must be one of 7, 30, 60.'
         }
 
         $disconnectEpoch = $script:purviewDisconnectEpoch

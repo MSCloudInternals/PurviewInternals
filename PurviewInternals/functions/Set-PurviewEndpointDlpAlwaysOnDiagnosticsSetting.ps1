@@ -3,15 +3,13 @@ function Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting {
     [OutputType([pscustomobject])]
     param(
         [Parameter(ValueFromPipelineByPropertyName)]
-        [bool]$Enabled,
+        [Nullable[bool]]$Enabled,
 
         [Parameter(ValueFromPipelineByPropertyName)]
-        [ValidateSet(30, 60, 90)]
-        [int]$RetentionDays,
+        [Nullable[int]]$RetentionDays,
 
         [Parameter(ValueFromPipelineByPropertyName)]
-        [ValidateRange(500, 1500)]
-        [int]$MaximumStoragePerDeviceInMb,
+        [Nullable[int]]$MaximumStoragePerDeviceInMb,
 
         [string]$TenantId,
 
@@ -30,12 +28,26 @@ function Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting {
             $null = $PSBoundParameters.Remove($parameter)
         }
 
+        foreach ($parameter in 'Enabled', 'RetentionDays', 'MaximumStoragePerDeviceInMb') {
+            if ($null -eq $boundParameters[$parameter]) {
+                $boundParameters.Remove($parameter)
+            }
+        }
+
         if (
             -not $boundParameters.ContainsKey('Enabled') -and
             -not $boundParameters.ContainsKey('RetentionDays') -and
             -not $boundParameters.ContainsKey('MaximumStoragePerDeviceInMb')
         ) {
             throw 'Specify at least one always-on diagnostics setting to update.'
+        }
+
+        if ($boundParameters.ContainsKey('RetentionDays') -and $RetentionDays -notin 30, 60, 90) {
+            throw 'RetentionDays must be one of 30, 60, 90.'
+        }
+
+        if ($null -ne $MaximumStoragePerDeviceInMb -and ($MaximumStoragePerDeviceInMb -lt 500 -or $MaximumStoragePerDeviceInMb -gt 1500)) {
+            throw 'MaximumStoragePerDeviceInMb must be between 500 and 1500.'
         }
 
         $disconnectEpoch = $script:purviewDisconnectEpoch

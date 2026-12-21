@@ -3,7 +3,7 @@ function Set-PurviewEndpointDlpNetworkShareCoverageSetting {
     [OutputType([object])]
     param(
         [Parameter(Mandatory, ValueFromPipelineByPropertyName)]
-        [bool]$Enabled,
+        [Nullable[bool]]$Enabled,
 
         [string]$TenantId,
 

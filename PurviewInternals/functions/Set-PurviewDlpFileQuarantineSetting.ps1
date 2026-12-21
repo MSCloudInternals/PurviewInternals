@@ -45,7 +45,12 @@ function Set-PurviewDlpFileQuarantineSetting {
         $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $currentSetting = ConvertTo-PurviewDlpFileQuarantineSetting -Record $state.Record
-        $desiredMessage = if ($boundParameters.ContainsKey('Message')) { $Message } else { $currentSetting.Message }
+        $desiredMessage = if ($boundParameters.ContainsKey('Message') -and ('Message' -in $explicitParameters -or $null -ne $_.Message)) {
+            $Message
+        }
+        else {
+            $currentSetting.Message
+        }
 
         if ($currentSetting.Location -eq $Location -and [string]$currentSetting.Message -ceq [string]$desiredMessage) {
             if ($PassThru) {

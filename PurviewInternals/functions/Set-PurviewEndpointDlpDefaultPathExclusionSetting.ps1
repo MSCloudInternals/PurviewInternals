@@ -7,7 +7,7 @@ function Set-PurviewEndpointDlpDefaultPathExclusionSetting {
         [string]$Platform,
 
         [Parameter(Mandatory, ValueFromPipelineByPropertyName)]
-        [bool]$Enabled,
+        [Nullable[bool]]$Enabled,
 
         [string]$TenantId,
 

@@ -3,14 +3,13 @@ function Set-PurviewEndpointDlpAdvancedClassificationSetting {
     [OutputType([object])]
     param(
         [Parameter(ValueFromPipelineByPropertyName)]
-        [bool]$Enabled,
+        [Nullable[bool]]$Enabled,
 
         [Parameter(ValueFromPipelineByPropertyName)]
-        [bool]$BandwidthLimitEnabled,
+        [Nullable[bool]]$BandwidthLimitEnabled,
 
         [Parameter(ValueFromPipelineByPropertyName)]
-        [ValidateRange(0, 2147483647)]
-        [int]$DailyBandwidthLimitInMb,
+        [Nullable[int]]$DailyBandwidthLimitInMb,
 
         [string]$TenantId,
 
@@ -29,17 +28,29 @@ function Set-PurviewEndpointDlpAdvancedClassificationSetting {
             $null = $PSBoundParameters.Remove($parameter)
         }
 
+        foreach ($parameter in 'Enabled', 'BandwidthLimitEnabled', 'DailyBandwidthLimitInMb') {
+            if ($null -eq $boundParameters[$parameter]) {
+                $boundParameters.Remove($parameter)
+            }
+        }
+
         if (-not $boundParameters.ContainsKey('Enabled') -and -not $boundParameters.ContainsKey('BandwidthLimitEnabled') -and -not $boundParameters.ContainsKey('DailyBandwidthLimitInMb')) {
             throw 'Specify at least one advanced classification setting to update.'
         }
 
+        $effectiveBandwidthLimitEnabled = $BandwidthLimitEnabled
+        $effectiveDailyBandwidthLimitInMb = $DailyBandwidthLimitInMb
         if ($boundParameters.ContainsKey('Enabled') -and -not $Enabled) {
-            $BandwidthLimitEnabled = $false
-            $DailyBandwidthLimitInMb = 0
+            $effectiveBandwidthLimitEnabled = $false
+            $effectiveDailyBandwidthLimitInMb = 0
         }
 
-        if ($boundParameters.ContainsKey('BandwidthLimitEnabled') -and -not $BandwidthLimitEnabled) {
-            $DailyBandwidthLimitInMb = 0
+        if ($boundParameters.ContainsKey('BandwidthLimitEnabled') -and -not $effectiveBandwidthLimitEnabled) {
+            $effectiveDailyBandwidthLimitInMb = 0
+        }
+
+        if ($null -ne $DailyBandwidthLimitInMb -and ($DailyBandwidthLimitInMb -lt 0)) {
+            throw 'DailyBandwidthLimitInMb must be between 0 and 2147483647.'
         }
 
         $disconnectEpoch = $script:purviewDisconnectEpoch
@@ -54,10 +65,10 @@ function Set-PurviewEndpointDlpAdvancedClassificationSetting {
             $settingsToApply.AdvancedClassificationEnabled = $Enabled
         }
         if ($boundParameters.ContainsKey('BandwidthLimitEnabled')) {
-            $settingsToApply.BandwidthLimitEnabled = $BandwidthLimitEnabled
+            $settingsToApply.BandwidthLimitEnabled = $effectiveBandwidthLimitEnabled
         }
-        if ($boundParameters.ContainsKey('DailyBandwidthLimitInMb') -or ($boundParameters.ContainsKey('BandwidthLimitEnabled') -and -not $BandwidthLimitEnabled)) {
-            $settingsToApply.DailyBandwidthLimitInMB = $DailyBandwidthLimitInMb
+        if ($boundParameters.ContainsKey('DailyBandwidthLimitInMb') -or ($boundParameters.ContainsKey('BandwidthLimitEnabled') -and -not $effectiveBandwidthLimitEnabled)) {
+            $settingsToApply.DailyBandwidthLimitInMB = $effectiveDailyBandwidthLimitInMb
         }
 
         $updatesCap = $boundParameters.ContainsKey('DailyBandwidthLimitInMb')

@@ -187,3 +187,180 @@ Describe 'Endpoint DLP mutations through the pipeline' {
         }
     }
 }
+
+Describe 'DLP compliance pipeline input validation' {
+    Context '<Mutator>' -ForEach @(
+        @{ Mutator = 'Remove-PurviewDlpCompliancePolicy'; Arguments = @{} }
+        @{ Mutator = 'Remove-PurviewDlpComplianceRule'; Arguments = @{} }
+        @{ Mutator = 'Set-PurviewDlpCompliancePolicy'; Arguments = @{ AdditionalParameters = @{ DisplayName = 'new' } } }
+        @{ Mutator = 'Set-PurviewDlpComplianceRule'; Arguments = @{ AdditionalParameters = @{ DisplayName = 'new' } } }
+    ) {
+        BeforeEach {
+            Mock Invoke-PurviewDlpComplianceChange {} -ModuleName PurviewInternals
+        }
+
+        It 'rejects an envelope with identity properties before dispatch' {
+            $ambiguous = [pscustomobject]@{
+                Name = 'outer'
+                ResultData = @([pscustomobject]@{ Name = 'inner' })
+            }
+            { $ambiguous | & $Mutator @Arguments -Confirm:$false -ErrorAction Stop } |
+                Should -Throw '*Ambiguous DLP input*'
+            Should -Invoke Invoke-PurviewDlpComplianceChange -ModuleName PurviewInternals -Exactly -Times 0
+        }
+
+        It 'validates all envelope records before dispatching any mutation' {
+            $envelope = [pscustomobject]@{
+                ResultData = @(
+                    [pscustomobject]@{ Name = 'valid' }
+                    [pscustomobject]@{ Name = 'ambiguous'; value = @([pscustomobject]@{ Name = 'nested' }) }
+                )
+            }
+            { $envelope | & $Mutator @Arguments -Confirm:$false -ErrorAction Stop } |
+                Should -Throw '*nested envelopes*'
+            Should -Invoke Invoke-PurviewDlpComplianceChange -ModuleName PurviewInternals -Exactly -Times 0
+        }
+
+        It 'falls back to Guid for both an individual record and records in an envelope' {
+            $record = [pscustomobject]@{ Identity = $null; Guid = 'filtered-guid'; Name = 'filtered-name' }
+            $envelope = [pscustomobject]@{
+                value = @([pscustomobject]@{ Identity = ' '; Guid = 'envelope-guid'; Name = 'envelope-name' })
+            }
+            $record, $envelope | & $Mutator @Arguments -Confirm:$false -ErrorAction Stop
+
+            Should -Invoke Invoke-PurviewDlpComplianceChange -ModuleName PurviewInternals -Exactly -Times 2
+            foreach ($identity in 'filtered-guid', 'envelope-guid') {
+                Should -Invoke Invoke-PurviewDlpComplianceChange -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+                    $Parameters.Identity -eq $identity -and
+                        ($Mutator -like 'Remove-*' -or $Parameters.DisplayName -ceq 'new')
+                }
+            }
+        }
+
+    }
+
+    It '<Mutator> preserves DisplayName updates with a direct identity' -ForEach @(
+        @{ Mutator = 'Set-PurviewDlpCompliancePolicy' }
+        @{ Mutator = 'Set-PurviewDlpComplianceRule' }
+    ) {
+        Mock Invoke-PurviewDlpComplianceChange {} -ModuleName PurviewInternals
+        & $Mutator -Identity 'direct-id' -AdditionalParameters @{ DisplayName = 'new' } -Confirm:$false -ErrorAction Stop
+        Should -Invoke Invoke-PurviewDlpComplianceChange -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $Parameters.Identity -eq 'direct-id' -and $Parameters.DisplayName -ceq 'new'
+        }
+    }
+}
+
+Describe 'Endpoint DLP group name matching' {
+    Context '<Entity>' -ForEach @(
+        @{ Entity = 'ApplicationGroup'; StateProperty = 'ApplicationGroups'; NameProperty = 'Name' }
+        @{ Entity = 'FileExtensionGroup'; StateProperty = 'FileExtensionGroups'; NameProperty = 'groupName' }
+        @{ Entity = 'PrinterGroup'; StateProperty = 'PrinterGroups'; NameProperty = 'groupName' }
+    ) {
+        It '<Scenario> selects the right group' -ForEach @(
+            @{ Scenario = 'Pipeline'; Expected = 'Ops1'; Preview = $false }
+            @{ Scenario = 'Pipeline WhatIf'; Expected = 'Ops1'; Preview = $true }
+            @{ Scenario = 'Explicit wildcard'; Expected = 'Ops[1]'; Preview = $false }
+        ) {
+            InModuleScope PurviewInternals -Parameters @{
+                Entity = $Entity; StateProperty = $StateProperty; NameProperty = $NameProperty
+                Scenario = $Scenario; Expected = $Expected; Preview = $Preview
+            } {
+                Mock Get-PurviewPageHeader { @{} }
+                Mock Get-PurviewPolicyConfigState {
+                    [pscustomobject]@{
+                        $StateProperty = @(
+                            [pscustomobject]@{ $NameProperty = 'Ops[1]' }
+                            [pscustomobject]@{ $NameProperty = 'Ops1' }
+                        )
+                    }
+                }
+                Mock Get-PurviewPolicyConfigMutationParameter { @{} }
+                Mock Invoke-PurviewAdminApiCommand {}
+
+                if ($Scenario -eq 'Explicit wildcard') {
+                    & "Remove-PurviewEndpointDlp$Entity" -Name 'Ops?' -Confirm:$false -ErrorAction Stop
+                }
+                else {
+                    [pscustomobject]@{ Name = 'Ops[1]' } |
+                        & "Remove-PurviewEndpointDlp$Entity" -WhatIf:$Preview -Confirm:$false -ErrorAction Stop
+                }
+
+                Should -Invoke Get-PurviewPolicyConfigMutationParameter -Exactly -Times 1 -ParameterFilter {
+                    $remaining = if ($StateProperty -eq 'ApplicationGroups') { $ApplicationGroups }
+                    elseif ($StateProperty -eq 'FileExtensionGroups') { $FileExtensionGroups }
+                    else { $PrinterGroups }
+                    @($remaining).Count -eq 1 -and $remaining.$NameProperty -ceq $Expected
+                }
+                Should -Invoke Invoke-PurviewAdminApiCommand -Exactly -Times ([int](-not $Preview))
+            }
+        }
+    }
+}
+
+Describe 'Nullable Endpoint DLP pipeline settings' {
+    It '<Entity> round-trips a getter projection with unspecified optional values' -ForEach @(
+        @{
+            Entity = 'AdvancedClassificationSetting'
+            WireRow = '{"Setting":"AdvancedClassificationEnabled","Value":"true"}'
+            Missing = @('BandwidthLimitEnabled', 'DailyBandwidthLimitInMb')
+        }
+        @{
+            Entity = 'AlwaysOnDiagnosticsSetting'
+            WireRow = '{"Setting":"TraceEventMonitoringEnabled","Value":"true"}'
+            Missing = @('RetentionDays', 'MaximumStoragePerDeviceInMb')
+        }
+        @{
+            Entity = 'EvidenceCollectionSetting'
+            WireRow = '{"Setting":"EvidenceStoreSettings","Value":{"FileEvidenceIsEnabled":true}}'
+            Missing = @('RetentionDays')
+        }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Entity = $Entity; WireRow = $WireRow; Missing = $Missing } {
+            Mock Get-PurviewPageHeader { @{} }
+            Mock Invoke-PurviewRegisteredRoute {
+                [pscustomobject]@{
+                    ResultData = @([pscustomobject]@{ EndpointDlpGlobalSettingsPsws = @($WireRow) })
+                }
+            } -ParameterFilter { $Name -eq 'GetDlpSetting' }
+            Mock Invoke-PurviewAdminApiCommand {}
+
+            $projection = & "Get-PurviewEndpointDlp$Entity"
+            $projection.Enabled | Should -BeTrue
+            foreach ($property in $Missing) {
+                $projection.$property | Should -BeNullOrEmpty
+            }
+            $result = & "Get-PurviewEndpointDlp$Entity" |
+                & "Set-PurviewEndpointDlp$Entity" -PassThru -Confirm:$false -ErrorAction Stop
+            $result.Enabled | Should -BeTrue
+            Should -Invoke Invoke-PurviewAdminApiCommand -Exactly -Times 0
+        }
+    }
+
+    It 'keeps explicit bandwidth values for the next record after a disabled record' {
+        InModuleScope PurviewInternals {
+            Mock Get-PurviewPageHeader { @{} }
+            Mock Invoke-PurviewRegisteredRoute {
+                [pscustomobject]@{ ResultData = @([pscustomobject]@{ EndpointDlpGlobalSettingsPsws = @() }) }
+            } -ParameterFilter { $Name -eq 'GetDlpSetting' }
+            Mock Invoke-PurviewAdminApiCommand {}
+            Mock Wait-PurviewPolicyConfigReadback {}
+
+            [pscustomobject]@{ Enabled = $false }, [pscustomobject]@{ Enabled = $true } |
+                Set-PurviewEndpointDlpAdvancedClassificationSetting -BandwidthLimitEnabled $true -DailyBandwidthLimitInMb 777 -Confirm:$false -ErrorAction Stop
+
+            Should -Invoke Invoke-PurviewAdminApiCommand -Exactly -Times 1 -ParameterFilter {
+                $rows = $Parameters.EndpointDlpGlobalSettingsPsws | ForEach-Object { ConvertFrom-Json $_ }
+                ($rows | Where-Object Setting -eq 'AdvancedClassificationEnabled').Value -eq 'false' -and
+                    ($rows | Where-Object Setting -eq 'BandwidthLimitEnabled').Value -eq 'false' -and
+                    ($rows | Where-Object Setting -eq 'DailyBandwidthLimitInMB').Value -eq '0'
+            }
+            Should -Invoke Invoke-PurviewAdminApiCommand -Exactly -Times 1 -ParameterFilter {
+                $rows = $Parameters.EndpointDlpGlobalSettingsPsws | ForEach-Object { ConvertFrom-Json $_ }
+                ($rows | Where-Object Setting -eq 'AdvancedClassificationEnabled').Value -eq 'true' -and
+                    ($rows | Where-Object Setting -eq 'BandwidthLimitEnabled').Value -eq 'true' -and
+                    ($rows | Where-Object Setting -eq 'DailyBandwidthLimitInMB').Value -eq '777'
+            }
+        }
+    }
+}

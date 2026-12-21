@@ -8,6 +8,10 @@ function Remove-PurviewEndpointDlpApplicationGroup {
         [string]$TenantId
     )
 
+    begin {
+        $nameIsExplicit = $PSBoundParameters.ContainsKey('Name')
+    }
+
     process {
         $disconnectEpoch = $script:purviewDisconnectEpoch
         $connectionRevision = $script:purviewConnectionRevision
@@ -15,7 +19,9 @@ function Remove-PurviewEndpointDlpApplicationGroup {
         $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $existingGroups = @($state.ApplicationGroups)
-        $matchingGroups = @($existingGroups | Where-Object { $_.Name -like $Name })
+        $matchingGroups = @($existingGroups | Where-Object {
+            if ($nameIsExplicit) { $_.Name -like $Name } else { $_.Name -eq $Name }
+        })
 
         if ($matchingGroups.Count -eq 0) {
             throw "No endpoint DLP application groups matched '$Name'."

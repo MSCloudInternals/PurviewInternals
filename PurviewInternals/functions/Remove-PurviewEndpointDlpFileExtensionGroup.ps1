@@ -8,6 +8,10 @@ function Remove-PurviewEndpointDlpFileExtensionGroup {
         [string]$TenantId
     )
 
+    begin {
+        $nameIsExplicit = $PSBoundParameters.ContainsKey('Name')
+    }
+
     process {
         $disconnectEpoch = $script:purviewDisconnectEpoch
         $connectionRevision = $script:purviewConnectionRevision
@@ -15,7 +19,9 @@ function Remove-PurviewEndpointDlpFileExtensionGroup {
         $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $existingGroups = @($state.FileExtensionGroups)
-        $matchingGroups = @($existingGroups | Where-Object { $_.groupName -like $Name })
+        $matchingGroups = @($existingGroups | Where-Object {
+            if ($nameIsExplicit) { $_.groupName -like $Name } else { $_.groupName -eq $Name }
+        })
 
         if ($matchingGroups.Count -eq 0) {
             throw "No endpoint DLP file extension groups matched '$Name'."
