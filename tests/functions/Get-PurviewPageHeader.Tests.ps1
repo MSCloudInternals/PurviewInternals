@@ -50,13 +50,21 @@ Describe 'Get-PurviewPageHeader' {
         InModuleScope PurviewInternals -Parameters @{ Case = $_ } {
             param($Case)
 
+            $session = $script:purviewPortalSession
             $connection = $script:purviewPortalConnection
             try {
                 $script:purviewPortalConnection = [pscustomobject]@{
                     TenantId = 'ambient'
                     ClientPackageVersion = 'session-version'
                 }
-                $options = @{ Page = $Case.Page; WebSession = $script:pageHeaderTestSession }
+                $options = @{ Page = $Case.Page }
+                if ($Case.Page -eq 'ContentExplorer') {
+                    Mock Test-PurviewConnectionRefreshRequired { $false }
+                    $script:purviewPortalSession = $script:pageHeaderTestSession
+                }
+                else {
+                    $options.WebSession = $script:pageHeaderTestSession
+                }
                 foreach ($key in $Case.Options.Keys) {
                     $options[$key] = $Case.Options[$key]
                 }
@@ -102,8 +110,30 @@ Describe 'Get-PurviewPageHeader' {
                 }
             }
             finally {
+                $script:purviewPortalSession = $session
                 $script:purviewPortalConnection = $connection
             }
+        }
+    }
+
+    It 'rejects <ParameterName> for the <Page> profile' -ForEach @(
+        @{ Page = 'Device'; ParameterName = 'PackageType'; Value = 'Offboarding' }
+        @{ Page = 'Device'; ParameterName = 'RefererPath'; Value = '/informationbarrier/overview' }
+        @{ Page = 'Device'; ParameterName = 'ForAdminCommand'; Value = $true }
+        @{ Page = 'Device'; ParameterName = 'Ingestion'; Value = $true }
+        @{ Page = 'Device'; ParameterName = 'IncludeAcceptedStatusCode'; Value = $false }
+        @{ Page = 'Device'; ParameterName = 'Accept'; Value = 'text/plain' }
+        @{ Page = 'ContentExplorer'; ParameterName = 'WebSession' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Case = $_ } {
+            param($Case)
+
+            Mock Get-PurviewPortalRequestHeader { throw 'Unexpected header construction.' }
+            $options = @{ Page = $Case.Page; TenantId = 'test'; ErrorAction = 'Ignore' }
+            $options[$Case.ParameterName] = if ($Case.ParameterName -eq 'WebSession') { $script:pageHeaderTestSession } else { $Case.Value }
+            { Get-PurviewPageHeader @options } |
+                Should -Throw -ExpectedMessage "Parameter '-$($Case.ParameterName)' is not supported for Purview page '$($Case.Page)'."
+            Should -Invoke Get-PurviewPortalRequestHeader -Exactly -Times 0
         }
     }
 
@@ -116,7 +146,7 @@ Describe 'Get-PurviewPageHeader' {
                 $script:purviewPortalSession = $script:pageHeaderTestSession
                 $script:purviewPortalConnection = [pscustomobject]@{ TenantId = 'ambient' }
 
-                $audit = Get-PurviewPageHeader -Page 'Audit'
+                $audit = Get-PurviewPageHeader -Page 'Audit' -ErrorAction Stop -Verbose:$false
                 $audit.Referer | Should -BeExactly 'https://purview.microsoft.com/audit/auditsearch?tid=ambient'
                 $audit['x-tid'] | Should -BeExactly 'ambient'
 
@@ -128,6 +158,14 @@ Describe 'Get-PurviewPageHeader' {
                 $script:purviewPortalSession = $session
                 $script:purviewPortalConnection = $connection
             }
+        }
+    }
+
+    It 'rejects a zero-width-space page name admitted by ValidateSet' {
+        InModuleScope PurviewInternals {
+            $pageName = "Aud$([char]0x200B)it"
+            { Get-PurviewPageHeader -Page $pageName } |
+                Should -Throw -ExpectedMessage "Invalid Purview page '$pageName'."
         }
     }
 
