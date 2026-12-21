@@ -72,11 +72,11 @@ function New-PurviewDlpCompliancePolicy {
         [switch]$PassThru
     )
 
-    $parameters = New-PurviewDlpCommandParameters -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters
+    $parameters = Get-PurviewDlpCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters
     $parameters.Mode = $Mode
 
     $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch; ConnectionRevision = $script:purviewConnectionRevision }
     if ($PSCmdlet.ShouldProcess($Name, 'Create Purview DLP compliance policy')) {
-        Invoke-PurviewDlpComplianceChange -CmdletName 'New-DlpCompliancePolicy' -Parameters $parameters -TenantId $TenantId -ConnectionGuard $connectionGuard -PassThru:$PassThru
+        Invoke-PurviewDlpComplianceChange -CmdletName 'New-DlpCompliancePolicy' -Parameters $parameters -TenantId $TenantId -ConnectionGuard $connectionGuard -PassThru:$PassThru -ReadbackIdentity $Name
     }
 }

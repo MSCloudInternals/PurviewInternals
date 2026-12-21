@@ -57,35 +57,23 @@ function Invoke-PurviewAdminApiCommand {
     }
 
     $requestUri = 'https://purview.microsoft.com/apiproxy/admin/Beta/{0}/InvokeCommand' -f $resolvedTenantId
-    $requestBody = @{
-        CmdletInput = $cmdletInput
-    } | ConvertTo-Json -Depth 25
+    $requestBody = ConvertTo-PurviewRequestJson -InputObject @{ CmdletInput = $cmdletInput } -Depth 25 -Description 'Admin API request'
 
-    $invokeParams = @{
-        Uri         = $requestUri
-        Method      = 'Post'
-        WebSession  = $resolvedSession
-        Headers     = $headers
-        Body        = $requestBody
-        ContentType = 'application/json'
-        ErrorAction = 'Stop'
-    }
-
-    # The admin endpoint uses POST for reads as well as writes.
+    # Admin commands send authenticated POSTs for both reads and writes.
     $isRead = $CmdletName -like 'Get-*'
-    $writeSession = $null
-    if (-not $isRead) {
-        # PowerShell stores transport options on the session, including retries from earlier requests.
-        $writeSession = Copy-PurviewSessionForSingleAttempt -WebSession $resolvedSession
-        $invokeParams.WebSession = $writeSession
-        $invokeParams.MaximumRedirection = 0
-        $invokeParams.MaximumRetryCount = 0
-        # The web cmdlet's debug stream can contain request headers and body data.
-        $invokeParams.Debug = $false
-        # Handle HTTP statuses here, including the response after the cmdlet's nonterminating
-        # redirect-limit error. That error carries the original request as its target.
-        $invokeParams.ErrorAction = 'Ignore'
-        $invokeParams.SkipHttpErrorCheck = $true
+    $requestSession = Copy-PurviewSessionForSingleAttempt -WebSession $resolvedSession
+    $invokeParams = @{
+        Uri                   = $requestUri
+        Method                = 'Post'
+        WebSession            = $requestSession
+        Headers               = $headers
+        Body                  = $requestBody
+        ContentType           = 'application/json'
+        MaximumRedirection    = 0
+        MaximumRetryCount     = 0
+        Debug                 = $false
+        SkipHttpErrorCheck    = $true
+        ErrorAction           = 'Ignore'
     }
 
     $response = $null
@@ -97,12 +85,11 @@ function Invoke-PurviewAdminApiCommand {
         # Admin uses the tenant in the URL and defaults x-tid to that tenant.
         # A session's tenantid default can point at a different tenant.
         $response = Invoke-PurviewSessionWebRequest -Request $invokeParams -ExcludeDefaultHeaders 'tenantid'
-        if (-not $isRead) {
-            $statusCode = [int]$response.StatusCode
-            if ($statusCode -lt 200 -or $statusCode -ge 300) {
-                $failedStatusCode = $statusCode
-                throw 'Purview admin InvokeCommand returned an unsuccessful HTTP status.'
-            }
+        $statusCode = $response.StatusCode
+        if ($null -eq $response -or ($null -eq $statusCode -and -not $isRead) -or
+            ($null -ne $statusCode -and ($statusCode -lt 200 -or $statusCode -ge 300))) {
+            $failedStatusCode = $statusCode
+            throw 'Purview admin InvokeCommand returned an unsuccessful HTTP status.'
         }
 
         Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
@@ -123,6 +110,7 @@ function Invoke-PurviewAdminApiCommand {
                 $result = $content | ConvertFrom-Json -Depth 50 -ErrorAction Stop
             }
             catch {
+                Remove-PurviewRequestErrorRecord -Record $_
                 if (-not $isRead) {
                     throw
                 }
@@ -132,25 +120,26 @@ function Invoke-PurviewAdminApiCommand {
         Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
     }
     catch {
+        if ($_.Exception -is [Microsoft.PowerShell.Commands.HttpResponseException]) {
+            $failedStatusCode = [int]$_.Exception.Response.StatusCode
+        }
+        Remove-PurviewRequestErrorRecord -Record $_
         if (-not $dispatchStarted -or $isRead -or $_.FullyQualifiedErrorId -like 'PurviewPortalDisconnected*' -or
             $_.FullyQualifiedErrorId -like 'PurviewPortalConnectionChanged*') {
             Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch:$dispatchStarted
         }
         if ($isRead) {
-            if ($null -eq $response) {
-                throw "Purview admin InvokeCommand request failed for $CmdletName at $requestUri. $($_.Exception.Message)"
+            $message = "Purview admin InvokeCommand request failed for $CmdletName."
+            if ($failedStatusCode -ge 100 -and $failedStatusCode -le 599) {
+                $message += " HTTP $failedStatusCode."
             }
-            throw
+            throw $message
         }
 
         # A transport or response failure cannot establish whether Purview ran the command.
         $message = "Purview could not confirm the outcome of $CmdletName. Check the affected object or job in Purview before retrying."
         if ($headers['request-id'] -match '^\|[a-f0-9]{32}\.[a-f0-9]{32}$') {
             $message += " Client request ID $($headers['request-id'])."
-        }
-        # Web and JSON exceptions can retain request headers, request bodies, or response content.
-        if ($_.Exception -is [Microsoft.PowerShell.Commands.HttpResponseException]) {
-            $failedStatusCode = [int]$_.Exception.Response.StatusCode
         }
         if ($failedStatusCode -ge 100 -and $failedStatusCode -le 599) {
             $message += " HTTP $failedStatusCode."
@@ -164,9 +153,7 @@ function Invoke-PurviewAdminApiCommand {
         throw $errorRecord
     }
     finally {
-        if ($writeSession) {
-            $writeSession.Dispose()
-        }
+        $requestSession.Dispose()
     }
 
     $reportsRejection = $CmdletName -in 'Set-PolicyConfig', 'New-JitConfiguration', 'Set-JitConfiguration', 'Remove-JitConfiguration'

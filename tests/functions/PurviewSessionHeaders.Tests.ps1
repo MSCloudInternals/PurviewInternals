@@ -65,7 +65,10 @@ Describe 'Reusable session header isolation' {
             $headers = @{ 'X-Tid' = 'caller'; 'User-Agent' = 'once'; 'x-extra' = 'once' }
             if ($Fail) { $headers['x-fail'] = 'yes' }
             $first = { Invoke-PurviewRestMethod -WebSession $session -Surface $Surface -Path '/di/first' -TenantId selected -Headers $headers }
-            if ($Fail) { $first | Should -Throw '*synthetic dispatch failure*' }
+            if ($Fail) {
+                $diagnostic = if ($Surface -eq 'Proxy') { '*Purview apiproxy request failed for Get.*' } else { '*synthetic dispatch failure*' }
+                $first | Should -Throw $diagnostic
+            }
             else { & $first | Should -Be 'ok' }
             [object]::ReferenceEquals($original, $session.Headers) | Should -BeTrue
             $session.UserAgent | Should -BeExactly 'original-agent'
@@ -195,7 +198,7 @@ Describe 'Reusable session header isolation' {
                 SupportsProxyTenantInjection = $true
             }
             { Invoke-PurviewRestMethod -WebSession $session -Path '/di/first' -TenantId once -Headers @{ 'x-fail' = 'yes' } } |
-                Should -Throw '*synthetic dispatch failure*'
+                Should -Throw '*Purview apiproxy request failed for Get.*'
             $null = Update-PurviewConnectionSettings
             $script:fixtureRequests.Count | Should -Be 2
             $script:fixtureRequests[0].Headers['tenantid'] | Should -Be 'once'

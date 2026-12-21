@@ -10,6 +10,8 @@ function Invoke-PurviewDlpComplianceChange {
 
         [switch]$PassThru,
 
+        [string]$ReadbackIdentity,
+
         [string]$ReadbackPolicy
     )
 
@@ -37,8 +39,9 @@ function Invoke-PurviewDlpComplianceChange {
             @{ Policy = $ReadbackPolicy }
         }
         else {
-            @{ Identity = $Parameters.Identity ?? $Parameters.Name }
+            @{ Identity = $ReadbackIdentity }
         }
+        $readbackFailure = "$CmdletName completed, but PassThru could not confirm a unique record."
         $readbackCmdlet = $CmdletName -replace '^[^-]+-', 'Get-'
 
         Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
@@ -47,17 +50,25 @@ function Invoke-PurviewDlpComplianceChange {
         }
         catch {
             Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
-            throw "Purview could not complete $readbackCmdlet during readback after $CmdletName. Check the affected record before retrying."
+            Remove-PurviewRequestErrorRecord -Record $_
+            throw $readbackFailure
         }
         Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
 
         if ((Get-PurviewAdminApiErrorMessage -Response $readback) -or $readback.ResultStatus -in 'Failed', 'Failure', 'Error') {
-            throw "Purview reported that $readbackCmdlet failed during readback after $CmdletName."
+            throw $readbackFailure
         }
 
-        if ($ReadbackPolicy) {
-            return $readback.value | Where-Object { @($_.Name, $_.DisplayName) -contains $Parameters.Name }
+        $verifiedRecords = @($readback.value | Where-Object {
+            $identityValues = @($_.Name)
+            if ($CmdletName -like 'Set-*') {
+                $identityValues += @($_.Identity, $_.Guid, $_.ExchangeObjectId, $_.ImmutableId, $_.Id, $_.PolicyId, $_.RuleId)
+            }
+            Test-PurviewDlpIdentifier -Values $identityValues -Target $ReadbackIdentity
+        })
+        if ($verifiedRecords.Count -ne 1) {
+            throw $readbackFailure
         }
-        return $readback.value
+        return $verifiedRecords[0]
     }
 }

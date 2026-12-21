@@ -131,7 +131,7 @@ Describe 'Persistent session defaults during dispatch' {
             $headers = @{ 'x-extra' = 'once'; 'User-Agent' = 'outer-agent'; 'Content-Type' = 'application/x-www-form-urlencoded' }
             $invoke = { Invoke-PurviewRestMethod -WebSession $session -Path '/api/outer' -TenantId once -Headers $headers }
             if ($Fail) {
-                $invoke | Should -Throw '*synthetic nested failure*'
+                $invoke | Should -Throw '*Purview apiproxy request failed for Post.*'
             }
             else { & $invoke | Should -Be 'ok' }
             $script:frameOptions.Restored | Should -BeTrue

@@ -4,11 +4,17 @@ Describe 'Invoke-PurviewProxyRequest' {
         @{ Scenario = 'a mixed-case caller override'; Cookie = 'fake%3Atoken'; RequestHeaders = @{ 'X-XSRF-Token' = 'override' }; Expected = 'override'; Path = '/di/find/DlpCompliancePolicy' }
         @{ Scenario = 'a session without a cookie'; Cookie = $null; RequestHeaders = @{}; Expected = $null; Path = '/di/find/DlpCompliancePolicy' }
         @{ Scenario = 'a non-Purview origin'; Cookie = 'fake%3Atoken'; RequestHeaders = @{}; Expected = $null; Path = 'https://example.invalid/apiproxy/di/find/DlpCompliancePolicy' }
+        @{ Scenario = 'an encoded space'; Cookie = '%20'; RequestHeaders = @{}; Expected = $null; Path = '/di/find/DlpCompliancePolicy' }
+        @{ Scenario = 'invalid percent encoding'; Cookie = 'bad%ZZ'; RequestHeaders = @{}; Expected = $null; Path = '/di/find/DlpCompliancePolicy' }
+        @{ Scenario = 'encoded CRLF'; Cookie = 'a%0D%0Ab'; RequestHeaders = @{}; Expected = $null; Path = '/di/find/DlpCompliancePolicy' }
+        @{ Scenario = 'encoded NUL'; Cookie = 'a%00b'; RequestHeaders = @{}; Expected = $null; Path = '/di/find/DlpCompliancePolicy' }
+        @{ Scenario = 'a preconfigured foreign-origin header'; DefaultHeader = 'synthetic-private'; RequestHeaders = @{}; Expected = $null; Path = 'https://example.invalid/apiproxy/di/find/DlpCompliancePolicy' }
+        @{ Scenario = 'a URI with user information'; DefaultHeader = 'synthetic-private'; RequestHeaders = @{ 'x-xsrf-token' = 'caller-private' }; Expected = $null; Path = 'https://name@purview.microsoft.com/apiproxy/di/find/DlpCompliancePolicy' }
     ) {
         InModuleScope PurviewInternals -Parameters @{
-            Cookie = $Cookie; RequestHeaders = $RequestHeaders; Expected = $Expected; Path = $Path
+            Cookie = $Cookie; RequestHeaders = $RequestHeaders; Expected = $Expected; Path = $Path; DefaultHeader = $DefaultHeader
         } {
-            param($Cookie, $RequestHeaders, $Expected, $Path)
+            param($Cookie, $RequestHeaders, $Expected, $Path, $DefaultHeader)
 
             $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             try {
@@ -16,7 +22,11 @@ Describe 'Invoke-PurviewProxyRequest' {
                 if ($Cookie) {
                     $session.Cookies.Add([Net.Cookie]::new('XSRF-TOKEN', $Cookie, '/', 'purview.microsoft.com'))
                 }
+                if ($DefaultHeader) {
+                    $session.Headers['X-XSRF-TOKEN'] = $DefaultHeader
+                }
                 Mock Invoke-WebRequest {
+                    $WebSession.Headers.ContainsKey('X-XSRF-TOKEN') | Should -BeFalse
                     if ($Headers['x-xsrf-token'] -eq 'fake:token') {
                         $WebSession.MaximumRedirection = $MaximumRedirection
                     }
@@ -32,6 +42,9 @@ Describe 'Invoke-PurviewProxyRequest' {
                 }
                 [object]::ReferenceEquals($dispatch.Session, $session) | Should -BeTrue
                 $session.MaximumRedirection | Should -Be 5
+                if ($DefaultHeader) {
+                    $session.Headers['X-XSRF-TOKEN'] | Should -BeExactly $DefaultHeader
+                }
                 Should -Invoke Invoke-WebRequest -Times 1 -Exactly
             }
             finally {

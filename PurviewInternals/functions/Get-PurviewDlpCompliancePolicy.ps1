@@ -18,8 +18,13 @@ function Get-PurviewDlpCompliancePolicy {
         return $response
     }
 
-    $records = $response.ResultData ?? $response.value
+    $records = if ($response -is [array]) {
+        $response
+    }
+    else {
+        $response.ResultData ?? $response.value ?? $response
+    }
     $records | Where-Object {
-        @($_.Name, $_.DisplayName, $_.Identity, $_.PolicyId, $_.Guid, $_.ImmutableId, $_.Id) -contains $Identity
+        Test-PurviewDlpIdentifier -Values @($_.Name, $_.DisplayName, $_.Identity, $_.PolicyId, $_.Guid, $_.ImmutableId, $_.Id) -Target $Identity
     }
 }

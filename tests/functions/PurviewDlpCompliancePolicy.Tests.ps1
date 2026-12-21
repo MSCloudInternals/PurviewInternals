@@ -1,3 +1,6 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', 'createsAndUpdates', Justification = 'Pester consumes the discovery variable as data for several It blocks.')]
+param()
+
 Describe 'DLP compliance policy and rule commands' {
     BeforeDiscovery {
         $operations = @(
@@ -190,6 +193,112 @@ Describe 'DLP compliance policy and rule commands' {
 
         Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
             $Parameters.AdvancedRule -ceq '{"Condition":"synthetic"}'
+        }
+    }
+
+    It 'forwards JSON text returned by <Source> without encoding it again' -ForEach @(
+        @{ Source = 'a literal' }
+        @{ Source = 'Get-Content -Raw' }
+        @{ Source = 'ConvertTo-Json' }
+        @{ Source = 'Write-Output' }
+    ) {
+        $json = '{"Condition":"synthetic"}'
+        $value = switch ($Source) {
+            'Get-Content -Raw' {
+                $jsonFile = Join-Path $TestDrive 'advanced-rule.json'
+                Set-Content -LiteralPath $jsonFile -Value $json -NoNewline
+                Get-Content -LiteralPath $jsonFile -Raw
+            }
+            'ConvertTo-Json' { ConvertTo-Json -InputObject @{ Condition = 'synthetic' } -Compress }
+            'Write-Output' { Write-Output $json }
+            default { $json }
+        }
+        Mock Invoke-PurviewAdminApiCommand {} -ModuleName PurviewInternals
+
+        Set-PurviewDlpComplianceRule -Identity 'Pilot Rule' -AdvancedRule $value -Confirm:$false
+
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $Parameters.AdvancedRule -ceq $json
+        }
+    }
+
+    It 'rejects <Description> AdvancedRule before dispatch' -ForEach @(
+        @{ Description = 'malformed'; RuleValue = '{' }
+        @{ Description = 'empty'; RuleValue = '' }
+        @{ Description = 'whitespace'; RuleValue = ' ' }
+        @{ Description = 'null'; RuleValue = $null }
+    ) {
+        { New-PurviewDlpComplianceRule -Name 'Pilot Rule' -Policy 'Devices Pilot' -AdvancedRule $RuleValue -Confirm:$false } |
+            Should -Throw '*AdvancedRule*JSON*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 0 -Exactly
+    }
+
+    It 'rejects a deeply nested <Parameter> before dispatch' -ForEach @(
+        @{ Parameter = 'AdvancedRule' }
+        @{ Parameter = 'AdditionalParameters' }
+    ) {
+        $nested = 'leaf'
+        for ($level = 0; $level -lt 24; $level++) {
+            $nested = @{ Nested = $nested }
+        }
+        $options = if ($Parameter -eq 'AdvancedRule') {
+            @{ AdvancedRule = $nested }
+        }
+        else {
+            @{ AdditionalParameters = @{ SyntheticOption = $nested } }
+        }
+
+        { New-PurviewDlpComplianceRule -Name 'Pilot Rule' -Policy 'Devices Pilot' @options -Confirm:$false } |
+            Should -Throw '*exceeds the JSON depth limit*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 0 -Exactly
+    }
+
+    It 'rejects additional-parameter Identity for a new <Kind>' -ForEach @(
+        @{ Kind = 'Policy'; Options = @{ Name = 'Devices Pilot' } }
+        @{ Kind = 'Rule'; Options = @{ Name = 'Pilot Rule'; Policy = 'Devices Pilot' } }
+    ) {
+        { & "New-PurviewDlpCompliance$Kind" @Options -AdditionalParameters @{ Identity = 'Other' } -PassThru -Confirm:$false } |
+            Should -Throw '*reserved parameter name*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 0 -Exactly
+    }
+
+    It '<Verb> <Kind> rejects a <Scenario> PassThru result after a completed write' -ForEach @(
+        @{ Verb = 'New'; Kind = 'Policy'; Scenario = 'missing'; Options = @{ Name = 'Target' }; Value = '[]' }
+        @{ Verb = 'Set'; Kind = 'Policy'; Scenario = 'unrelated'; Options = @{ Identity = 'Target'; Priority = 0 }; Value = '[{"Name":"Other"}]' }
+        @{ Verb = 'New'; Kind = 'Rule'; Scenario = 'DisplayName-only'; Options = @{ Name = 'Target'; Policy = 'Pilot' }; Value = '[{"Name":"Other","DisplayName":"Target"}]' }
+        @{ Verb = 'Set'; Kind = 'Rule'; Scenario = 'duplicate'; Options = @{ Identity = 'Target'; Priority = 0 }; Value = '[{"Name":"Target"},{"Name":"target"}]' }
+    ) {
+        Mock Invoke-WebRequest {
+            $content = if ((ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -like 'Get-*') {
+                '{"value":' + $Value + '}'
+            }
+            else {
+                '{"value":[{"Name":"Target"}]}'
+            }
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $content }
+        } -ModuleName PurviewInternals
+
+        { & "$Verb-PurviewDlpCompliance$Kind" @Options -PassThru -Confirm:$false } |
+            Should -Throw "$Verb-DlpCompliance$Kind completed, but PassThru could not confirm a unique record."
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly
+    }
+
+    It 'filters a bare <Kind> JSON array with ordinal identity comparisons' -ForEach @(
+        @{ Kind = 'Policy'; AdditionalFilter = @{} }
+        @{ Kind = 'Rule'; AdditionalFilter = @{ Policy = '7' } }
+    ) {
+        Mock Invoke-WebRequest {
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '[{"Name":"Target","Id":1,"PolicyId":7},{"Name":"Other","Id":2,"PolicyId":8}]'
+            }
+        } -ModuleName PurviewInternals
+
+        (& "Get-PurviewDlpCompliance$Kind" @AdditionalFilter -Identity '1').Name | Should -Be 'Target'
+        & "Get-PurviewDlpCompliance$Kind" @AdditionalFilter -Identity '01' | Should -BeNullOrEmpty
+        if ($Kind -eq 'Rule') {
+            Get-PurviewDlpComplianceRule -Policy '07' | Should -BeNullOrEmpty
         }
     }
 
