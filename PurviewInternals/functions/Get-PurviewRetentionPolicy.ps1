@@ -2,8 +2,11 @@ function Get-PurviewRetentionPolicy {
     [CmdletBinding()]
     [OutputType([object])]
     param(
-        [string]$TenantId
+        [string]$TenantId,
+
+        [switch]$Raw
     )
 
-    return Invoke-PurviewRegisteredRoute -Name 'GetRetentionPolicy' -TenantId $TenantId
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetRetentionPolicy' -TenantId $TenantId
+    Resolve-PurviewDataInsightsResult -Response $response -Raw:$Raw -ResourceName 'GetRetentionPolicy'
 }

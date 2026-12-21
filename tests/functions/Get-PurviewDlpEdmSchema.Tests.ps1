@@ -32,7 +32,7 @@ Describe 'Get-PurviewDlpEdmSchema' {
         @{ ValueJson = '"{}"'}
         @{ ValueJson = 'false' }
     ) {
-        $result = @(Get-PurviewDlpEdmSchema)
+        $result = @(Get-PurviewDlpEdmSchema -Raw)
         $result | Should -HaveCount 1
         ConvertTo-Json -InputObject $result[0].ResultData -Compress | Should -BeExactly $ValueJson
         $result[0].LastPage | Should -BeFalse

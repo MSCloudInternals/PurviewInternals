@@ -536,7 +536,7 @@ Describe 'initial Purview cmdlets' {
             } -ParameterFilter { $Name -eq 'GetDlpCompliancePolicy' -and $TenantId -eq '11111111-1111-1111-1111-111111111111' }
 
             $result = Get-PurviewDlpCompliancePolicy -TenantId '11111111-1111-1111-1111-111111111111'
-            $result.value[0].name | Should -Be 'PolicyA'
+            $result.name | Should -Be 'PolicyA'
         }
     }
 
@@ -553,7 +553,7 @@ Describe 'initial Purview cmdlets' {
             } -ParameterFilter { $Name -eq 'GetDlpCompliancePolicySummary' }
 
             $result = Get-PurviewDlpCompliancePolicy -Summary
-            $result.value[0].summary | Should -BeTrue
+            $result.summary | Should -BeTrue
         }
     }
 
@@ -570,7 +570,7 @@ Describe 'initial Purview cmdlets' {
             } -ParameterFilter { $Name -eq 'GetDlpSensitiveInformationType' }
 
             $result = Get-PurviewDlpSensitiveInformationType
-            $result.value[0].name | Should -Be 'SensitiveTypeA'
+            $result.name | Should -Be 'SensitiveTypeA'
         }
     }
 
@@ -587,7 +587,7 @@ Describe 'initial Purview cmdlets' {
             } -ParameterFilter { $Name -eq 'GetDlpComplianceRule' }
 
             $result = Get-PurviewDlpComplianceRule
-            $result.value[0].displayName | Should -Be 'RuleA'
+            $result.displayName | Should -Be 'RuleA'
         }
     }
 
@@ -735,7 +735,7 @@ Describe 'initial Purview cmdlets' {
             } -ParameterFilter { $Name -eq 'GetInsiderRiskPolicy' }
 
             $result = Get-PurviewInsiderRiskPolicy
-            $result.value[0].Name | Should -Be 'Insider Policy A'
+            $result.Name | Should -Be 'Insider Policy A'
         }
     }
 
@@ -776,14 +776,14 @@ Describe 'initial Purview cmdlets' {
 
             Mock Get-PurviewInsiderRiskCustomIndicator { @() }
 
-            Mock Get-PurviewInsiderRiskPolicy {
+            Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
-                    value = @(
+                    ResultData = @(
                         [pscustomobject]@{ Name = 'Insider Policy A' },
                         [pscustomobject]@{ Name = 'Insider Policy B' }
                     )
                 }
-            }
+            } -ParameterFilter { $Name -eq 'GetInsiderRiskPolicy' }
 
             $result = Get-PurviewInsiderRiskSetting -TenantId '11111111-1111-1111-1111-111111111111'
             $result.TenantId | Should -Be '11111111-1111-1111-1111-111111111111'
@@ -826,7 +826,7 @@ Describe 'initial Purview cmdlets' {
                     }
                 )
             }
-            Mock Get-PurviewInsiderRiskPolicy { [pscustomobject]@{ value = @() } }
+            Mock Get-PurviewInsiderRiskPolicy { }
 
             $result = Get-PurviewInsiderRiskSetting -Detailed -TenantId '11111111-1111-1111-1111-111111111111'
             $result.ScoringDefaultCount | Should -Be 1
@@ -973,7 +973,7 @@ Describe 'initial Purview cmdlets' {
             } -ParameterFilter { $Name -eq 'GetSensitivityLabel' }
 
             $result = Get-PurviewSensitivityLabel
-            $result.value[0].DisplayName | Should -Be 'General'
+            $result.DisplayName | Should -Be 'General'
         }
     }
 
@@ -990,7 +990,7 @@ Describe 'initial Purview cmdlets' {
             } -ParameterFilter { $Name -eq 'GetSensitivityLabelPolicy' }
 
             $result = Get-PurviewSensitivityLabelPolicy
-            $result.value[0].Type | Should -Be 'PublishedSensitivityLabel'
+            $result.Type | Should -Be 'PublishedSensitivityLabel'
         }
     }
 
@@ -1007,60 +1007,24 @@ Describe 'initial Purview cmdlets' {
             } -ParameterFilter { $Name -eq 'GetAutoSensitivityLabelPolicy' }
 
             $result = Get-PurviewAutoSensitivityLabelPolicy
-            $result.value[0].Name | Should -Be 'Salesforce'
+            $result.Name | Should -Be 'Salesforce'
         }
     }
 
-    It 'projects DLP settings and groups from one PolicyConfig snapshot' {
+    It 'reads DLP settings with the Endpoint DLP page headers' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
-            $script:dlpSnapshotReads = 0
             Mock Invoke-PurviewRegisteredRoute {
-                $script:dlpSnapshotReads++
-                $record = if ($script:dlpSnapshotReads -eq 1) {
-                    [pscustomobject]@{
-                        Revision                      = 'first'
-                        EndpointDlpGlobalSettingsPsws = @(
-                            '{"Value":"true","Setting":"AdvancedClassificationEnabled"}'
-                            '{"Value":" +0042 ","Setting":"DailyBandwidthLimitInMB"}'
-                        )
-                        DlpAppGroupsPsws              = @('{"Name":"Apps","Apps":[{"Name":"Editor","FfeEnabled":"true"}]}')
-                        DlpPrinterGroupsPsws          = @('{"groupName":"Printers","printers":[{"alias":"Office","usbPrinter":"true"}]}')
-                        DlpExtensionGroupsPsws        = @('{"groupName":"Extensions","extensions":["txt"]}')
-                        DlpRemovableMediaGroupsPsws   = @('{"groupName":"Media","removableMedia":[{"alias":"USB"}]}')
-                    }
-                }
-                else {
-                    [pscustomobject]@{
-                        Revision                      = 'second'
-                        EndpointDlpGlobalSettingsPsws = @('{"Value":"false","Setting":"AdvancedClassificationEnabled"}')
-                    }
-                }
-
-                [pscustomobject]@{ value = @($record) }
+                [pscustomobject]@{ ResultData = @([pscustomobject]@{ Revision = 'first' }) }
             }
 
             $result = Get-PurviewDlpSetting -TenantId 'test-tenant'
-            $result.value[0].Revision | Should -Be 'first'
-            $result.RawPolicyConfig.Revision | Should -Be 'first'
-            $result.EndpointDlpSetting.Raw.Revision | Should -Be 'first'
-            $result.EndpointDlpSetting.SettingCount | Should -Be 2
-            $result.EndpointDlpSetting.AdvancedClassificationEnabled | Should -BeTrue
-            $result.EndpointDlpSetting.DailyBandwidthLimitInMb | Should -BeOfType ([int])
-            $result.EndpointDlpSetting.DailyBandwidthLimitInMb | Should -Be 42
-            $result.ApplicationGroupCount | Should -Be 1
-            $result.ApplicationGroups[0].Applications[0].FastFileEnumerationEnabled | Should -BeTrue
-            $result.PrinterGroupCount | Should -Be 1
-            $result.PrinterGroups[0].Printers[0].UsbPrinter | Should -BeTrue
-            $result.FileExtensionGroupCount | Should -Be 1
-            $result.FileExtensionGroups[0].Extensions[0] | Should -Be 'txt'
-            $result.RemovableMediaGroupCount | Should -Be 1
-            $result.RemovableMediaGroups[0].RemovableMedia[0].Alias | Should -Be 'USB'
+            $result.Revision | Should -Be 'first'
             Should -Invoke Invoke-PurviewRegisteredRoute -Exactly -Times 1 -ParameterFilter {
                 $Name -eq 'GetDlpSetting' -and $TenantId -eq 'test-tenant' -and
                     $Headers['x-clientpage'] -eq 'settings_appview@scc-runtime'
             }
-            $script:dlpSnapshotReads | Should -Be 1
+            Should -Invoke Invoke-PurviewRegisteredRoute -Exactly -Times 1
         }
     }
 
@@ -4549,9 +4513,7 @@ Describe 'initial Purview cmdlets' {
                 }
             } -ParameterFilter { $Name -eq 'GetRetentionLabel' }
 
-            $result = Get-PurviewRetentionLabel
-            $result.ResultCode | Should -Be 'NoContent'
-            $result.ResultData | Should -BeNullOrEmpty
+            @(Get-PurviewRetentionLabel) | Should -HaveCount 0
         }
     }
 
@@ -4569,8 +4531,8 @@ Describe 'initial Purview cmdlets' {
             } -ParameterFilter { $Name -eq 'GetRetentionPolicy' }
 
             $result = Get-PurviewRetentionPolicy
-            $result.ResultData[0].Name | Should -Be 'Exchange'
-            $result.ResultData[0].Workload | Should -Be 'Exchange, SharePoint'
+            $result.Name | Should -Be 'Exchange'
+            $result.Workload | Should -Be 'Exchange, SharePoint'
         }
     }
 
@@ -4680,8 +4642,7 @@ Describe 'initial Purview cmdlets' {
                 }
             } -ParameterFilter { $Name -eq 'GetAppRetentionPolicy' -and $AllowUnstable }
 
-            $result = Get-PurviewAppRetentionPolicy
-            $result.ResultCode | Should -Be 'NoContent'
+            @(Get-PurviewAppRetentionPolicy) | Should -HaveCount 0
         }
     }
 
@@ -6388,6 +6349,103 @@ Describe 'initial Purview cmdlets' {
     It 'rejects invalid AI recommendation time windows' {
         InModuleScope PurviewInternals {
             { Get-PurviewAIRecommendation -StartTime ([datetime]'2026-06-01T00:00:00Z') -EndTime ([datetime]'2026-06-01T00:00:00Z') } | Should -Throw '*StartTime must be earlier than EndTime*'
+        }
+    }
+}
+
+Describe 'DataInsights getters' {
+    Context 'Get-Purview<Resource>' -ForEach @(
+        @{ Resource = 'AppRetentionPolicy'; Route = 'GetAppRetentionPolicy' }
+        @{ Resource = 'AutoSensitivityLabelPolicy'; Route = 'GetAutoSensitivityLabelPolicy' }
+        @{ Resource = 'DlpCompliancePolicy'; Route = 'GetDlpCompliancePolicy' }
+        @{ Resource = 'DlpComplianceRule'; Route = 'GetDlpComplianceRule' }
+        @{ Resource = 'DlpEdmSchema'; Route = 'GetDlpEdmSchemas' }
+        @{ Resource = 'DlpSensitiveInformationType'; Route = 'GetDlpSensitiveInformationType' }
+        @{ Resource = 'DlpSetting'; Route = 'GetDlpSetting' }
+        @{ Resource = 'ForAISetting'; Route = 'GetPurviewForAISetting' }
+        @{ Resource = 'InsiderRiskPolicy'; Route = 'GetInsiderRiskPolicy' }
+        @{ Resource = 'MipSavedQuery'; Route = 'GetMipSavedQueries' }
+        @{ Resource = 'RetentionLabel'; Route = 'GetRetentionLabel' }
+        @{ Resource = 'RetentionPolicy'; Route = 'GetRetentionPolicy' }
+        @{ Resource = 'SensitivityLabel'; Route = 'GetSensitivityLabel' }
+        @{ Resource = 'SensitivityLabelPolicy'; Route = 'GetSensitivityLabelPolicy' }
+    ) {
+        BeforeEach {
+            $getter = "Get-Purview$Resource"
+            $tenant = '11111111-1111-1111-1111-111111111111'
+            Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} }
+            Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { $envelope }
+        }
+
+        It 'streams <Count> record(s) and preserves the envelope with Raw' -ForEach @(
+            @{ Count = 0 }
+            @{ Count = 1 }
+            @{ Count = 2 }
+        ) {
+            $records = @(
+                for ($index = 1; $index -le $Count; $index++) {
+                    [pscustomobject]@{ Name = "Record $index" }
+                }
+            )
+            $envelope = [pscustomobject]@{
+                TotalResultCount = 12
+                LastPage = $false
+                WaterMark = 'fixture'
+                ErrorData = [pscustomobject]@{ ErrorMessage = ' ' }
+                ResultData = $records
+            }
+
+            $result = @(& $getter -TenantId $tenant)
+            $result | Should -HaveCount $Count
+            for ($index = 0; $index -lt $Count; $index++) {
+                [object]::ReferenceEquals($result[$index], $records[$index]) | Should -BeTrue
+            }
+
+            $raw = @(& $getter -TenantId $tenant -Raw)
+            $raw | Should -HaveCount 1
+            [object]::ReferenceEquals($raw[0], $envelope) | Should -BeTrue
+            Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 2 -ParameterFilter {
+                $Name -eq $Route -and $TenantId -eq $tenant
+            }
+        }
+
+        It 'sanitizes a service error and exposes it only with Raw' {
+            $envelope = [pscustomobject]@{
+                ErrorData = [pscustomobject]@{ ErrorMessage = 'private-service-message' }
+                ResultData = @([pscustomobject]@{ Name = 'Record 1' })
+            }
+
+            $failure = { & $getter -TenantId $tenant } | Should -Throw "*Purview DataInsights reported an error for '$Route'*" -PassThru
+            ($failure | Out-String) | Should -Not -Match 'private-service-message'
+            (& $getter -TenantId $tenant -Raw).ErrorData.ErrorMessage | Should -BeExactly 'private-service-message'
+        }
+    }
+
+    It 'streams bare arrays and preserves their shape with Raw' {
+        InModuleScope PurviewInternals {
+            $records = @([pscustomobject]@{ Name = 'First' }, [pscustomobject]@{ Name = 'Second' })
+            $result = @(Resolve-PurviewDataInsightsResult -Response $records)
+            $result | Should -HaveCount 2
+            $result.Name | Should -Be @('First', 'Second')
+            $raw = @(Resolve-PurviewDataInsightsResult -Response $records -Raw)
+            $raw | Should -HaveCount 1
+            [object]::ReferenceEquals($raw[0], $records) | Should -BeTrue
+        }
+    }
+
+    It 'keeps singleton objects and leaves string records intact' {
+        InModuleScope PurviewInternals {
+            $record = [pscustomobject]@{ Name = 'First' }
+            $result = Resolve-PurviewDataInsightsResult -Response ([pscustomobject]@{ ResultData = $record })
+            [object]::ReferenceEquals($result, $record) | Should -BeTrue
+            $result = Resolve-PurviewDataInsightsResult -Response $record
+            [object]::ReferenceEquals($result, $record) | Should -BeTrue
+
+            $json = '{"Name":"First"}'
+            Resolve-PurviewDataInsightsResult -Response ([pscustomobject]@{ ResultData = $json }) | Should -BeExactly $json
+            @(Resolve-PurviewDataInsightsResult -Response $null) | Should -HaveCount 0
+            @(Resolve-PurviewDataInsightsResult -Response $null -Raw) | Should -HaveCount 1
+            Resolve-PurviewDataInsightsResult -Response $null -Raw | Should -BeNullOrEmpty
         }
     }
 }

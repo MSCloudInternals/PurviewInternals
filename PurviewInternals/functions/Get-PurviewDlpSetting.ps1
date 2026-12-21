@@ -2,32 +2,12 @@ function Get-PurviewDlpSetting {
     [CmdletBinding()]
     [OutputType([object])]
     param(
-        [string]$TenantId
+        [string]$TenantId,
+
+        [switch]$Raw
     )
 
     $headers = Get-PurviewPageHeader -Page 'EndpointDlp' -TenantId $TenantId
-    $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
-    $endpointSetting = ConvertTo-PurviewEndpointDlpSetting -State $state
-    $applicationGroups = @(ConvertTo-PurviewEndpointDlpApplicationGroup -State $state)
-    $printerGroups = @(ConvertTo-PurviewEndpointDlpPrinterGroup -State $state)
-    $fileExtensionGroups = @(ConvertTo-PurviewEndpointDlpFileExtensionGroup -State $state)
-    $removableMediaGroups = @(ConvertTo-PurviewRemovableMediaGroup -State $state)
-    $response = $state.Response
-
-    if ($null -eq $response) {
-        $response = [pscustomobject]@{}
-    }
-
-    $response | Add-Member -NotePropertyName EndpointDlpSetting -NotePropertyValue $endpointSetting -Force
-    $response | Add-Member -NotePropertyName ApplicationGroups -NotePropertyValue $applicationGroups -Force
-    $response | Add-Member -NotePropertyName ApplicationGroupCount -NotePropertyValue $applicationGroups.Count -Force
-    $response | Add-Member -NotePropertyName PrinterGroups -NotePropertyValue $printerGroups -Force
-    $response | Add-Member -NotePropertyName PrinterGroupCount -NotePropertyValue $printerGroups.Count -Force
-    $response | Add-Member -NotePropertyName FileExtensionGroups -NotePropertyValue $fileExtensionGroups -Force
-    $response | Add-Member -NotePropertyName FileExtensionGroupCount -NotePropertyValue $fileExtensionGroups.Count -Force
-    $response | Add-Member -NotePropertyName RemovableMediaGroups -NotePropertyValue $removableMediaGroups -Force
-    $response | Add-Member -NotePropertyName RemovableMediaGroupCount -NotePropertyValue $removableMediaGroups.Count -Force
-    $response | Add-Member -NotePropertyName RawPolicyConfig -NotePropertyValue $state.Record -Force
-
-    return $response
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpSetting' -TenantId $TenantId -Headers $headers
+    Resolve-PurviewDataInsightsResult -Response $response -Raw:$Raw -ResourceName 'GetDlpSetting'
 }

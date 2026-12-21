@@ -8,10 +8,11 @@ Describe 'Get-PurviewMipSavedQuery' {
         Mock Get-PurviewConnection -ModuleName PurviewInternals { [pscustomobject]@{ TenantId = '11111111-1111-1111-1111-111111111111' } }
         Mock Test-PurviewConnectionRefreshRequired -ModuleName PurviewInternals { $false }
         Mock Invoke-WebRequest -ModuleName PurviewInternals {
+            $errorData = if ($null -ne $ValueJson) { '{"ErrorMessage":"fixture"}' } else { 'null' }
             [pscustomobject]@{
                 StatusCode = 200
                 Headers = @{ 'Content-Type' = 'application/json' }
-                Content = '{"ResultData":' + ($ValueJson ?? 'null') + ',"LastPage":false,"RecordCount":7,"ResultCode":73,"ErrorData":{"ErrorMessage":"fixture"},"Extension":[]}'
+                Content = '{"ResultData":' + ($ValueJson ?? 'null') + ',"LastPage":false,"RecordCount":7,"ResultCode":73,"ErrorData":' + $errorData + ',"Extension":[]}'
             }
         }
     }
@@ -33,7 +34,7 @@ Describe 'Get-PurviewMipSavedQuery' {
         @{ ValueJson = '"{}"'}
         @{ ValueJson = 'false' }
     ) {
-        $result = @(Get-PurviewMipSavedQuery)
+        $result = @(Get-PurviewMipSavedQuery -Raw)
         $result | Should -HaveCount 1
         ConvertTo-Json -InputObject $result[0].ResultData -Compress | Should -BeExactly $ValueJson
         $result[0].LastPage | Should -BeFalse

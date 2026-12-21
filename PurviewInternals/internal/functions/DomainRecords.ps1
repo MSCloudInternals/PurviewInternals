@@ -236,3 +236,46 @@ function Resolve-PurviewInsiderRiskTenantId {
 
     throw 'A TenantId is required for Insider Risk settings when no active Purview connection is available.'
 }
+
+function Resolve-PurviewDataInsightsResult {
+    param(
+        $Response,
+
+        [switch]$Raw,
+
+        [string]$ResourceName
+    )
+
+    if ($Raw) {
+        # Preserve the top-level response shape, including an empty array or null.
+        return ,$Response
+    }
+
+    if ($null -eq $Response) {
+        return
+    }
+
+    if ($Response -is [array]) {
+        return $Response
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace([string]$Response.ErrorData.ErrorMessage)) {
+        throw "Purview DataInsights reported an error for '$ResourceName'."
+    }
+
+    if ($Response.PSObject.Properties['ResultData']) {
+        if ($null -ne $Response.ResultData) {
+            return @($Response.ResultData)
+        }
+        return
+    }
+
+    if ($Response.PSObject.Properties['value']) {
+        if ($null -ne $Response.value) {
+            return @($Response.value)
+        }
+        return
+    }
+
+    return $Response
+}

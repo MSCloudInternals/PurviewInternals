@@ -633,11 +633,11 @@ Describe 'DLP compliance policy and rule commands' {
             @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $payload }
         } -ModuleName PurviewInternals
 
-        (Get-PurviewDlpCompliancePolicy).ResultData.Count | Should -Be 2
+        @(Get-PurviewDlpCompliancePolicy).Count | Should -Be 2
         (Get-PurviewDlpCompliancePolicy -Name 'devices pilot').Guid | Should -Be 'policy-id'
         (Get-PurviewDlpCompliancePolicy -Summary -Identity 'policy-id').Name | Should -Be 'Devices Pilot'
         Get-PurviewDlpCompliancePolicy -Identity 'missing' | Should -BeNullOrEmpty
-        (Get-PurviewDlpComplianceRule).ResultData.Count | Should -Be 3
+        @(Get-PurviewDlpComplianceRule).Count | Should -Be 3
         @(Get-PurviewDlpComplianceRule -Policy 'policy-id').Count | Should -Be 2
         $rules = @(Get-PurviewDlpComplianceRule -Policy 'policy-id' -Identity 'Pilot Rule')
         $rules.Count | Should -Be 1
@@ -648,5 +648,31 @@ Describe 'DLP compliance policy and rule commands' {
             $Method -eq 'Get' -and $Uri -like 'https://purview.microsoft.com/apiproxy/di/find/DlpCompliance*' -and
                 $Headers['x-xsrf-token'] -ceq 'fake:token'
         }
+    }
+}
+
+Describe 'DataInsights DLP getter filter validation' {
+    It 'rejects Raw with <Filter> on <Getter> before dispatch' -ForEach @(
+        @{ Getter = 'Get-PurviewDlpCompliancePolicy'; Filter = 'Identity' }
+        @{ Getter = 'Get-PurviewDlpComplianceRule'; Filter = 'Identity' }
+        @{ Getter = 'Get-PurviewDlpComplianceRule'; Filter = 'Policy' }
+    ) {
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { throw 'Unexpected dispatch' }
+        $arguments = @{ $Filter = 'fixture' }
+        { & $Getter -Raw @arguments } | Should -Throw '*-Raw cannot be combined*'
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It 'reports service failures when filtering <Getter> by <Filter>' -ForEach @(
+        @{ Getter = 'Get-PurviewDlpCompliancePolicy'; Filter = 'Identity' }
+        @{ Getter = 'Get-PurviewDlpComplianceRule'; Filter = 'Identity' }
+        @{ Getter = 'Get-PurviewDlpComplianceRule'; Filter = 'Policy' }
+    ) {
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{ ErrorData = [pscustomobject]@{ ErrorMessage = 'private-service-message' } }
+        }
+        $arguments = @{ $Filter = 'fixture' }
+        $failure = { & $Getter @arguments } | Should -Throw '*Purview DataInsights reported an error*' -PassThru
+        ($failure | Out-String) | Should -Not -Match 'private-service-message'
     }
 }

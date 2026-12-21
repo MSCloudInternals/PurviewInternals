@@ -2,8 +2,11 @@ function Get-PurviewRetentionLabel {
     [CmdletBinding()]
     [OutputType([object])]
     param(
-        [string]$TenantId
+        [string]$TenantId,
+
+        [switch]$Raw
     )
 
-    return Invoke-PurviewRegisteredRoute -Name 'GetRetentionLabel' -TenantId $TenantId
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetRetentionLabel' -TenantId $TenantId
+    Resolve-PurviewDataInsightsResult -Response $response -Raw:$Raw -ResourceName 'GetRetentionLabel'
 }

@@ -9,22 +9,23 @@ function Get-PurviewDlpComplianceRule {
         [string]$Identity,
 
         [ValidateNotNullOrEmpty()]
-        [string]$Policy
+        [string]$Policy,
+
+        [switch]$Raw
     )
+
+    if ($Raw -and ($Identity -or $Policy)) {
+        throw '-Raw cannot be combined with -Identity or -Policy.'
+    }
 
     $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpComplianceRule' -TenantId $TenantId
 
-    if (-not $Identity -and -not $Policy) {
-        return $response
+    if (-not ($Identity -or $Policy)) {
+        Resolve-PurviewDataInsightsResult -Response $response -Raw:$Raw -ResourceName 'GetDlpComplianceRule'
+        return
     }
 
-    $records = if ($response -is [array]) {
-        $response
-    }
-    else {
-        $response.ResultData ?? $response.value ?? $response
-    }
-    $records | Where-Object {
+    Resolve-PurviewDataInsightsResult -Response $response -ResourceName 'GetDlpComplianceRule' | Where-Object {
         (-not $Identity -or (Test-PurviewDlpIdentifier -Values @($_.Name, $_.DisplayName, $_.Identity, $_.RuleId, $_.Guid, $_.ImmutableId, $_.Id) -Target $Identity)) -and
             (-not $Policy -or (Test-PurviewDlpIdentifier -Values @($_.Policy, $_.PolicyId, $_.PolicyName, $_.PolicyGuid) -Target $Policy))
     }

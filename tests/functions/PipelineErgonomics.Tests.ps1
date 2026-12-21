@@ -426,3 +426,27 @@ Describe 'Nullable Endpoint DLP pipeline settings' {
         }
     }
 }
+
+Describe 'DLP policy removal previews' {
+    It 'accepts the getter output with Raw = <Raw>' -ForEach @(
+        @{ Raw = $false }
+        @{ Raw = $true }
+    ) {
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{
+                ResultData = @(
+                    [pscustomobject]@{ Name = 'First policy' }
+                    [pscustomobject]@{ Name = 'Second policy' }
+                )
+                TotalResultCount = 2
+            }
+        } -ParameterFilter { $Name -eq 'GetDlpCompliancePolicy' }
+        Mock Invoke-PurviewDlpComplianceChange -ModuleName PurviewInternals { throw 'Unexpected write' }
+
+        Get-PurviewDlpCompliancePolicy -Raw:$Raw |
+            Remove-PurviewDlpCompliancePolicy -WhatIf -ErrorAction Stop
+
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 1
+        Should -Invoke Invoke-PurviewDlpComplianceChange -ModuleName PurviewInternals -Exactly -Times 0
+    }
+}

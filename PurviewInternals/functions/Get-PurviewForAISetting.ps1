@@ -2,8 +2,11 @@ function Get-PurviewForAISetting {
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(
-        [string]$TenantId
+        [string]$TenantId,
+
+        [switch]$Raw
     )
 
-    return Invoke-PurviewRegisteredRoute -Name 'GetPurviewForAISetting' -TenantId $TenantId
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewForAISetting' -TenantId $TenantId
+    Resolve-PurviewDataInsightsResult -Response $response -Raw:$Raw -ResourceName 'GetPurviewForAISetting'
 }
