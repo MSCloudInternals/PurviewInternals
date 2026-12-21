@@ -66,7 +66,7 @@ function Set-PurviewEndpointDlpDefaultPathExclusionSetting {
         return
     }
 
-    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings)
+    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings) -PreserveEndpointDlpWireRows
 
     if ($PSCmdlet.ShouldProcess($Enabled, "Update Purview endpoint DLP $($platformMetadata.Platform) default path exclusion setting")) {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
@@ -81,7 +81,7 @@ function Set-PurviewEndpointDlpDefaultPathExclusionSetting {
             }
 
             $rows = @($actual.SettingsByName[$platformMetadata.DefaultSettingName])
-            $rows.Count -eq 1 -and $rows[0].Value -is [bool] -and $rows[0].Value -eq $Enabled
+            $rows.Count -eq 1 -and (Test-PurviewEndpointDlpScalarValue -Value $rows[0].Raw.Value -Expected $Enabled)
         }
         if ($PassThru) {
             return ConvertTo-PurviewEndpointDlpDefaultPathExclusionSetting -EndpointSettings $saved -PlatformMetadata $platformMetadata

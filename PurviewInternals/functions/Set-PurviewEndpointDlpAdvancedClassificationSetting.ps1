@@ -34,55 +34,34 @@ function Set-PurviewEndpointDlpAdvancedClassificationSetting {
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     $existingSettings = @($state.EndpointDlpSettings)
 
+    $settingsToApply = [ordered]@{}
+    if ($PSBoundParameters.ContainsKey('Enabled')) {
+        $settingsToApply.AdvancedClassificationEnabled = $Enabled
+    }
+    if ($PSBoundParameters.ContainsKey('BandwidthLimitEnabled')) {
+        $settingsToApply.BandwidthLimitEnabled = $BandwidthLimitEnabled
+    }
+    if ($PSBoundParameters.ContainsKey('DailyBandwidthLimitInMb') -or ($PSBoundParameters.ContainsKey('BandwidthLimitEnabled') -and -not $BandwidthLimitEnabled)) {
+        $settingsToApply.DailyBandwidthLimitInMB = $DailyBandwidthLimitInMb
+    }
+
     $updatesCap = $PSBoundParameters.ContainsKey('DailyBandwidthLimitInMb')
-    $capOnly = $updatesCap -and -not $PSBoundParameters.ContainsKey('Enabled') -and -not $PSBoundParameters.ContainsKey('BandwidthLimitEnabled')
-    if ($capOnly) {
-        $settingsToApply = [ordered]@{ DailyBandwidthLimitInMB = [string]$DailyBandwidthLimitInMb }
-        $capRows = @($existingSettings | Where-Object Setting -eq 'DailyBandwidthLimitInMB')
-        $currentMatchesDesired = $capRows.Count -eq 1 -and
-            (Test-PurviewEndpointDlpScalarValue -Value $capRows[0].Value -Expected $DailyBandwidthLimitInMb)
-    }
-    else {
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-        $currentSettings = Get-PurviewEndpointDlpSetting -TenantId $TenantId
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-        $settingsToApply = [ordered]@{
-            AdvancedClassificationEnabled = if ($PSBoundParameters.ContainsKey('Enabled')) {
-                ([string]$Enabled).ToLowerInvariant()
-            }
-            else {
-                ([string][bool]$currentSettings.AdvancedClassificationEnabled).ToLowerInvariant()
-            }
-            BandwidthLimitEnabled         = if ($PSBoundParameters.ContainsKey('BandwidthLimitEnabled')) {
-                ([string]$BandwidthLimitEnabled).ToLowerInvariant()
-            }
-            else {
-                ([string][bool]$currentSettings.BandwidthLimitEnabled).ToLowerInvariant()
-            }
-            DailyBandwidthLimitInMB       = if ($PSBoundParameters.ContainsKey('DailyBandwidthLimitInMb') -or ($PSBoundParameters.ContainsKey('BandwidthLimitEnabled') -and -not $BandwidthLimitEnabled)) {
-                [string]$DailyBandwidthLimitInMb
-            }
-            else {
-                [string]$currentSettings.DailyBandwidthLimitInMb
-            }
+    $capOnly = $updatesCap -and $settingsToApply.Count -eq 1
+    $expectedSettings = $settingsToApply
+    if ($updatesCap -and -not $capOnly) {
+        $expectedSettings = Get-PurviewEndpointDlpScalarReadbackExpectation -Rows $existingSettings -Changes $settingsToApply -SiblingTypes @{
+            AdvancedClassificationEnabled = [bool]
+            BandwidthLimitEnabled = [bool]
+            DailyBandwidthLimitInMB = [int]
         }
-
-        $currentMatchesDesired =
-            ([string][bool]$currentSettings.AdvancedClassificationEnabled).ToLowerInvariant() -eq $settingsToApply['AdvancedClassificationEnabled'] -and
-            ([string][bool]$currentSettings.BandwidthLimitEnabled).ToLowerInvariant() -eq $settingsToApply['BandwidthLimitEnabled'] -and
-            ([string]$currentSettings.DailyBandwidthLimitInMb) -eq $settingsToApply['DailyBandwidthLimitInMB']
     }
 
-    if ($updatesCap) {
-        $expectedSettings = @{ DailyBandwidthLimitInMB = $DailyBandwidthLimitInMb }
-        if ($PSBoundParameters.ContainsKey('Enabled')) {
-            $expectedSettings.AdvancedClassificationEnabled = $Enabled
-        }
-        if ($PSBoundParameters.ContainsKey('BandwidthLimitEnabled')) {
-            $expectedSettings.BandwidthLimitEnabled = $BandwidthLimitEnabled
-        }
-        if (-not $capOnly -and $currentMatchesDesired) {
-            $currentMatchesDesired = Test-PurviewEndpointDlpScalarReadback -SettingsByName $currentSettings.SettingsByName -Expected $expectedSettings
+    $currentMatchesDesired = $true
+    foreach ($settingName in $settingsToApply.Keys) {
+        $rows = @($existingSettings | Where-Object Setting -eq $settingName)
+        if ($rows.Count -ne 1 -or -not (Test-PurviewEndpointDlpScalarValue -Value $rows[0].Value -Expected $settingsToApply[$settingName])) {
+            $currentMatchesDesired = $false
+            break
         }
     }
 
@@ -101,7 +80,7 @@ function Set-PurviewEndpointDlpAdvancedClassificationSetting {
                 }
 
                 $updatedSetting['Setting'] = $settingName
-                $updatedSetting['Value'] = $settingsToApply[$settingName]
+                $updatedSetting['Value'] = ([string]$settingsToApply[$settingName]).ToLowerInvariant()
                 $updatedSettings += [pscustomobject]$updatedSetting
                 $seenSettings[$settingName] = $true
             }
@@ -118,7 +97,7 @@ function Set-PurviewEndpointDlpAdvancedClassificationSetting {
         }
 
         $updatedSettings += [pscustomobject][ordered]@{
-            Value   = $settingsToApply[$settingName]
+            Value   = ([string]$settingsToApply[$settingName]).ToLowerInvariant()
             Setting = $settingName
         }
     }
@@ -134,7 +113,7 @@ function Set-PurviewEndpointDlpAdvancedClassificationSetting {
         return
     }
 
-    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings)
+    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings) -PreserveEndpointDlpWireRows
 
     if ($PSCmdlet.ShouldProcess('Advanced classification scanning and protection', 'Update Purview endpoint DLP advanced classification settings')) {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
@@ -148,7 +127,8 @@ function Set-PurviewEndpointDlpAdvancedClassificationSetting {
             } -Matches {
                 param($actual)
 
-                Test-PurviewEndpointDlpScalarReadback -SettingsByName $actual.SettingsByName -Expected $expectedSettings
+                (Test-PurviewEndpointDlpSettingsRecord -Record $actual.Raw) -and
+                    (Test-PurviewEndpointDlpScalarReadback -SettingsByName $actual.SettingsByName -Expected $expectedSettings)
             }
 
             if ($PassThru) {

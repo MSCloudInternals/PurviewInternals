@@ -6,6 +6,6 @@ function Get-PurviewEndpointDlpSetting {
     )
 
     $headers = Get-PurviewPageHeader -Page 'EndpointDlp' -TenantId $TenantId
-    $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
+    $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers -AllowSingletonEndpointDlpSettings
     return ConvertTo-PurviewEndpointDlpSetting -State $state
 }

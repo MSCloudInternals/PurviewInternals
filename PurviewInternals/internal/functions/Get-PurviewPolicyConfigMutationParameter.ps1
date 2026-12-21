@@ -23,7 +23,9 @@ function Get-PurviewPolicyConfigMutationParameter {
         [AllowNull()]
         [object[]]$EndpointDlpSettings,
 
-        [switch]$ClearPlaceholderOnlyEndpointDlpSettings
+        [switch]$ClearPlaceholderOnlyEndpointDlpSettings,
+
+        [switch]$PreserveEndpointDlpWireRows
     )
 
         # Set-PolicyConfig carries the endpoint list even for group and quarantine edits.
@@ -43,12 +45,24 @@ function Get-PurviewPolicyConfigMutationParameter {
             $resolvedEndpointDlpSettings = @()
         }
 
+        $wireRows = @(foreach ($row in $resolvedEndpointDlpSettings) {
+            if (-not $PreserveEndpointDlpWireRows) {
+                ConvertTo-PurviewPolicyConfigPswsString -InputObject $row
+            }
+            elseif ($State.OriginalEndpointDlpPswsRows -and $State.OriginalEndpointDlpPswsRows.ContainsKey($row)) {
+                $State.OriginalEndpointDlpPswsRows[$row]
+            }
+            else {
+                ConvertTo-Json -InputObject $row -Depth 100 -Compress
+            }
+        })
+
         $parameters = @{
             DlpAppGroupsPsws            = @($resolvedApplicationGroups | ForEach-Object { ConvertTo-PurviewPolicyConfigApplicationGroupPswsString -InputObject $_ })
             DlpPrinterGroups            = ConvertTo-PurviewEndpointDlpGroupJson -Groups $resolvedPrinterGroups
             DlpRemovableMediaGroups     = ConvertTo-PurviewEndpointDlpGroupJson -Groups $resolvedRemovableMediaGroups
             DlpNetworkShareGroups       = ConvertTo-PurviewEndpointDlpGroupJson -Groups $resolvedNetworkShareGroups
-            EndpointDlpGlobalSettingsPsws = @($resolvedEndpointDlpSettings | ForEach-Object { ConvertTo-PurviewPolicyConfigPswsString -InputObject $_ })
+            EndpointDlpGlobalSettingsPsws = $wireRows
             SiteGroupsPsws              = @($State.Record.SiteGroupsPsws ?? @())
             DlpExtensionGroups          = ConvertTo-PurviewEndpointDlpGroupJson -Groups $resolvedFileExtensionGroups
         }

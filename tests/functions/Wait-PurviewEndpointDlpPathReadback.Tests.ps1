@@ -115,6 +115,14 @@ Describe 'Endpoint DLP path write confirmation' {
             Persisted = @('{"Setting":"MacDefaultPathExclusionsEnabled","Value":"false"}')
         }
         @{
+            Scenario = 'Windows default paths reject a JSON string containing a Boolean array'
+            Command = 'Set-PurviewEndpointDlpDefaultPathExclusionSetting'
+            Arguments = @{ Platform = 'Windows'; Enabled = $true }
+            Baseline = @('{"Setting":"DefaultPathExclusionsEnabled","Value":"false"}')
+            FirstRead = @('{"Setting":"DefaultPathExclusionsEnabled","Value":"[true]"}')
+            Persisted = @('{"Setting":"DefaultPathExclusionsEnabled","Value":"true"}')
+        }
+        @{
             Scenario = 'Mac default paths with a missing toggle before persistence'
             Command = 'Set-PurviewEndpointDlpDefaultPathExclusionSetting'
             Arguments = @{ Platform = 'Mac'; Enabled = $false }

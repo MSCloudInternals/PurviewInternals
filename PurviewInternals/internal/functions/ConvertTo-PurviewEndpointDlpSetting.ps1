@@ -16,7 +16,7 @@ function ConvertTo-PurviewEndpointDlpSetting {
         }
 
         $normalizedValue = $setting.Value
-        if ($normalizedValue -is [string]) {
+        if ($normalizedValue -is [string] -and $settingName -notin 'PathExclusion', 'MacPathExclusion', 'UnallowedApp', 'UnallowedBrowser') {
             $numericValue = 0
             if ($normalizedValue -match '^(true|false)$') {
                 $normalizedValue = [bool]::Parse($normalizedValue)

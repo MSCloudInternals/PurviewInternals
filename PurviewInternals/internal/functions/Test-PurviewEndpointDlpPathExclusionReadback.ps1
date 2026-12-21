@@ -5,7 +5,7 @@ function Test-PurviewEndpointDlpPathExclusionReadback {
         [string[]]$ExpectedPaths
     )
 
-    if (-not (Test-PurviewEndpointDlpSettingsRecord -Record $Actual.Raw -PathSettingName $PlatformMetadata.SettingName)) {
+    if (-not (Test-PurviewEndpointDlpSettingsRecord -Record $Actual.Raw)) {
         return $false
     }
 

@@ -3104,16 +3104,37 @@ Describe 'initial Purview cmdlets' {
         ) {
             $row = '{"Setting":"EvidenceStoreSettings","Value":' + $fixture.BaselineValue + '}'
             $record = $fixture.ResultData[0]
-            switch ($Source) {
-                'PSWS string' { $record.EndpointDlpGlobalSettingsPsws = $row }
-                'PSWS object' { $record.EndpointDlpGlobalSettingsPsws = ConvertFrom-Json -InputObject $row -DateKind String }
-                'legacy JSON object' {
-                    $record.EndpointDlpGlobalSettingsPsws = @()
-                    $record | Add-Member -NotePropertyName EndpointDlpGlobalSettings -NotePropertyValue $row
+            $writeSingleton = {
+                param([string]$WireRow)
+                switch ($Source) {
+                    'PSWS string' { $record.EndpointDlpGlobalSettingsPsws = $WireRow }
+                    'PSWS object' { $record.EndpointDlpGlobalSettingsPsws = ConvertFrom-Json -InputObject $WireRow -DateKind String }
+                    'legacy JSON object' {
+                        $record.EndpointDlpGlobalSettingsPsws = @()
+                        $record | Add-Member -NotePropertyName EndpointDlpGlobalSettings -NotePropertyValue $WireRow -Force
+                    }
                 }
             }
+            & $writeSingleton $row
 
-            Set-PurviewEndpointDlpEvidenceCollectionSetting -RetentionDays 30 -TenantId '11111111-1111-1111-1111-111111111111' -Confirm:$false
+            (Get-PurviewEndpointDlpSetting).EvidenceRetentionInDays | Should -Be 60
+            (Get-PurviewEndpointDlpEvidenceCollectionSetting).RetentionDays | Should -Be 60
+            { Set-PurviewEndpointDlpPathExclusion -Platform Mac -Path '/tmp/fixture' -Confirm:$false } |
+                Should -Throw -ExpectedMessage '*readable endpoint DLP settings list*'
+            (Set-PurviewEndpointDlpEvidenceCollectionSetting -RetentionDays 60 -TenantId '11111111-1111-1111-1111-111111111111' -Confirm:$false -PassThru).RetentionDays |
+                Should -Be 60
+            $requests.Count | Should -Be 0
+
+            Mock Invoke-PurviewRegisteredRoute {
+                if ($requests.Count) {
+                    $persisted = ($requests[0] | ConvertFrom-Json -DateKind String).CmdletInput.Parameters.EndpointDlpGlobalSettingsPsws[0]
+                    & $writeSingleton $persisted
+                }
+                $fixture
+            } -ModuleName PurviewInternals -ParameterFilter { $Name -eq 'GetDlpSetting' }
+
+            (Set-PurviewEndpointDlpEvidenceCollectionSetting -RetentionDays 30 -TenantId '11111111-1111-1111-1111-111111111111' -Confirm:$false -PassThru).RetentionDays |
+                Should -Be 30
 
             $requests.Count | Should -Be 1
             $command = (ConvertFrom-Json -InputObject $requests[0] -DateKind String).CmdletInput

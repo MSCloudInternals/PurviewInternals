@@ -173,12 +173,54 @@ Describe 'Endpoint DLP cap write confirmation' {
                         Should -Throw -ErrorId 'PurviewEndpointDlpWriteUnconfirmed' -ExpectedMessage '*after 5 attempts*'
                 }
 
-                Should -Invoke Invoke-PurviewRegisteredRoute -Exactly 7
+                Should -Invoke Invoke-PurviewRegisteredRoute -Exactly 6
                 Should -Invoke Invoke-PurviewAdminApiCommand -Exactly 1
                 $outgoing = @($script:mixedWrite.EndpointDlpGlobalSettingsPsws | ForEach-Object { $_ | ConvertFrom-Json })
                 ($outgoing | Where-Object Setting -eq $CapRow).Value | Should -BeExactly $CapValue
                 ($outgoing | Where-Object Setting -eq $OtherRow).Value | Should -BeExactly $OtherValue
             }
         }
+    }
+}
+
+Describe 'Mixed Endpoint DLP cap writes use one baseline' {
+    It 'preserves <Untargeted> and retries readback when the second GET omits it' -ForEach @(
+        @{
+            Command = 'Set-PurviewEndpointDlpAdvancedClassificationSetting'
+            Arguments = @{ DailyBandwidthLimitInMb = 1100; BandwidthLimitEnabled = $true }
+            Untargeted = 'AdvancedClassificationEnabled'; ChangedSibling = 'BandwidthLimitEnabled'; Cap = 'DailyBandwidthLimitInMB'
+        }
+        @{
+            Command = 'Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting'
+            Arguments = @{ MaximumStoragePerDeviceInMb = 1100; RetentionDays = 60 }
+            Untargeted = 'TraceEventMonitoringEnabled'; ChangedSibling = 'TraceFileRetentionInDays'; Cap = 'TraceFolderSizeLimitInMB'
+        }
+    ) {
+        $originalSibling = '{"Setting":"' + $Untargeted + '","Value":"TRUE","Extra":"from preflight"}'
+        $snapshots = @(
+            $originalSibling
+            (@{ Setting = $ChangedSibling; Value = 'false' } | ConvertTo-Json -Compress)
+            (@{ Setting = $Cap; Value = '1000' } | ConvertTo-Json -Compress)
+        )
+        $writes = [System.Collections.Generic.List[hashtable]]::new()
+        $reads = [System.Collections.Generic.List[int]]::new()
+        Mock Get-PurviewPageHeader { @{} } -ModuleName PurviewInternals -ParameterFilter { $Page -eq 'EndpointDlp' }
+        Mock Start-Sleep {} -ModuleName PurviewInternals
+        Mock Invoke-WebRequest { throw 'Unexpected HTTP request.' } -ModuleName PurviewInternals
+        Mock Invoke-PurviewAdminApiCommand { $writes.Add($Parameters) } -ModuleName PurviewInternals
+        Mock Invoke-PurviewRegisteredRoute {
+            $reads.Add($writes.Count)
+            $rows = if ($writes.Count) { $writes[0].EndpointDlpGlobalSettingsPsws } else { $snapshots }
+            if ($reads.Count -eq 2) {
+                $rows = @($rows | Where-Object { $_ -notlike "*$Untargeted*" })
+            }
+            [pscustomobject]@{ ResultData = @([pscustomobject]@{ EndpointDlpGlobalSettingsPsws = @($rows) }) }
+        } -ModuleName PurviewInternals -ParameterFilter { $Name -eq 'GetDlpSetting' }
+
+        & $Command @Arguments -Confirm:$false
+        $writes | Should -HaveCount 1
+        @($reads) | Should -Be @(0, 1, 1)
+        $writes[0].EndpointDlpGlobalSettingsPsws[0] | Should -BeExactly $originalSibling
+        Should -Invoke Start-Sleep -ModuleName PurviewInternals -Times 1 -Exactly
     }
 }

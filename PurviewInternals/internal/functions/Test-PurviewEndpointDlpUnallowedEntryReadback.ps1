@@ -1,12 +1,10 @@
 function Test-PurviewEndpointDlpUnallowedEntryReadback {
     param(
         [object]$Record,
-
-        [object[]]$Actual,
-
-        [object[]]$Requested,
-
-        [switch]$Removed
+        [object[]]$Expected,
+        [string]$RemovedSetting,
+        [string[]]$Name,
+        [string[]]$Executable
     )
 
     try {
@@ -20,36 +18,37 @@ function Test-PurviewEndpointDlpUnallowedEntryReadback {
         return $false
     }
 
-    if ($Removed) {
-        foreach ($row in $settings.Rows) {
-            if ($row.Setting -in 'UnallowedApp', 'UnallowedBrowser' -and
-                ($row.Value -isnot [string] -or [string]::IsNullOrWhiteSpace($row.Value) -or
-                 $row.Executable -isnot [string] -or [string]::IsNullOrWhiteSpace($row.Executable))) {
-                return $false
-            }
-            foreach ($entry in $Requested) {
-                if ($row.Setting -eq $entry.Setting -and
-                    [string]$row.Value -eq [string]$entry.Value -and
-                    [string]$row.Executable -eq [string]$entry.Executable) {
-                    return $false
-                }
-            }
-        }
-        return $true
-    }
-
-    foreach ($entry in $Requested) {
-        $byName = @($Actual | Where-Object { [string]$_.Raw.Value -eq [string]$entry.Value })
-        if ($byName.Count -ne 1) {
-            return $false
-        }
-
-        $row = $byName[0].Raw
-        if ($row.Value -isnot [string] -or $row.Executable -isnot [string] -or
-            $row.Executable -ne $entry.Executable) {
-            return $false
+    $restrictionNames = 'UnallowedApp', 'UnallowedBrowser'
+    $remaining = [System.Collections.Generic.List[object]]::new()
+    foreach ($row in $Expected) {
+        if ($row.Setting -in $restrictionNames) {
+            $remaining.Add($row)
         }
     }
 
-    return $true
+    foreach ($row in $settings.Rows) {
+        if ($row.Setting -notin $restrictionNames) {
+            continue
+        }
+
+        if ($RemovedSetting -eq $row.Setting -and
+            (Test-PurviewEndpointDlpUnallowedEntryFilter -Row $row -Name $Name -Executable $Executable)) {
+            return $false
+        }
+
+        $matchIndex = -1
+        for ($index = 0; $index -lt $remaining.Count; $index++) {
+            $entry = $remaining[$index]
+            if ($row.Setting -eq $entry.Setting -and $row.Value -ceq $entry.Value -and $row.Executable -eq $entry.Executable) {
+                $matchIndex = $index
+                break
+            }
+        }
+        if ($matchIndex -lt 0) {
+            return $false
+        }
+        $remaining.RemoveAt($matchIndex)
+    }
+
+    return $remaining.Count -eq 0
 }

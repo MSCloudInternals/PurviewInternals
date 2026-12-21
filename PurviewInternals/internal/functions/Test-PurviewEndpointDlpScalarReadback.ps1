@@ -6,11 +6,16 @@ function Test-PurviewEndpointDlpScalarReadback {
     )
 
     foreach ($name in $Expected.Keys) {
-        if ($null -eq $SettingsByName -or -not $SettingsByName.Contains($name)) {
-            return $false
+        $rows = @()
+        if ($null -ne $SettingsByName -and $SettingsByName.Contains($name)) {
+            $rows = @($SettingsByName[$name])
         }
-
-        $rows = @($SettingsByName[$name])
+        if ($null -eq $Expected[$name]) {
+            if ($rows.Count -ne 0) {
+                return $false
+            }
+            continue
+        }
         if ($rows.Count -ne 1 -or -not (Test-PurviewEndpointDlpScalarValue -Value $rows[0].Raw.Value -Expected $Expected[$name])) {
             return $false
         }

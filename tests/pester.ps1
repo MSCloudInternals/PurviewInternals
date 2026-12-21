@@ -42,6 +42,7 @@ if ($Focused) {
         (Join-Path $PSScriptRoot 'general/Module.Tests.ps1')
         (Join-Path $PSScriptRoot 'general/ArchitectureGuardrails.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Invoke-PurviewAdminApiCommand.Tests.ps1')
+        (Join-Path $PSScriptRoot 'functions/EndpointDlpPolicyConfigSafety.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Set-PurviewEndpointDlpCap.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Remove-PurviewEndpointDlpEntryRoundTrip.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Set-PurviewEndpointDlpUnallowedEntry.Tests.ps1')

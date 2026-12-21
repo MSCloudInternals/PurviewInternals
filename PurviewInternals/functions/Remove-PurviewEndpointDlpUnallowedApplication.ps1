@@ -38,29 +38,7 @@ function Remove-PurviewEndpointDlpUnallowedApplication {
             continue
         }
 
-        $matchesName = $true
-        if ($PSBoundParameters.ContainsKey('Name') -and $Name.Count -gt 0) {
-            $matchesName = $false
-            foreach ($pattern in $Name) {
-                if ([string]$setting.Value -like [string]$pattern) {
-                    $matchesName = $true
-                    break
-                }
-            }
-        }
-
-        $matchesExecutable = $true
-        if ($PSBoundParameters.ContainsKey('Executable') -and $Executable.Count -gt 0) {
-            $matchesExecutable = $false
-            foreach ($pattern in $Executable) {
-                if ([string]$setting.Executable -like [string]$pattern) {
-                    $matchesExecutable = $true
-                    break
-                }
-            }
-        }
-
-        if ($matchesName -and $matchesExecutable) {
+        if (Test-PurviewEndpointDlpUnallowedEntryFilter -Row $setting -Name $Name -Executable $Executable) {
             $matchedApplications.Add($setting)
             continue
         }
@@ -72,7 +50,7 @@ function Remove-PurviewEndpointDlpUnallowedApplication {
         throw 'No endpoint DLP restricted apps matched the supplied filters.'
     }
 
-    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings) -ClearPlaceholderOnlyEndpointDlpSettings
+    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings) -PreserveEndpointDlpWireRows -ClearPlaceholderOnlyEndpointDlpSettings
 
     if ($PSCmdlet.ShouldProcess(($matchedApplications.Value -join ', '), 'Remove Purview endpoint DLP restricted apps')) {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
@@ -84,7 +62,7 @@ function Remove-PurviewEndpointDlpUnallowedApplication {
         } -Matches {
             param($actual)
 
-            Test-PurviewEndpointDlpUnallowedEntryReadback -Record $actual.Raw -Requested @($matchedApplications) -Removed
+            Test-PurviewEndpointDlpUnallowedEntryReadback -Record $actual.Raw -Expected @($updatedSettings) -RemovedSetting 'UnallowedApp' -Name $Name -Executable $Executable
         }
         if ($PassThru) {
             return $saved.UnallowedApps

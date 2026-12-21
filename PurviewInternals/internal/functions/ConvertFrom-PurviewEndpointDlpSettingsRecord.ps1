@@ -6,11 +6,22 @@ function ConvertFrom-PurviewEndpointDlpSettingsRecord {
     )
 
     $endpointSettings = @()
+    $originalPswsRows = [System.Collections.Generic.Dictionary[object, string]]::new([System.Collections.Generic.ReferenceEqualityComparer]::Instance)
     $hasUsableSettings = $false
+    $unreadableSettings = 'Purview PolicyConfig did not include a readable endpoint DLP settings list.'
+    $readJson = {
+        param([string]$Json)
+        try {
+            ConvertFrom-Json -InputObject $Json -Depth 100 -NoEnumerate -DateKind String -ErrorAction Stop
+        }
+        catch {
+            Remove-PurviewRequestErrorRecord -Record $_
+            throw $unreadableSettings
+        }
+    }
     $pswsProperty = $Record.PSObject.Properties['EndpointDlpGlobalSettingsPsws']
     $fallbackProperty = $Record.PSObject.Properties['EndpointDlpGlobalSettings']
     if ($null -ne $pswsProperty -or $null -ne $fallbackProperty) {
-        $unreadableSettings = 'Purview PolicyConfig did not include a readable endpoint DLP settings list.'
         $pswsSettings = $pswsProperty.Value
         $fallbackSettings = $fallbackProperty.Value
         $usePsws = $null -ne $pswsSettings -and @($pswsSettings).Count -gt 0
@@ -28,7 +39,7 @@ function ConvertFrom-PurviewEndpointDlpSettingsRecord {
                     if (-not ($json.StartsWith('[') -or ($AllowSingleton -and $json.StartsWith('{')))) {
                         throw $unreadableSettings
                     }
-                    $settingsRows = ConvertFrom-Json -InputObject $fallbackSettings -Depth 100 -NoEnumerate -ErrorAction Stop
+                    $settingsRows = & $readJson $fallbackSettings
                 }
             }
         }
@@ -43,9 +54,10 @@ function ConvertFrom-PurviewEndpointDlpSettingsRecord {
             throw $unreadableSettings
         }
         $hasUsableSettings = $settingsRows.Count -eq 0
-        foreach ($row in $settingsRows) {
-            if ($usePsws -and $row -is [string] -and $row.TrimStart().StartsWith('{')) {
-                $row = ConvertFrom-PurviewJsonValue -Value $row
+        foreach ($sourceRow in $settingsRows) {
+            $row = $sourceRow
+            if ($usePsws -and $sourceRow -is [string] -and $sourceRow.TrimStart().StartsWith('{')) {
+                $row = & $readJson $sourceRow
             }
             if ($row -isnot [pscustomobject]) {
                 throw $unreadableSettings
@@ -57,7 +69,18 @@ function ConvertFrom-PurviewEndpointDlpSettingsRecord {
                 if ($setting -isnot [string] -or [string]::IsNullOrWhiteSpace($setting)) {
                     throw $unreadableSettings
                 }
+                if ($setting -in 'PathExclusion', 'MacPathExclusion' -and $row.Value -isnot [string]) {
+                    throw $unreadableSettings
+                }
+                if ($setting -in 'UnallowedApp', 'UnallowedBrowser' -and
+                    ($row.Value -isnot [string] -or [string]::IsNullOrWhiteSpace($row.Value) -or
+                     $row.Executable -isnot [string] -or [string]::IsNullOrWhiteSpace($row.Executable))) {
+                    throw $unreadableSettings
+                }
                 $hasUsableSettings = $true
+            }
+            if ($sourceRow -is [string]) {
+                $originalPswsRows.Add($row, $sourceRow)
             }
             $endpointSettings += $row
         }
@@ -66,5 +89,6 @@ function ConvertFrom-PurviewEndpointDlpSettingsRecord {
     return [pscustomobject]@{
         Rows     = @($endpointSettings)
         IsUsable = $hasUsableSettings
+        OriginalPswsRows = $originalPswsRows
     }
 }

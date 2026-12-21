@@ -65,7 +65,7 @@ Describe 'Endpoint DLP PolicyConfig write confirmation' {
                         if ($persisted -xor $script:policyConfigRemove) {
                             $script:policyConfigRow
                         }
-                        if ($script:policyConfigDuplicate -and -not $persisted) {
+                        if ($script:policyConfigPostSent -and $script:policyConfigDuplicate -and -not $persisted) {
                             $script:policyConfigRow
                             $script:policyConfigRow.Replace('test-editor.exe', 'stale-editor.exe')
                         }

@@ -198,6 +198,7 @@ function Get-PurviewPolicyConfigState {
         Record                 = $record
         EndpointDlpSettings    = $endpointSettings.Rows
         HasWritableEndpointDlpSettings = $endpointSettings.IsUsable
+        OriginalEndpointDlpPswsRows = $endpointSettings.OriginalPswsRows
         ApplicationGroups      = @($applicationGroups)
         PrinterGroups          = @($printerGroups)
         RemovableMediaGroups   = @($removableMediaGroups)
