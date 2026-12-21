@@ -273,11 +273,12 @@ These six cmdlets require confirmation by default. `-WhatIf` previews the action
 
 ## DLP compliance policies and rules
 
-The unfiltered `Get` commands return the portal response envelope. Use `-Identity` (alias `-Name`) for a case-insensitive exact match on name or ID. `Get-PurviewDlpComplianceRule -Policy` matches the owning policy fields returned by the portal. Supply the policy ID when the rule records expose the ID alone. Filtered calls return the matching records directly.
+DataInsights getters stream records by default. Use `-Raw` to inspect the portal response envelope. The DLP policy and rule getters accept `-Identity` (alias `-Name`) for a case-insensitive exact match on name or ID. `Get-PurviewDlpComplianceRule -Policy` matches the owning policy fields returned by the portal. Supply the policy ID when the rule records expose the ID alone. Run the getters with `-Raw` separately from `-Identity` or `-Policy`.
 
 ```powershell
 Get-PurviewDlpCompliancePolicy -Summary
 Get-PurviewDlpCompliancePolicy -Identity 'Devices Pilot'
+Get-PurviewDlpCompliancePolicy -Raw
 Get-PurviewDlpComplianceRule -Policy '55555555-5555-5555-5555-555555555555'
 Get-PurviewDlpComplianceRule -Identity 'Devices Pilot Rule'
 ```
@@ -297,11 +298,11 @@ Remove-PurviewDlpCompliancePolicy -Identity 'Devices Pilot' -WhatIf
 
 `Get-PurviewDlpEdmSchema` sends one directory GET with the portal's exact
 `tenantId` query parameter. It defaults to the connected tenant. The getter
-opts into the unstable route and returns the envelope as decoded by the
-standard proxy adapter. Inspect individual fields locally, for example:
+opts into the unstable route and streams any schema records. Use `-Raw` to
+inspect the response envelope and its diagnostic fields.
 
 ```powershell
-$edm = Get-PurviewDlpEdmSchema
+$edm = Get-PurviewDlpEdmSchema -Raw
 [pscustomobject]@{
     ResultDataIsNull = $null -eq $edm.ResultData
     HasErrorData     = $null -ne $edm.ErrorData

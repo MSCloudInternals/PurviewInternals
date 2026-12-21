@@ -63,10 +63,10 @@ function Set-PurviewAlertPolicy {
 
     process {
         $identities = if ($PSCmdlet.ParameterSetName -eq 'InputObject') {
-            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'PolicyId'
+            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'PolicyId' -IncludeSourceField
         }
         else {
-            Resolve-PurviewCompliancePipelineIdentity -Identity $Identity
+            Resolve-PurviewCompliancePipelineIdentity -Identity $Identity -IncludeSourceField
         }
 
         $parameters = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters
@@ -75,21 +75,23 @@ function Set-PurviewAlertPolicy {
             throw 'Specify at least one update parameter.'
         }
 
-        foreach ($targetIdentity in $identities) {
+        foreach ($target in $identities) {
+            $targetIdentity = $target.Identity
             $targetParameters = $parameters.Clone()
             $targetParameters.Identity = $targetIdentity
             if ($PSCmdlet.ShouldProcess($targetIdentity, 'Update Purview alert policy')) {
                 $change = @{
-                    CmdletName         = 'Set-ProtectionAlert'
-                    Parameters         = $targetParameters
-                    RefererPath        = '/alerts/policies'
-                    ClientPage         = 'alertpolicies@scc'
-                    TenantId           = $TenantId
-                    ConnectionGuard    = $connectionGuard
-                    PassThru           = $PassThru
-                    ReadbackCmdlet     = 'Get-ProtectionAlert'
-                    ReadbackIdentity   = $targetIdentity
-                    ResourceIdProperty = 'PolicyId'
+                    CmdletName             = 'Set-ProtectionAlert'
+                    Parameters             = $targetParameters
+                    RefererPath            = '/alerts/policies'
+                    ClientPage             = 'alertpolicies@scc'
+                    TenantId               = $TenantId
+                    ConnectionGuard        = $connectionGuard
+                    PassThru               = $PassThru
+                    ReadbackCmdlet         = 'Get-ProtectionAlert'
+                    ReadbackIdentity       = $targetIdentity
+                    ReadbackIdentitySource = $target.SourceField
+                    ResourceIdProperty     = 'PolicyId'
                 }
                 Invoke-PurviewComplianceAdminChange @change
             }

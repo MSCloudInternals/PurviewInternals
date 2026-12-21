@@ -57,10 +57,10 @@ function Set-PurviewInformationBarrierPolicy {
 
     process {
         $identities = if ($PSCmdlet.ParameterSetName -eq 'InputObject') {
-            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'PolicyId'
+            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'PolicyId' -IncludeSourceField
         }
         else {
-            Resolve-PurviewCompliancePipelineIdentity -Identity $Identity
+            Resolve-PurviewCompliancePipelineIdentity -Identity $Identity -IncludeSourceField
         }
 
         if ($PSBoundParameters.ContainsKey('SegmentsAllowed') -and $PSBoundParameters.ContainsKey('SegmentsBlocked')) {
@@ -78,21 +78,23 @@ function Set-PurviewInformationBarrierPolicy {
             $parameters.Force = 'true'
         }
 
-        foreach ($targetIdentity in $identities) {
+        foreach ($target in $identities) {
+            $targetIdentity = $target.Identity
             $targetParameters = $parameters.Clone()
             $targetParameters.Identity = $targetIdentity
             if ($PSCmdlet.ShouldProcess($targetIdentity, 'Update Purview information barrier policy')) {
                 $change = @{
-                    CmdletName         = 'Set-InformationBarrierPolicy'
-                    Parameters         = $targetParameters
-                    RefererPath        = '/informationbarrier/policies'
-                    ClientPage         = 'informationbarrierpoliciespurview@mip'
-                    TenantId           = $TenantId
-                    ConnectionGuard    = $connectionGuard
-                    PassThru           = $PassThru
-                    ReadbackCmdlet     = 'Get-InformationBarrierPolicy'
-                    ReadbackIdentity   = $targetIdentity
-                    ResourceIdProperty = 'PolicyId'
+                    CmdletName             = 'Set-InformationBarrierPolicy'
+                    Parameters             = $targetParameters
+                    RefererPath            = '/informationbarrier/policies'
+                    ClientPage             = 'informationbarrierpoliciespurview@mip'
+                    TenantId               = $TenantId
+                    ConnectionGuard        = $connectionGuard
+                    PassThru               = $PassThru
+                    ReadbackCmdlet         = 'Get-InformationBarrierPolicy'
+                    ReadbackIdentity       = $targetIdentity
+                    ReadbackIdentitySource = $target.SourceField
+                    ResourceIdProperty     = 'PolicyId'
                 }
                 Invoke-PurviewComplianceAdminChange @change
             }

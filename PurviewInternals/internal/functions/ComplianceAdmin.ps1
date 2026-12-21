@@ -31,12 +31,17 @@ function Resolve-PurviewCompliancePipelineIdentity {
         [Parameter(Mandatory, ParameterSetName = 'InputObject')]
         [object]$InputObject,
 
-        [string[]]$ResourceIdProperty
+        [string[]]$ResourceIdProperty,
+
+        [switch]$IncludeSourceField
     )
 
     if ($PSCmdlet.ParameterSetName -eq 'Identity') {
         if (-not (Get-PurviewComplianceIdentifier -Value $Identity)) {
             throw 'Supply a name or an assigned identity.'
+        }
+        if ($IncludeSourceField) {
+            return [pscustomobject]@{ Identity = $Identity; SourceField = $null }
         }
         return $Identity
     }
@@ -74,17 +79,22 @@ function Resolve-PurviewCompliancePipelineIdentity {
             throw 'A compliance response envelope must contain records without nested envelopes.'
         }
 
-        $recordIdentity = foreach ($field in $identityOrder) {
+        $resolved = foreach ($field in $identityOrder) {
             $candidate = Get-PurviewComplianceIdentifier -Value $record.$field
             if ($candidate) {
-                $candidate
+                [pscustomobject]@{ Identity = $candidate; SourceField = $field }
                 break
             }
         }
-        if (-not $recordIdentity) {
+        if (-not $resolved) {
             throw 'The compliance input contains a record without an identity.'
         }
-        $recordIdentity
+        if ($IncludeSourceField) {
+            $resolved
+        }
+        else {
+            $resolved.Identity
+        }
     }
 }
 
@@ -246,6 +256,8 @@ function Invoke-PurviewComplianceAdminChange {
 
         [string]$ReadbackIdentity,
 
+        [string]$ReadbackIdentitySource,
+
         [string[]]$ResourceIdProperty,
 
         [ValidateRange(0, 1500)]
@@ -284,10 +296,15 @@ function Invoke-PurviewComplianceAdminChange {
     $guidFields = @('Identity') + $stableFields
     $writeRecords = @(Get-PurviewComplianceAdminRecord -Response $response -IncludeEnvelope)
     $writeIdentifiers = @{}
-    foreach ($field in $stableFields) {
+    foreach ($field in $guidFields) {
         $identifiers = @(
             foreach ($record in $writeRecords) {
-                Get-PurviewComplianceIdentifier -Value $record.$field
+                if ($field -eq 'Identity') {
+                    Get-PurviewComplianceAssignedGuid -Value $record.$field
+                }
+                else {
+                    Get-PurviewComplianceIdentifier -Value $record.$field
+                }
             }
         ) | Select-Object -Unique
         if (@($identifiers).Count -gt 1) {
@@ -298,14 +315,14 @@ function Invoke-PurviewComplianceAdminChange {
         }
     }
 
-    $expectedGuids = @(
-        Get-PurviewComplianceAssignedGuid -Value $ReadbackIdentity
-        foreach ($record in $writeRecords) {
-            foreach ($field in $guidFields) {
-                Get-PurviewComplianceAssignedGuid -Value $record.$field
-            }
+    $targetGuid = Get-PurviewComplianceAssignedGuid -Value $Parameters['Identity']
+    $guidSource = if ($ReadbackIdentitySource -in $guidFields) { $ReadbackIdentitySource }
+    if ($targetGuid -and $guidSource) {
+        $writeSourceGuid = Get-PurviewComplianceAssignedGuid -Value $writeIdentifiers[$guidSource]
+        if ($writeSourceGuid -and $writeSourceGuid -ne $targetGuid) {
+            throw $readbackFailure
         }
-    )
+    }
 
     $readbackParameters = @{ Identity = $ReadbackIdentity }
     $expectedIdentity = Get-PurviewComplianceIdentifier -Value $ReadbackIdentity
@@ -334,40 +351,46 @@ function Invoke-PurviewComplianceAdminChange {
         }
 
         $verifiedRecords = @(
-            foreach ($record in (Get-PurviewComplianceAdminRecord -Response $readback)) {
-                $matchedGuid = $false
-                if ($expectedGuids.Count) {
-                    $candidateGuids = @(
-                        foreach ($field in $guidFields) {
-                            Get-PurviewComplianceAssignedGuid -Value $record.$field
-                        }
-                    )
-                    if ($candidateGuids.Where({ $_ -notin $expectedGuids }, 'First').Count) {
+            :candidate foreach ($record in (Get-PurviewComplianceAdminRecord -Response $readback)) {
+                # A secondary identifier can differ from the target GUID. Only
+                # compare fields corroborated by the write response.
+                $matchedWriteIdentifier = $false
+                foreach ($field in $writeIdentifiers.psbase.Keys) {
+                    $actualId = if ($field -eq 'Identity') {
+                        Get-PurviewComplianceAssignedGuid -Value $record.$field
+                    }
+                    else {
+                        Get-PurviewComplianceIdentifier -Value $record.$field
+                    }
+                    if (-not $actualId) {
                         continue
                     }
-                    $matchedGuid = $candidateGuids.Count -gt 0
+                    if (-not [string]::Equals($actualId, $writeIdentifiers[$field], [StringComparison]::OrdinalIgnoreCase)) {
+                        continue candidate
+                    }
+                    $matchedWriteIdentifier = $true
                 }
 
-                if ($writeIdentifiers.psbase.Count) {
-                    $matched = $matchedGuid
-                    foreach ($field in $writeIdentifiers.psbase.Keys) {
-                        $actualId = Get-PurviewComplianceIdentifier -Value $record.$field
-                        if (-not $actualId) {
+                if ($targetGuid) {
+                    if ($guidSource) {
+                        $actualSourceGuid = Get-PurviewComplianceAssignedGuid -Value $record.$guidSource
+                        if ($actualSourceGuid -and $actualSourceGuid -ne $targetGuid) {
                             continue
                         }
-                        $matched = [string]::Equals($actualId, $writeIdentifiers[$field], [StringComparison]::OrdinalIgnoreCase)
-                        if (-not $matched) {
+                    }
+                    foreach ($field in $guidFields) {
+                        if ((Get-PurviewComplianceAssignedGuid -Value $record.$field) -eq $targetGuid) {
+                            $record
                             break
                         }
-                    }
-                    if ($matched) {
-                        $record
                     }
                     continue
                 }
 
-                if ($matchedGuid) {
-                    $record
+                if ($writeIdentifiers.psbase.Count) {
+                    if ($matchedWriteIdentifier) {
+                        $record
+                    }
                     continue
                 }
 

@@ -50,10 +50,10 @@ function Set-PurviewAdaptiveScope {
 
     process {
         $identities = if ($PSCmdlet.ParameterSetName -eq 'InputObject') {
-            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'ScopeId'
+            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'ScopeId' -IncludeSourceField
         }
         else {
-            Resolve-PurviewCompliancePipelineIdentity -Identity $Identity
+            Resolve-PurviewCompliancePipelineIdentity -Identity $Identity -IncludeSourceField
         }
 
         $parameters = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters -ParameterMap @{ Description = 'Comment' }
@@ -62,21 +62,23 @@ function Set-PurviewAdaptiveScope {
             throw 'Specify at least one update parameter.'
         }
 
-        foreach ($targetIdentity in $identities) {
+        foreach ($target in $identities) {
+            $targetIdentity = $target.Identity
             $targetParameters = $parameters.Clone()
             $targetParameters.Identity = $targetIdentity
             if ($PSCmdlet.ShouldProcess($targetIdentity, 'Update Purview adaptive scope')) {
                 $change = @{
-                    CmdletName         = 'Set-AdaptiveScope'
-                    Parameters         = $targetParameters
-                    RefererPath        = '/settings/adaptivescope'
-                    ClientPage         = 'adaptivescope@permission'
-                    TenantId           = $TenantId
-                    ConnectionGuard    = $connectionGuard
-                    PassThru           = $PassThru
-                    ReadbackCmdlet     = 'Get-AdaptiveScope'
-                    ReadbackIdentity   = $targetIdentity
-                    ResourceIdProperty = 'ScopeId'
+                    CmdletName             = 'Set-AdaptiveScope'
+                    Parameters             = $targetParameters
+                    RefererPath            = '/settings/adaptivescope'
+                    ClientPage             = 'adaptivescope@permission'
+                    TenantId               = $TenantId
+                    ConnectionGuard        = $connectionGuard
+                    PassThru               = $PassThru
+                    ReadbackCmdlet         = 'Get-AdaptiveScope'
+                    ReadbackIdentity       = $targetIdentity
+                    ReadbackIdentitySource = $target.SourceField
+                    ResourceIdProperty     = 'ScopeId'
                 }
                 Invoke-PurviewComplianceAdminChange @change
             }

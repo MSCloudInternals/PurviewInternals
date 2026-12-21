@@ -492,4 +492,69 @@ Describe 'Compliance Admin CRUD commands' {
         $result[0].Guid | Should -BeExactly '11111111-1111-1111-1111-111111111111'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
     }
+
+    It 'rejects a write GUID that conflicts with the source field of a piped identity' {
+        Mock Invoke-WebRequest {
+            # The write and any readback both identify the wrong resource.
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '{"value":[{"Guid":"22222222-2222-2222-2222-222222222222"}]}'
+            }
+        } -ModuleName PurviewInternals
+
+        {
+            [pscustomobject]@{ Guid = '11111111-1111-1111-1111-111111111111' } |
+                Set-PurviewAlertPolicy -Severity High -PassThru -Confirm:$false
+        } | Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq 'Get-ProtectionAlert'
+        }
+    }
+
+    It 'accepts a matching <TargetMode> GUID and a distinct secondary readback ID' -ForEach @(
+        @{ TargetMode = 'pipeline' }
+        @{ TargetMode = 'direct' }
+    ) {
+        Mock Invoke-WebRequest {
+            $sent = (ConvertFrom-Json -InputObject $Body).CmdletInput
+            $content = if ($sent.CmdletName -eq 'Set-ProtectionAlert') {
+                '{"value":[{"Guid":"11111111-1111-1111-1111-111111111111"}]}'
+            }
+            else {
+                '{"value":[{"Guid":"11111111-1111-1111-1111-111111111111","ExchangeObjectId":"33333333-3333-3333-3333-333333333333"}]}'
+            }
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $content }
+        } -ModuleName PurviewInternals
+
+        $guid = '11111111-1111-1111-1111-111111111111'
+        $result = @(
+            if ($TargetMode -eq 'pipeline') {
+                [pscustomobject]@{ Guid = $guid } | Set-PurviewAlertPolicy -Severity High -PassThru -Confirm:$false
+            }
+            else {
+                Set-PurviewAlertPolicy -Identity $guid -Severity High -PassThru -Confirm:$false
+            }
+        )
+        $result.Count | Should -Be 1
+        $result[0].Guid | Should -BeExactly $guid
+        $result[0].ExchangeObjectId | Should -BeExactly '33333333-3333-3333-3333-333333333333'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+    }
+
+    It 'requires a direct GUID target to match independently of the write GUID' {
+        Mock Invoke-WebRequest {
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '{"value":[{"Guid":"22222222-2222-2222-2222-222222222222"}]}'
+            }
+        } -ModuleName PurviewInternals
+
+        {
+            Set-PurviewAlertPolicy -Identity '11111111-1111-1111-1111-111111111111' -Severity High -PassThru -Confirm:$false
+        } | Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+    }
 }

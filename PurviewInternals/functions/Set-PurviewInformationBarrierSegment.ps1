@@ -48,10 +48,10 @@ function Set-PurviewInformationBarrierSegment {
 
     process {
         $identities = if ($PSCmdlet.ParameterSetName -eq 'InputObject') {
-            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'SegmentId'
+            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'SegmentId' -IncludeSourceField
         }
         else {
-            Resolve-PurviewCompliancePipelineIdentity -Identity $Identity
+            Resolve-PurviewCompliancePipelineIdentity -Identity $Identity -IncludeSourceField
         }
 
         $parameters = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters
@@ -60,21 +60,23 @@ function Set-PurviewInformationBarrierSegment {
             throw 'Specify at least one update parameter.'
         }
 
-        foreach ($targetIdentity in $identities) {
+        foreach ($target in $identities) {
+            $targetIdentity = $target.Identity
             $targetParameters = $parameters.Clone()
             $targetParameters.Identity = $targetIdentity
             if ($PSCmdlet.ShouldProcess($targetIdentity, 'Update Purview information barrier segment')) {
                 $change = @{
-                    CmdletName         = 'Set-OrganizationSegment'
-                    Parameters         = $targetParameters
-                    RefererPath        = '/informationbarrier/segments'
-                    ClientPage         = 'informationbarriersegmentspurview@mip'
-                    TenantId           = $TenantId
-                    ConnectionGuard    = $connectionGuard
-                    PassThru           = $PassThru
-                    ReadbackCmdlet     = 'Get-OrganizationSegment'
-                    ReadbackIdentity   = $targetIdentity
-                    ResourceIdProperty = 'SegmentId'
+                    CmdletName             = 'Set-OrganizationSegment'
+                    Parameters             = $targetParameters
+                    RefererPath            = '/informationbarrier/segments'
+                    ClientPage             = 'informationbarriersegmentspurview@mip'
+                    TenantId               = $TenantId
+                    ConnectionGuard        = $connectionGuard
+                    PassThru               = $PassThru
+                    ReadbackCmdlet         = 'Get-OrganizationSegment'
+                    ReadbackIdentity       = $targetIdentity
+                    ReadbackIdentitySource = $target.SourceField
+                    ResourceIdProperty     = 'SegmentId'
                 }
                 Invoke-PurviewComplianceAdminChange @change
             }
