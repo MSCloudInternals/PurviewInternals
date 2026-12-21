@@ -87,9 +87,13 @@ jobs:
 
       - name: Run offline Node.js capture tests
         shell: bash
-        run: node --test tests/node/mutation-response.test.js tests/node/capture-deadline.test.js
+        run: node --test tests/node/*.test.js
 
-      - name: Run synthetic Playwright tests
+      - name: Install disposable Chromium
+        shell: bash
+        run: node .github/offline-browser-capture/node_modules/playwright/cli.js install --with-deps --only-shell chromium
+
+      - name: Run offline Playwright tests
         shell: bash
         env:
           PURVIEW_CAPTURE_PROFILE_LOCK_SMOKE: '0'

@@ -1,10 +1,11 @@
 const { test } = require('playwright/test');
-const { chromium } = require('playwright');
+const { chromium, selectors } = require('playwright');
 const {
   BROWSER_LAUNCH_TIMEOUT_MS,
   getCaptureTimeoutMs,
   launchCaptureProfile,
   loadCaptureInputs,
+  registerMutationGridActionSelector,
   runPurviewBrowserCapture,
 } = require('../../build/capture-purview-browser-endpoints');
 
@@ -49,6 +50,9 @@ async function createPurviewCaptureSession() {
 test('captures authenticated Purview browser activity', async () => {
   const inputs = loadCaptureInputs();
   test.setTimeout(getCaptureTimeoutMs(inputs));
+  if (inputs.includeMutationFlows) {
+    await registerMutationGridActionSelector(selectors);
+  }
   const session = await createPurviewCaptureSession();
   try {
     await runPurviewBrowserCapture(session, inputs);
