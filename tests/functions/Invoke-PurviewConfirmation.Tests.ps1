@@ -1,3 +1,8 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidGlobalVars', '', Justification = 'The tests inspect fixture state in the isolated runspace after each invocation.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'The offline transport stub accepts the same arguments as the replaced command.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification = 'The runspace callbacks and Pester fixtures consume variables across scriptblock boundaries.')]
+param()
+
 BeforeAll {
     if (-not ('PurviewConfirmationTestHost' -as [type])) {
         Add-Type -Path (Join-Path $PSScriptRoot '../assets/PurviewConfirmationTestHost.cs') -ErrorAction Stop
@@ -128,7 +133,7 @@ Describe 'Purview mutations across native confirmation' {
         @{ Command = 'PolicyConfig setting'; Change = 'ordinary reconnect'; Expression = 'Set-PurviewEndpointDlpAuditFileActivitySetting -Enabled $true'; ErrorId = 'PurviewPortalConnectionChanged' }
         @{ Command = 'PolicyConfig readback'; Change = 'ordinary reconnect followed by No'; Choice = 2; Expression = 'Set-PurviewEndpointDlpAuditFileActivitySetting -Enabled $true'; ErrorId = 'PurviewPortalConnectionChanged' }
         @{ Command = 'PolicyConfig group removal'; Change = 'ordinary reconnect'; Expression = 'Remove-PurviewEndpointDlpPrinterGroup -Name synthetic-printers'; NoPassThru = $true; ErrorId = 'PurviewPortalConnectionChanged' }
-        @{ Command = 'PolicyConfig setting with two reads'; Change = 'disconnect and reconnect'; Expression = 'Set-PurviewEndpointDlpAdvancedClassificationSetting -Enabled $true'; Disconnect = $true; ReadCount = 2; ErrorId = 'PurviewPortalDisconnected' }
+        @{ Command = 'advanced classification setting'; Change = 'disconnect and reconnect'; Expression = 'Set-PurviewEndpointDlpAdvancedClassificationSetting -Enabled $true'; Disconnect = $true; ErrorId = 'PurviewPortalDisconnected' }
         @{ Command = 'JIT enable'; Change = 'ordinary reconnect'; Expression = 'Set-PurviewEndpointDlpJustInTimeProtectionSetting -Enabled $true'; ErrorId = 'PurviewPortalConnectionChanged' }
         @{ Command = 'JIT disable'; Change = 'ordinary reconnect'; Expression = 'Set-PurviewEndpointDlpJustInTimeProtectionSetting -Enabled $false'; JitEnabled = $true; ErrorId = 'PurviewPortalConnectionChanged' }
         @{ Command = 'JIT removal'; Change = 'ordinary reconnect'; Expression = 'Remove-PurviewEndpointDlpJustInTimeProtectionSetting'; JitEnabled = $true; ErrorId = 'PurviewPortalConnectionChanged' }
@@ -137,7 +142,7 @@ Describe 'Purview mutations across native confirmation' {
         @{ Command = 'Information Barriers policy removal'; Change = 'ordinary reconnect'; Expression = 'Remove-PurviewInformationBarrierPolicy -Identity synthetic-first'; NoPassThru = $true; ErrorId = 'PurviewPortalConnectionChanged' }
         @{ Command = 'Information Barriers segment removal'; Change = 'ordinary reconnect'; Expression = 'Remove-PurviewInformationBarrierSegment -Identity synthetic-first'; NoPassThru = $true; ErrorId = 'PurviewPortalConnectionChanged' }
         @{ Command = 'adaptive scope removal'; Change = 'ordinary reconnect'; Expression = 'Remove-PurviewAdaptiveScope -Identity synthetic-first'; NoPassThru = $true; ErrorId = 'PurviewPortalConnectionChanged' }
-        @{ Command = 'multi-read PolicyConfig setting'; Change = 'reconnect in first read'; Expression = 'Set-PurviewEndpointDlpAdvancedClassificationSetting -Enabled $true'; SwitchAt = 'Read1'; PromptCount = 0; ErrorId = 'PurviewPortalConnectionChanged' }
+        @{ Command = 'advanced classification setting'; Change = 'reconnect in first read'; Expression = 'Set-PurviewEndpointDlpAdvancedClassificationSetting -Enabled $true'; SwitchAt = 'Read1'; PromptCount = 0; ErrorId = 'PurviewPortalConnectionChanged' }
         @{ Command = 'PolicyConfig setting'; Change = 'reconnect after write dispatch'; Expression = 'Set-PurviewEndpointDlpAuditFileActivitySetting -Enabled $true'; SwitchAt = 'Write'; WriteCount = 1; ErrorId = 'PurviewPortalConnectionChanged' }
         @{ Command = 'PolicyConfig setting'; Change = 'reconnect during readback'; Expression = 'Set-PurviewEndpointDlpAuditFileActivitySetting -Enabled $true'; SwitchAt = 'Read2'; ReadCount = 2; WriteCount = 1; ErrorId = 'PurviewPortalConnectionChanged' }
     ) {

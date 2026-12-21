@@ -1022,7 +1022,7 @@ Describe 'initial Purview cmdlets' {
                         Revision                      = 'first'
                         EndpointDlpGlobalSettingsPsws = @(
                             '{"Value":"true","Setting":"AdvancedClassificationEnabled"}'
-                            '{"Value":"42","Setting":"DailyBandwidthLimitInMB"}'
+                            '{"Value":" +0042 ","Setting":"DailyBandwidthLimitInMB"}'
                         )
                         DlpAppGroupsPsws              = @('{"Name":"Apps","Apps":[{"Name":"Editor","FfeEnabled":"true"}]}')
                         DlpPrinterGroupsPsws          = @('{"groupName":"Printers","printers":[{"alias":"Office","usbPrinter":"true"}]}')
@@ -1046,6 +1046,7 @@ Describe 'initial Purview cmdlets' {
             $result.EndpointDlpSetting.Raw.Revision | Should -Be 'first'
             $result.EndpointDlpSetting.SettingCount | Should -Be 2
             $result.EndpointDlpSetting.AdvancedClassificationEnabled | Should -BeTrue
+            $result.EndpointDlpSetting.DailyBandwidthLimitInMb | Should -BeOfType ([int])
             $result.EndpointDlpSetting.DailyBandwidthLimitInMb | Should -Be 42
             $result.ApplicationGroupCount | Should -Be 1
             $result.ApplicationGroups[0].Applications[0].FastFileEnumerationEnabled | Should -BeTrue
@@ -1074,7 +1075,7 @@ Describe 'initial Purview cmdlets' {
                             EndpointDlpGlobalSettingsPsws = @(
                                 '{"Value":"true","Setting":"AdvancedClassificationEnabled"}',
                                 '{"Value":"true","Setting":"AuditFileActivity"}',
-                                '{"Value":"1000","Setting":"DailyBandwidthLimitInMB"}',
+                                '{"Value":" +01000 ","Setting":"DailyBandwidthLimitInMB"}',
                                 '{"Value":"1","Setting":"CustomBusinessJustificationNotification"}',
                                 '{"Value":"C:\\Temp","Setting":"PathExclusion"}',
                                 '{"Value":"false","Setting":"serverDlpEnabled"}',
@@ -1095,6 +1096,7 @@ Describe 'initial Purview cmdlets' {
             $result = Get-PurviewEndpointDlpSetting
             $result.AdvancedClassificationEnabled | Should -BeTrue
             $result.AuditFileActivityEnabled | Should -BeTrue
+            $result.DailyBandwidthLimitInMb | Should -BeOfType ([int])
             $result.DailyBandwidthLimitInMb | Should -Be 1000
             $result.BusinessJustificationModeId | Should -Be 1
             $result.BusinessJustificationMode | Should -Be 'ShowDefaultOptionsAndCustomTextBox'
@@ -2122,8 +2124,14 @@ Describe 'initial Purview cmdlets' {
 
     It 'updates endpoint always-on diagnostics storage through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
+            $script:lastEndpointDlpMutation = $null
             Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
             Mock Invoke-PurviewRegisteredRoute {
+                if ($script:lastEndpointDlpMutation) {
+                    return [pscustomobject]@{ ResultData = @([pscustomobject]@{
+                        EndpointDlpGlobalSettingsPsws = $script:lastEndpointDlpMutation.EndpointDlpGlobalSettingsPsws
+                    }) }
+                }
                 [pscustomobject]@{
                     ResultData = @(
                         [pscustomobject]@{
@@ -2146,13 +2154,6 @@ Describe 'initial Purview cmdlets' {
             } -ParameterFilter { $Name -eq 'GetDlpSetting' }
             Mock Invoke-PurviewAdminApiCommand {
                 $script:lastEndpointDlpMutation = $Parameters
-            }
-            Mock Get-PurviewEndpointDlpSetting {
-                [pscustomobject]@{
-                    TraceEventMonitoringEnabled = $true
-                    TraceFileRetentionInDays    = 90
-                    TraceFolderSizeLimitInMb    = 1024
-                }
             }
 
             Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting -MaximumStoragePerDeviceInMb 1100 -Confirm:$false
@@ -2298,6 +2299,7 @@ Describe 'initial Purview cmdlets' {
                     ResultData = @([pscustomobject]@{
                         WhenChangedUTC = '2026-01-02T03:04:05.1200000Z'
                         SiteGroupsPsws = @()
+                        EndpointDlpGlobalSettingsPsws = @()
                     })
                 }
             }
@@ -2437,7 +2439,12 @@ Describe 'initial Purview cmdlets' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'FileQuarantine' }
             Mock Invoke-PurviewRegisteredRoute {
-                [pscustomobject]@{ ResultData = @([pscustomobject]@{ EndpointDlpGlobalSettingsPsws = @() }) }
+                [pscustomobject]@{
+                    ResultData = @([pscustomobject]@{
+                        SiteGroupsPsws = @()
+                        EndpointDlpGlobalSettingsPsws = @()
+                    })
+                }
             }
             Mock Invoke-PurviewAdminApiCommand { throw 'Unexpected write.' }
 
@@ -2887,7 +2894,7 @@ Describe 'initial Purview cmdlets' {
                             DlpNetworkShareGroups        = '{"groups":[]}'
                             DlpExtensionGroups           = '{"groups":[]}'
                             SiteGroupsPsws               = @()
-                            EndpointDlpGlobalSettingsPsws = @('{}')
+                            EndpointDlpGlobalSettingsPsws = @()
                         }
                     )
                 }
@@ -3090,25 +3097,44 @@ Describe 'initial Purview cmdlets' {
             }
         }
 
-        # Main accepts singleton containers. The stricter settings reader in #92
-        # rejects these upstream, independently of the shared list fixtures below.
-        It 'accepts a singleton evidence container on main (<Source>)' -Tag 'MainSingleton' -ForEach @(
+        It 'accepts a singleton evidence container (<Source>)' -Tag 'MainSingleton' -ForEach @(
             @{ Source = 'PSWS string' }
             @{ Source = 'PSWS object' }
             @{ Source = 'legacy JSON object' }
         ) {
             $row = '{"Setting":"EvidenceStoreSettings","Value":' + $fixture.BaselineValue + '}'
             $record = $fixture.ResultData[0]
-            switch ($Source) {
-                'PSWS string' { $record.EndpointDlpGlobalSettingsPsws = $row }
-                'PSWS object' { $record.EndpointDlpGlobalSettingsPsws = ConvertFrom-Json -InputObject $row -DateKind String }
-                'legacy JSON object' {
-                    $record.EndpointDlpGlobalSettingsPsws = @()
-                    $record | Add-Member -NotePropertyName EndpointDlpGlobalSettings -NotePropertyValue $row
+            $writeSingleton = {
+                param([string]$WireRow)
+                switch ($Source) {
+                    'PSWS string' { $record.EndpointDlpGlobalSettingsPsws = $WireRow }
+                    'PSWS object' { $record.EndpointDlpGlobalSettingsPsws = ConvertFrom-Json -InputObject $WireRow -DateKind String }
+                    'legacy JSON object' {
+                        $record.EndpointDlpGlobalSettingsPsws = @()
+                        $record | Add-Member -NotePropertyName EndpointDlpGlobalSettings -NotePropertyValue $WireRow -Force
+                    }
                 }
             }
+            & $writeSingleton $row
 
-            Set-PurviewEndpointDlpEvidenceCollectionSetting -RetentionDays 30 -TenantId '11111111-1111-1111-1111-111111111111' -Confirm:$false
+            (Get-PurviewEndpointDlpSetting).EvidenceRetentionInDays | Should -Be 60
+            (Get-PurviewEndpointDlpEvidenceCollectionSetting).RetentionDays | Should -Be 60
+            { Set-PurviewEndpointDlpPathExclusion -Platform Mac -Path '/tmp/fixture' -Confirm:$false } |
+                Should -Throw -ExpectedMessage '*readable endpoint DLP settings list*'
+            (Set-PurviewEndpointDlpEvidenceCollectionSetting -RetentionDays 60 -TenantId '11111111-1111-1111-1111-111111111111' -Confirm:$false -PassThru).RetentionDays |
+                Should -Be 60
+            $requests.Count | Should -Be 0
+
+            Mock Invoke-PurviewRegisteredRoute {
+                if ($requests.Count) {
+                    $persisted = ($requests[0] | ConvertFrom-Json -DateKind String).CmdletInput.Parameters.EndpointDlpGlobalSettingsPsws[0]
+                    & $writeSingleton $persisted
+                }
+                $fixture
+            } -ModuleName PurviewInternals -ParameterFilter { $Name -eq 'GetDlpSetting' }
+
+            (Set-PurviewEndpointDlpEvidenceCollectionSetting -RetentionDays 30 -TenantId '11111111-1111-1111-1111-111111111111' -Confirm:$false -PassThru).RetentionDays |
+                Should -Be 30
 
             $requests.Count | Should -Be 1
             $command = (ConvertFrom-Json -InputObject $requests[0] -DateKind String).CmdletInput
@@ -3377,7 +3403,7 @@ Describe 'initial Purview cmdlets' {
                             DlpNetworkShareGroups        = '{"groups":[]}'
                             DlpExtensionGroups           = '{"groups":[]}'
                             SiteGroupsPsws               = @()
-                            EndpointDlpGlobalSettingsPsws = @('{}')
+                            EndpointDlpGlobalSettingsPsws = @()
                         }
                     )
                 }
@@ -3481,7 +3507,11 @@ Describe 'initial Purview cmdlets' {
     It 'updates Windows endpoint path exclusions through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
+            $script:lastEndpointDlpMutation = $null
             Mock Invoke-PurviewRegisteredRoute {
+                if ($script:lastEndpointDlpMutation) {
+                    return [pscustomobject]@{ ResultData = @([pscustomobject]$script:lastEndpointDlpMutation) }
+                }
                 [pscustomobject]@{
                     ResultData = @(
                         [pscustomobject]@{
@@ -3505,12 +3535,6 @@ Describe 'initial Purview cmdlets' {
             Mock Invoke-PurviewAdminApiCommand {
                 $script:lastEndpointDlpMutation = $Parameters
             }
-            Mock Get-PurviewEndpointDlpPathExclusion {
-                @(
-                    [pscustomobject]@{ Platform = 'Windows'; Path = 'C:\Test'; DefaultExclusionsEnabled = $true },
-                    [pscustomobject]@{ Platform = 'Windows'; Path = 'C:\CopilotTempPathExclude'; DefaultExclusionsEnabled = $true }
-                )
-            }
 
             $result = Set-PurviewEndpointDlpPathExclusion -Platform Windows -Path 'C:\CopilotTempPathExclude' -PassThru -Confirm:$false
 
@@ -3530,7 +3554,15 @@ Describe 'initial Purview cmdlets' {
             try {
                 Mock Test-PurviewConnectionRefreshRequired { $false }
                 Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'EndpointDlp' }
+                $script:pathMutationWire = $null
                 Mock Invoke-WebRequest {
+                    if ($script:pathMutationWire) {
+                        $parameters = ($script:pathMutationWire | ConvertFrom-Json -DateKind String).CmdletInput.Parameters
+                        return [pscustomobject]@{
+                            Headers = @{ 'Content-Type' = 'application/json' }
+                            Content = @{ ResultData = @($parameters) } | ConvertTo-Json -Depth 8 -Compress
+                        }
+                    }
                     [pscustomobject]@{
                         Headers = @{ 'Content-Type' = 'application/json' }
                         Content = '{"ResultData":[{"WhenChangedUTC":"2026-01-02T03:04:05.1200000Z","SiteGroupsPsws":[],"EndpointDlpGlobalSettingsPsws":[]},{"WhenChangedUTC":"2026-01-02T03:04:06Z"}]}'
@@ -3555,7 +3587,7 @@ Describe 'initial Purview cmdlets' {
                 $wireParameters.ConcurrencyToken | Should -BeExactly '2026-01-02T03:04:05.1200000Z'
                 ($wireParameters.EndpointDlpGlobalSettingsPsws[0] | ConvertFrom-Json).Value | Should -BeExactly 'C:\DisposablePath'
                 $result | Should -BeNullOrEmpty
-                Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Method -eq 'Get' }
+                Should -Invoke Invoke-WebRequest -Times 2 -Exactly -ParameterFilter { $Method -eq 'Get' }
                 Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Method -eq 'Post' }
             }
             finally {
@@ -3598,7 +3630,11 @@ Describe 'initial Purview cmdlets' {
     It 'updates Mac endpoint path exclusions through Set-PolicyConfig with a JSON settings array and null PSWS settings' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
+            $script:lastEndpointDlpMutation = $null
             Mock Invoke-PurviewRegisteredRoute {
+                if ($script:lastEndpointDlpMutation) {
+                    return [pscustomobject]@{ ResultData = @([pscustomobject]$script:lastEndpointDlpMutation) }
+                }
                 [pscustomobject]@{
                     ResultData = @(
                         [pscustomobject]@{
@@ -3635,7 +3671,11 @@ Describe 'initial Purview cmdlets' {
     It 'removes endpoint path exclusions through Set-PolicyConfig with a JSON settings array' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
+            $script:lastEndpointDlpMutation = $null
             Mock Invoke-PurviewRegisteredRoute {
+                if ($script:lastEndpointDlpMutation) {
+                    return [pscustomobject]@{ ResultData = @([pscustomobject]$script:lastEndpointDlpMutation) }
+                }
                 [pscustomobject]@{
                     ResultData = @(
                         [pscustomobject]@{
@@ -3674,7 +3714,11 @@ Describe 'initial Purview cmdlets' {
     It 'updates endpoint default path exclusion settings through Set-PolicyConfig' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
+            $script:lastEndpointDlpMutation = $null
             Mock Invoke-PurviewRegisteredRoute {
+                if ($script:lastEndpointDlpMutation) {
+                    return [pscustomobject]@{ ResultData = @([pscustomobject]$script:lastEndpointDlpMutation) }
+                }
                 [pscustomobject]@{
                     ResultData = @(
                         [pscustomobject]@{
@@ -3697,13 +3741,6 @@ Describe 'initial Purview cmdlets' {
             } -ParameterFilter { $Name -eq 'GetDlpSetting' }
             Mock Invoke-PurviewAdminApiCommand {
                 $script:lastEndpointDlpMutation = $Parameters
-            }
-            Mock Get-PurviewEndpointDlpDefaultPathExclusionSetting {
-                [pscustomobject]@{
-                    Platform    = 'Windows'
-                    Enabled     = $false
-                    Description = 'Recommended path exclusions are not included for Windows endpoint DLP.'
-                }
             }
 
             $result = Set-PurviewEndpointDlpDefaultPathExclusionSetting -Platform Windows -Enabled $false -PassThru -Confirm:$false
@@ -3998,17 +4035,22 @@ Describe 'initial Purview cmdlets' {
         }
     }
 
-    It 'updates endpoint removable media groups through Set-PolicyConfig' {
-        InModuleScope PurviewInternals {
-            $script:capturedPolicyConfigParameters = $null
+    It 'sends an array of <DeviceCount> devices through Set-PolicyConfig' -ForEach @(
+        @{ DeviceCount = 1 }
+        @{ DeviceCount = 2 }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ DeviceCount = $DeviceCount } {
+            $script:removableMediaWireBody = $null
 
             Mock Get-PurviewPageHeader { @{ 'x-clientpage' = 'settings_appview@scc-runtime' } } -ParameterFilter { $Page -eq 'EndpointDlp' }
+            Mock Get-PurviewPortalRequestHeader { @{} }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
                         [pscustomobject]@{
                             DlpRemovableMediaGroupsPsws = @(
-                                '{"groupName":"Allowed USB","groupId":"group-1","removableMedia":[{"alias":"USB 1","serialNumberId":"serial-1"}]}'
+                                '{"groupName":"Allowed USB","groupId":"group-1","removableMedia":[{"alias":"USB 1","serialNumberId":"serial-1","primaryId":"existing-device-type"}]}'
+                                '{"groupName":"Other USB","removableMedia":[{"alias":"USB 3","serialNumberId":"serial-3","primaryId":"other-device-type"}]}'
                             )
                             EndpointDlpGlobalSettings     = '[' + (@(
                                 '{"Value":"true","Setting":"AdvancedClassificationEnabled"}'
@@ -4027,36 +4069,63 @@ Describe 'initial Purview cmdlets' {
                     )
                 }
             } -ParameterFilter { $Name -eq 'GetDlpSetting' }
-            Mock Invoke-PurviewAdminApiCommand {
-                $script:capturedPolicyConfigParameters = $Parameters
+            Mock Invoke-WebRequest {
+                $script:removableMediaWireBody = $Body
                 [pscustomobject]@{
-                    Status = 'Success'
+                    StatusCode = 200
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Content = '{"value":[]}'
                 }
-            } -ParameterFilter {
-                $CmdletName -eq 'Set-PolicyConfig' -and
-                $AdditionalHeaders['x-servicetype'] -eq 'Ucc'
             }
 
-            Set-PurviewRemovableMediaGroup -Name 'Allowed USB' -RemovableMedia @(
-                [pscustomobject]@{
-                    Alias          = 'USB 2'
-                    SerialNumberId = 'serial-2'
-                }
-            ) -Confirm:$false
+            $devices = @([pscustomobject]@{ Alias = 'USB 2'; SerialNumberId = 'serial-2' })
+            if ($DeviceCount -eq 2) {
+                $devices += [pscustomobject]@{ Alias = 'USB 1'; SerialNumberId = 'serial-1' }
+            }
 
-            $updatedGroups = $script:capturedPolicyConfigParameters.DlpRemovableMediaGroups | ConvertFrom-Json -Depth 20
-            $updatedGroups.groups | Should -HaveCount 1
+            $previousSession = $script:purviewPortalSession
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            try {
+                Set-PurviewRemovableMediaGroup -Name 'Allowed USB' -RemovableMedia $devices -TenantId 'tenant-test' -Confirm:$false
+            }
+            finally {
+                $script:purviewPortalSession.Dispose()
+                $script:purviewPortalSession = $previousSession
+            }
+
+            Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter {
+                $Method -eq 'Post' -and $Uri -like '*/admin/Beta/tenant-test/InvokeCommand' -and
+                $Headers['x-servicetype'] -eq 'Ucc'
+            }
+            $command = ($script:removableMediaWireBody | ConvertFrom-Json).CmdletInput
+            $command.CmdletName | Should -BeExactly 'Set-PolicyConfig'
+            $wire = $command.Parameters
+            ($wire.DlpRemovableMediaGroups -is [string]) | Should -BeTrue
+            $updatedGroups = $wire.DlpRemovableMediaGroups | ConvertFrom-Json -Depth 20
+            $updatedGroups.groups | Should -HaveCount 2
             $updatedGroups.groups[0].groupName | Should -Be 'Allowed USB'
             $updatedGroups.groups[0].PSObject.Properties.Name | Should -Not -Contain 'groupId'
-            $updatedGroups.groups[0].removableMedia[0].serialNumberId | Should -Be 'serial-2'
-            $updatedGroups.groups[0].removableMedia[0].primaryId | Should -Be 'RemovableMediaDevices'
-            $printerGroups = $script:capturedPolicyConfigParameters.DlpPrinterGroups | ConvertFrom-Json -Depth 20
+            $media = $updatedGroups.groups[0].removableMedia
+            ($media -is [array]) | Should -BeTrue
+            $media | Should -HaveCount $DeviceCount
+            $media[0].alias | Should -BeExactly 'USB 2'
+            $media[0].serialNumberId | Should -BeExactly 'serial-2'
+            $media[0].primaryId | Should -BeExactly 'RemovableMediaDevices'
+            if ($DeviceCount -eq 2) {
+                $media[1].alias | Should -BeExactly 'USB 1'
+                $media[1].serialNumberId | Should -BeExactly 'serial-1'
+                $media[1].primaryId | Should -BeExactly 'existing-device-type'
+            }
+
+            ($updatedGroups.groups[1] | ConvertTo-Json -Depth 20 -Compress) | Should -BeExactly '{"groupName":"Other USB","removableMedia":[{"alias":"USB 3","serialNumberId":"serial-3","primaryId":"other-device-type"}]}'
+            $printerGroups = $wire.DlpPrinterGroups | ConvertFrom-Json -Depth 20
             $printerGroups.groups[0].groupName | Should -Be 'Corp Printers'
             $printerGroups.groups[0].PSObject.Properties.Name | Should -Not -Contain 'groupId'
-            $extensionGroups = $script:capturedPolicyConfigParameters.DlpExtensionGroups | ConvertFrom-Json -Depth 20
+            $extensionGroups = $wire.DlpExtensionGroups | ConvertFrom-Json -Depth 20
             $extensionGroups.groups[0].groupName | Should -Be 'Engineering Files'
             $extensionGroups.groups[0].PSObject.Properties.Name | Should -Not -Contain 'groupId'
-            (($script:capturedPolicyConfigParameters.EndpointDlpGlobalSettingsPsws | Select-Object -Last 1) | ConvertFrom-Json -Depth 20).Value.FileEvidenceIsEnabled | Should -BeTrue
+            $evidenceRow = ($wire.EndpointDlpGlobalSettingsPsws | Select-Object -Last 1) | ConvertFrom-Json -Depth 20
+            $evidenceRow.Value | Should -BeExactly '{"FileEvidenceIsEnabled":true}'
         }
     }
 
@@ -4110,6 +4179,7 @@ Describe 'initial Purview cmdlets' {
                     SiteGroupsPsws               = @()
                 }
                 EndpointDlpSettings = @()
+                HasWritableEndpointDlpSettings = $true
                 ApplicationGroups   = @()
                 PrinterGroups       = @()
                 RemovableMediaGroups = @()

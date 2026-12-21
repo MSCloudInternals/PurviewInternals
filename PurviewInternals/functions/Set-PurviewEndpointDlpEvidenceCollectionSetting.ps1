@@ -19,53 +19,18 @@ function Set-PurviewEndpointDlpEvidenceCollectionSetting {
     $disconnectEpoch = $script:purviewDisconnectEpoch
     $connectionRevision = $script:purviewConnectionRevision
     $headers = Get-PurviewPageHeader -Page 'EndpointDlp' -TenantId $TenantId
-    $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
+    $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers -AllowSingletonEndpointDlpSettings
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     $existingSettings = @($state.EndpointDlpSettings)
-    # The shared parser can convert ISO strings to dates. Recover the original
-    # text from this same snapshot, following the PSWS-first source selection.
-    $rawRows = $state.Record.EndpointDlpGlobalSettingsPsws
-    $usePsws = $null -ne $rawRows -and @($rawRows).Count -gt 0
-    if (-not $usePsws) {
-        $rawRows = $existingSettings
-        $legacy = $state.Record.EndpointDlpGlobalSettings
-        if ($legacy -is [string] -and -not [string]::IsNullOrWhiteSpace($legacy)) {
-            $rawRows = ConvertFrom-Json -InputObject $legacy -NoEnumerate -DateKind String -ErrorAction Stop
-        }
-    }
-    # Normalize singleton containers only after the shared reader accepts them.
-    $rawRows = @($rawRows)
-    $alignmentError = 'Cannot match the endpoint DLP settings to their original rows.'
-    if ($rawRows.Count -ne $existingSettings.Count) {
-        throw $alignmentError
-    }
-
-    $wireRows = @()
+    $updatedSettings = [System.Collections.Generic.List[object]]::new()
     $settingName = 'EvidenceStoreSettings'
     $updateEnabled = $PSBoundParameters.ContainsKey('Enabled')
     $updateRetention = $PSBoundParameters.ContainsKey('RetentionDays')
     $currentValueRecord = $null
 
-    for ($index = 0; $index -lt $existingSettings.Count; $index++) {
-        $rawRow = $rawRows[$index]
-        $setting = $rawRow
-        # Only PSWS encodes individual rows. A one-element array can match
-        # the decoded count even when the shared reader flattened it.
-        if ($usePsws -and $rawRow -is [string] -and $rawRow.TrimStart().StartsWith('{')) {
-            $setting = ConvertFrom-Json -InputObject $rawRow -NoEnumerate -DateKind String -ErrorAction Stop
-        }
-        if ($setting -isnot [System.Management.Automation.PSCustomObject] -or
-            $setting.Setting -cne $existingSettings[$index].Setting) {
-            throw $alignmentError
-        }
+    foreach ($setting in $existingSettings) {
         if ($setting.Setting -ne $settingName) {
-            # The shared PSWS serializer decodes JSON-looking Value strings.
-            if ($rawRow -is [string]) {
-                $wireRows += $rawRow
-            }
-            else {
-                $wireRows += ConvertTo-Json -InputObject $setting -Depth 100 -Compress
-            }
+            $updatedSettings.Add($setting)
             continue
         }
 
@@ -80,6 +45,7 @@ function Set-PurviewEndpointDlpEvidenceCollectionSetting {
                 $currentValueRecord = ConvertFrom-Json -InputObject $currentValueRecord -NoEnumerate -DateKind String -ErrorAction Stop
             }
             catch {
+                Remove-PurviewRequestErrorRecord -Record $_
                 throw 'EvidenceStoreSettings contains invalid JSON in its Value.'
             }
         }
@@ -103,7 +69,7 @@ function Set-PurviewEndpointDlpEvidenceCollectionSetting {
         }
 
         $updatedSetting['Value'] = [pscustomobject]$value
-        $wireRows += ConvertTo-Json -InputObject $updatedSetting -Depth 100 -Compress
+        $updatedSettings.Add([pscustomobject]$updatedSetting)
     }
 
     if ($null -eq $currentValueRecord) {
@@ -114,7 +80,7 @@ function Set-PurviewEndpointDlpEvidenceCollectionSetting {
             }
             Setting = $settingName
         }
-        $wireRows += ConvertTo-Json -InputObject $updatedSetting -Depth 100 -Compress
+        $updatedSettings.Add([pscustomobject]$updatedSetting)
     }
     elseif ((-not $updateEnabled -or $currentValueRecord.FileEvidenceIsEnabled -eq $Enabled) -and
         (-not $updateRetention -or $currentValueRecord.NumberOfDaysToRetain -eq $RetentionDays)) {
@@ -129,8 +95,7 @@ function Set-PurviewEndpointDlpEvidenceCollectionSetting {
     }
 
     # Retain the shared write preflight and group/concurrency envelope.
-    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @()
-    $parameters.EndpointDlpGlobalSettingsPsws = $wireRows
+    $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings)
 
     if ($PSCmdlet.ShouldProcess('EvidenceStoreSettings', 'Update Purview endpoint DLP evidence collection setting')) {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision

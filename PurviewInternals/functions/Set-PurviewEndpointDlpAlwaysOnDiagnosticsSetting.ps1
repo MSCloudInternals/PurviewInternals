@@ -30,33 +30,40 @@ function Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting {
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     $existingSettings = @($state.EndpointDlpSettings)
 
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-    $currentSettings = Get-PurviewEndpointDlpSetting -TenantId $TenantId
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-    $settingsToApply = [ordered]@{
-        TraceEventMonitoringEnabled = if ($PSBoundParameters.ContainsKey('Enabled')) {
-            ([string]$Enabled).ToLowerInvariant()
+    $settingsToApply = [ordered]@{}
+    if ($PSBoundParameters.ContainsKey('Enabled')) {
+        $settingsToApply.TraceEventMonitoringEnabled = $Enabled
+    }
+    if ($PSBoundParameters.ContainsKey('RetentionDays')) {
+        $settingsToApply.TraceFileRetentionInDays = $RetentionDays
+    }
+    if ($PSBoundParameters.ContainsKey('MaximumStoragePerDeviceInMb')) {
+        $settingsToApply.TraceFolderSizeLimitInMB = $MaximumStoragePerDeviceInMb
+    }
+
+    $updatesCap = $PSBoundParameters.ContainsKey('MaximumStoragePerDeviceInMb')
+    $capOnly = $updatesCap -and $settingsToApply.Count -eq 1
+    $expectedSettings = $settingsToApply
+    if ($updatesCap -and -not $capOnly) {
+        $expectedSettings = Get-PurviewEndpointDlpScalarReadbackExpectation -Rows $existingSettings -Changes $settingsToApply -SiblingTypes @{
+            TraceEventMonitoringEnabled = [bool]
+            TraceFileRetentionInDays = [int]
+            TraceFolderSizeLimitInMB = [int]
         }
-        else {
-            ([string][bool]$currentSettings.TraceEventMonitoringEnabled).ToLowerInvariant()
-        }
-        TraceFileRetentionInDays    = if ($PSBoundParameters.ContainsKey('RetentionDays')) {
-            [string]$RetentionDays
-        }
-        else {
-            [string]$currentSettings.TraceFileRetentionInDays
-        }
-        TraceFolderSizeLimitInMB    = if ($PSBoundParameters.ContainsKey('MaximumStoragePerDeviceInMb')) {
-            [string]$MaximumStoragePerDeviceInMb
-        }
-        else {
-            [string]$currentSettings.TraceFolderSizeLimitInMb
+    }
+
+    $currentMatchesDesired = $true
+    foreach ($settingName in $settingsToApply.Keys) {
+        $rows = @($existingSettings | Where-Object Setting -eq $settingName)
+        if ($rows.Count -ne 1 -or -not (Test-PurviewEndpointDlpScalarValue -Value $rows[0].Value -Expected $settingsToApply[$settingName])) {
+            $currentMatchesDesired = $false
+            break
         }
     }
 
     $targetSettingNames = @($settingsToApply.Keys)
     $updatedSettings = [System.Collections.Generic.List[object]]::new()
-    $seenSettings = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    $seenSettings = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
     foreach ($setting in $existingSettings) {
         if (
@@ -77,7 +84,7 @@ function Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting {
                 }
 
                 $updatedSetting['Setting'] = $settingName
-                $updatedSetting['Value'] = $settingsToApply[$settingName]
+                $updatedSetting['Value'] = ([string]$settingsToApply[$settingName]).ToLowerInvariant()
                 $updatedSettings.Add([pscustomobject]$updatedSetting)
             }
 
@@ -93,15 +100,10 @@ function Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting {
         }
 
         $updatedSettings.Add([pscustomobject][ordered]@{
-                Value   = $settingsToApply[$settingName]
+                Value   = ([string]$settingsToApply[$settingName]).ToLowerInvariant()
                 Setting = $settingName
             })
     }
-
-    $currentMatchesDesired =
-        ([string][bool]$currentSettings.TraceEventMonitoringEnabled).ToLowerInvariant() -eq $settingsToApply['TraceEventMonitoringEnabled'] -and
-        ([string]$currentSettings.TraceFileRetentionInDays) -eq $settingsToApply['TraceFileRetentionInDays'] -and
-        ([string]$currentSettings.TraceFolderSizeLimitInMb) -eq $settingsToApply['TraceFolderSizeLimitInMB']
 
     if ($currentMatchesDesired) {
         if ($PassThru) {
@@ -120,6 +122,23 @@ function Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=DeviceDiagnosticsSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
+
+        if ($updatesCap) {
+            $settingName = if ($capOnly) { 'diagnostics storage cap' } else { 'always-on diagnostics settings' }
+            $savedSetting = Wait-PurviewPolicyConfigReadback -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -SettingName $settingName -Read {
+                Get-PurviewEndpointDlpSetting -TenantId $TenantId -ErrorAction Stop
+            } -Matches {
+                param($actual)
+
+                (Test-PurviewEndpointDlpSettingsRecord -Record $actual.Raw) -and
+                    (Test-PurviewEndpointDlpScalarReadback -SettingsByName $actual.SettingsByName -Expected $expectedSettings)
+            }
+
+            if ($PassThru) {
+                return ConvertTo-PurviewEndpointDlpAlwaysOnDiagnosticsSetting -EndpointSettings $savedSetting
+            }
+            return
+        }
     }
 
     if ($PassThru) {

@@ -4,7 +4,9 @@ function Get-PurviewPolicyConfigState {
     param(
         [string]$TenantId,
 
-        [hashtable]$Headers
+        [hashtable]$Headers,
+
+        [switch]$AllowSingletonEndpointDlpSettings
     )
 
     $assertSuccessfulRead = {
@@ -184,19 +186,7 @@ function Get-PurviewPolicyConfigState {
         }
     }
 
-    $endpointSettings = @()
-    $pswsSettings = $record.PSObject.Properties['EndpointDlpGlobalSettingsPsws']
-    if ($null -ne $pswsSettings -and $null -ne $pswsSettings.Value -and @($pswsSettings.Value).Count -gt 0) {
-        foreach ($item in @($pswsSettings.Value)) {
-            $parsedItem = ConvertFrom-PurviewJsonValue -Value $item
-            if ($null -ne $parsedItem) {
-                $endpointSettings += $parsedItem
-            }
-        }
-    }
-    elseif ($record.PSObject.Properties.Name -contains 'EndpointDlpGlobalSettings' -and -not [string]::IsNullOrWhiteSpace([string]$record.EndpointDlpGlobalSettings)) {
-        $endpointSettings = @(ConvertFrom-PurviewJsonValue -Value $record.EndpointDlpGlobalSettings)
-    }
+    $endpointSettings = ConvertFrom-PurviewEndpointDlpSettingsRecord -Record $record -AllowSingleton:$AllowSingletonEndpointDlpSettings
 
     $printerGroups = & $getGroupCollection -PswsProperty 'DlpPrinterGroupsPsws' -GroupedProperty 'DlpPrinterGroups' -CollectionProperty 'printers'
     $removableMediaGroups = & $getGroupCollection -PswsProperty 'DlpRemovableMediaGroupsPsws' -GroupedProperty 'DlpRemovableMediaGroups' -CollectionProperty 'removableMedia'
@@ -206,7 +196,9 @@ function Get-PurviewPolicyConfigState {
     return [pscustomobject][ordered]@{
         Response               = $response
         Record                 = $record
-        EndpointDlpSettings    = @($endpointSettings)
+        EndpointDlpSettings    = $endpointSettings.Rows
+        HasWritableEndpointDlpSettings = $endpointSettings.IsUsable
+        OriginalEndpointDlpPswsRows = $endpointSettings.OriginalPswsRows
         ApplicationGroups      = @($applicationGroups)
         PrinterGroups          = @($printerGroups)
         RemovableMediaGroups   = @($removableMediaGroups)

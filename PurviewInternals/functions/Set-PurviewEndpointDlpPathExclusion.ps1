@@ -32,26 +32,17 @@ function Set-PurviewEndpointDlpPathExclusion {
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     $existingSettings = @($state.EndpointDlpSettings)
 
-    $existingPaths = @($state.EndpointDlpSettings | Where-Object { $_.Setting -eq $platformMetadata.SettingName } | ForEach-Object { [string]$_.Value } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-    $seenPaths = [System.Collections.Generic.HashSet[string]]::new($platformMetadata.Comparer)
-    $updatedPaths = [System.Collections.Generic.List[string]]::new()
-    foreach ($candidatePath in ($existingPaths + @($requestedPaths))) {
-        if (-not [string]::IsNullOrWhiteSpace([string]$candidatePath) -and $seenPaths.Add([string]$candidatePath)) {
-            $updatedPaths.Add([string]$candidatePath)
-        }
-    }
-
-    $isChanged = $existingPaths.Count -ne $updatedPaths.Count
-    if (-not $isChanged) {
-        for ($index = 0; $index -lt $existingPaths.Count; $index++) {
-            if (-not $platformMetadata.Comparer.Equals([string]$existingPaths[$index], [string]$updatedPaths[$index])) {
-                $isChanged = $true
-                break
+    $existingPaths = @(
+        foreach ($row in $existingSettings) {
+            if ($row.Setting -eq $platformMetadata.SettingName) {
+                $row.Value
             }
         }
-    }
+    )
+    $seenPaths = [System.Collections.Generic.HashSet[string]]::new([string[]]$existingPaths, $platformMetadata.Comparer)
+    $newPaths = @($requestedPaths | Where-Object { $seenPaths.Add($_) })
 
-    if (-not $isChanged) {
+    if ($newPaths.Count -eq 0) {
         if ($PassThru) {
             return Get-PurviewEndpointDlpPathExclusion -Platform $Platform -TenantId $TenantId
         }
@@ -59,57 +50,30 @@ function Set-PurviewEndpointDlpPathExclusion {
         return
     }
 
-    $updatedSettings = [System.Collections.Generic.List[object]]::new()
-    $pathsInserted = $false
-    foreach ($setting in $existingSettings) {
-        if ($null -eq $setting -or -not ($setting.PSObject.Properties.Name -contains 'Setting') -or [string]::IsNullOrWhiteSpace([string]$setting.Setting)) {
-            if (-not $pathsInserted) {
-                foreach ($pathValue in $updatedPaths) {
-                    $updatedSettings.Add([pscustomobject][ordered]@{
-                            Value   = $pathValue
-                            Setting = $platformMetadata.SettingName
-                        })
-                }
-
-                $pathsInserted = $true
-            }
-
-            $updatedSettings.Add($setting)
-            continue
+    $updatedSettings = $existingSettings + @(foreach ($pathValue in $newPaths) {
+        [pscustomobject][ordered]@{
+            Value   = $pathValue
+            Setting = $platformMetadata.SettingName
         }
-
-        if ([string]$setting.Setting -eq $platformMetadata.SettingName) {
-            if (-not $pathsInserted) {
-                foreach ($pathValue in $updatedPaths) {
-                    $updatedSettings.Add([pscustomobject][ordered]@{
-                            Value   = $pathValue
-                            Setting = $platformMetadata.SettingName
-                        })
-                }
-
-                $pathsInserted = $true
-            }
-
-            continue
-        }
-
-        $updatedSettings.Add($setting)
-    }
-
-    if (-not $pathsInserted) {
-        foreach ($pathValue in $updatedPaths) {
-            $updatedSettings.Add([pscustomobject][ordered]@{
-                    Value   = $pathValue
-                    Setting = $platformMetadata.SettingName
-                })
-        }
-    }
+    })
 
     $parameters = Get-PurviewPolicyConfigMutationParameter -State $state -EndpointDlpSettings @($updatedSettings)
 
     if ($PSCmdlet.ShouldProcess((@($requestedPaths) -join ', '), "Update Purview endpoint DLP $($platformMetadata.Platform) path exclusions")) {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
         $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
+        $expectedPaths = $existingPaths + $newPaths
+        $saved = Wait-PurviewPolicyConfigReadback -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -SettingName "$($platformMetadata.Platform) endpoint DLP path exclusions" -Read {
+            Get-PurviewEndpointDlpSetting -TenantId $TenantId -ErrorAction Stop
+        } -Matches {
+            param($actual)
+
+            Test-PurviewEndpointDlpPathExclusionReadback -Actual $actual -PlatformMetadata $platformMetadata -ExpectedPaths $expectedPaths
+        }
+        if ($PassThru) {
+            return ConvertTo-PurviewEndpointDlpPathExclusion -Setting $saved -PlatformMetadata $platformMetadata
+        }
+        return
     }
 
     if ($PassThru) {
