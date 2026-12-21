@@ -1,32 +1,4 @@
-﻿function Get-PurviewPhoneSignInJsonResponseObject {
-    [OutputType([object])]
-    [CmdletBinding()]
-    param($Response)
-
-    if ($null -eq $Response -or [string]::IsNullOrWhiteSpace($Response.Content)) {
-        return $null
-    }
-
-    try {
-        return $Response.Content | ConvertFrom-Json -Depth 30 -ErrorAction Stop
-    } catch {
-        $global:Error.Remove($_)
-        Write-Verbose 'Response content was not a plain JSON payload.'
-    }
-
-    if ($Response.Content -match '{(.*)}') {
-        try {
-            return $Matches[0] | ConvertFrom-Json -Depth 30 -ErrorAction Stop
-        } catch {
-            $global:Error.Remove($_)
-            Write-Verbose 'Embedded JSON payload could not be parsed.'
-        }
-    }
-
-    return $null
-}
-
-function Get-PurviewPhoneSignInQueryValue {
+﻿function Get-PurviewPhoneSignInQueryValue {
     [OutputType([string])]
     [CmdletBinding()]
     param(

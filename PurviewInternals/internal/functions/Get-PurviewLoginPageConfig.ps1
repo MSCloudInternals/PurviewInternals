@@ -6,26 +6,57 @@ function Get-PurviewLoginPageConfig {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        [string]$Content
+        [string]$Content,
+
+        [switch]$AsHashtable
     )
 
     $json = Get-PurviewEntraConfigurationJson -Content $Content
-    try {
-        return ConvertFrom-Json -InputObject $json -Depth 32 -ErrorAction Stop
+    $result = @{}
+    $null = {
+        $previous = if ($global:Error.Count -gt 0) { $global:Error[0] }
+        $document = $null
+        try {
+            $document = [System.Text.Json.JsonDocument]::Parse($json)
+            if ($document.RootElement.ValueKind -ne 'Object') { throw 'Expected an Entra configuration object.' }
+            Assert-PurviewUniqueAuthJsonProperty -Element $document.RootElement
+            $result.Decoded = ConvertFrom-Json -InputObject $json -Depth 32 -AsHashtable -NoEnumerate -ErrorAction Stop
+        }
+        catch { $result.Failed = $true }
+        finally {
+            if ($document) { $document.Dispose() }
+            Clear-PurviewAuthErrorHistory -Previous $previous
+        }
+    }.InvokeReturnAsIs()
+    if ($result.Failed) { throw 'Entra login returned malformed configuration JSON or ambiguous configuration fields.' }
+
+    if (-not $AsHashtable) { return [pscustomobject]$result.Decoded }
+    $state = @{}
+    foreach ($name in $result.Decoded.psbase.Keys) { $state[$name] = $result.Decoded[$name] }
+    return $state
+}
+
+function Assert-PurviewUniqueAuthJsonProperty {
+    param([System.Text.Json.JsonElement]$Element)
+
+    if ($Element.ValueKind -eq 'Object') {
+        $names = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($property in $Element.EnumerateObject()) {
+            if (-not $names.Add($property.Name)) { throw 'Ambiguous Entra configuration fields.' }
+            Assert-PurviewUniqueAuthJsonProperty -Element $property.Value
+        }
     }
-    catch {
-        $global:Error.Remove($_)
-        throw 'The ESTS page configuration contains invalid JSON.'
+    elseif ($Element.ValueKind -eq 'Array') {
+        foreach ($item in $Element.EnumerateArray()) { Assert-PurviewUniqueAuthJsonProperty -Element $item }
     }
 }
 
-
 function Get-PurviewEntraConfigurationJson {
-    param([AllowEmptyString()][string]$Content, [switch]$AllowJsonObject)
+    param([string]$Content)
 
+    if ($Content.TrimStart().StartsWith('{')) { return $Content }
     $assignmentMatch = [regex]::Match($Content, '\$Config\s*=\s*\{')
     if (-not $assignmentMatch.Success) {
-        if ($AllowJsonObject -and $Content.TrimStart().StartsWith('{')) { return $Content }
         throw 'Failed to parse the ESTS page configuration block.'
     }
 

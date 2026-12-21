@@ -350,6 +350,11 @@ function Invoke-PurviewSasProcessAuth {
         $processResponseState = Get-PurviewAuthStateFromResponse -Response $processResponse
     }
 
+    # Retryable service errors are handled above. The final failure response is never an auth artifact.
+    if ($processResponse.StatusCode -notin 200..299 -and -not (Get-PurviewResponseLocation -Response $processResponse)) {
+        Assert-PurviewAuthResponseSuccess -Response $processResponse -AuthState $processResponseState
+    }
+
     return [pscustomobject]@{
         Outcome              = Resolve-PurviewAuthenticationResponse -Response $processResponse -Session $Session
         ProcessResponse      = $processResponse

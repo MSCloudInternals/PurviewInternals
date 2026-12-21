@@ -1,3 +1,11 @@
+function Clear-PurviewAuthErrorHistory {
+    param($Previous)
+
+    while ($global:Error.Count -gt 0 -and -not [object]::ReferenceEquals($global:Error[0], $Previous)) {
+        $global:Error.RemoveAt(0)
+    }
+}
+
 function Get-PurviewResponseLocation {
     param($Response)
 
@@ -22,6 +30,8 @@ function Invoke-PurviewIsolatedAuthRequest {
 
     $result = @{ Response = $null; Failure = $null }
     $null = {
+        # PowerShell can add transport records that ErrorVariable does not capture.
+        $previous = if ($global:Error.Count -gt 0) { $global:Error[0] } else { $null }
         $transportErrors = @()
         try {
             $Request.Debug = $false
@@ -56,10 +66,9 @@ function Invoke-PurviewIsolatedAuthRequest {
         }
         catch {
             $result.Failure = Get-PurviewSafeFailureDetail -ErrorRecord $_
-            $global:Error.Remove($_)
         }
         finally {
-            foreach ($record in $transportErrors) { $global:Error.Remove($record) }
+            Clear-PurviewAuthErrorHistory -Previous $previous
         }
     }.InvokeReturnAsIs()
 

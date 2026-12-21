@@ -113,7 +113,14 @@ function Invoke-PurviewTemporaryAccessPassAuthentication {
             $nextUri = [uri](Resolve-PurviewAuthAbsoluteUri -Uri $location -BaseUri $currentUrl)
             $query = ConvertFrom-PurviewAuthQueryString -Query $nextUri.Query
             if ($query['error']) { throw 'TAP authentication redirected to an error page.' }
-            if ($query['code']) { $completed = $true; break }
+            if ($query.GetValues('code')) {
+                if (-not (Test-PurviewAuthCallbackUri -Uri $nextUri) -or
+                    $query.GetValues('code').Count -ne 1 -or [string]::IsNullOrWhiteSpace($query['code'])) {
+                    throw 'TAP authentication redirected to an unexpected callback destination.'
+                }
+                $completed = $true
+                break
+            }
             $currentUrl = $nextUri.AbsoluteUri
             $currentMethod = 'GET'
             $currentBody = $null
@@ -125,7 +132,21 @@ function Invoke-PurviewTemporaryAccessPassAuthentication {
         if ($response.StatusCode -notin 200..299) { throw 'TAP authentication returned an unsuccessful response.' }
         $formPost = Get-PurviewHtmlFormPost -Response $response
         if ($formPost) {
-            $currentUrl = Resolve-PurviewAuthAbsoluteUri -Uri $formPost.Action -BaseUri $currentUrl
+            $formUri = [uri](Resolve-PurviewAuthAbsoluteUri -Uri $formPost.Action -BaseUri $currentUrl)
+            if ((Test-PurviewAuthCallbackUri -Uri $formUri) -and -not $formUri.Query) {
+                foreach ($field in 'code', 'id_token', 'state', 'session_state') {
+                    if ([string]::IsNullOrWhiteSpace([string]$formPost.Fields[$field])) {
+                        throw 'TAP authentication returned an incomplete Purview callback form.'
+                    }
+                }
+                $callbackResponse = Invoke-PurviewRedirectCapturingWebRequest -Uri 'https://purview.microsoft.com/' -Method Post -Session $session -Body $formPost.Body -ContentType 'application/x-www-form-urlencoded'
+                if (-not (Get-PurviewResponseLocation -Response $callbackResponse)) {
+                    Assert-PurviewAuthResponseSuccess -Response $callbackResponse
+                }
+                $completed = $true
+                break
+            }
+            $currentUrl = $formUri.AbsoluteUri
             $currentMethod = 'POST'
             $currentBody = $formPost.Body
             continue
@@ -144,3 +165,10 @@ function Invoke-PurviewTemporaryAccessPassAuthentication {
     return New-PurviewEstsAuthenticationResult -WebSession $session -EstsAuthCookieValue $bestCookie
 }
 
+
+function Test-PurviewAuthCallbackUri {
+    param([uri]$Uri)
+
+    return $Uri.IsAbsoluteUri -and $Uri.Scheme -eq 'https' -and $Uri.Host -eq 'purview.microsoft.com' -and
+        $Uri.Port -eq 443 -and -not $Uri.UserInfo -and $Uri.AbsolutePath -ceq '/' -and -not $Uri.Fragment
+}

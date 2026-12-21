@@ -208,21 +208,6 @@ function Assert-PurviewPasskeyApplicationClient {
     }
 }
 
-function Assert-PurviewUniquePasskeyJsonProperty {
-    param([System.Text.Json.JsonElement]$Element)
-
-    if ($Element.ValueKind -eq 'Object') {
-        $names = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-        foreach ($property in $Element.EnumerateObject()) {
-            if (-not $names.Add($property.Name)) { throw 'Ambiguous Entra configuration fields.' }
-            Assert-PurviewUniquePasskeyJsonProperty -Element $property.Value
-        }
-    }
-    elseif ($Element.ValueKind -eq 'Array') {
-        foreach ($item in $Element.EnumerateArray()) { Assert-PurviewUniquePasskeyJsonProperty -Element $item }
-    }
-}
-
 function Read-PurviewPasskeyAssertionResponse {
     [CmdletBinding()]
     [OutputType([hashtable])]
@@ -230,23 +215,7 @@ function Read-PurviewPasskeyAssertionResponse {
     if ($null -eq $Response -or $Response.Content -isnot [string]) { throw 'Entra login returned an invalid response.' }
     $content = $Response.Content
     if ($content.Length -gt 2097152) { throw 'Entra login returned an oversized response.' }
-    $json = Get-PurviewEntraConfigurationJson -Content $content -AllowJsonObject
-    $document = $null
-    try {
-        $document = [System.Text.Json.JsonDocument]::Parse($json)
-        if ($document.RootElement.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) {
-            throw 'Invalid Entra configuration object.'
-        }
-        Assert-PurviewUniquePasskeyJsonProperty -Element $document.RootElement
-        $decoded = ConvertFrom-Json -InputObject $json -AsHashtable -NoEnumerate -ErrorAction Stop
-    } catch {
-        $global:Error.Remove($_)
-        throw 'Entra login returned malformed configuration JSON or ambiguous configuration fields.'
-    } finally {
-        if ($null -ne $document) { $document.Dispose() }
-    }
-    $state = @{}
-    foreach ($name in $decoded.Keys) { $state[$name] = $decoded[$name] }
+    $state = Get-PurviewLoginPageConfig -Content $content -AsHashtable
     if ($state.Contains('pgid') -and ($state.pgid -isnot [string] -or [string]::IsNullOrWhiteSpace($state.pgid))) {
         throw 'Entra login returned an invalid page identifier.'
     }
@@ -947,6 +916,7 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
             Write-Verbose 'Submitting passkey assertion'
             $result = Invoke-PurviewPasskeyLoginRequest -Uri $loginUri -Method Post -Body $payload -Session $session -NativeCallback $callback
             $page = $result.State
+            Assert-PurviewAuthenticationComplete -AuthState $page -AllowPendingPage
             if ($useKeyVault) { Start-Sleep -Milliseconds 500 }
 
             if (-not $result.Completed -and -not $page.pgid) {
@@ -965,6 +935,7 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
         $lastPageId = $null
         $applicationConfirmed = $false
         for ($interrupts = 0; $page.pgid; $interrupts++) {
+            Assert-PurviewAuthenticationComplete -AuthState $page -AllowPendingPage
             if ($page.pgid -ceq 'CmsiInterrupt') {
                 if ($applicationConfirmed) { throw 'Application confirmation was already submitted.' }
                 Assert-PurviewPasskeyApplicationClient -Page $page -AuthorizationUri $authUrl -ExpectedClientId $expectedClientId
@@ -1033,6 +1004,7 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
 
         if ($useKeyVault) { Start-Sleep -Milliseconds 500 }
 
+        Assert-PurviewAuthenticationComplete -AuthState $page
         if (-not (Get-PurviewBestEstsCookieValue -Session $session)) {
             throw 'Entra login completed without a supported authentication cookie.'
         }

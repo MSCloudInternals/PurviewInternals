@@ -29,6 +29,19 @@ function Get-PurviewTotpCode {
         if ($query['algorithm'] -and $query['algorithm'] -ne 'SHA1') {
             throw 'Only SHA1 TOTP secrets are supported.'
         }
+        $uriDigits = $query['digits']
+        if ($null -ne $uriDigits) {
+            if ($uriDigits -cnotmatch '\A[68]\z') { throw 'The otpauth URI digits value must be 6 or 8.' }
+            if (-not $PSBoundParameters.ContainsKey('Digits')) { $Digits = [int]$uriDigits }
+        }
+        $uriPeriod = $query['period']
+        if ($null -ne $uriPeriod) {
+            $parsedPeriod = 0
+            if ($uriPeriod -cnotmatch '\A[0-9]+\z' -or -not [int]::TryParse($uriPeriod, [ref]$parsedPeriod) -or $parsedPeriod -le 0) {
+                throw 'The otpauth URI period must be a positive integer.'
+            }
+            if (-not $PSBoundParameters.ContainsKey('Period')) { $Period = $parsedPeriod }
+        }
         $Secret = $secrets[0]
     }
     $normalizedSecret = $Secret.ToUpperInvariant() -replace '\s', ''
@@ -205,15 +218,8 @@ function Get-PurviewAuthStateFromResponse {
     }
 
     $content = [string]$Response.Content
-    if ($content -match '\$Config\s*=\s*\{') {
+    if ($content.TrimStart().StartsWith('{') -or $content -match '\$Config\s*=\s*\{') {
         return Get-PurviewLoginPageConfig -Content $content
-    }
-    if ($content.TrimStart().StartsWith('{')) {
-        try { return ConvertFrom-Json -InputObject $content -ErrorAction Stop }
-        catch {
-            $global:Error.Remove($_)
-            throw 'Entra returned invalid authentication JSON.'
-        }
     }
 
     return $null
@@ -352,6 +358,9 @@ function Resolve-PurviewAuthenticationResponse {
     for ($redirectCount = 0; $redirectCount -lt 5 -and $null -ne $currentResponse; $redirectCount++) {
         $location = Get-PurviewResponseLocation -Response $currentResponse
         $authState = if (-not $location) { Get-PurviewAuthStateFromResponse -Response $currentResponse }
+        if (-not $location) {
+            Assert-PurviewAuthResponseSuccess -Response $currentResponse -AuthState $authState
+        }
         if ($authState) {
             return [pscustomobject]@{
                 AuthState = $authState
@@ -362,13 +371,13 @@ function Resolve-PurviewAuthenticationResponse {
         if (-not $location -and $currentResponse.StatusCode -in 200..299 -and
             (Test-PurviewSecurityPortalFormPostResponse -Response $currentResponse)) {
             $currentResponse = Complete-PurviewSecurityPortalFormPost -Response $currentResponse -Session $Session
+            if (-not (Get-PurviewResponseLocation -Response $currentResponse)) {
+                Assert-PurviewAuthResponseSuccess -Response $currentResponse
+            }
             break
         }
 
         if (-not $location) {
-            if ($null -ne $currentResponse.StatusCode -and $currentResponse.StatusCode -notin 200..299) {
-                throw 'Entra returned an unsuccessful authentication response.'
-            }
             break
         }
         if ($redirectCount -eq 4) { throw 'Entra exceeded the authentication redirect limit.' }
@@ -384,11 +393,6 @@ function Resolve-PurviewAuthenticationResponse {
 
         $nextUri = $null
         if (-not [uri]::TryCreate($baseUri, $location, [ref]$nextUri)) { throw 'Entra returned an invalid authentication redirect.' }
-        if ($nextUri.Scheme -notin @('http', 'https')) {
-            Write-Verbose 'Authentication reached the native callback; stopping redirect resolution.'
-            break
-        }
-
         $null = Assert-PurviewPasskeyEntraUri $nextUri
         Write-Verbose 'Following authentication redirect.'
         $currentResponse = Invoke-PurviewRedirectCapturingWebRequest -Method Get -Uri $nextUri -WebSession $Session -AllowHttpErrorResponse

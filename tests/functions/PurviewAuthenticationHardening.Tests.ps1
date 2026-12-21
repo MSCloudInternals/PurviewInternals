@@ -21,6 +21,20 @@ Describe 'Purview authentication transport' {
                 Should -Be $Redirect
         }
 
+        It 'scrubs a transport record that bypasses ErrorVariable and preserves earlier records' {
+            try { throw 'unrelated sentinel' } catch { $previous = $global:Error[0] }
+            Mock Invoke-WebRequest {
+                $record = [System.Management.Automation.ErrorRecord]::new(
+                    [InvalidOperationException]::new('underlying-transport-fixture'),
+                    'UnderlyingTransportFixture', 'ConnectionError', 'sensitive-target-fixture')
+                $global:Error.Insert(0, $record)
+                throw 'HTTP 401'
+            }
+            { Invoke-PurviewRedirectCapturingWebRequest -Uri 'https://login.microsoftonline.com/' -Method Get } | Should -Throw '*HTTP 401*'
+            $global:Error.Contains($previous) | Should -BeTrue
+            @($global:Error | Where-Object FullyQualifiedErrorId -EQ 'UnderlyingTransportFixture').Count | Should -Be 0
+        }
+
         It 'only returns HTTP <Status> on explicit opt-in' -ForEach @(
             @{ Status = 400 }
             @{ Status = 503 }
@@ -319,6 +333,16 @@ Describe 'Software passkey sign-in continuation' {
             $released.Dispose()
         }
 
+        It 'rejects explicit MFA and failure state before reload or cookie handoff' {
+            Mock Invoke-WebRequest -ParameterFilter { $Uri -eq 'https://login.microsoftonline.com/common/login' } {
+                $WebSession.Cookies.Add([Net.Cookie]::new('ESTSAUTH', 'accepted-cookie', '/', 'login.microsoftonline.com'))
+                @{ StatusCode = 200; Content = '{"mfaRequired":true,"Success":false}' }
+            }
+            { Invoke-PurviewPasskeyAuthentication -KeyFilePath $script:keyFile } | Should -Throw '*still requires an interaction*'
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly -ParameterFilter { $Uri -like '*common/login?sso_reload=true' }
+            Should -Invoke Complete-PurviewPortalSignIn -Times 0 -Exactly
+        }
+
         It 'redacts an AADSTS error and releases the lock on failed assertion submission' {
             $script:assertionStatus = 400
             $script:assertionPage = '<script>$Config={"sErrorCode":"135017","sErrTxt":"fixture-secret"};</script>'
@@ -327,6 +351,17 @@ Describe 'Software passkey sign-in continuation' {
             $released = [IO.File]::Open($script:keyFile + '.browser-counter.lock', 'Open', 'Write', 'None')
             $released.Dispose()
             ($global:Error | Out-String) | Should -Not -Match 'fixture-secret'
+            Should -Invoke Complete-PurviewPortalSignIn -Times 0 -Exactly
+        }
+
+        It 'rejects failed state with an ESTS cookie after SSO reload' {
+            $script:assertionPage = '{}'
+            Mock Invoke-WebRequest -ParameterFilter { $Uri -like '*common/login?sso_reload=true' } {
+                $WebSession.Cookies.Add([Net.Cookie]::new('ESTSAUTH', 'accepted-cookie', '/', 'login.microsoftonline.com'))
+                @{ StatusCode = 200; Content = '{"Success":false}' }
+            }
+            { Invoke-PurviewPasskeyAuthentication -KeyFilePath $script:keyFile } | Should -Throw '*still requires an interaction*'
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Uri -like '*common/login?sso_reload=true' }
             Should -Invoke Complete-PurviewPortalSignIn -Times 0 -Exactly
         }
 
@@ -380,6 +415,310 @@ Describe 'Software passkey sign-in continuation' {
                 $session.Cookies.Add([Net.Cookie]::new($name, $cookies[$name], '/', 'login.microsoftonline.com'))
             }
             Get-PurviewBestEstsCookieValue -Session $session | Should -Be 'longer'
+        }
+    }
+}
+
+Describe 'Authentication error records on loopback' {
+    It 'scrubs <Transport> <Fault> errors with preference <Preference>' -ForEach @(
+        @{ Transport = 'Web'; Fault = '401'; Preference = 'Continue' }
+        @{ Transport = 'Web'; Fault = '401'; Preference = 'Stop' }
+        @{ Transport = 'Rest'; Fault = '401'; Preference = 'Continue' }
+        @{ Transport = 'Rest'; Fault = '401'; Preference = 'Stop' }
+        @{ Transport = 'Rest'; Fault = '503'; Preference = 'Stop' }
+        @{ Transport = 'Web'; Fault = 'Refused'; Preference = 'Continue' }
+        @{ Transport = 'Web'; Fault = 'Refused'; Preference = 'Stop' }
+        @{ Transport = 'Rest'; Fault = 'Refused'; Preference = 'Continue' }
+        @{ Transport = 'Rest'; Fault = 'Refused'; Preference = 'Stop' }
+    ) {
+        $request = {
+            param($Manifest, $Port, $Transport, $Preference)
+            Import-Module $Manifest -ErrorAction Stop
+            & (Get-Module PurviewInternals) {
+                param($Port, $Transport, $Preference)
+                $ErrorActionPreference = $Preference
+                try { throw 'preserved unrelated error' } catch { $previous = $global:Error[0] }
+                $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                try {
+                    $session.Proxy = [Net.WebProxy]::new()
+                    $execute = {
+                        [CmdletBinding()]
+                        param([string]$Uri, $Session, [switch]$Rest)
+                        $headers = @{ Authorization = 'Bearer fixture-authorization-marker' }
+                        if (-not $Rest) {
+                            Invoke-PurviewRedirectCapturingWebRequest -Uri $uri -Method Get -Session $session -Headers $headers
+                        }
+                        else { Invoke-PurviewAuthRestMethod -Uri $uri -WebSession $session -Headers $headers }
+                    }
+                    $failure = $null
+                    $captured = @()
+                    try {
+                        & $execute -Uri "http://127.0.0.1:$Port/fixture-uri-marker" -Session $session -Rest:($Transport -eq 'Rest') -ErrorVariable captured
+                    }
+                    catch { $failure = $_.Exception.Message }
+                    $records = @($global:Error.ToArray() + @($captured | ForEach-Object { $_ }) | ForEach-Object {
+                        if ($_ -is [System.Management.Automation.RuntimeException]) { $_.ErrorRecord }
+                        else { $_ }
+                    })
+                    $inspection = foreach ($record in $records) {
+                        if (-not $record) { continue }
+                        if ($record.Exception) { $record.Exception.ToString() }
+                        $record.ErrorDetails.Message
+                        $record.TargetObject | Out-String
+                        $response = $record.Exception.Response
+                        $response.Headers | Out-String
+                        $response.RequestMessage.Headers | Out-String
+                        $record.TargetObject.Headers | Out-String
+                        $record.TargetObject.RequestUri
+                    }
+                    @{
+                        Failure = $failure
+                        Exposed = ($inspection | Out-String)
+                        PreviousRetained = $global:Error.Contains($previous)
+                        Underlying = @($records | Where-Object { $_ -and $_.Exception.Message -notmatch '^(Authentication web request failed|preserved unrelated error)' }).Count
+                    }
+                }
+                finally { $session.Dispose() }
+            } $Port $Transport $Preference
+        }
+
+        $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+        $runner = [powershell]::Create()
+        try {
+            $listener.Start()
+            $port = $listener.LocalEndpoint.Port
+            if ($Fault -eq 'Refused') { $listener.Stop() }
+            $manifest = Join-Path (Get-Module PurviewInternals).ModuleBase 'PurviewInternals.psd1'
+            $null = $runner.AddScript($request.ToString()).AddArgument($manifest).AddArgument($port).AddArgument($Transport).AddArgument($Preference)
+            $operation = $runner.BeginInvoke()
+            $timeout = [TimeSpan]::FromSeconds(10)
+            if ($Fault -ne 'Refused') {
+                $client = $listener.AcceptTcpClientAsync().WaitAsync($timeout).GetAwaiter().GetResult()
+                try {
+                    $stream = $client.GetStream()
+                    $stream.ReadTimeout = 5000
+                    $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::ASCII)
+                    $headers = while ($line = $reader.ReadLine()) { $line }
+                    $headers | Should -Contain 'Authorization: Bearer fixture-authorization-marker'
+                    $body = '{"error":"fixture-body-marker"}'
+                    $statusLine = if ($Fault -eq '401') { '401 Unauthorized' } else { '503 Service Unavailable' }
+                    $reply = "HTTP/1.1 $statusLine`r`nSet-Cookie: fixture=fixture-cookie-marker; Path=/`r`nContent-Type: application/json`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n$body"
+                    $bytes = [Text.Encoding]::ASCII.GetBytes($reply)
+                    $stream.Write($bytes, 0, $bytes.Length)
+                }
+                finally { $client.Dispose() }
+            }
+            $operation.AsyncWaitHandle.WaitOne($timeout) | Should -BeTrue
+            $result = $runner.EndInvoke($operation) | Where-Object { $_ -is [hashtable] } | Select-Object -Last 1
+            $runner.Streams.Error.Count | Should -Be 0
+            $result.Failure | Should -Match '^Authentication web request failed'
+            if ($Fault -ne 'Refused') { $result.Failure | Should -Match "HTTP $Fault" }
+            $result.PreviousRetained | Should -BeTrue
+            $result.Underlying | Should -Be 0
+            $result.Exposed | Should -Not -Match 'fixture-(uri|authorization|cookie|body)-marker'
+        }
+        finally {
+            $listener.Stop()
+            $runner.Dispose()
+        }
+    }
+}
+
+Describe 'Authentication review regressions' {
+    InModuleScope PurviewInternals {
+        It 'honors otpauth digits and period and allows explicit overrides' {
+            $uri = 'otpauth://totp/fixture?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=8&period=60'
+            $timestamp = [DateTimeOffset]::FromUnixTimeSeconds(59)
+            Get-PurviewTotpCode -Secret $uri -Timestamp $timestamp | Should -Be '84755224'
+            Get-PurviewTotpCode -Secret $uri -Timestamp $timestamp -Digits 6 -Period 30 | Should -Be '287082'
+        }
+
+        It 'rejects invalid otpauth option <Query>' -ForEach @(
+            @{ Query = 'digits=7'; Name = 'digits' }
+            @{ Query = 'digits=8&digits=6'; Name = 'digits' }
+            @{ Query = 'period=0'; Name = 'period' }
+            @{ Query = 'period=-1'; Name = 'period' }
+            @{ Query = 'period=NaN'; Name = 'period' }
+        ) {
+            { Get-PurviewTotpCode -Secret "otpauth://totp/fixture?secret=JBSWY3DPEHPK3PXP&$Query" } | Should -Throw "*$Name*"
+        }
+
+        It 'preserves auth state for <Fixture> on <Flow>' -ForEach @(
+            foreach ($flow in 'Passkey', 'Credential', 'Phone') {
+                @{ Flow = $flow; Fixture = 'Keys' }
+                @{ Flow = $flow; Fixture = 'Config marker' }
+            }
+        ) {
+            $script:authJson = if ($Fixture -eq 'Keys') {
+                '{"pgid":"ConvergedTFA","Keys":"foo","sErrorCode":"50126"}'
+            } else { '{"pgid":"ConvergedTFA","text":"$Config={}"}' }
+            $expected = if ($Fixture -eq 'Keys') { '*50126*' } else { '*interaction*' }
+
+            if ($Flow -eq 'Passkey') {
+                { Assert-PurviewAuthenticationComplete -AuthState (Read-PurviewPasskeyAssertionResponse @{ Content = $script:authJson }) } |
+                    Should -Throw $expected
+            }
+            else {
+                # Exercise the common resolver as used by password submission and phone approval.
+                $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                try {
+                    $outcome = Resolve-PurviewAuthenticationResponse -Response @{ StatusCode = 200; Content = $script:authJson } -Session $session
+                    $outcome.AuthState.pgid | Should -Be 'ConvergedTFA'
+                    if ($Flow -eq 'Credential') {
+                        Mock Get-PurviewPortalLoginState { @{ Config = @{ urlPost = '/common/login' } } }
+                        Mock Invoke-WebRequest { @{ StatusCode = 200; Content = $script:authJson } }
+                        Mock Get-PurviewSupportedMfaOption { throw 'MFA interaction is required' }
+                        $password = [Net.NetworkCredential]::new('', 'fixture').SecurePassword
+                        { Invoke-PurviewCredentialAuthentication -Username 'offline@example.test' -Password $password } | Should -Throw $expected
+                    }
+                    else {
+                        Mock Get-PurviewPortalLoginState { @{ Config = @{ pgid = 'ConvergedTFA' } } }
+                        Mock Test-PurviewPhoneSignInSasReady { $true }
+                        Mock Invoke-PurviewPhoneSignInSasAuthentication {
+                            $Session.Cookies.Add([Net.Cookie]::new('ESTSAUTH', 'fixture', '/', 'login.microsoftonline.com'))
+                            @{ Outcome = (Resolve-PurviewAuthenticationResponse -Response @{ StatusCode = 200; Content = $script:authJson } -Session $Session) }
+                        }
+                        { Invoke-PurviewPhoneSignInAuthentication -Username 'offline@example.test' } | Should -Throw $expected
+                    }
+                }
+                finally { $session.Dispose() }
+            }
+        }
+
+        It 'rejects duplicate properties in standalone credential and phone authentication JSON' {
+            { Get-PurviewAuthStateFromResponse @{ Content = '{"pgid":"ConvergedTFA","PGID":"done","text":"$Config={}"}' } } |
+                Should -Throw '*ambiguous*'
+        }
+
+        It 'rejects credential HTTP <Status> with an ESTS cookie' -ForEach @(
+            @{ Status = 503; Json = '{}' }
+            @{ Status = 401; Json = '{"message":"failed"}' }
+        ) {
+            $script:failedStatus = $Status
+            $script:failedJson = $Json
+            Mock Get-PurviewPortalLoginState { @{ Config = @{ urlPost = '/common/login' } } }
+            Mock Invoke-WebRequest {
+                $WebSession.Cookies.Add([Net.Cookie]::new('ESTSAUTH', 'fixture', '/', 'login.microsoftonline.com'))
+                @{ StatusCode = $script:failedStatus; Content = $script:failedJson }
+            }
+            $password = [Net.NetworkCredential]::new('', 'fixture').SecurePassword
+            { Invoke-PurviewCredentialAuthentication -Username 'offline@example.test' -Password $password } | Should -Throw "*HTTP $Status*"
+        }
+
+        It 'rejects SAS ProcessAuth HTTP 500 even with an ESTS cookie' {
+            Mock Invoke-WebRequest {
+                $WebSession.Cookies.Add([Net.Cookie]::new('ESTSAUTH', 'fixture', '/', 'login.microsoftonline.com'))
+                @{ StatusCode = 500; Content = '{}' }
+            }
+            $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            try {
+                { Invoke-PurviewSasProcessAuth -SelectedMethod PhoneAppOTP -Username 'offline@example.test' -BeginAuth @{ Ctx = 'fixture' } -AuthState @{ sCtx = 'fixture' } -Session $session -Headers @{} -ProcessAuthUri 'https://login.microsoftonline.com/common/SAS/ProcessAuth' } |
+                    Should -Throw '*HTTP 500*'
+            }
+            finally { $session.Dispose() }
+        }
+
+        It 'redacts malformed Browser cookie conversion on the <Source> path without retaining the value' -ForEach @(
+            @{ Source = 'Jar' }
+            @{ Source = 'Fallback' }
+        ) {
+            $failure = $null
+            $recorded = @()
+            try {
+                if ($Source -eq 'Jar') {
+                    Connect-PurviewAuthArtifactSet -EstsAuthCookieValue 'fixture' -Cookies @(@{ name = 'ESTSAUTH'; value = 'cookie-review,secret-marker'; domain = 'login.microsoftonline.com'; path = '/' }) -ErrorVariable recorded
+                }
+                else {
+                    Connect-PurviewAuthArtifactSet -EstsAuthCookieValue 'cookie-review,secret-marker' -ErrorVariable recorded
+                }
+            }
+            catch { $failure = $_.Exception.Message }
+            $failure | Should -Be 'Purview could not import an authentication cookie.'
+            $details = @($global:Error.ToArray() + @($recorded | ForEach-Object { $_ }) | ForEach-Object {
+                $errorRecord = if ($_ -is [System.Management.Automation.RuntimeException]) { $_.ErrorRecord } else { $_ }
+                if ($errorRecord.Exception) { $errorRecord.Exception.ToString() }
+                $errorRecord.ErrorDetails.Message
+                $errorRecord.TargetObject
+            })
+            ($details | Out-String) | Should -Not -Match 'cookie-review,secret-marker'
+        }
+    }
+}
+
+Describe 'Purview callback review regressions' {
+    InModuleScope PurviewInternals {
+        BeforeEach {
+            $script:callbackForm = '<form method="post" action="https://purview.microsoft.com/"><input type="hidden" name="code" value="c1"><input type="hidden" name="id_token" value="t1"><input type="hidden" name="state" value="s1"><input type="hidden" name="session_state" value="ss1"></form>'
+            Mock Invoke-WebRequest { throw 'Unexpected offline request.' }
+            Mock Invoke-WebRequest -ParameterFilter { "$Uri" -eq 'https://purview.microsoft.com/' -and $Method -eq 'Get' } {
+                @{ StatusCode = 302; Headers = @{ Location = 'https://login.microsoftonline.com/common/oauth2/authorize?client_id=80ccca67-54bd-44ab-8625-4b79c4dc7775' } }
+            }
+        }
+
+        It 'rejects hidden callback fields returned with HTTP 503' {
+            Mock Invoke-WebRequest -ParameterFilter { "$Uri" -like 'https://login.microsoftonline.com/common/oauth2/authorize*' } {
+                @{ StatusCode = 503; Content = $script:callbackForm }
+            }
+            $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            try {
+                { Complete-PurviewPortalSignIn -WebSession $session } | Should -Throw '*HTTP 503*'
+                Should -Invoke Invoke-WebRequest -Times 0 -Exactly -ParameterFilter { "$Uri" -eq 'https://purview.microsoft.com/' -and $Method -eq 'Post' }
+            }
+            finally { $session.Dispose() }
+        }
+
+        It 'refuses a second CmsiInterrupt after an intervening KmsiInterrupt' {
+            Mock Invoke-WebRequest -ParameterFilter { "$Uri" -like 'https://login.microsoftonline.com/common/oauth2/authorize*' -or "$Uri" -like '*/kmsi' } {
+                @{ StatusCode = 200; Content = '<script>$Config={"pgid":"CmsiInterrupt","canary":"fixture","sFT":"flow","sCtx":"ctx"};</script>' }
+            }
+            Mock Invoke-WebRequest -ParameterFilter { "$Uri" -like '*/appverify' } {
+                @{ StatusCode = 200; Content = '<script>$Config={"pgid":"KmsiInterrupt","canary":"fixture","sFT":"flow","sCtx":"ctx"};</script>' }
+            }
+            $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            try {
+                { Complete-PurviewPortalSignIn -WebSession $session } | Should -Throw '*repeated the application confirmation*'
+                Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { "$Uri" -like '*/appverify' }
+                Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { "$Uri" -like '*/kmsi' }
+                Should -Invoke Invoke-WebRequest -Times 0 -Exactly -ParameterFilter { "$Uri" -eq 'https://purview.microsoft.com/' -and $Method -eq 'Post' }
+            }
+            finally { $session.Dispose() }
+        }
+
+        It 'posts a complete TAP form to the trusted Purview callback' {
+            Mock Get-PurviewPortalLoginState { @{ Config = @{ urlPost = '/common/login' } } }
+            Mock Invoke-WebRequest -ParameterFilter { "$Uri" -eq 'https://login.microsoftonline.com/common/login' } {
+                $WebSession.Cookies.Add([Net.Cookie]::new('ESTSAUTH', 'fixture', '/', 'login.microsoftonline.com'))
+                @{ StatusCode = 200; Content = $script:callbackForm }
+            }
+            Mock Invoke-WebRequest -ParameterFilter { "$Uri" -eq 'https://purview.microsoft.com/' -and $Method -eq 'Post' } {
+                $WebSession.Cookies.Add([Net.Cookie]::new('sccauth', 'portal-fixture', '/', 'purview.microsoft.com'))
+                @{ StatusCode = 302; Headers = @{ Location = '/' } }
+            }
+            $tap = [Net.NetworkCredential]::new('', 'fixture').SecurePassword
+            $result = Invoke-PurviewTemporaryAccessPassAuthentication -Username 'offline@example.test' -TemporaryAccessPass $tap -TenantId '11111111-2222-3333-4444-555555555555'
+            $result.EstsAuthCookieValue | Should -Be 'fixture'
+            $result.WebSession.Cookies.GetCookies('https://purview.microsoft.com/')['sccauth'].Value | Should -Be 'portal-fixture'
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter {
+                "$Uri" -eq 'https://purview.microsoft.com/' -and $Method -eq 'Post' -and $Body -match 'id_token=t1'
+            }
+        }
+
+        It 'rejects <Destination> as TAP completion even if a cookie exists' -ForEach @(
+            @{ Destination = 'https://other.invalid/?code=foo' }
+            @{ Destination = 'https://purview.microsoft.com:444/?code=foo' }
+            @{ Destination = 'https://user@purview.microsoft.com/?code=foo' }
+            @{ Destination = 'https://purview.microsoft.com/other?code=foo' }
+        ) {
+            $script:destination = $Destination
+            Mock Get-PurviewPortalLoginState { @{ Config = @{ urlPost = '/common/login' } } }
+            Mock Invoke-WebRequest -ParameterFilter { "$Uri" -eq 'https://login.microsoftonline.com/common/login' } {
+                $WebSession.Cookies.Add([Net.Cookie]::new('ESTSAUTH', 'fixture', '/', 'login.microsoftonline.com'))
+                @{ StatusCode = 302; Headers = @{ Location = $script:destination } }
+            }
+            $tap = [Net.NetworkCredential]::new('', 'fixture').SecurePassword
+            { Invoke-PurviewTemporaryAccessPassAuthentication -Username 'offline@example.test' -TemporaryAccessPass $tap -TenantId '11111111-2222-3333-4444-555555555555' } |
+                Should -Throw '*unexpected callback destination*'
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly
         }
     }
 }
