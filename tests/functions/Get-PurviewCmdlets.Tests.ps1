@@ -1763,7 +1763,8 @@ Describe 'initial Purview cmdlets' {
             $script:lastActivityExplorerPath = $null
             $script:lastActivityExplorerBody = $null
 
-            Mock Invoke-PurviewProxyRequest {
+            Mock Get-PurviewPortalRequestHeader { @{} }
+            Mock Invoke-PurviewPageRequest {
                 $script:lastActivityExplorerPath = $Path
                 $script:lastActivityExplorerBody = ConvertFrom-Json -InputObject $Body
                 [pscustomobject]@{
@@ -1795,7 +1796,13 @@ Describe 'initial Purview cmdlets' {
     It 'resumes Activity Explorer with the same default UTC window and stops on LastPage' {
         InModuleScope PurviewInternals {
             $script:activityExplorerRequests = [System.Collections.Generic.List[object]]::new()
-            Mock Invoke-PurviewProxyRequest {
+            Mock Get-PurviewPortalRequestHeader {
+                @{
+                    Referer        = "https://purview.microsoft.com$RefererPath"
+                    'x-clientpage' = $ClientPage
+                }
+            }
+            Mock Invoke-PurviewPageRequest {
                 $parsedBody = ConvertFrom-Json -InputObject $Body
                 $script:activityExplorerRequests.Add(@{ Path = $Path; Body = $parsedBody })
                 switch -CaseSensitive ($parsedBody.WaterMark) {
@@ -1836,9 +1843,13 @@ Describe 'initial Purview cmdlets' {
             $first.Body.SortBy[0].value | Should -BeExactly 'Descending'
             $first.Body.WaterMark | Should -BeExactly ''
             $first.Body.PageSize | Should -Be 1
-            Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 2 -ParameterFilter {
-                $Method -eq 'Post' -and $TenantId -eq '11111111-1111-1111-1111-111111111111' -and
-                $ContentType -ceq 'text/plain' -and
+            Should -Invoke Get-PurviewPortalRequestHeader -Exactly -Times 2 -ParameterFilter {
+                $TenantId -eq '11111111-1111-1111-1111-111111111111' -and
+                $RefererPath -ceq '/datalossprevention/activityexplorer' -and
+                $ClientPage -ceq 'datalosspreventionactivityexplorer@mip'
+            }
+            Should -Invoke Invoke-PurviewPageRequest -Exactly -Times 2 -ParameterFilter {
+                $Method -eq 'Post' -and $ContentType -ceq 'text/plain' -and $PreserveJsonArray -and
                 $Headers['referer'] -ceq 'https://purview.microsoft.com/datalossprevention/activityexplorer' -and
                 $Headers['x-clientpage'] -ceq 'datalosspreventionactivityexplorer@mip' -and
                 $Headers['x-featurename'] -ceq 'MIPActivityExplorer' -and
@@ -1855,7 +1866,8 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns a single terminal Activity Explorer page with an empty records array' {
         InModuleScope PurviewInternals {
-            Mock Invoke-PurviewProxyRequest {
+            Mock Get-PurviewPortalRequestHeader { @{} }
+            Mock Invoke-PurviewPageRequest {
                 ConvertFrom-Json '{"LastPage":true,"WaterMark":"","ResultData":[]}'
             }
 
@@ -1873,7 +1885,8 @@ Describe 'initial Purview cmdlets' {
 
     It 'propagates the first Activity Explorer dispatch failure without emitting a page' {
         InModuleScope PurviewInternals {
-            Mock Invoke-PurviewProxyRequest { throw 'Synthetic HTTP 400' }
+            Mock Get-PurviewPortalRequestHeader { @{} }
+            Mock Invoke-PurviewPageRequest { throw 'Synthetic HTTP 400' }
 
             $pages = [System.Collections.Generic.List[object]]::new()
             {
@@ -1881,16 +1894,17 @@ Describe 'initial Purview cmdlets' {
                     ForEach-Object { $pages.Add($_) }
             } | Should -Throw '*Synthetic HTTP 400*'
             $pages.Count | Should -Be 0
-            Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 1
+            Should -Invoke Invoke-PurviewPageRequest -Exactly -Times 1
         }
     }
 
     It 'keeps the last successful Activity Explorer continuation usable after a failed resume' {
         InModuleScope PurviewInternals {
-            Mock Invoke-PurviewProxyRequest {
+            Mock Get-PurviewPortalRequestHeader { @{} }
+            Mock Invoke-PurviewPageRequest {
                 throw 'Synthetic page-two failure'
             }
-            Mock Invoke-PurviewProxyRequest {
+            Mock Invoke-PurviewPageRequest {
                 ConvertFrom-Json '{"LastPage":false,"WaterMark":"captured-cursor","ResultData":["{\"RecordIdentity\":\"first-record\"}"]}'
             } -ParameterFilter { (ConvertFrom-Json -InputObject $Body).WaterMark -ceq '' }
 
@@ -1909,8 +1923,8 @@ Describe 'initial Purview cmdlets' {
             foreach ($key in $savedParameters.Keys) {
                 $page.NextPageParameters[$key] | Should -BeExactly $savedParameters[$key]
             }
-            Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 2
-            Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 1 -ParameterFilter { (ConvertFrom-Json -InputObject $Body).WaterMark -ceq 'captured-cursor' }
+            Should -Invoke Invoke-PurviewPageRequest -Exactly -Times 2
+            Should -Invoke Invoke-PurviewPageRequest -Exactly -Times 1 -ParameterFilter { (ConvertFrom-Json -InputObject $Body).WaterMark -ceq 'captured-cursor' }
         }
     }
 
@@ -1929,7 +1943,8 @@ Describe 'initial Purview cmdlets' {
             param($ResponseJson, $ErrorMessage)
 
             $response = ConvertFrom-Json $ResponseJson
-            Mock Invoke-PurviewProxyRequest { $response }
+            Mock Get-PurviewPortalRequestHeader { @{} }
+            Mock Invoke-PurviewPageRequest { $response }
 
             { PurviewInternals\Search-PurviewActivityExplorer -TenantId '11111111-1111-1111-1111-111111111111' -AsPage } |
                 Should -Throw $ErrorMessage

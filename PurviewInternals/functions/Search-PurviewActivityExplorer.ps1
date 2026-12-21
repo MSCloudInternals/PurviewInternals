@@ -64,6 +64,8 @@ function Search-PurviewActivityExplorer {
         throw 'StartTime must be less than or equal to EndTime.'
     }
 
+    $headers = Get-PurviewPortalRequestHeader -TenantId $TenantId -RefererPath '/datalossprevention/activityexplorer' -ClientPage 'datalosspreventionactivityexplorer@mip'
+    $headers['x-featurename'] = 'MIPActivityExplorer'
     $resolvedTenantId = if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
         $TenantId
     }
@@ -78,11 +80,6 @@ function Search-PurviewActivityExplorer {
         throw 'No Purview tenant ID is available. Run Connect-PurviewPortal first or provide -TenantId.'
     }
 
-    $headers = @{
-        referer         = 'https://purview.microsoft.com/datalossprevention/activityexplorer'
-        'x-clientpage'  = 'datalosspreventionactivityexplorer@mip'
-        'x-featurename' = 'MIPActivityExplorer'
-    }
     $path = '/apiproxy/di/search/LabelAnalyticsActivityData?tenantid={0}&startTime={1}&endTime={2}&StoreType=DataInsightsKusto' -f [uri]::EscapeDataString($resolvedTenantId), [uri]::EscapeDataString($resolvedStartTime.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [System.Globalization.CultureInfo]::InvariantCulture)), [uri]::EscapeDataString($resolvedEndTime.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [System.Globalization.CultureInfo]::InvariantCulture))
     $body = @{
         QueryFilter = @{
@@ -103,13 +100,14 @@ function Search-PurviewActivityExplorer {
         WaterMark   = if ($PSBoundParameters.ContainsKey('WaterMark')) { $WaterMark } else { '' }
     }
     $bodyJson = ConvertTo-Json -InputObject $body -Depth 10 -Compress
-    $response = Invoke-PurviewProxyRequest -Method Post -Path $path -Headers $headers -Body $bodyJson -ContentType 'text/plain' -TenantId $resolvedTenantId -OpaqueJsonProperty 'WaterMark'
+    $response = Invoke-PurviewPageRequest -Method Post -Path $path -Headers $headers -Body $bodyJson -ContentType 'text/plain' -PreserveJsonArray -PreserveJsonDateStrings
 
-    if ($response.ErrorData.ErrorMessage) {
+    if ($response -is [pscustomobject] -and $response.ErrorData.ErrorMessage) {
         throw 'Activity Explorer search is unavailable.'
     }
 
-    if ($response.LastPage -isnot [bool] -or $response.ResultData -isnot [array]) {
+    if ($response -is [array] -or $response -isnot [pscustomobject] -or
+        $response.LastPage -isnot [bool] -or $response.ResultData -isnot [array]) {
         throw 'Activity Explorer did not return a usable page with LastPage and ResultData.'
     }
 

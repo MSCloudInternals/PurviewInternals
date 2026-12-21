@@ -22,7 +22,11 @@ function Invoke-PurviewPageRequest {
 
         [switch]$SkipConnectionRefresh,
 
-        [switch]$RawResponse
+        [switch]$RawResponse,
+
+        [switch]$PreserveJsonArray,
+
+        [switch]$PreserveJsonDateStrings
     )
 
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:purviewPortalSession }
@@ -70,6 +74,10 @@ function Invoke-PurviewPageRequest {
         # Ignore also allows the response through after a nonterminating redirect-limit error.
         ErrorAction        = 'Ignore'
         SkipHttpErrorCheck = $true
+    }
+
+    if ('x-xsrf-token' -in $invokeParams.Headers.psbase.Keys) {
+        $invokeParams.MaximumRedirection = 0
     }
 
     if ($PSBoundParameters.ContainsKey('Body')) {
@@ -174,7 +182,8 @@ function Invoke-PurviewPageRequest {
     $result = $content
     if ($contentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($content)) {
         try {
-            $result = $content | ConvertFrom-Json -Depth 50
+            $dateKind = if ($PreserveJsonDateStrings) { 'String' } else { 'Default' }
+            $result = $content | ConvertFrom-Json -Depth 50 -NoEnumerate:$PreserveJsonArray -DateKind $dateKind
         }
         catch {
             $result = $content
@@ -182,5 +191,8 @@ function Invoke-PurviewPageRequest {
     }
 
     Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
+    if ($PreserveJsonArray -and $result -is [array]) {
+        return ,$result
+    }
     return $result
 }

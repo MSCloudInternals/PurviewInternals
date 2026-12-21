@@ -32,10 +32,11 @@ Describe 'Invoke-PurviewPageRequest' {
         }
     }
 
-    It 'terminates page requests with redacted HTTP 400 diagnostics' {
+    It 'terminates Activity Explorer with redacted HTTP 400 diagnostics' {
         InModuleScope PurviewInternals {
             $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             Mock Test-PurviewConnectionRefreshRequired { $false }
+            Mock Get-PurviewPortalRequestHeader { @{ 'request-id' = 'synthetic-private-request' } }
             Mock Invoke-WebRequest {
                 $response = [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::BadRequest)
                 try {
@@ -59,9 +60,7 @@ Describe 'Invoke-PurviewPageRequest' {
             $before = [datetime]::UtcNow
             $completed = $false
             $failure = try {
-                Invoke-PurviewPageRequest -Method Post -Path '/apiproxy/di/test?tenantid=synthetic-private-tenant' -Headers @{
-                    'request-id' = 'synthetic-private-request'
-                } -Body @{ WaterMark = 'synthetic-private-watermark' } -ErrorAction SilentlyContinue
+                Search-PurviewActivityExplorer -TenantId 'synthetic-private-tenant' -WaterMark 'synthetic-private-watermark' -ErrorAction SilentlyContinue
                 $completed = $true
             }
             catch { $_ }
@@ -176,12 +175,99 @@ Describe 'Invoke-PurviewPageRequest' {
     }
 }
 
-Describe 'Page request error collections with the native web cmdlet' {
+Describe 'Activity Explorer page request integration' {
+    It 'refreshes an expired XSRF cookie and dispatches only if refresh restores it (restored: <Restored>)' -ForEach @(
+        @{ Restored = $true }
+        @{ Restored = $false }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Restored = $Restored } {
+            param($Restored)
+
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $script:purviewPortalConnection = [pscustomobject]@{
+                TenantId             = 'synthetic-tenant'
+                ClientVersion        = '1.0.2774.1'
+                ClientPackageVersion = '1.1.722.14'
+            }
+            $cookies = $script:purviewPortalSession.Cookies
+            $cookies.Add([Net.Cookie]::new('sccauth', 'synthetic-active', '/', 'purview.microsoft.com'))
+            $expiredCookie = [Net.Cookie]::new('XSRF-TOKEN', 'synthetic-expired', '/', 'purview.microsoft.com')
+            $expiredCookie.Expires = [datetime]::UtcNow.AddHours(-1)
+            $cookies.Add($expiredCookie)
+            Mock Update-PurviewConnectionSettings {
+                if ($Restored) {
+                    $cookies.Add([Net.Cookie]::new('XSRF-TOKEN', 'synthetic%3Afresh', '/', 'purview.microsoft.com'))
+                }
+            }
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{
+                    StatusCode = 200
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Content = '{"LastPage":true,"ResultData":[]}'
+                }
+            }
+
+            if ($Restored) {
+                $page = Search-PurviewActivityExplorer -AsPage
+                $page.HasMorePages | Should -BeFalse
+                Should -Invoke Invoke-WebRequest -Times 1 -Exactly
+                Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter {
+                    $Method -eq 'Post' -and $Headers['x-xsrf-token'] -ceq 'synthetic:fresh' -and $MaximumRedirection -eq 0
+                }
+            }
+            else {
+                { Search-PurviewActivityExplorer -AsPage } | Should -Throw '*does not include the XSRF-TOKEN cookie*'
+                Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+            }
+            Should -Invoke Update-PurviewConnectionSettings -Times 1 -Exactly
+        }
+    }
+
+    It 'rejects a top-level singleton JSON array from the page adapter' {
+        InModuleScope PurviewInternals {
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            Mock Test-PurviewConnectionRefreshRequired { $false }
+            Mock Get-PurviewPortalRequestHeader { @{} }
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{
+                    StatusCode = 200
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Content = '[{"LastPage":true,"ResultData":[]}]'
+                }
+            }
+
+            { Search-PurviewActivityExplorer -TenantId 'synthetic-tenant' -AsPage } |
+                Should -Throw '*usable page with LastPage and ResultData*'
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly
+        }
+    }
+
+    It 'preserves an ISO-shaped watermark when parsing a page' {
+        InModuleScope PurviewInternals {
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            Mock Test-PurviewConnectionRefreshRequired { $false }
+            Mock Get-PurviewPortalRequestHeader { @{} }
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{
+                    StatusCode = 200
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Content = '{"LastPage":false,"ResultData":[],"WaterMark":"2026-06-01T00:00:00.000Z"}'
+                }
+            }
+
+            $page = Search-PurviewActivityExplorer -TenantId 'synthetic-tenant' -AsPage
+            $page.NextPageParameters.WaterMark | Should -BeExactly '2026-06-01T00:00:00.000Z'
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly
+        }
+    }
+}
+
+Describe 'Activity Explorer error collections with the native web cmdlet' {
     It 'handles <Scenario> at the public boundary' -ForEach @(
         @{ Scenario = 'HTTP 400'; Redirect = $false; NoResponse = $false }
         @{ Scenario = 'HTTP 200 with unexpected HTML'; Redirect = $false; NoResponse = $false; UnexpectedHtml = $true }
         @{ Scenario = 'HTTP 400 after redirect'; Redirect = $true; NoResponse = $false }
-        @{ Scenario = 'redirect blocked by the session limit'; Redirect = $false; BlockRedirect = $true; NoResponse = $false }
+        @{ Scenario = 'redirect blocked by the XSRF header'; Redirect = $false; BlockRedirect = $true; NoResponse = $false }
         @{ Scenario = 'connection closed without a response'; Redirect = $false; NoResponse = $true }
         @{ Scenario = 'connection closed without a response with ErrorAction Stop'; Redirect = $false; NoResponse = $true; ForceStop = $true }
     ) {
@@ -195,30 +281,37 @@ Describe 'Page request error collections with the native web cmdlet' {
                 $script:pageFixtureForceStop = $ForceStop
                 $script:pageFixtureDispatches = 0
                 $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
-                if ($BlockRedirect) { $script:purviewPortalSession.MaximumRedirection = 0 }
+                $script:pageFixtureBlockRedirect = $BlockRedirect
+                $script:purviewPortalSession.MaximumRedirection = 5
                 function script:Test-PurviewConnectionRefreshRequired { $false }
+                function script:Get-PurviewPortalRequestHeader {
+                    $headers = @{ 'request-id' = 'synthetic-page-request-canary' }
+                    if ($script:pageFixtureBlockRedirect) {
+                        $headers['X-XSRF-Token'] = 'synthetic-page-xsrf-canary'
+                    }
+                    $headers
+                }
                 function script:Invoke-WebRequest {
                     [CmdletBinding()]
-                    param($Uri, $Method, $WebSession, $Headers, $Body, $ContentType, [switch]$SkipHttpErrorCheck)
+                    param([uri]$Uri, $Method, $WebSession, $Headers, $Body, $ContentType, $MaximumRedirection, [switch]$SkipHttpErrorCheck)
                     $script:pageFixtureDispatches++
-                    $PSBoundParameters.Uri = $script:pageFixtureUri
+                    $PSBoundParameters.Uri = $script:pageFixtureUri + '&' + $Uri.Query.TrimStart('?')
                     if ($script:pageFixtureForceStop) { $PSBoundParameters.ErrorAction = 'Stop' }
                     Microsoft.PowerShell.Utility\Invoke-WebRequest @PSBoundParameters -NoProxy -ConnectionTimeoutSeconds 5 -OperationTimeoutSeconds 5
                 }
             } $LoopbackUri $ForceStop $BlockRedirect
 
-            $pageRequest = & $module { Get-Command Invoke-PurviewPageRequest }
             $before = @($Error)
             $pageErrors = @()
             $failure = $null
+            $startTime = [datetime]'2031-04-05T06:07:08Z'
+            $endTime = $startTime.AddHours(1)
             $result = try {
-                & $pageRequest -Method Post -Path '/apiproxy/di/test?tenantid=synthetic-page-tenant-canary' -Headers @{
-                    'request-id' = 'synthetic-page-request-canary'
-                } -Body @{ WaterMark = 'synthetic-page-watermark-canary' } -ErrorVariable pageErrors -ErrorAction SilentlyContinue
+                Search-PurviewActivityExplorer -TenantId 'synthetic-page-tenant-canary' -StartTime $startTime -EndTime $endTime -WaterMark 'synthetic-page-watermark-canary' -AsPage -ErrorVariable pageErrors -ErrorAction SilentlyContinue
             }
             catch { $failure = $_ }
             $history = @($Error | Where-Object { $before -notcontains $_ })
-            $canary = 'synthetic-page-[a-z]+-canary'
+            $canary = 'synthetic-page-[a-z]+-canary|2031-04-05T0[67]'
             $rawError = {
                 $_.Exception -is [Microsoft.PowerShell.Commands.HttpResponseException] -or
                 $_.TargetObject -is [System.Net.Http.HttpRequestMessage] -or
@@ -240,6 +333,7 @@ Describe 'Page request error collections with the native web cmdlet' {
                 PublicInVariable = [bool]($pageErrors.FullyQualifiedErrorId -like 'PurviewPageRequestFailed*')
                 PublicInHistory  = [bool]($history.FullyQualifiedErrorId -like 'PurviewPageRequestFailed*')
                 Dispatches       = & $module { $script:pageFixtureDispatches }
+                RedirectLimit    = & $module { $script:purviewPortalSession.MaximumRedirection }
             }
         }
 
@@ -260,10 +354,23 @@ Describe 'Page request error collections with the native web cmdlet' {
                     $stream.ReadTimeout = 5000
                     $reader = [System.IO.StreamReader]::new($stream, [System.Text.Encoding]::ASCII, $false, 1024, $true)
                     try {
-                        ($reader.ReadLine() -ceq "POST $path HTTP/1.1") | Should -BeTrue
+                        $requestLine = $reader.ReadLine()
+                        if ($path -eq '/redirected') {
+                            $requestLine | Should -BeExactly "POST $path HTTP/1.1"
+                        }
+                        else {
+                            $requestLine | Should -BeExactly "POST $path&tenantid=synthetic-page-tenant-canary&startTime=2031-04-05T06%3A07%3A08.000Z&endTime=2031-04-05T07%3A07%3A08.000Z&StoreType=DataInsightsKusto HTTP/1.1"
+                        }
                         $length = 0
+                        $wireHeaders = @{}
                         while ($line = $reader.ReadLine()) {
                             if ($line -match '^Content-Length: (\d+)$') { $length = [int]$Matches[1] }
+                            $name, $value = $line -split ':\s*', 2
+                            $wireHeaders[$name] = $value
+                        }
+                        $wireHeaders['Content-Type'] | Should -BeExactly 'text/plain'
+                        if ($BlockRedirect) {
+                            $wireHeaders['x-xsrf-token'] | Should -BeExactly 'synthetic-page-xsrf-canary'
                         }
                         $length | Should -BeGreaterThan 0
                         $length | Should -BeLessThan 4096
@@ -316,6 +423,7 @@ Describe 'Page request error collections with the native web cmdlet' {
                 @($receipt.NativeInVariable, $receipt.NativeInHistory) | Should -Not -Contain $true
                 if ($BlockRedirect) {
                     $receipt.Status | Should -Be 307
+                    $receipt.RedirectLimit | Should -Be 5
                 }
                 elseif ($UnexpectedHtml) {
                     $receipt.Status | Should -Be 200

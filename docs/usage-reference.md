@@ -415,7 +415,7 @@ The Activity Explorer response uses the Boolean `LastPage` to signal termination
 
 Use only the cursor captured from a successful nonterminal response to the same query. If a resume throws, keep the last successful page and its continuation parameters. Microsoft documents the same `LastPage` check for the separate Security & Compliance PowerShell cmdlet `Export-ActivityExplorerData`. Its documented 120-second `PageCookie` lifetime applies to that cmdlet. The portal watermark lifetime remains unknown. [Microsoft Learn](https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/export-activityexplorerdata?view=exchange-ps#-pagecookie)
 
-The cmdlet sends compact JSON as `text/plain` with the Activity Explorer page headers. The Purview proxy helper attaches the URL-decoded XSRF cookie as `x-xsrf-token` on same-origin Purview requests. A lab replay with this request format returned HTTP 200 JSON for both the first page and the watermark resume. [Activity Explorer paging investigation](https://github.com/MSCloudInternals/PurviewInternals/issues/2)
+The cmdlet sends compact JSON as `text/plain` through `Invoke-PurviewPageRequest` with the Activity Explorer page headers. `Get-PurviewPortalRequestHeader` refreshes the portal session when the XSRF cookie is missing or expired, then attaches the decoded token as `x-xsrf-token`. The request stops before dispatch if the cookie is still missing. The page request blocks redirects when it sends the XSRF header. A prior lab replay with the same content type and XSRF header returned HTTP 200 JSON for both the first page and the watermark resume. [Activity Explorer paging investigation](https://github.com/MSCloudInternals/PurviewInternals/issues/2)
 
 ## Tests
 
