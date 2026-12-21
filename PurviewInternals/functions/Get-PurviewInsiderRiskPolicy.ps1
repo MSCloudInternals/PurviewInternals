@@ -2,8 +2,11 @@ function Get-PurviewInsiderRiskPolicy {
     [CmdletBinding()]
     [OutputType([object])]
     param(
-        [string]$TenantId
+        [string]$TenantId,
+
+        [switch]$Raw
     )
 
-    return Invoke-PurviewRegisteredRoute -Name 'GetInsiderRiskPolicy' -TenantId $TenantId
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetInsiderRiskPolicy' -TenantId $TenantId -PreserveJsonArray
+    Resolve-PurviewDataInsightsResult -Response $response -Raw:$Raw -ResourceName 'GetInsiderRiskPolicy'
 }

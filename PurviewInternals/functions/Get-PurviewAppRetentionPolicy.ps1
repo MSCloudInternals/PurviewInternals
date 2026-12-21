@@ -2,8 +2,11 @@ function Get-PurviewAppRetentionPolicy {
     [CmdletBinding()]
     [OutputType([object])]
     param(
-        [string]$TenantId
+        [string]$TenantId,
+
+        [switch]$Raw
     )
 
-    return Invoke-PurviewRegisteredRoute -Name 'GetAppRetentionPolicy' -TenantId $TenantId -AllowUnstable
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetAppRetentionPolicy' -TenantId $TenantId -AllowUnstable -PreserveJsonArray
+    Resolve-PurviewDataInsightsResult -Response $response -Raw:$Raw -ResourceName 'GetAppRetentionPolicy'
 }

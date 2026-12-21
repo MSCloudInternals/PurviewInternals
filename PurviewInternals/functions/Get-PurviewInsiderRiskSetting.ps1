@@ -12,8 +12,7 @@ function Get-PurviewInsiderRiskSetting {
     $cloudAppStatus = Get-PurviewInsiderRiskCloudAppStatus -TenantId $resolvedTenantId
     $indicatorLimits = Get-PurviewInsiderRiskIndicatorLimit -TenantId $resolvedTenantId
     $customIndicators = @(Get-PurviewInsiderRiskCustomIndicator -TenantId $resolvedTenantId)
-    $policyResponse = Get-PurviewInsiderRiskPolicy -TenantId $resolvedTenantId
-    $policies = @($policyResponse.value)
+    $policies = @(Get-PurviewInsiderRiskPolicy -TenantId $resolvedTenantId)
     $scoringDefaults = @()
     $scoringDefaultCount = $null
 

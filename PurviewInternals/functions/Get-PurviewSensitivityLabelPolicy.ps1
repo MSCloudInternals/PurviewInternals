@@ -2,8 +2,11 @@ function Get-PurviewSensitivityLabelPolicy {
     [CmdletBinding()]
     [OutputType([object])]
     param(
-        [string]$TenantId
+        [string]$TenantId,
+
+        [switch]$Raw
     )
 
-    return Invoke-PurviewRegisteredRoute -Name 'GetSensitivityLabelPolicy' -TenantId $TenantId
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetSensitivityLabelPolicy' -TenantId $TenantId -PreserveJsonArray
+    Resolve-PurviewDataInsightsResult -Response $response -Raw:$Raw -ResourceName 'GetSensitivityLabelPolicy'
 }

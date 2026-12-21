@@ -30,7 +30,7 @@ function Test-ContentExplorerWire {
             $result = if ($Operation -eq 'Activity') {
                 Search-PurviewActivityExplorer -TenantId $tenant -AsPage -PageSize 5 -StartTime ([datetime]'2026-01-01T00:00:00Z') -EndTime ([datetime]'2026-01-02T00:00:00Z')
             }
-            else { Get-PurviewMipSavedQuery -TenantId $tenant }
+            else { Get-PurviewMipSavedQuery -TenantId $tenant -Raw }
             $success = $null -ne $result
         }
         catch {

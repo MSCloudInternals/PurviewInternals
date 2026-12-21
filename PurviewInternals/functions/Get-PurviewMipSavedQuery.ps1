@@ -3,9 +3,9 @@ function Get-PurviewMipSavedQuery {
     .SYNOPSIS
         Reads the directory response for Content Explorer saved queries.
     .DESCRIPTION
-        Issues one directory GET and returns the response envelope through the Content Explorer page request adapter.
-        Inspect ResultData and the accompanying service metadata directly. Historical portal captures
-        showed null ResultData. Populated structure, status meanings, and continuation are unverified.
+        Issues one directory GET and streams the returned records through the Content Explorer page request adapter.
+        Historical portal captures showed null ResultData. Populated structure, status meanings,
+        and continuation are unverified.
     .PARAMETER PageSize
         Defaults to the native page size of 100.
     .PARAMETER Filter
@@ -14,6 +14,8 @@ function Get-PurviewMipSavedQuery {
 
     .PARAMETER TenantId
         Tenant for the read. Defaults to the connected tenant.
+    .PARAMETER Raw
+        Returns the response envelope with ResultData and service metadata.
     #>
     [CmdletBinding()]
     [OutputType([object])]
@@ -24,7 +26,9 @@ function Get-PurviewMipSavedQuery {
         [ValidateNotNullOrWhiteSpace()]
         [string]$Filter,
 
-        [string]$TenantId
+        [string]$TenantId,
+
+        [switch]$Raw
     )
 
     if ([string]::IsNullOrWhiteSpace($TenantId)) {
@@ -40,5 +44,6 @@ function Get-PurviewMipSavedQuery {
     }
     $headers = Get-PurviewPageHeader -Page 'ContentExplorer' -TenantId $TenantId
     $values = @{ PageSize = $PageSize; EncodedFilter = [uri]::EscapeDataString($Filter) }
-    return Invoke-PurviewRegisteredRoute -Name 'GetMipSavedQueries' -TenantId $TenantId -Headers $headers -PlaceholderValues $values -AllowUnstable
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetMipSavedQueries' -TenantId $TenantId -Headers $headers -PlaceholderValues $values -AllowUnstable -PreserveJsonArray
+    Resolve-PurviewDataInsightsResult -Response $response -Raw:$Raw -ResourceName 'GetMipSavedQueries'
 }

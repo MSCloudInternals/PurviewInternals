@@ -2,10 +2,18 @@ function Get-PurviewDlpSetting {
     [CmdletBinding()]
     [OutputType([object])]
     param(
-        [string]$TenantId
+        [string]$TenantId,
+
+        [switch]$Raw
     )
 
     $headers = Get-PurviewPageHeader -Page 'EndpointDlp' -TenantId $TenantId
+    if ($Raw) {
+        $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpSetting' -TenantId $TenantId -Headers $headers -PreserveJsonArray
+        Resolve-PurviewDataInsightsResult -Response $response -Raw
+        return
+    }
+
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
     $endpointSetting = ConvertTo-PurviewEndpointDlpSetting -State $state
     $applicationGroups = @(ConvertTo-PurviewEndpointDlpApplicationGroup -State $state)
