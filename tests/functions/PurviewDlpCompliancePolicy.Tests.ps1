@@ -283,6 +283,100 @@ Describe 'DLP compliance policy and rule commands' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly
     }
 
+    It 'rejects a PassThru readback with <Scenario>' -ForEach @(
+        @{
+            Scenario = 'a policy ID presented as the rule identity'; Command = 'Set-PurviewDlpComplianceRule'
+            Options = @{ Identity = 'a0000000-0000-0000-0000-000000000001'; Priority = 0 }
+            WriteResult = '{"value":[]}'
+            ReadResult = '{"value":[{"Name":"Other","RuleId":"r2","PolicyId":"a0000000-0000-0000-0000-000000000001"}]}'
+        }
+        @{
+            Scenario = 'a rule ID presented as the policy identity'; Command = 'Set-PurviewDlpCompliancePolicy'
+            Options = @{ Identity = 'a0000000-0000-0000-0000-000000000001'; Priority = 0 }
+            WriteResult = '{"value":[]}'
+            ReadResult = '{"value":[{"Name":"Other","PolicyId":"p2","RuleId":"a0000000-0000-0000-0000-000000000001"}]}'
+        }
+        @{
+            Scenario = 'a same-name rule from another policy'; Command = 'New-PurviewDlpComplianceRule'
+            Options = @{ Name = 'Wanted'; Policy = 'a0000000-0000-0000-0000-000000000001' }
+            WriteResult = '{"value":[]}'
+            ReadResult = '{"value":[{"Name":"Wanted","PolicyId":"a0000000-0000-0000-0000-000000000002"}]}'
+        }
+        @{
+            Scenario = 'a rule ID that conflicts with the write result'; Command = 'New-PurviewDlpComplianceRule'
+            Options = @{ Name = 'Wanted'; Policy = 'a0000000-0000-0000-0000-000000000001' }
+            WriteResult = '{"value":[{"Name":"Wanted","RuleId":"r1"}]}'
+            ReadResult = '{"value":[{"Name":"Wanted","RuleId":"r2","PolicyId":"a0000000-0000-0000-0000-000000000001"}]}'
+        }
+        @{
+            Scenario = 'a policy ID that conflicts with the write result'; Command = 'New-PurviewDlpCompliancePolicy'
+            Options = @{ Name = 'Wanted' }
+            WriteResult = '{"PolicyId":"p1"}'
+            ReadResult = '{"value":[{"Name":"Wanted","PolicyId":"p2"}]}'
+        }
+    ) {
+        Mock Invoke-WebRequest {
+            $content = if ((ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -like 'Get-*') {
+                $ReadResult
+            }
+            else {
+                $WriteResult
+            }
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $content }
+        } -ModuleName PurviewInternals
+
+        { & $Command @Options -PassThru -Confirm:$false } |
+            Should -Throw '*completed, but PassThru could not confirm a unique record.'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly
+    }
+
+    It 'prefers the stable write ID and verifies the owning policy under <Scenario>' -ForEach @(
+        @{ Scenario = 'a policy GUID'; OwningPolicy = 'a0000000-0000-0000-0000-000000000001' }
+        @{ Scenario = 'a policy name'; OwningPolicy = 'Pilot' }
+    ) {
+        Mock Invoke-WebRequest {
+            $content = if ((ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -like 'Get-*') {
+                '{"value":[{"Name":"Canonical name","RuleId":"r1","ParentPolicyName":"Pilot","ParentPolicyId":"a0000000-0000-0000-0000-000000000001"},{"Name":"Wanted","RuleId":"r2"},{"Name":"Wanted"}]}'
+            }
+            else {
+                '{"value":[{"Name":"Wanted","RuleId":"R1"}]}'
+            }
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $content }
+        } -ModuleName PurviewInternals
+
+        (New-PurviewDlpComplianceRule -Name 'Wanted' -Policy $OwningPolicy -PassThru -Confirm:$false).RuleId |
+            Should -BeExactly 'r1'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly
+    }
+
+    It 'recognizes a nested <Field> rejection without disclosing service data' -ForEach @(
+        @{ Field = 'ResultStatus'; Record = '{"ResultStatus":"Failed","Message":"synthetic-private"}' }
+        @{ Field = 'ErrorMessage'; Record = '{"ErrorMessage":"synthetic-private"}' }
+        @{ Field = 'ErrorData'; Record = '{"ErrorData":{"ErrorMessage":"synthetic-private"}}' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Record = $Record } {
+            param($Record)
+            $response = ConvertFrom-Json ('{"value":[{"ResultStatus":"Success"},' + $Record + ']}')
+            Get-PurviewAdminApiErrorMessage -Response $response |
+                Should -BeExactly 'Purview reported an error in an Admin API result.'
+        }
+
+        Mock Invoke-WebRequest {
+            $readContent = '{"value":[{"Name":"Wanted"},' + $Record + ']}'
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $readContent }
+        } -ModuleName PurviewInternals
+        { New-PurviewDlpCompliancePolicy -Name 'Wanted' -PassThru -Confirm:$false } |
+            Should -Throw 'Purview reported that New-DlpCompliancePolicy failed.'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly
+    }
+
+    It 'accepts nested success records with empty error fields' {
+        InModuleScope PurviewInternals {
+            $response = ConvertFrom-Json '{"value":[{"ResultStatus":"Success","ErrorMessage":" ","ErrorData":{}},{"ErrorData":[]}]}'
+            Get-PurviewAdminApiErrorMessage -Response $response | Should -BeNullOrEmpty
+        }
+    }
+
     It 'filters a bare <Kind> JSON array with ordinal identity comparisons' -ForEach @(
         @{ Kind = 'Policy'; AdditionalFilter = @{} }
         @{ Kind = 'Rule'; AdditionalFilter = @{ Policy = '7' } }

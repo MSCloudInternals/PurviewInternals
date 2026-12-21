@@ -59,13 +59,59 @@ function Invoke-PurviewDlpComplianceChange {
             throw $readbackFailure
         }
 
-        $verifiedRecords = @($readback.value | Where-Object {
-            $identityValues = @($_.Name)
-            if ($CmdletName -like 'Set-*') {
-                $identityValues += @($_.Identity, $_.Guid, $_.ExchangeObjectId, $_.ImmutableId, $_.Id, $_.PolicyId, $_.RuleId)
+        $idProperty = if ($readbackCmdlet -eq 'Get-DlpComplianceRule') { 'RuleId' } else { 'PolicyId' }
+        $stableProperties = @($idProperty, 'Guid', 'ImmutableId', 'ExchangeObjectId')
+        $writeIdentifiers = @{}
+        foreach ($property in $stableProperties) {
+            $identifiers = @(
+                foreach ($writeRecord in @($response) + @($response.value)) {
+                    if (-not [string]::IsNullOrWhiteSpace([string]$writeRecord.$property)) {
+                        [string]$writeRecord.$property
+                    }
+                }
+            )
+            if ($identifiers.Count) {
+                $writeIdentifiers[$property] = $identifiers
             }
-            Test-PurviewDlpIdentifier -Values $identityValues -Target $ReadbackIdentity
-        })
+        }
+
+        $stableRecords = [Collections.Generic.List[object]]::new()
+        $identityRecords = @(
+            foreach ($record in $readback.value) {
+                if ($ReadbackPolicy -and -not (Test-PurviewDlpRulePolicy -Rule $record -Policy $ReadbackPolicy)) {
+                    continue
+                }
+
+                $stableMatch = $null
+                foreach ($property in $writeIdentifiers.Keys) {
+                    $actual = [string]$record.$property
+                    if ([string]::IsNullOrWhiteSpace($actual)) {
+                        continue
+                    }
+                    $differences = $writeIdentifiers[$property] | Where-Object {
+                        -not [string]::Equals($_, $actual, [StringComparison]::OrdinalIgnoreCase)
+                    }
+                    $stableMatch = -not $differences
+                    if (-not $stableMatch) {
+                        break
+                    }
+                }
+                if ($stableMatch) {
+                    $stableRecords.Add($record)
+                }
+                elseif ($null -eq $stableMatch) {
+                    $identityValues = @($record.Name)
+                    if ($CmdletName -like 'Set-*') {
+                        $identityValues += @($record.$idProperty, $record.Guid, $record.ImmutableId,
+                            $record.ExchangeObjectId, $record.Id, $record.Identity)
+                    }
+                    if (Test-PurviewDlpIdentifier -Values $identityValues -Target $ReadbackIdentity) {
+                        $record
+                    }
+                }
+            }
+        )
+        $verifiedRecords = if ($stableRecords.Count) { ,$stableRecords } else { ,$identityRecords }
         if ($verifiedRecords.Count -ne 1) {
             throw $readbackFailure
         }
