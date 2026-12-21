@@ -55,7 +55,7 @@ function Set-PurviewRetentionRule {
 
     process {
         $identities = if ($PSCmdlet.ParameterSetName -eq 'InputObject') {
-            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RuleId' -IncludeSourceField
+            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RuleId' -PolicyOwnedRule -IncludeSourceField
         }
         else {
             Resolve-PurviewCompliancePipelineIdentity -Identity $Identity -IncludeSourceField
@@ -73,18 +73,20 @@ function Set-PurviewRetentionRule {
             $targetParameters.Identity = $targetIdentity
             if ($PSCmdlet.ShouldProcess($targetIdentity, 'Update Purview retention rule')) {
                 $change = @{
-                    CmdletName             = 'Set-RetentionComplianceRule'
-                    Parameters             = $targetParameters
-                    RefererPath            = '/datalifecyclemanagement/microsoft365/retentionpolicies'
-                    ClientPage             = 'datalifecyclemanagementretentionpolicies@mip'
-                    TenantId               = $TenantId
-                    ConnectionGuard        = $connectionGuard
-                    PassThru               = $PassThru
-                    ReadbackCmdlet         = 'Get-RetentionComplianceRule'
-                    ReadbackIdentity       = $targetIdentity
-                    ReadbackIdentitySource = $target.SourceField
-                    ReadbackAssignedGuids  = $target.AssignedGuids
-                    ResourceIdProperty     = 'RuleId'
+                    CmdletName                = 'Set-RetentionComplianceRule'
+                    Parameters                = $targetParameters
+                    RefererPath               = '/datalifecyclemanagement/microsoft365/retentionpolicies'
+                    ClientPage                = 'datalifecyclemanagementretentionpolicies@mip'
+                    TenantId                  = $TenantId
+                    ConnectionGuard           = $connectionGuard
+                    PassThru                  = $PassThru
+                    ReadbackCmdlet            = 'Get-RetentionComplianceRule'
+                    ReadbackIdentity          = $targetIdentity
+                    ReadbackIdentitySource    = $target.SourceField
+                    ReadbackAssignedGuids     = $target.AssignedGuids
+                    ReadbackPolicyIdentifiers = $target.PolicyIdentifiers
+                    PolicyOwnedRule           = $true
+                    ResourceIdProperty        = 'RuleId'
                 }
                 Invoke-PurviewComplianceAdminChange @change
             }

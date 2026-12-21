@@ -68,6 +68,7 @@ function New-PurviewRetentionRule {
                 PassThru           = $PassThru
                 ReadbackCmdlet     = 'Get-RetentionComplianceRule'
                 ExpectedPolicy     = $Policy
+                PolicyOwnedRule    = $true
                 ReadbackIdentity   = $Name
                 ResourceIdProperty = 'RuleId'
             }

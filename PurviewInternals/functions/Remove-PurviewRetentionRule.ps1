@@ -35,7 +35,7 @@ function Remove-PurviewRetentionRule {
 
     process {
         $identities = if ($PSCmdlet.ParameterSetName -eq 'InputObject') {
-            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RuleId'
+            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RuleId' -PolicyOwnedRule
         }
         else {
             Resolve-PurviewCompliancePipelineIdentity -Identity $Identity

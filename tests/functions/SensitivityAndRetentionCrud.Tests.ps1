@@ -440,6 +440,119 @@ Describe 'Sensitivity and retention CRUD' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
     }
 
+    It 'corroborates write-side retention policy ownership from <PolicyField>' -ForEach @(
+        @{ PolicyField = 'PolicyGuid'; WrittenOwner = '22222222-2222-2222-2222-222222222222'; ReadOwner = '33333333-3333-3333-3333-333333333333' }
+        @{ PolicyField = 'Policy'; WrittenOwner = '22222222-2222-2222-2222-222222222222'; ReadOwner = '33333333-3333-3333-3333-333333333333' }
+        @{ PolicyField = 'PolicyName'; WrittenOwner = 'Different'; ReadOwner = 'Requested' }
+    ) {
+        Mock Invoke-WebRequest {
+            $sent = (ConvertFrom-Json -InputObject $Body).CmdletInput
+            $record = @{ Name = 'Pilot'; RuleId = '11111111-1111-1111-1111-111111111111' }
+            $record[$PolicyField] = if ($sent.CmdletName -eq 'New-RetentionComplianceRule') { $WrittenOwner } else { $ReadOwner }
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = ConvertTo-Json -InputObject @{ value = @($record) } -Depth 5
+            }
+        } -ModuleName PurviewInternals
+
+        { New-PurviewRetentionRule -Name Pilot -Policy Requested -PassThru -Confirm:$false } |
+            Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+    }
+
+    It 'rejects a different rule even when its <ParentField> matches the piped rule' -ForEach @(
+        @{ ParentField = 'PolicyId' }
+        @{ ParentField = 'PolicyGuid' }
+    ) {
+        Mock Invoke-WebRequest {
+            $sent = (ConvertFrom-Json -InputObject $Body -AsHashtable).CmdletInput
+            $records = if ($sent.CmdletName -eq 'Get-RetentionComplianceRule') {
+                if ($sent.Contains('Parameters')) {
+                    @{ Name = 'B'; $ParentField = '22222222-2222-2222-2222-222222222222'; RuleId = '33333333-3333-3333-3333-333333333333' }
+                }
+                else {
+                    @{ Name = 'A'; $ParentField = '22222222-2222-2222-2222-222222222222' }
+                }
+            }
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = ConvertTo-Json -InputObject @{ value = @($records) } -Depth 5
+            }
+        } -ModuleName PurviewInternals
+
+        { Get-PurviewRetentionRule -Identity A | Set-PurviewRetentionRule -Comment test -PassThru -Confirm:$false } |
+            Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 5
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $sent = (ConvertFrom-Json -InputObject $Body).CmdletInput
+            $sent.CmdletName -eq 'Set-RetentionComplianceRule' -and $sent.Parameters.Identity -ceq 'A'
+        }
+    }
+
+    It 'rejects a different parent when the readback rule GUID matches the input' {
+        Mock Invoke-WebRequest {
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '{"value":[{"Name":"A","RuleId":"11111111-1111-1111-1111-111111111111","PolicyGuid":"33333333-3333-3333-3333-333333333333"}]}'
+            }
+        } -ModuleName PurviewInternals -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq 'Get-RetentionComplianceRule'
+        }
+        {
+            @{ Name = 'A'; RuleId = '11111111-1111-1111-1111-111111111111'; PolicyId = '22222222-2222-2222-2222-222222222222' } |
+                Set-PurviewRetentionRule -Comment test -PassThru -Confirm:$false
+        } | Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+    }
+
+    It 'redacts a JSON-encoded Admin API failure during <Operation>' -ForEach @(
+        @{ Operation = 'get'; ErrorCmdlet = 'Get-RetentionComplianceRule'; RequestCount = 1 }
+        @{ Operation = 'raw get'; ErrorCmdlet = 'Get-RetentionComplianceRule'; RequestCount = 1 }
+        @{ Operation = 'create'; ErrorCmdlet = 'New-RetentionComplianceRule'; RequestCount = 1 }
+        @{ Operation = 'update'; ErrorCmdlet = 'Set-RetentionComplianceRule'; RequestCount = 1 }
+        @{ Operation = 'remove'; ErrorCmdlet = 'Remove-RetentionComplianceRule'; RequestCount = 1 }
+        @{ Operation = 'update readback'; ErrorCmdlet = 'Get-RetentionComplianceRule'; RequestCount = 2 }
+    ) {
+        Mock Invoke-WebRequest {
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '{"value":[{"Name":"A","ResultData":"[{\"error\":\"RESPMARKER112\",\"ResultStatus\":\"Failed\"}]"}]}'
+            }
+        } -ModuleName PurviewInternals -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $ErrorCmdlet
+        }
+
+        $records = [System.Collections.Generic.List[object]]::new()
+        $caught = try {
+            & {
+                switch ($Operation) {
+                    'get' { Get-PurviewRetentionRule }
+                    'raw get' { Get-PurviewRetentionRule -Raw }
+                    'create' { New-PurviewRetentionRule -Name A -Policy Requested -Confirm:$false }
+                    'update' { Set-PurviewRetentionRule -Identity A -Comment test -Confirm:$false }
+                    'remove' { Remove-PurviewRetentionRule -Identity A -Confirm:$false }
+                    'update readback' { Set-PurviewRetentionRule -Identity A -Comment test -PassThru -Confirm:$false }
+                }
+            } | ForEach-Object { $records.Add($_) }
+        }
+        catch { $_ }
+
+        $expectedError = if ($Operation -eq 'update readback') {
+            'Set-RetentionComplianceRule completed, but PassThru could not confirm a unique record.'
+        }
+        else {
+            "Purview reported that $ErrorCmdlet failed."
+        }
+        $caught.Exception.Message | Should -BeExactly $expectedError
+        ($global:Error | Out-String) | Should -Not -Match 'RESPMARKER112'
+        $records.Count | Should -Be 0
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times $RequestCount
+    }
+
     It 'accepts ownership corroborated by the request and write response' {
         Mock Invoke-WebRequest {
             @{
