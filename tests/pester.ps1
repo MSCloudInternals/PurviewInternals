@@ -63,6 +63,7 @@ if ($Focused) {
         (Join-Path $PSScriptRoot 'functions/Get-PurviewDlpAlertInsight.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Invoke-PurviewProxyRequest.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/PurviewDlpCompliancePolicy.Tests.ps1')
+        (Join-Path $PSScriptRoot 'functions/ComplianceAdminCrud.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/PipelineErgonomics.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Get-PurviewEDiscoveryCase.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Get-PurviewAuditSearchHistory.Tests.ps1')

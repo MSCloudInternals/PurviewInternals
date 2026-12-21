@@ -94,6 +94,10 @@ Disconnect-PurviewPortal
 | `Get-PurviewDevice` | Query endpoint device inventory with bounded paging. |
 | `Get-PurviewDeviceHealth` | Retrieve endpoint device health counts. |
 | `Get-PurviewEndpointDlpMachineStatusHistory` | Retrieve aggregate Endpoint DLP machine counts over time. |
+| `Set-PurviewAdaptiveScope` | Update an adaptive scope query or description. |
+| `Set-PurviewInformationBarrierSegment` | Update an information barrier segment's user group filter. |
+| `Set-PurviewInformationBarrierPolicy` | Update an information barrier policy's state, segment rules, or moderation setting. |
+| `New-PurviewAlertPolicy`, `Set-PurviewAlertPolicy`, `Remove-PurviewAlertPolicy` | Create, update, or remove an alert policy. [Usage examples](docs/usage-reference.md#adaptive-scopes-information-barriers-and-alert-policies). |
 | `Get-PurviewDlpCompliancePolicy` | List, summarize, or filter DLP compliance policies. |
 | `Get-PurviewDlpComplianceRule` | List DLP compliance rules or filter by policy and rule identity. |
 | `New-PurviewDlpCompliancePolicy`, `Set-PurviewDlpCompliancePolicy`, `Remove-PurviewDlpCompliancePolicy` | Manage DLP compliance policies, including Endpoint DLP device scope. [Usage examples](docs/usage-reference.md#dlp-compliance-policies-and-rules). |
