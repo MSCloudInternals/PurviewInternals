@@ -88,7 +88,7 @@ function Get-PurviewSessionIdentityEvidence {
         if ($response.Token -isnot [string] -or [string]::IsNullOrWhiteSpace($response.Token)) {
             return $evidence
         }
-        $graphToken = ConvertTo-SecureString -String $response.Token -AsPlainText -Force
+        $graphToken = ConvertTo-PurviewGraphSecureToken -Token $response.Token
     }
     catch {
         Assert-PurviewConnectionNotDisconnected @ConnectionGuard
@@ -126,6 +126,23 @@ function Get-PurviewSessionIdentityEvidence {
     }
     finally {
         $graphToken.Dispose()
+    }
+}
+
+function ConvertTo-PurviewGraphSecureToken {
+    param([string]$Token)
+
+    $secureToken = [System.Security.SecureString]::new()
+    try {
+        for ($index = 0; $index -lt $Token.Length; $index++) {
+            $secureToken.AppendChar($Token[$index])
+        }
+        $secureToken.MakeReadOnly()
+        return $secureToken
+    }
+    catch {
+        $secureToken.Dispose()
+        throw
     }
 }
 

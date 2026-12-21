@@ -26,13 +26,13 @@ function Invoke-PurviewBrowserContextRequest {
 
     $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch }
     if ([string]::IsNullOrWhiteSpace($ProfilePath)) {
-        $profile = $script:purviewRetainedBrowserProfile
-        if ($profile -and $script:purviewPortalSession -and
-            [object]::ReferenceEquals($profile.Connection, $script:purviewPortalConnection) -and
-            [object]::ReferenceEquals($profile.WebSession, $script:purviewPortalSession) -and
-            (-not $BrowserPath -or [string]::Equals($BrowserPath, $profile.BrowserPath, [StringComparison]::Ordinal))) {
-            $ProfilePath = $profile.ProfilePath
-            $BrowserPath = $profile.BrowserPath
+        $retainedProfile = $script:purviewRetainedBrowserProfile
+        if ($retainedProfile -and $script:purviewPortalSession -and
+            [object]::ReferenceEquals($retainedProfile.Connection, $script:purviewPortalConnection) -and
+            [object]::ReferenceEquals($retainedProfile.WebSession, $script:purviewPortalSession) -and
+            (-not $BrowserPath -or [string]::Equals($BrowserPath, $retainedProfile.BrowserPath, [StringComparison]::Ordinal))) {
+            $ProfilePath = $retainedProfile.ProfilePath
+            $BrowserPath = $retainedProfile.BrowserPath
             $connectionGuard.ConnectionRevision = $script:purviewConnectionRevision
         }
     }
@@ -61,7 +61,7 @@ function Invoke-PurviewBrowserContextRequest {
 
     try {
         Assert-PurviewConnectionNotDisconnected @connectionGuard
-        $requireMarker = $usesConnectionProfile -and $profile.SsoManaged
+        $requireMarker = $usesConnectionProfile -and $retainedProfile.SsoManaged
         try {
             $profileLease = Open-PurviewSsoProfile -Path $ProfilePath -ExistingOnly -RequireMarker:$requireMarker -ErrorAction Stop
         }
