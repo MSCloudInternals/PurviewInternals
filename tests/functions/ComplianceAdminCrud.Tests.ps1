@@ -57,6 +57,11 @@ Describe 'Compliance Admin CRUD commands' {
         $updates = $operations.Where({ $_.Command -like 'Set-*' })
         $inputCommands = $operations.Where({ $_.Command -notlike 'New-*' })
         $readbackCommands = $operations.Where({ $_.Read })
+        $pipelineChanges = foreach ($operation in $inputCommands) {
+            foreach ($change in 'revision', 'epoch') {
+                $operation + @{ Change = $change }
+            }
+        }
     }
 
     BeforeEach {
@@ -173,9 +178,56 @@ Describe 'Compliance Admin CRUD commands' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
     }
 
+    It '<Command> uses the native dictionary keys to reject an ambiguous envelope' -ForEach $inputCommands {
+        $envelope = @{ Keys = 'x'; Name = 'Outer'; value = @(@{ Name = 'Inner' }) }
+        { & $Command @Fields -InputObject $envelope -Confirm:$false } | Should -Throw '*Ambiguous compliance input*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It '<Command> blocks the next pipeline item after a connection <Change> change' -ForEach $pipelineChanges {
+        $expectedError = if ($Change -eq 'epoch') { '*connection was disconnected*' } else { '*connection changed*' }
+        {
+            & {
+                [pscustomobject]@{ Name = 'first' }
+                & (Get-Module PurviewInternals) {
+                    param($ConnectionChange)
+                    if ($ConnectionChange -eq 'epoch') {
+                        $script:purviewDisconnectEpoch = [object]::new()
+                    }
+                    else {
+                        $script:purviewConnectionRevision = [object]::new()
+                    }
+                } $Change
+                [pscustomobject]@{ Name = 'second' }
+            } | & $Command @Fields -Confirm:$false
+        } | Should -Throw $expectedError
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $sent = (ConvertFrom-Json -InputObject $Body).CmdletInput
+            $sent.CmdletName -eq $Backend -and $sent.Parameters.Identity -eq 'first'
+        }
+    }
+
     It '<Command> rejects no-op updates' -ForEach $updates {
         { & $Command -Identity 'Pilot' -Confirm:$false } | Should -Throw '*at least one update parameter*'
         { & $Command -Identity 'Pilot' -AdditionalParameters @{} -Confirm:$false } | Should -Throw '*at least one update parameter*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It '<Command> uses the native parameter count when Count is a service parameter' -ForEach $updates {
+        & $Command -Identity Pilot -AdditionalParameters @{ Count = 0 } -Confirm:$false
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $sent = (ConvertFrom-Json -InputObject $Body -AsHashtable).CmdletInput
+            $sent.CmdletName -eq $Backend -and $sent.Parameters.Contains('Count') -and $sent.Parameters['Count'] -eq 0
+        }
+    }
+
+    It '<Command> reserves Name regardless of casing' -ForEach $updates {
+        foreach ($nameKey in 'Name', 'nAME') {
+            { & $Command @arguments -AdditionalParameters @{ $nameKey = 'Another name' } -Confirm:$false } |
+                Should -Throw '*duplicate or reserved*'
+        }
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
     }
 
@@ -354,6 +406,90 @@ Describe 'Compliance Admin CRUD commands' {
         $output = @(New-PurviewAlertPolicy -Name Pilot -PassThru -Confirm:$false)
         $output.Count | Should -Be 1
         $output[0].PolicyId | Should -Be '11111111-1111-1111-1111-111111111111'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+    }
+
+    It 'redacts a combined-envelope <FailureField> failure in <Phase>' -ForEach @(
+        @{ Phase = 'write'; FailureField = 'ResultStatus'; ErrorJson = '{"value":[{"ResultData":[{"ResultStatus":"Failed"}]}]}' }
+        @{ Phase = 'write'; FailureField = 'ErrorMessage'; ErrorJson = '{"value":[{"ResultData":{"value":[{"ErrorMessage":"sensitive-request-data"}]}}]}' }
+        @{ Phase = 'readback'; FailureField = 'ResultStatus'; ErrorJson = '{"value":[{"ResultData":[{"ResultStatus":"Failed"}]}]}' }
+        @{ Phase = 'readback'; FailureField = 'ErrorData'; ErrorJson = '{"value":[{"ResultData":{"value":[{"ErrorData":{"ExceptionName":"sensitive-request-data"}}]}}]}' }
+    ) {
+        Mock Invoke-WebRequest {
+            $sent = (ConvertFrom-Json -InputObject $Body).CmdletInput
+            $content = if ($Phase -eq 'write' -or $sent.CmdletName -eq 'Get-ProtectionAlert') { $ErrorJson } else { '{"value":[]}' }
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'text/plain' }; Content = $content }
+        } -ModuleName PurviewInternals
+
+        $caught = try { New-PurviewAlertPolicy -Name Pilot -PassThru -Confirm:$false } catch { $_ }
+        $expectedMessage = if ($Phase -eq 'write') {
+            'Purview reported that New-ProtectionAlert failed.'
+        }
+        else {
+            'New-ProtectionAlert completed, but PassThru could not confirm a unique record.'
+        }
+        $caught.Exception.Message | Should -BeExactly $expectedMessage
+        $caught.ToString() | Should -Not -Match 'sensitive-request-data'
+        $requests = if ($Phase -eq 'write') { 1 } else { 2 }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times $requests
+        Should -Invoke Start-Sleep -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It 'accepts empty ErrorData templates in write and readback responses' {
+        Mock Invoke-WebRequest {
+            $sent = (ConvertFrom-Json -InputObject $Body).CmdletInput
+            $content = if ($sent.CmdletName -eq 'New-ProtectionAlert') {
+                '{"ResultStatus":"Success","ErrorData":{"ErrorCode":"","ErrorType":"","ErrorMessage":""},"ResultData":[{"Name":"Pilot"}]}'
+            }
+            else {
+                '{"value":[{"ErrorData":{"ErrorCode":"","ErrorType":"  ","ErrorMessage":"","ExceptionName":" "},"ResultData":{"Name":"Pilot"}}]}'
+            }
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $content }
+        } -ModuleName PurviewInternals
+
+        $result = @(New-PurviewAlertPolicy -Name Pilot -PassThru -Confirm:$false)
+        $result.Count | Should -Be 1
+        $result[0].Name | Should -BeExactly 'Pilot'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+    }
+
+    It 'rejects a readback with a conflicting GUID even when its name equals the piped GUID' {
+        Mock Invoke-WebRequest {
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '{"value":[{"Name":"11111111-1111-1111-1111-111111111111","Guid":"22222222-2222-2222-2222-222222222222"}]}'
+            }
+        } -ModuleName PurviewInternals -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq 'Get-ProtectionAlert'
+        }
+
+        {
+            [pscustomobject]@{ Guid = '11111111-1111-1111-1111-111111111111' } |
+                Set-PurviewAlertPolicy -Severity High -PassThru -Confirm:$false
+        } | Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $sent = (ConvertFrom-Json -InputObject $Body).CmdletInput
+            $sent.CmdletName -eq 'Set-ProtectionAlert' -and $sent.Parameters.Identity -eq '11111111-1111-1111-1111-111111111111'
+        }
+    }
+
+    It 'uses the top-level write GUID alongside an empty value collection to verify the readback' {
+        Mock Invoke-WebRequest {
+            $sent = (ConvertFrom-Json -InputObject $Body).CmdletInput
+            $content = if ($sent.CmdletName -eq 'New-ProtectionAlert') {
+                '{"Guid":"11111111-1111-1111-1111-111111111111","value":[]}'
+            }
+            else {
+                '{"value":[{"Name":"Pilot","Guid":"22222222-2222-2222-2222-222222222222"},{"Name":"Pilot","Guid":"11111111-1111-1111-1111-111111111111"}]}'
+            }
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $content }
+        } -ModuleName PurviewInternals
+
+        $result = @(New-PurviewAlertPolicy -Name Pilot -PassThru -Confirm:$false)
+        $result.Count | Should -Be 1
+        $result[0].Guid | Should -BeExactly '11111111-1111-1111-1111-111111111111'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
     }
 }

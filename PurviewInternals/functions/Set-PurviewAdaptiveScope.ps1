@@ -42,6 +42,12 @@ function Set-PurviewAdaptiveScope {
         [switch]$PassThru
     )
 
+    begin {
+        $disconnectEpoch = $script:purviewDisconnectEpoch
+        $connectionRevision = $script:purviewConnectionRevision
+        $connectionGuard = @{ Epoch = $disconnectEpoch; ConnectionRevision = $connectionRevision }
+    }
+
     process {
         $identities = if ($PSCmdlet.ParameterSetName -eq 'InputObject') {
             Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'ScopeId'
@@ -52,14 +58,13 @@ function Set-PurviewAdaptiveScope {
 
         $parameters = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters -ParameterMap @{ Description = 'Comment' }
         $parameters.Remove('Identity')
-        if ($parameters.Count -eq 0) {
+        if ($parameters.psbase.Count -eq 0) {
             throw 'Specify at least one update parameter.'
         }
 
         foreach ($targetIdentity in $identities) {
             $targetParameters = $parameters.Clone()
             $targetParameters.Identity = $targetIdentity
-            $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch; ConnectionRevision = $script:purviewConnectionRevision }
             if ($PSCmdlet.ShouldProcess($targetIdentity, 'Update Purview adaptive scope')) {
                 $change = @{
                     CmdletName         = 'Set-AdaptiveScope'

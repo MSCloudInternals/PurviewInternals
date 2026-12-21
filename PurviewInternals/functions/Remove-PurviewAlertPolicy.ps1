@@ -27,6 +27,12 @@ function Remove-PurviewAlertPolicy {
         [string]$TenantId
     )
 
+    begin {
+        $disconnectEpoch = $script:purviewDisconnectEpoch
+        $connectionRevision = $script:purviewConnectionRevision
+        $connectionGuard = @{ Epoch = $disconnectEpoch; ConnectionRevision = $connectionRevision }
+    }
+
     process {
         $identities = if ($PSCmdlet.ParameterSetName -eq 'InputObject') {
             Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'PolicyId'
@@ -37,7 +43,6 @@ function Remove-PurviewAlertPolicy {
 
         foreach ($targetIdentity in $identities) {
             $parameters = @{ Identity = $targetIdentity }
-            $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch; ConnectionRevision = $script:purviewConnectionRevision }
             if ($PSCmdlet.ShouldProcess($targetIdentity, 'Remove Purview alert policy')) {
                 $change = @{
                     CmdletName         = 'Remove-ProtectionAlert'

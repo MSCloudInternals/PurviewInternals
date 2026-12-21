@@ -40,6 +40,12 @@ function Set-PurviewInformationBarrierSegment {
         [switch]$PassThru
     )
 
+    begin {
+        $disconnectEpoch = $script:purviewDisconnectEpoch
+        $connectionRevision = $script:purviewConnectionRevision
+        $connectionGuard = @{ Epoch = $disconnectEpoch; ConnectionRevision = $connectionRevision }
+    }
+
     process {
         $identities = if ($PSCmdlet.ParameterSetName -eq 'InputObject') {
             Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'SegmentId'
@@ -50,14 +56,13 @@ function Set-PurviewInformationBarrierSegment {
 
         $parameters = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters
         $parameters.Remove('Identity')
-        if ($parameters.Count -eq 0) {
+        if ($parameters.psbase.Count -eq 0) {
             throw 'Specify at least one update parameter.'
         }
 
         foreach ($targetIdentity in $identities) {
             $targetParameters = $parameters.Clone()
             $targetParameters.Identity = $targetIdentity
-            $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch; ConnectionRevision = $script:purviewConnectionRevision }
             if ($PSCmdlet.ShouldProcess($targetIdentity, 'Update Purview information barrier segment')) {
                 $change = @{
                     CmdletName         = 'Set-OrganizationSegment'
