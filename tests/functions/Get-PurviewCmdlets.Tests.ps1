@@ -1763,31 +1763,191 @@ Describe 'initial Purview cmdlets' {
             $script:lastActivityExplorerPath = $null
             $script:lastActivityExplorerBody = $null
 
-            Mock Get-PurviewPortalRequestHeader {
-                @{
-                    'x-clientpage' = 'settings_appview@scc-runtime'
-                }
-            }
+            Mock Get-PurviewPortalRequestHeader { @{} }
             Mock Invoke-PurviewPageRequest {
                 $script:lastActivityExplorerPath = $Path
-                $script:lastActivityExplorerBody = $Body
+                $script:lastActivityExplorerBody = ConvertFrom-Json -InputObject $Body
                 [pscustomobject]@{
+                    LastPage   = $true
                     ResultData = @(
                         '{"RecordIdentity":"Record-1","Activity":"Archive created","ActivityId":"ArchiveCreated","Happened":"2026-06-02T10:00:00Z","User":"nathan@contoso.com","Workload":"Endpoint devices","ItemName":"C:\\Temp\\sample.zip","FilePath":"C:\\Temp\\sample.zip","TargetFilePath":"C:\\Temp\\sample.zip","FileExtension":"zip","FileType":"Archive","Platform":"Windows","DeviceName":"desktop-01","Application":"node.exe","EnforcementMode":"Audit","JitTriggered":false,"AssociatedAdminUnits":["au-1"]}'
+                        '{"RecordIdentity":"Record-2"}'
                     )
                 }
-            } -ParameterFilter { $Method -eq 'Post' -and $Headers['x-clientpage'] -eq 'settings_appview@scc-runtime' }
+            }
 
-            $result = Search-PurviewActivityExplorer -StartTime ([datetime]'2026-06-01T00:00:00Z') -EndTime ([datetime]'2026-06-02T00:00:00Z') -TenantId '11111111-1111-1111-1111-111111111111'
+            $result = @(Search-PurviewActivityExplorer -StartTime ([datetime]'2026-06-01T00:00:00Z') -EndTime ([datetime]'2026-06-02T00:00:00Z') -TenantId '11111111-1111-1111-1111-111111111111' |
+                ForEach-Object { $_ })
 
-            $result | Should -HaveCount 1
+            $result | Should -HaveCount 2
+            $result[1].RecordIdentity | Should -Be 'Record-2'
             $result[0].RecordIdentity | Should -Be 'Record-1'
             $result[0].Activity | Should -Be 'Archive created'
             $result[0].DeviceName | Should -Be 'desktop-01'
             $result[0].AssociatedAdminUnits | Should -Be @('au-1')
-            $script:lastActivityExplorerPath | Should -Match '^/apiproxy/di/search/LabelAnalyticsActivityData\?tenantid=11111111-1111-1111-1111-111111111111&startTime='
+            $script:lastActivityExplorerPath | Should -BeExactly '/apiproxy/di/search/LabelAnalyticsActivityData?tenantid=11111111-1111-1111-1111-111111111111&startTime=2026-06-01T00%3A00%3A00.000Z&endTime=2026-06-02T00%3A00%3A00.000Z&StoreType=DataInsightsKusto'
             $script:lastActivityExplorerBody.PageSize | Should -Be 100
             $script:lastActivityExplorerBody.QueryFilter.Filter.Value | Should -Be 'Any'
+            $script:lastActivityExplorerBody.WaterMark | Should -Be ''
+            $result.PSObject.Properties.Name | Should -Not -Contain 'NextPageParameters'
+        }
+    }
+
+    It 'resumes Activity Explorer with the same default UTC window and stops on LastPage' {
+        InModuleScope PurviewInternals {
+            $script:activityExplorerRequests = [System.Collections.Generic.List[object]]::new()
+            Mock Get-PurviewPortalRequestHeader {
+                @{
+                    Referer        = "https://purview.microsoft.com$RefererPath"
+                    'x-clientpage' = $ClientPage
+                }
+            }
+            Mock Invoke-PurviewPageRequest {
+                $parsedBody = ConvertFrom-Json -InputObject $Body
+                $script:activityExplorerRequests.Add(@{ Path = $Path; Body = $parsedBody })
+                switch -CaseSensitive ($parsedBody.WaterMark) {
+                    '' {
+                        ConvertFrom-Json '{"LastPage":false,"WaterMark":" opaque+cursor/= ","RecordCount":1,"ResultData":["{\"RecordIdentity\":\"page-one-record\"}"]}'
+                    }
+                    ' opaque+cursor/= ' {
+                        ConvertFrom-Json '{"LastPage":true,"WaterMark":"terminal-watermark","RecordCount":1,"ResultData":["{\"RecordIdentity\":\"page-two-record\"}"]}'
+                    }
+                    default { throw 'Unexpected Activity Explorer watermark.' }
+                }
+            }
+
+            $beforeSearch = [datetime]::UtcNow
+            $page = PurviewInternals\Search-PurviewActivityExplorer -TenantId '11111111-1111-1111-1111-111111111111' -PageSize 1 -AsPage
+            $afterSearch = [datetime]::UtcNow
+
+            $page.HasMorePages | Should -BeTrue
+            ($page.Records -is [array]) | Should -BeTrue
+            $page.Records.Count | Should -Be 1
+            $page.Records[0].RecordIdentity | Should -Be 'page-one-record'
+            $next = $page.NextPageParameters
+            $next.EndTime.Kind | Should -Be ([DateTimeKind]::Utc)
+            ($next.EndTime -ge $beforeSearch -and $next.EndTime -le $afterSearch) | Should -BeTrue
+            $next.StartTime | Should -Be $next.EndTime.AddDays(-1)
+
+            $page = PurviewInternals\Search-PurviewActivityExplorer @next
+
+            $page.Records.Count | Should -Be 1
+            $page.Records[0].RecordIdentity | Should -Be 'page-two-record'
+            $page.HasMorePages | Should -BeFalse
+            $page.NextPageParameters | Should -BeNullOrEmpty
+            $script:activityExplorerRequests.Count | Should -Be 2
+            $first, $second = $script:activityExplorerRequests
+            $first.Path | Should -Match '^/apiproxy/di/search/LabelAnalyticsActivityData\?tenantid=11111111-1111-1111-1111-111111111111&startTime=.+&endTime=.+&StoreType=DataInsightsKusto$'
+            $first.Body.QueryFilter.Filter.Value | Should -BeExactly 'Any'
+            $first.Body.SortBy[0].key | Should -BeExactly 'CreationTime'
+            $first.Body.SortBy[0].value | Should -BeExactly 'Descending'
+            $first.Body.WaterMark | Should -BeExactly ''
+            $first.Body.PageSize | Should -Be 1
+            Should -Invoke Get-PurviewPortalRequestHeader -Exactly -Times 2 -ParameterFilter {
+                $TenantId -eq '11111111-1111-1111-1111-111111111111' -and
+                $RefererPath -ceq '/datalossprevention/activityexplorer' -and
+                $ClientPage -ceq 'datalosspreventionactivityexplorer@mip'
+            }
+            Should -Invoke Invoke-PurviewPageRequest -Exactly -Times 2 -ParameterFilter {
+                $Method -eq 'Post' -and $ContentType -ceq 'text/plain' -and $PreserveJsonArray -and
+                $Headers['referer'] -ceq 'https://purview.microsoft.com/datalossprevention/activityexplorer' -and
+                $Headers['x-clientpage'] -ceq 'datalosspreventionactivityexplorer@mip' -and
+                $Headers['x-featurename'] -ceq 'MIPActivityExplorer' -and
+                $Body -is [string] -and
+                $Body -ceq (ConvertTo-Json -InputObject (ConvertFrom-Json -InputObject $Body) -Depth 10 -Compress)
+            }
+            $second.Path | Should -BeExactly $first.Path
+            $second.Body.WaterMark | Should -BeExactly ' opaque+cursor/= '
+            $second.Body.PageSize | Should -Be 1
+            ($second.Body.QueryFilter | ConvertTo-Json -Compress) | Should -BeExactly ($first.Body.QueryFilter | ConvertTo-Json -Compress)
+            ($second.Body.SortBy | ConvertTo-Json -Compress) | Should -BeExactly ($first.Body.SortBy | ConvertTo-Json -Compress)
+        }
+    }
+
+    It 'returns a single terminal Activity Explorer page with an empty records array' {
+        InModuleScope PurviewInternals {
+            Mock Get-PurviewPortalRequestHeader { @{} }
+            Mock Invoke-PurviewPageRequest {
+                ConvertFrom-Json '{"LastPage":true,"WaterMark":"","ResultData":[]}'
+            }
+
+            $pages = @(PurviewInternals\Search-PurviewActivityExplorer -TenantId '11111111-1111-1111-1111-111111111111' -AsPage)
+            $pages.Count | Should -Be 1
+            ($pages[0].Records -is [array]) | Should -BeTrue
+            $pages[0].Records.Count | Should -Be 0
+            $pages[0].HasMorePages | Should -BeFalse
+            $pages[0].NextPageParameters | Should -Be $null
+
+            $records = @(PurviewInternals\Search-PurviewActivityExplorer -TenantId '11111111-1111-1111-1111-111111111111')
+            $records.Count | Should -Be 0
+        }
+    }
+
+    It 'propagates the first Activity Explorer dispatch failure without emitting a page' {
+        InModuleScope PurviewInternals {
+            Mock Get-PurviewPortalRequestHeader { @{} }
+            Mock Invoke-PurviewPageRequest { throw 'Synthetic HTTP 400' }
+
+            $pages = [System.Collections.Generic.List[object]]::new()
+            {
+                PurviewInternals\Search-PurviewActivityExplorer -TenantId '11111111-1111-1111-1111-111111111111' -AsPage |
+                    ForEach-Object { $pages.Add($_) }
+            } | Should -Throw '*Synthetic HTTP 400*'
+            $pages.Count | Should -Be 0
+            Should -Invoke Invoke-PurviewPageRequest -Exactly -Times 1
+        }
+    }
+
+    It 'keeps the last successful Activity Explorer continuation usable after a failed resume' {
+        InModuleScope PurviewInternals {
+            Mock Get-PurviewPortalRequestHeader { @{} }
+            Mock Invoke-PurviewPageRequest {
+                throw 'Synthetic page-two failure'
+            }
+            Mock Invoke-PurviewPageRequest {
+                ConvertFrom-Json '{"LastPage":false,"WaterMark":"captured-cursor","ResultData":["{\"RecordIdentity\":\"first-record\"}"]}'
+            } -ParameterFilter { (ConvertFrom-Json -InputObject $Body).WaterMark -ceq '' }
+
+            $page = PurviewInternals\Search-PurviewActivityExplorer -TenantId '11111111-1111-1111-1111-111111111111' -AsPage
+            $next = $page.NextPageParameters
+            $savedParameters = $next.Clone()
+            $pages = [System.Collections.Generic.List[object]]::new()
+            {
+                PurviewInternals\Search-PurviewActivityExplorer @next | ForEach-Object { $pages.Add($_) }
+            } | Should -Throw '*Synthetic page-two failure*'
+
+            $pages.Count | Should -Be 0
+            $page.Records[0].RecordIdentity | Should -Be 'first-record'
+            $page.HasMorePages | Should -BeTrue
+            $next.Count | Should -Be $savedParameters.Count
+            foreach ($key in $savedParameters.Keys) {
+                $page.NextPageParameters[$key] | Should -BeExactly $savedParameters[$key]
+            }
+            Should -Invoke Invoke-PurviewPageRequest -Exactly -Times 2
+            Should -Invoke Invoke-PurviewPageRequest -Exactly -Times 1 -ParameterFilter { (ConvertFrom-Json -InputObject $Body).WaterMark -ceq 'captured-cursor' }
+        }
+    }
+
+    It 'rejects an Activity Explorer page with <Name>' -ForEach @(
+        @{ Name = 'missing LastPage'; ResponseJson = '{"ResultData":[]}'; ErrorMessage = '*usable page with LastPage and ResultData*' }
+        @{ Name = 'string LastPage'; ResponseJson = '{"LastPage":"true","ResultData":[]}'; ErrorMessage = '*usable page with LastPage and ResultData*' }
+        @{ Name = 'missing ResultData'; ResponseJson = '{"LastPage":true}'; ErrorMessage = '*usable page with LastPage and ResultData*' }
+        @{ Name = 'object ResultData'; ResponseJson = '{"LastPage":true,"ResultData":{}}'; ErrorMessage = '*usable page with LastPage and ResultData*' }
+        @{ Name = 'missing WaterMark on a nonterminal page'; ResponseJson = '{"LastPage":false,"ResultData":[]}'; ErrorMessage = '*did not return a usable WaterMark*' }
+        @{ Name = 'null WaterMark on a nonterminal page'; ResponseJson = '{"LastPage":false,"WaterMark":null,"ResultData":[]}'; ErrorMessage = '*did not return a usable WaterMark*' }
+        @{ Name = 'blank WaterMark on a nonterminal page'; ResponseJson = '{"LastPage":false,"WaterMark":" ","ResultData":[]}'; ErrorMessage = '*did not return a usable WaterMark*' }
+        @{ Name = 'numeric WaterMark on a nonterminal page'; ResponseJson = '{"LastPage":false,"WaterMark":1,"ResultData":[]}'; ErrorMessage = '*did not return a usable WaterMark*' }
+        @{ Name = 'a service error in a valid-looking envelope'; ResponseJson = '{"LastPage":true,"ResultData":[],"ErrorData":{"ErrorMessage":"Synthetic service failure"}}'; ErrorMessage = 'Activity Explorer search is unavailable.' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ ResponseJson = $ResponseJson; ErrorMessage = $ErrorMessage } {
+            param($ResponseJson, $ErrorMessage)
+
+            $response = ConvertFrom-Json $ResponseJson
+            Mock Get-PurviewPortalRequestHeader { @{} }
+            Mock Invoke-PurviewPageRequest { $response }
+
+            { PurviewInternals\Search-PurviewActivityExplorer -TenantId '11111111-1111-1111-1111-111111111111' -AsPage } |
+                Should -Throw $ErrorMessage
         }
     }
 

@@ -17,7 +17,7 @@ function Test-ContentExplorerWire {
             function script:Test-PurviewConnectionRefreshRequired { $false }
             function script:Invoke-WebRequest {
                 [CmdletBinding()]
-                param([uri]$Uri, $Method, $WebSession, $Headers, $Body, $ContentType, [switch]$SkipHttpErrorCheck)
+                param([uri]$Uri, $Method, $WebSession, $Headers, $Body, $ContentType, $MaximumRedirection, [switch]$SkipHttpErrorCheck)
                 if ($Uri.GetLeftPart('Authority') -cne 'https://purview.microsoft.com') { throw 'Unexpected origin.' }
                 $PSBoundParameters.Uri = "http://127.0.0.1:$script:fixturePort" + $Uri.PathAndQuery
                 Microsoft.PowerShell.Utility\Invoke-WebRequest @PSBoundParameters -NoProxy -ConnectionTimeoutSeconds 5 -OperationTimeoutSeconds 5

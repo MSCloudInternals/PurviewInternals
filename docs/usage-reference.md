@@ -150,7 +150,6 @@ $onboarding, $offboarding | Select-Object PackageType, GeneratedAt
 Get-PurviewDlpAlertAggregationSetting
 Get-PurviewDlpEmailTemplate
 Get-PurviewDlpPowerAutomateWorkflow
-# The Activity Explorer route has browser evidence. The PowerShell call has returned HTTP 400 in live testing.
 Search-PurviewActivityExplorer -StartTime (Get-Date).AddDays(-1) -EndTime (Get-Date)
 Get-PurviewDlpFileQuarantineSetting
 Get-PurviewFileQuarantineSite -Search 'Security' -Top 10
@@ -395,6 +394,28 @@ Token-bearing requests go only to the Purview audit history endpoint. If a reque
 | Continuation | The module sends the opaque `ContinuationToken` in `x-ms-continuationtoken` on the same portal history route and derives `HasMorePages` from the returned token. The committed lab receipt verified this at page size one. [Cmdlet](../PurviewInternals/functions/Get-PurviewAuditSearchResult.ps1) · [Lab receipt](../build/purview-browser-qualification.md#november-25-2026-lab-results) | For a Graph collection that returns `@odata.nextLink`, follow the full URL until it is absent. Query-list continuation advances through jobs, while record-list continuation advances through events for one job. [Graph paging](https://learn.microsoft.com/en-us/graph/paging) · [List queries](https://learn.microsoft.com/en-us/graph/api/security-auditcoreroot-list-auditlogqueries?view=graph-rest-1.0) · [List records](https://learn.microsoft.com/en-us/graph/api/security-auditlogquery-list-records?view=graph-rest-1.0) |
 
 **Pending live comparison.** With the same verified account and tenant and approved delegated Graph audit-read permissions, select one existing portal-created job visible in module history. Read the Graph query list through any returned next links. Check for an ID match when exposed on both sides, corroborate a candidate by name and search criteria, and check whether the corresponding Graph row exposes creator and creation time. Record field presence and match outcomes, including inconclusive matches. The prior Graph list attempt returned HTTP 403, leaving visibility unresolved. This comparison requires only reads of existing jobs. [List permissions](https://learn.microsoft.com/en-us/graph/api/security-auditcoreroot-list-auditlogqueries?view=graph-rest-1.0#permissions) · [Lab receipt](../build/purview-browser-qualification.md#november-25-2026-lab-results)
+
+## Activity Explorer paging
+
+`Search-PurviewActivityExplorer` emits individual records from one request by default. Add `-AsPage` to receive a single page object and use its `NextPageParameters` to resume.
+
+```powershell
+$page = Search-PurviewActivityExplorer -AsPage
+$page.Records
+while ($page.HasMorePages) {
+    $next = $page.NextPageParameters
+    $page = Search-PurviewActivityExplorer @next
+    $page.Records
+}
+```
+
+The next-page parameters carry the resolved tenant, UTC time window, page size, and opaque watermark. The initial call defaults the end to the current UTC time and the start to one day before that end. Splatting the parameters reuses those same times on later calls. Manual callers can still pass `-WaterMark` with the original tenant, window, and page size.
+
+The Activity Explorer response uses the Boolean `LastPage` to signal termination. A terminal response can still contain a nonempty `WaterMark`. The page object sets `HasMorePages` to false and clears `NextPageParameters` when `LastPage` is true.
+
+Use only the cursor captured from a successful nonterminal response to the same query. If a resume throws, keep the last successful page and its continuation parameters. Microsoft documents the same `LastPage` check for the separate Security & Compliance PowerShell cmdlet `Export-ActivityExplorerData`. Its documented 120-second `PageCookie` lifetime applies to that cmdlet. The portal watermark lifetime remains unknown. [Microsoft Learn](https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/export-activityexplorerdata?view=exchange-ps#-pagecookie)
+
+The cmdlet sends compact JSON as `text/plain` through `Invoke-PurviewPageRequest` with the Activity Explorer page headers. `Get-PurviewPortalRequestHeader` refreshes the portal session when the XSRF cookie is missing or expired, then attaches the decoded token as `x-xsrf-token`. The request stops before dispatch if the cookie is still missing. The page request blocks redirects when it sends the XSRF header. A prior lab replay with the same content type and XSRF header returned HTTP 200 JSON for both the first page and the watermark resume. [Activity Explorer paging investigation](https://github.com/MSCloudInternals/PurviewInternals/issues/2)
 
 ## Tests
 
