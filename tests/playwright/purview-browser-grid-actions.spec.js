@@ -88,6 +88,62 @@ test('rejects exact text from a native row nested in the name cell', async ({ pa
   expect(await clicks(page)).toEqual([]);
 });
 
+test('clicks neither Delete when an inner row shares the outer row’s grid', async ({ page }) => {
+  const inner = row(groupName, '<button id="nested-delete" title="Delete"></button>');
+  await loadGrid(page, grid(row(`Outer group ${inner}`, remove)));
+
+  await expect(click(page, 'Delete', 350)).rejects.toThrow(/Timeout .* exceeded/);
+  expect(await clicks(page)).toEqual([]);
+});
+
+test('ignores an inner row behind layout and rowgroup wrappers', async ({ page }) => {
+  const inner = row(groupName, '<button id="wrapped-delete" title="Delete"></button>');
+  await loadGrid(page, grid(`<div role="row"><div><div role="rowgroup">${inner}</div></div></div>`));
+
+  await expect(click(page, 'Delete', 350)).rejects.toThrow(/Timeout .* exceeded/);
+  expect(await clicks(page)).toEqual([]);
+});
+
+test('ignores an apparent Name cell wrapped inside another cell', async ({ page }) => {
+  const inner = `<div><div role="gridcell" aria-colindex="2">${groupName}</div></div>`;
+  await loadGrid(page, grid(row('Outer group', remove, inner)));
+
+  await expect(click(page, 'Delete', 350)).rejects.toThrow(/Timeout .* exceeded/);
+  expect(await clicks(page)).toEqual([]);
+});
+
+test('rejects name text supplied by a cell nested inside the Name cell', async ({ page }) => {
+  await loadGrid(page, grid(row(`<span role="gridcell">${groupName}</span>`, remove)));
+
+  await expect(click(page, 'Delete')).rejects.toThrow(/Ambiguous name column/);
+  expect(await clicks(page)).toEqual([]);
+});
+
+test('ignores a Delete button inside an action cell nested within another cell', async ({ page }) => {
+  await loadGrid(page, grid(row(groupName, `<div role="gridcell">${remove}</div>`)));
+
+  await expect(click(page, 'Delete', 350)).rejects.toThrow(/Timeout .* exceeded/);
+  expect(await clicks(page)).toEqual([]);
+});
+
+test('uses rows inside a grid-owned ARIA rowgroup and layout wrapper', async ({ page }) => {
+  await loadGrid(page, grid(`<div role="rowgroup"><div>${row(groupName, remove)}</div></div>`));
+  await click(page, 'Delete');
+  expect(await clicks(page)).toEqual(['delete']);
+});
+
+test('uses rows in native table sections when the grid contract is explicit', async ({ page }) => {
+  await loadGrid(page, `<table role="grid" aria-label="${sectionLabel}">
+    <thead><tr role="row"><th role="columnheader" aria-colindex="2">Name</th></tr></thead>
+    <tbody><tr role="row">
+      <td role="gridcell" aria-colindex="2">${groupName}</td>
+      <td role="gridcell" aria-colindex="3">${remove}</td>
+    </tr></tbody>
+  </table>`);
+  await click(page, 'Delete');
+  expect(await clicks(page)).toEqual(['delete']);
+});
+
 test('rejects an unindexed name header even when its position looks usable', async ({ page }) => {
   await loadGrid(page, grid(row(groupName, edit), sectionLabel, headers.replace(' aria-colindex="2"', '')));
 
@@ -154,6 +210,7 @@ for (const [label, target, position, markup, error] of [
   test(`re-checks ${label} after the trial click`, async ({ page }) => {
     await loadGrid(page, grid(row(groupName, remove)));
     const changingPage = {
+      evaluateHandle: page.evaluateHandle.bind(page),
       locator(selector) {
         const action = page.locator(selector);
         return {
@@ -175,6 +232,47 @@ for (const [label, target, position, markup, error] of [
     };
 
     await expect(click(changingPage, 'Delete')).rejects.toThrow(error);
+    expect(await clicks(page)).toEqual([]);
+  });
+}
+
+for (const change of ['move the button', 'change the name']) {
+  test(`does not dispatch when the actual click scroll triggers a decoy: ${change}`, async ({ page }) => {
+    await loadGrid(page, '<div style="height: 2500px"></div>' + grid(row(groupName, remove) + row('Decoy group', '')));
+    const changingPage = {
+      evaluateHandle: page.evaluateHandle.bind(page),
+      locator(selector) {
+        const action = page.locator(selector);
+        return {
+          async click(options) {
+            await action.click(options);
+            if (options.trial) {
+              await page.evaluate(async change => {
+                window.scrollTo(0, 0);
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                const overlay = document.createElement('div');
+                overlay.style.cssText = 'position: fixed; inset: 0; z-index: 1000';
+                document.body.append(overlay);
+                window.addEventListener('scroll', () => {
+                  const button = document.querySelector('#delete');
+                  const row = button.closest('[role="row"]');
+                  if (change === 'move the button') {
+                    row.nextElementSibling.querySelector('[aria-colindex="3"]').append(button);
+                  } else {
+                    row.querySelector('[aria-colindex="2"]').textContent = 'Decoy group';
+                  }
+                  window.fixtureChangedDuringClick = button.isConnected;
+                  overlay.remove();
+                }, { once: true });
+              }, change);
+            }
+          },
+        };
+      },
+    };
+
+    await expect(click(changingPage, 'Delete', 1500)).rejects.toThrow(/changed before click dispatch/);
+    expect(await page.evaluate(() => window.fixtureChangedDuringClick)).toBe(true);
     expect(await clicks(page)).toEqual([]);
   });
 }

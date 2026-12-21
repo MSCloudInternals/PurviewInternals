@@ -43,6 +43,12 @@ function mockPage({ onSave = () => {}, failAction = 'Edit' } = {}) {
       async goto(url) { assert.equal(new URL(url).hostname, 'portal.example.test'); },
       async waitForTimeout() {},
       async evaluate() {},
+      async evaluateHandle() {
+        return {
+          async evaluate(stop) { return stop({ stop: () => true }); },
+          async dispose() {},
+        };
+      },
       on() {},
       getByRole: () => locator,
       locator(selector) {

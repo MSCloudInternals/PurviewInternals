@@ -92,11 +92,15 @@ async function dismissStartupDialogs(page) {
   });
 }
 
-// Resolve the whole contract during each strict locator lookup, including after the trial click.
-function createMutationGridActionEngine() {
+// Share the contract between Playwright's selector and the browser's dispatch guard.
+function createMutationGridActionEngine(guardSelector) {
   const gridSelector = '[role="grid"]';
   const rowSelector = '[role="row"]';
-  const nestedStructure = '[role~="grid"], [role~="row"], tr';
+  const rowgroupBoundary = '[role~="rowgroup"], thead, tbody, tfoot';
+  const rowBoundary = '[role~="grid"], [role~="row"], tr';
+  const cellBoundary = '[role~="gridcell"], [role~="cell"], [role~="columnheader"], [role~="rowheader"], td, th';
+  const ownershipBoundary = `${rowBoundary}, ${cellBoundary}`;
+  const cellOwnershipBoundary = `${ownershipBoundary}, ${rowgroupBoundary}`;
 
   function queryAll(root, selector) {
     const { sectionLabel, groupName, actionTitle } = JSON.parse(decodeURIComponent(selector));
@@ -111,16 +115,22 @@ function createMutationGridActionEngine() {
       return [];
     }
 
-    const inGrid = selector => Array.from(grid.querySelectorAll(selector)).filter(
-      element => element.closest(gridSelector) === grid && element.closest(rowSelector)?.closest(gridSelector) === grid
-    );
+    // Rowgroups can wrap grid rows. Within a row, only layout wrappers can wrap cells.
+    function owningRow(element, allowActionCell = false) {
+      let owner = element.parentElement?.closest(cellOwnershipBoundary);
+      if (allowActionCell && owner?.matches(cellBoundary)) {
+        owner = owner.parentElement?.closest(cellOwnershipBoundary);
+      }
+      return owner?.matches(rowSelector) && owner.parentElement?.closest(ownershipBoundary) === grid ? owner : null;
+    }
+    const inGrid = selector => Array.from(grid.querySelectorAll(selector)).filter(element => owningRow(element));
     const headers = inGrid('[role="columnheader"]');
     const nameHeaders = headers.filter(header => /^(?:group )?name$/i.test(header.textContent.trim()));
     const [nameHeader] = nameHeaders;
     const nameIndex = nameHeader?.getAttribute('aria-colindex');
     if (nameHeaders.length !== 1 || !/^[1-9][0-9]*$/.test(nameIndex ?? '')
       || headers.some(header => header !== nameHeader && header.getAttribute('aria-colindex') === nameIndex)
-      || !isSingleColumn(nameHeader) || nameHeader.querySelector(nestedStructure)) {
+      || !isSingleColumn(nameHeader) || nameHeader.querySelector(cellOwnershipBoundary)) {
       throw new Error('Unable to identify a unique name column in the mutation grid.');
     }
 
@@ -134,14 +144,14 @@ function createMutationGridActionEngine() {
       return [];
     }
 
-    const row = cell.closest(rowSelector);
-    if (!isSingleColumn(cell) || cell.querySelector(nestedStructure)
-      || nameCells.some(other => other !== cell && other.closest(rowSelector) === row)) {
+    const row = owningRow(cell);
+    if (!isSingleColumn(cell) || cell.querySelector(cellOwnershipBoundary)
+      || nameCells.some(other => other !== cell && owningRow(other) === row)) {
       throw new Error('Ambiguous name column in the matching row.');
     }
 
     const buttons = Array.from(row.querySelectorAll('button')).filter(
-      button => button.closest(gridSelector) === grid && button.closest(rowSelector) === row
+      button => owningRow(button, true) === row
         && (button.getAttribute('title') === actionTitle || button.getAttribute('aria-label') === actionTitle)
     );
     if (buttons.length > 1) {
@@ -161,6 +171,43 @@ function createMutationGridActionEngine() {
     return span === null || span === '1';
   }
 
+  if (guardSelector !== undefined) {
+    const [expectedButton] = queryAll(document, guardSelector);
+    if (!expectedButton) {
+      throw new Error('The mutation grid action disappeared after the trial click.');
+    }
+    const inputEvents = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'];
+    const listeners = new AbortController();
+    let blocked = false;
+    let dispatched = false;
+
+    // Playwright can keep the same element while scrolling and retrying hit tests.
+    function guard(event) {
+      try {
+        const [currentButton] = queryAll(document, guardSelector);
+        if (!blocked && currentButton === expectedButton && event.composedPath().includes(expectedButton)) {
+          dispatched = dispatched || event.type === 'click';
+          return;
+        }
+      } catch {
+        // An ambiguous contract is also unsafe to dispatch.
+      }
+      blocked = true;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+
+    for (const type of inputEvents) {
+      window.addEventListener(type, guard, { capture: true, signal: listeners.signal });
+    }
+    return {
+      stop() {
+        listeners.abort();
+        return dispatched && !blocked;
+      },
+    };
+  }
+
   return {
     query: (root, selector) => queryAll(root, selector)[0] ?? null,
     queryAll,
@@ -176,11 +223,24 @@ async function clickGridRowAction(page, sectionLabel, groupName, actionTitle, ti
   const action = page.locator(`purview_mutation_action=${selector}`);
   const deadline = performance.now() + timeout;
   await action.click({ trial: true, timeout });
-  const remaining = Math.floor(deadline - performance.now());
-  if (remaining <= 0) {
-    throw new Error('Timed out before dispatching the mutation grid action.');
+  const guard = await page.evaluateHandle(createMutationGridActionEngine, selector);
+  let dispatched;
+  try {
+    const remaining = Math.floor(deadline - performance.now());
+    if (remaining <= 0) {
+      throw new Error('Timed out before dispatching the mutation grid action.');
+    }
+    await action.click({ timeout: remaining });
+  } finally {
+    try {
+      dispatched = await guard.evaluate(guard => guard.stop()).catch(() => false);
+    } finally {
+      await guard.dispose();
+    }
   }
-  await action.click({ timeout: remaining });
+  if (!dispatched) {
+    throw new Error('The mutation grid action changed before click dispatch.');
+  }
 }
 
 async function confirmDeleteIfPrompted(page) {
