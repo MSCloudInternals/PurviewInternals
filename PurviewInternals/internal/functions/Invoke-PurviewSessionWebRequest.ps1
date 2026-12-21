@@ -99,6 +99,7 @@ function Invoke-PurviewSessionWebRequest {
     # on failure. Nested calls inherit defaults but unwind to their caller.
     $session = $Request.WebSession
     $priorMaximumRedirection = $session.MaximumRedirection
+    $priorMaximumRetryCount = $session.MaximumRetryCount
     $defaults = Get-PurviewSessionDefault -WebSession $session
     $frame = @{
         Session = $session
@@ -111,12 +112,19 @@ function Invoke-PurviewSessionWebRequest {
     try {
         $session.Headers = $frame.RequestHeaders
         $session.UserAgent = $defaults.UserAgent ?? [NullString]::Value
+        if ($Request.ContainsKey('MaximumRetryCount') -and $Request.MaximumRetryCount -eq 0) {
+            # A bound zero does not reset the web session's retry count.
+            $session.MaximumRetryCount = 0
+        }
         Invoke-WebRequest @Request
     }
     finally {
         $null = $script:purviewRequestFrames.Remove($frame)
         if ($Request.ContainsKey('MaximumRedirection')) {
             $session.MaximumRedirection = $priorMaximumRedirection
+        }
+        if ($Request.ContainsKey('MaximumRetryCount')) {
+            $session.MaximumRetryCount = $priorMaximumRetryCount
         }
         if ([object]::ReferenceEquals($session, $frame.Session) -and
             [object]::ReferenceEquals($session.Headers, $frame.RequestHeaders)) {

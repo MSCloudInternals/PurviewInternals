@@ -4536,6 +4536,146 @@
       "confidence": "high",
       "stable": true,
       "evidence": "playwright-live-fetch"
+    },
+    {
+      "name": "GetAiDefaultWorkspace",
+      "surface": "Proxy",
+      "family": "medeina",
+      "method": "GET",
+      "path": "/medeina/settings/datashare/defaultWorkspace",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetAiOversharingAssessment",
+      "surface": "Proxy",
+      "family": "oversharing",
+      "method": "GET",
+      "path": "/oversharing/api/v1/p4ai/assessment",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetComplianceManagerPremiumRegulationSummary",
+      "surface": "Proxy",
+      "family": "cpm",
+      "method": "GET",
+      "path": "/cpm/v1.0/Regulations/PremiumRegulationSummary",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetComplianceManagerRegulationTemplates",
+      "surface": "Proxy",
+      "family": "cpm",
+      "method": "GET",
+      "path": "/cpm/v1.0/RegulationTemplates",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetComplianceManagerTenantFilters",
+      "surface": "Proxy",
+      "family": "cpm",
+      "method": "GET",
+      "path": "/cpm/v1.0/Tenant/Filters",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetComplianceManagerUserProfile",
+      "surface": "Proxy",
+      "family": "cpm",
+      "method": "GET",
+      "path": "/cpm/v1.0/Users/Profile",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetDispositionStatistics",
+      "surface": "Proxy",
+      "family": "gws",
+      "method": "GET",
+      "path": "/gws/DlmServices/api/v1.0/disposition/DispositionStatistics",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetEndpointDlpLogCollectionSetting",
+      "surface": "Proxy",
+      "family": "edlp",
+      "method": "GET",
+      "path": "/edlp/dlpInternalApi/api/cloud/dlp/logCollectionsSetting",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetEndpointDlpMachineCount",
+      "surface": "Proxy",
+      "family": "edlp",
+      "method": "GET",
+      "path": "/edlp/dlpInternalApi/api/cloud/dlp/machines/count",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetInformationProtectionTenantInfo",
+      "surface": "Proxy",
+      "family": "aip",
+      "method": "GET",
+      "path": "/aip/api/TenantInfo",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetInsiderRiskIndicatorProfiles",
+      "surface": "Proxy",
+      "family": "insiderrisk",
+      "method": "GET",
+      "path": "/insiderrisk/insiderrisk/api/v1.0/{EncodedTenantId}/IptIndicatorProfilesWithCounts",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetInsiderRiskOnboardingChecklist",
+      "surface": "Proxy",
+      "family": "insiderrisk",
+      "method": "GET",
+      "path": "/insiderrisk/insiderrisk/api/v1.0/{EncodedTenantId}/OnboardingChecklist",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetSharePointAipIntegration",
+      "surface": "Proxy",
+      "family": "spo",
+      "method": "GET",
+      "path": "/spo/admin/_api/SPO.Tenant/EnableAIPIntegration",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetSharePointSensitivityLabelForPdf",
+      "surface": "Proxy",
+      "family": "spo",
+      "method": "GET",
+      "path": "/spo/admin/_api/SPO.Tenant/EnableSensitivityLabelForPDF",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
     }
   ]
 }

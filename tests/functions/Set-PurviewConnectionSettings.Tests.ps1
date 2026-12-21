@@ -1,3 +1,7 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidGlobalVars', '', Justification = 'Isolated runspace fixtures expose receipts across invocations.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Stand-in commands accept the parameters supplied by the production caller.')]
+param()
+
 Describe 'Set-PurviewConnectionSettings' {
     BeforeEach {
         InModuleScope PurviewInternals {
@@ -566,7 +570,8 @@ Describe 'Purview connection setup superseded by reconnect' {
 
                     function script:Invoke-WebRequest {
                         [CmdletBinding()]
-                        param($Uri, $Method, $WebSession, $Headers, $MaximumRedirection, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds)
+                        param($Uri, $Method, $WebSession, $Headers, $MaximumRedirection, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds,
+                            $MaximumRetryCount, [switch]$SkipHttpErrorCheck)
 
                         $stage = switch -Wildcard ([string]$Uri) {
                             'https://purview.microsoft.com/' {
@@ -579,6 +584,8 @@ Describe 'Purview connection setup superseded by reconnect' {
                         }
                         $script:fixtureWire.Add([pscustomobject]@{
                             Stage = $stage
+                            MaximumRetryCount = $MaximumRetryCount
+                            SkipHttpErrorCheck = [bool]$SkipHttpErrorCheck
                             ConnectionTimeoutSeconds = $ConnectionTimeoutSeconds
                             OperationTimeoutSeconds = $OperationTimeoutSeconds
                         })
@@ -650,6 +657,10 @@ Describe 'Purview connection setup superseded by reconnect' {
             foreach ($request in $receipt.Requests) {
                 $request.ConnectionTimeoutSeconds | Should -Be 20
                 $request.OperationTimeoutSeconds | Should -Be 20
+                if ($request.Stage -eq 'CachedRoles') {
+                    $request.MaximumRetryCount | Should -Be 0
+                    $request.SkipHttpErrorCheck | Should -BeTrue
+                }
             }
             $receipt.Continued | Should -BeFalse
             $fixtureOutput | Should -BeNullOrEmpty

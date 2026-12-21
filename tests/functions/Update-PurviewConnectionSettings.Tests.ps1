@@ -1,3 +1,7 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidGlobalVars', '', Justification = 'Isolated runspace fixtures expose receipts across invocations.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Stand-in commands accept the parameters supplied by the production caller.')]
+param()
+
 Describe 'Update-PurviewConnectionSettings' {
     It 'refreshes client package version from the Purview home page content' {
         InModuleScope PurviewInternals {
@@ -94,7 +98,7 @@ Describe 'Purview refresh diagnostics' {
                     function script:Find-PurviewSessionCookie { [pscustomobject]@{ Value = 'synthetic-cookie' } }
                     function script:Invoke-WebRequest {
                         [CmdletBinding()]
-                        param($Uri, $Method, $WebSession, $Headers, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds)
+                        param($Uri, $Method, $WebSession, $Headers, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds, [switch]$SkipHttpErrorCheck)
 
                         $script:refreshRequests.Add([pscustomobject]@{
                             Path = ([uri]$Uri).AbsolutePath
@@ -105,6 +109,7 @@ Describe 'Purview refresh diagnostics' {
                             return [pscustomobject]@{ Content = '{"client-version":"1.0.9988.1"}' }
                         }
                         if ($Uri -like 'https://purview.microsoft.com/api/Auth/getToken?*') {
+                            if (-not $SkipHttpErrorCheck) { throw 'Expected the portal broker to inspect HTTP status.' }
                             Write-Debug 'synthetic-refresh-broker-debug-canary'
                             Write-Verbose 'synthetic-refresh-broker-verbose-canary'
                             throw [TimeoutException]::new('synthetic-refresh-broker-error-canary')
@@ -313,6 +318,7 @@ Describe 'Refresh request connection binding' {
                         return [bool]$script:needsRefresh
                     }
                     function script:Get-PurviewPortalContextHeaders {
+                        [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification = 'The stand-in must match the production command name.')]
                         param($Mode, $TenantId)
                         if ($script:boundary -in @('BrokerPreparation', 'Independent')) {
                             Set-PurviewBindingFixtureReplacement
@@ -326,13 +332,14 @@ Describe 'Refresh request connection binding' {
                     }
                     function script:Invoke-WebRequest {
                         [CmdletBinding()]
-                        param($Uri, $Method, $WebSession, $Headers, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds)
+                        param($Uri, $Method, $WebSession, $Headers, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds, [switch]$SkipHttpErrorCheck)
 
                         if ($Uri -eq 'https://purview.microsoft.com/') {
                             $script:wireCalls.Add('home')
                             return [pscustomobject]@{ Content = '{"client-version":"1.0.9999.1"}' }
                         }
                         if ($Uri -like 'https://purview.microsoft.com/api/Auth/getToken?*') {
+                            if (-not $SkipHttpErrorCheck) { throw 'Expected the portal broker to inspect HTTP status.' }
                             $script:wireCalls.Add('broker')
                             if ($script:boundary -in @('BrokerResponse', 'BrokerFailure')) {
                                 Set-PurviewBindingFixtureReplacement

@@ -340,6 +340,44 @@ unverified.
 `-LookingBackInDays` remains optional. The cmdlet omits the query parameter
 when it is unsupplied. Live behavior with the lookback omitted remains unverified.
 
+## Live-verified portal getters
+
+These proxy GET routes were verified with HTTP 200 JSON in ShareMyLabs. Each
+cmdlet accepts `-TenantId` and defaults to the connected tenant.
+
+| Cmdlet | Purpose |
+| --- | --- |
+| `Get-PurviewAiDefaultWorkspace` | Read the default AI workspace. |
+| `Get-PurviewAiOversharingAssessment` | List AI oversharing assessments. |
+| `Get-PurviewComplianceManagerPremiumRegulationSummary` | Read the premium regulation summary. |
+| `Get-PurviewComplianceManagerRegulationTemplate` | List Compliance Manager regulation templates. |
+| `Get-PurviewComplianceManagerTenantFilter` | Read the Compliance Manager tenant filters. |
+| `Get-PurviewComplianceManagerUserProfile` | Read the current Compliance Manager user profile. |
+| `Get-PurviewDispositionStatistic` | List disposition statistics. |
+| `Get-PurviewEndpointDlpLogCollectionSetting` | Read the Endpoint DLP log collection settings. |
+| `Get-PurviewEndpointDlpMachineCount` | Read the Endpoint DLP machine count. |
+| `Get-PurviewInformationProtectionTenantInfo` | Read Information Protection tenant information. |
+| `Get-PurviewInsiderRiskIndicatorProfile` | List Insider Risk indicator profiles with counts. |
+| `Get-PurviewInsiderRiskOnboardingChecklist` | Read the Insider Risk onboarding checklist. |
+| `Get-PurviewSharePointAipSetting` | Read the SharePoint AIP integration and PDF sensitivity label settings. |
+
+The AI workspace response includes `tenantId`, `id`, `name`, `aiPrimitivesUrl`,
+and `securityCopilotUrl`.
+
+Oversharing assessments, indicator profiles, regulation templates, and
+disposition statistics stream records by default. Use `-Raw` to retain the
+original JSON shape, including empty and singleton arrays. Filter regulation
+templates locally with a name or title wildcard. Use `-Raw` on a separate call.
+
+```powershell
+Get-PurviewComplianceManagerRegulationTemplate -Name '*privacy*'
+Get-PurviewComplianceManagerRegulationTemplate -Raw
+```
+
+SharePoint settings return one object with `TenantId`, `EnableAipIntegration`,
+and `EnableSensitivityLabelForPdf`. A null endpoint payload is reported as
+`$false`. Use `-Raw` to see the original payload for each setting.
+
 ## Nodoc spec candidate exports
 
 `Get-PurviewNodocSpecCandidate -SpecPath <path>` reads local YAML. Without

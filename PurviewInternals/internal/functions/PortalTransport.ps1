@@ -535,7 +535,7 @@ function Get-PurviewSurfaceRegistryData {
 
 function Invoke-PurviewRegisteredRoute {
     [CmdletBinding()]
-    [OutputType([object])]
+    [OutputType([object], [object[]])]
     param(
         [Parameter(Mandatory)]
         [string]$Name,
@@ -1152,11 +1152,28 @@ function Set-PurviewConnectionSettingsCore {
                 $validationRequest.ValidationHeaders['x-tid'] = $TenantId
             }
             $validationStage = 'CachedRoles'
-            $cachedRolesResponse = Invoke-PurviewPortalRequest -Path '/api/v2/auth/GetCachedRoles?refreshCache=false' -RawResponse @validationRequest
-            if (($explicitCookies -or $VerifySsoTenant) -and [int]$cachedRolesResponse.StatusCode -notin 200..299) { throw 'Unexpected validation status.' }
+            $cachedRolesPath = '/api/v2/auth/GetCachedRoles?refreshCache=false'
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+                Assert-PurviewConnectionNotDisconnected @connectionGuard
+                try {
+                    $cachedRolesResponse = Invoke-PurviewPortalRequest -Path $cachedRolesPath -RawResponse -CallerHandlesHttpRetry @validationRequest
+                    $status = $cachedRolesResponse.StatusCode
+                    if (($null -ne $status -or $explicitCookies -or $VerifySsoTenant) -and [int]$status -notin 200..299) {
+                        throw 'Unexpected validation status.'
+                    }
+                    break
+                }
+                catch {
+                    Assert-PurviewConnectionNotDisconnected @connectionGuard
+                    if ($attempt -eq 3 -or $_.Exception.Data['StatusCode'] -notin 502, 503, 504) {
+                        throw
+                    }
+                    Start-Sleep -Seconds $attempt
+                }
+            }
             $validationResults.Add([pscustomobject]@{
                     Name       = 'GetCachedRoles'
-                    Path       = '/api/v2/auth/GetCachedRoles?refreshCache=false'
+                    Path       = $cachedRolesPath
                     StatusCode = [int]$cachedRolesResponse.StatusCode
                 }) | Out-Null
 
