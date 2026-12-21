@@ -167,7 +167,7 @@ function Invoke-PurviewPortalRequest {
             if ($document.RootElement.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) {
                 throw 'Expected a JSON object.'
             }
-            Assert-PurviewJsonMemberNames -Element $document.RootElement
+            Assert-PurviewJsonMemberName -Element $document.RootElement
         }
         finally { $document.Dispose() }
         $result = ConvertFrom-Json -InputObject $content -Depth 50 -NoEnumerate -ErrorAction Stop
@@ -189,19 +189,19 @@ function Invoke-PurviewPortalRequest {
     return $result
 }
 
-function Assert-PurviewJsonMemberNames {
+function Assert-PurviewJsonMemberName {
     param([System.Text.Json.JsonElement]$Element)
 
     if ($Element.ValueKind -eq [System.Text.Json.JsonValueKind]::Object) {
         $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         foreach ($property in $Element.EnumerateObject()) {
             if (-not $names.Add($property.Name)) { throw 'Ambiguous JSON property names.' }
-            Assert-PurviewJsonMemberNames -Element $property.Value
+            Assert-PurviewJsonMemberName -Element $property.Value
         }
     }
     elseif ($Element.ValueKind -eq [System.Text.Json.JsonValueKind]::Array) {
         foreach ($item in $Element.EnumerateArray()) {
-            Assert-PurviewJsonMemberNames -Element $item
+            Assert-PurviewJsonMemberName -Element $item
         }
     }
 }

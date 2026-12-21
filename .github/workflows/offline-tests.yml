@@ -41,7 +41,7 @@ jobs:
           mkdir "$RUNNER_TEMP/purview-pwsh"
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/purview-pwsh"
 
-      - name: Install Pester
+      - name: Install Pester and PSScriptAnalyzer
         shell: bash
         env:
           PWSH_VERSION: ${{ matrix.version }}
@@ -50,7 +50,8 @@ jobs:
             if ($PSVersionTable.PSVersion.ToString() -ne $env:PWSH_VERSION) {
                 throw "Expected PowerShell $env:PWSH_VERSION, got $($PSVersionTable.PSVersion)"
             }
-            Install-Module -Name Pester -RequiredVersion 6.2.0 -Repository PSGallery -Scope CurrentUser -Force -ErrorAction Stop'
+            Install-Module -Name Pester -RequiredVersion 6.2.0 -Repository PSGallery -Scope CurrentUser -Force -ErrorAction Stop
+            Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.25.0 -Repository PSGallery -Scope CurrentUser -Force -ErrorAction Stop'
 
       - name: Check README eDiscovery command inventory
         shell: bash

@@ -26,7 +26,7 @@ function Get-PurviewConnection {
     if ($Status -or $VerifyIdentity) {
         $connection = $script:purviewPortalConnection
         $session = $script:purviewPortalSession
-        $profile = $script:purviewRetainedBrowserProfile
+        $retainedProfile = $script:purviewRetainedBrowserProfile
         $connected = $null -ne $connection -and $null -ne $session
         if ($VerifyIdentity -and $connected) {
             $guard = @{
@@ -49,9 +49,9 @@ function Get-PurviewConnection {
             $identity.CookieFingerprint -ceq (Get-PurviewIdentityCookieFingerprint -WebSession $session)
         return [pscustomobject][ordered]@{
             Connected                 = $connected
-            HasRetainedBrowserProfile = $connected -and $null -ne $profile -and
-                [object]::ReferenceEquals($profile.Connection, $connection) -and
-                [object]::ReferenceEquals($profile.WebSession, $session)
+            HasRetainedBrowserProfile = $connected -and $null -ne $retainedProfile -and
+                [object]::ReferenceEquals($retainedProfile.Connection, $connection) -and
+                [object]::ReferenceEquals($retainedProfile.WebSession, $session)
             AccountVerification       = if ($identityCurrent) { $identity.AccountVerification } else { 'Unknown' }
             ResourceTenantVerification = if ($identityCurrent) { $identity.ResourceTenantVerification } else { 'Unknown' }
         }

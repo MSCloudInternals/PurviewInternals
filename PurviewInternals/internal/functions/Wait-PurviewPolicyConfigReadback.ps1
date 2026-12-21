@@ -5,7 +5,8 @@ function Wait-PurviewPolicyConfigReadback {
         [scriptblock]$Read,
 
         [Parameter(Mandatory)]
-        [scriptblock]$Matches,
+        [Alias('Matches')]
+        [scriptblock]$Predicate,
 
         [Parameter(Mandatory)]
         [string]$SettingName,
@@ -36,7 +37,7 @@ function Wait-PurviewPolicyConfigReadback {
         }
         Assert-PurviewConnectionNotDisconnected @guard
 
-        if (& $Matches $saved) {
+        if (& $Predicate $saved) {
             return $saved
         }
     }

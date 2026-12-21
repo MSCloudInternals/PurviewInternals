@@ -40,6 +40,7 @@ $config = [PesterConfiguration]::Default
 if ($Focused) {
     $config.Run.Path = @(
         (Join-Path $PSScriptRoot 'general/Module.Tests.ps1')
+        (Join-Path $PSScriptRoot 'general/ArchitectureGuardrails.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Invoke-PurviewAdminApiCommand.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Set-PurviewConnectionSettings.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Update-PurviewConnectionSettings.Tests.ps1')
