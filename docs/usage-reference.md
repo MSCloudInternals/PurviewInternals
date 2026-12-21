@@ -264,7 +264,7 @@ Get-PurviewDlpComplianceRule -Policy '55555555-5555-5555-5555-555555555555'
 Get-PurviewDlpComplianceRule -Identity 'Devices Pilot Rule'
 ```
 
-The lifecycle commands support `-WhatIf`, which previews the operation without making a request. `New` and `Set` support `-PassThru` to read back the affected record after an approved write. If readback cannot confirm exactly one record, the cmdlet reports that the write completed and readback failed. Use `-AdditionalParameters` for advanced Admin API options. `-AdvancedRule` accepts JSON text or a PowerShell object or array to serialize.
+The lifecycle commands support `-WhatIf`, which previews the operation without making a request. `New` and `Set` support `-PassThru` to read back the affected record after an approved write. When no matching record is visible or a transient read fails, `-PassThru` makes up to three read attempts, 1.5 seconds apart. An ambiguous result stops readback immediately. If readback cannot confirm exactly one record, the cmdlet reports that the write completed and readback failed. Use `-AdditionalParameters` for advanced Admin API options. `-AdvancedRule` accepts JSON text or a PowerShell object or array to serialize.
 
 ```powershell
 New-PurviewDlpCompliancePolicy -Name 'Devices Pilot' -EndpointDlpLocation All -Mode TestWithoutNotifications -WhatIf

@@ -12,7 +12,13 @@ function Invoke-PurviewDlpComplianceChange {
 
         [string]$ReadbackIdentity,
 
-        [string]$ReadbackPolicy
+        [string]$ReadbackPolicy,
+
+        [ValidateRange(1, 3)]
+        [int]$ReadbackMaxAttempts = 3,
+
+        [ValidateRange(0, 1500)]
+        [int]$ReadbackRetryDelayMilliseconds = 1500
     )
 
     $adminRequest = @{
@@ -44,21 +50,6 @@ function Invoke-PurviewDlpComplianceChange {
         $readbackFailure = "$CmdletName completed, but PassThru could not confirm a unique record."
         $readbackCmdlet = $CmdletName -replace '^[^-]+-', 'Get-'
 
-        Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
-        try {
-            $readback = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $readbackCmdlet -Parameters $readbackParameters
-        }
-        catch {
-            Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
-            Remove-PurviewRequestErrorRecord -Record $_
-            throw $readbackFailure
-        }
-        Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
-
-        if ((Get-PurviewAdminApiErrorMessage -Response $readback) -or $readback.ResultStatus -in 'Failed', 'Failure', 'Error') {
-            throw $readbackFailure
-        }
-
         $isRule = $readbackCmdlet -eq 'Get-DlpComplianceRule'
         $idProperty = if ($isRule) { 'RuleId' } else { 'PolicyId' }
         $stableProperties = @($idProperty, 'Guid', 'ImmutableId', 'ExchangeObjectId')
@@ -77,46 +68,74 @@ function Invoke-PurviewDlpComplianceChange {
             }
         }
 
-        $stableRecords = [Collections.Generic.List[object]]::new()
-        $identityRecords = @(
-            foreach ($record in $readback.value) {
-                if ($isRule -and -not (Test-PurviewDlpRulePolicy -Rule $record -Policy $ReadbackPolicy -WriteRecords $writeRecords)) {
+        for ($attempt = 1; $attempt -le $ReadbackMaxAttempts; $attempt++) {
+            Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
+            if ($attempt -gt 1 -and $ReadbackRetryDelayMilliseconds -gt 0) {
+                Start-Sleep -Milliseconds $ReadbackRetryDelayMilliseconds
+                Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
+            }
+
+            try {
+                $readback = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $readbackCmdlet -Parameters $readbackParameters
+            }
+            catch {
+                Remove-PurviewRequestErrorRecord -Record $_
+                Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
+                if (($_.FullyQualifiedErrorId -split ',', 2)[0] -eq 'PurviewAdminReadTransient') {
                     continue
                 }
+                throw $readbackFailure
+            }
+            Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
 
-                $stableMatch = $null
-                foreach ($property in $writeIdentifiers.Keys) {
-                    $actual = [string]$record.$property
-                    if ([string]::IsNullOrWhiteSpace($actual)) {
+            if ((Get-PurviewAdminApiErrorMessage -Response $readback) -or $readback.ResultStatus -in 'Failed', 'Failure', 'Error') {
+                throw $readbackFailure
+            }
+
+            $stableRecords = [Collections.Generic.List[object]]::new()
+            $identityRecords = @(
+                foreach ($record in $readback.value) {
+                    if ($isRule -and -not (Test-PurviewDlpRulePolicy -Rule $record -Policy $ReadbackPolicy -WriteRecords $writeRecords)) {
                         continue
                     }
-                    $differences = $writeIdentifiers[$property] | Where-Object {
-                        -not [string]::Equals($_, $actual, [StringComparison]::OrdinalIgnoreCase)
+
+                    $stableMatch = $null
+                    foreach ($property in $writeIdentifiers.Keys) {
+                        $actual = [string]$record.$property
+                        if ([string]::IsNullOrWhiteSpace($actual)) {
+                            continue
+                        }
+                        $differences = $writeIdentifiers[$property] | Where-Object {
+                            -not [string]::Equals($_, $actual, [StringComparison]::OrdinalIgnoreCase)
+                        }
+                        $stableMatch = -not $differences
+                        if (-not $stableMatch) {
+                            break
+                        }
                     }
-                    $stableMatch = -not $differences
-                    if (-not $stableMatch) {
-                        break
+                    if ($stableMatch) {
+                        $stableRecords.Add($record)
+                    }
+                    elseif ($null -eq $stableMatch) {
+                        $identityValues = @($record.Name)
+                        if ($CmdletName -like 'Set-*') {
+                            $identityValues += @($record.$idProperty, $record.Guid, $record.ImmutableId,
+                                $record.ExchangeObjectId, $record.Id, $record.Identity)
+                        }
+                        if (Test-PurviewDlpIdentifier -Values $identityValues -Target $ReadbackIdentity) {
+                            $record
+                        }
                     }
                 }
-                if ($stableMatch) {
-                    $stableRecords.Add($record)
-                }
-                elseif ($null -eq $stableMatch) {
-                    $identityValues = @($record.Name)
-                    if ($CmdletName -like 'Set-*') {
-                        $identityValues += @($record.$idProperty, $record.Guid, $record.ImmutableId,
-                            $record.ExchangeObjectId, $record.Id, $record.Identity)
-                    }
-                    if (Test-PurviewDlpIdentifier -Values $identityValues -Target $ReadbackIdentity) {
-                        $record
-                    }
-                }
+            )
+            $verifiedRecords = if ($stableRecords.Count) { ,$stableRecords } else { ,$identityRecords }
+            if ($verifiedRecords.Count -gt 1) {
+                throw $readbackFailure
             }
-        )
-        $verifiedRecords = if ($stableRecords.Count) { ,$stableRecords } else { ,$identityRecords }
-        if ($verifiedRecords.Count -ne 1) {
-            throw $readbackFailure
+            if ($verifiedRecords.Count -eq 1) {
+                return $verifiedRecords[0]
+            }
         }
-        return $verifiedRecords[0]
+        throw $readbackFailure
     }
 }

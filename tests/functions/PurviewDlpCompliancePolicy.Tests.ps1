@@ -55,6 +55,7 @@ Describe 'DLP compliance policy and rule commands' {
             $script:purviewConnectionRevision = [object]::new()
         }
         Mock Test-PurviewConnectionRefreshRequired { $false } -ModuleName PurviewInternals
+        Mock Start-Sleep {} -ModuleName PurviewInternals
         Mock Invoke-WebRequest { throw 'Unexpected offline web request.' } -ModuleName PurviewInternals
     }
 
@@ -280,7 +281,9 @@ Describe 'DLP compliance policy and rule commands' {
 
         { & "$Verb-PurviewDlpCompliance$Kind" @Options -PassThru -Confirm:$false } |
             Should -Throw "$Verb-DlpCompliance$Kind completed, but PassThru could not confirm a unique record."
-        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly
+        $expectedRequests = if ($Scenario -eq 'duplicate') { 2 } else { 4 }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times $expectedRequests -Exactly
+        Should -Invoke Start-Sleep -ModuleName PurviewInternals -Times ($expectedRequests - 2) -Exactly
     }
 
     It 'rejects a PassThru readback with <Scenario>' -ForEach @(
@@ -345,7 +348,7 @@ Describe 'DLP compliance policy and rule commands' {
 
         { & $Command @Options -PassThru -Confirm:$false } |
             Should -Throw '*completed, but PassThru could not confirm a unique record.'
-        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 4 -Exactly
     }
 
     It 'prefers the stable write ID and verifies the owning policy under <Scenario>' -ForEach @(
@@ -492,6 +495,70 @@ Describe 'DLP compliance policy and rule commands' {
         { New-PurviewDlpCompliancePolicy -Name 'Devices Pilot' -PassThru -Confirm:$false } |
             Should -Throw -ErrorId $ErrorId -ExpectedMessage '*A request was already attempted*'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly
+    }
+
+    It 'returns the verified rule when the first readback has <Scenario>' -ForEach @(
+        @{ Scenario = 'no records'; FirstStatus = 200 }
+        @{ Scenario = 'a transient HTTP 503'; FirstStatus = 503 }
+    ) {
+        $readbackResponses = [Collections.Generic.Queue[hashtable]]::new()
+        $readbackResponses.Enqueue(@{ StatusCode = $FirstStatus; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"value":[]}' })
+        $readbackResponses.Enqueue(@{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"value":[{"Name":"Wanted","RuleId":"r1","PolicyName":"Pilot"}]}' })
+        Mock Invoke-WebRequest {
+            if ((ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq 'Get-DlpComplianceRule') {
+                return $readbackResponses.Dequeue()
+            }
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"value":[{"Name":"Wanted","RuleId":"r1"}]}' }
+        } -ModuleName PurviewInternals
+
+        (New-PurviewDlpComplianceRule -Name 'Wanted' -Policy 'Pilot' -PassThru -Confirm:$false).RuleId |
+            Should -BeExactly 'r1'
+
+        Should -Invoke Start-Sleep -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter { $Milliseconds -eq 1500 }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq 'New-DlpComplianceRule'
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly -ParameterFilter {
+            $commandInput = (ConvertFrom-Json -InputObject $Body).CmdletInput
+            $commandInput.CmdletName -eq 'Get-DlpComplianceRule' -and $commandInput.Parameters.Policy -eq 'Pilot'
+        }
+    }
+
+    It 'does not retry readback after HTTP 403' {
+        Mock Invoke-WebRequest {
+            $statusCode = if ((ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -like 'Get-*') { 403 } else { 200 }
+            @{ StatusCode = $statusCode; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"value":[]}' }
+        } -ModuleName PurviewInternals
+
+        { New-PurviewDlpComplianceRule -Name 'Wanted' -Policy 'Pilot' -PassThru -Confirm:$false } |
+            Should -Throw '*completed, but PassThru could not confirm a unique record.'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly
+        Should -Invoke Start-Sleep -ModuleName PurviewInternals -Times 0 -Exactly
+    }
+
+    It 'stops retrying readback if the connection changes during the delay (<Change>)' -ForEach @(
+        @{ Change = 'disconnect'; ErrorId = 'PurviewPortalDisconnected*' }
+        @{ Change = 'replacement'; ErrorId = 'PurviewPortalConnectionChanged*' }
+    ) {
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"value":[]}' }
+        } -ModuleName PurviewInternals
+        Mock Start-Sleep {
+            & (Get-Module PurviewInternals) {
+                param($ConnectionChange)
+                if ($ConnectionChange -eq 'disconnect') {
+                    $script:purviewDisconnectEpoch = [object]::new()
+                }
+                else {
+                    $script:purviewConnectionRevision = [object]::new()
+                }
+            } $Change
+        } -ModuleName PurviewInternals
+
+        { New-PurviewDlpComplianceRule -Name 'Wanted' -Policy 'Pilot' -PassThru -Confirm:$false } |
+            Should -Throw -ErrorId $ErrorId -ExpectedMessage '*A request was already attempted*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly
+        Should -Invoke Start-Sleep -ModuleName PurviewInternals -Times 1 -Exactly
     }
 
     It 'discards readback results when the active connection changes during readback' {

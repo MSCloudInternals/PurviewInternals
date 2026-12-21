@@ -78,6 +78,7 @@ function Invoke-PurviewAdminApiCommand {
 
     $response = $null
     $failedStatusCode = $null
+    $noResponse = $false
     $dispatchStarted = $false
     try {
         Assert-PurviewConnectionNotDisconnected @connectionGuard
@@ -85,6 +86,7 @@ function Invoke-PurviewAdminApiCommand {
         # Admin uses the tenant in the URL and defaults x-tid to that tenant.
         # A session's tenantid default can point at a different tenant.
         $response = Invoke-PurviewSessionWebRequest -Request $invokeParams -ExcludeDefaultHeaders 'tenantid'
+        $noResponse = $null -eq $response
         $statusCode = $response.StatusCode
         if ($null -eq $response -or ($null -eq $statusCode -and -not $isRead) -or
             ($null -ne $statusCode -and ($statusCode -lt 200 -or $statusCode -ge 300))) {
@@ -132,6 +134,16 @@ function Invoke-PurviewAdminApiCommand {
             $message = "Purview admin InvokeCommand request failed for $CmdletName."
             if ($failedStatusCode -ge 100 -and $failedStatusCode -le 599) {
                 $message += " HTTP $failedStatusCode."
+            }
+            $transportError = $_.Exception
+            if ($failedStatusCode -in 408, 429, 500, 502, 503, 504 -or $noResponse -or
+                $transportError -is [TimeoutException] -or $transportError -is [System.Threading.Tasks.TaskCanceledException] -or
+                ($transportError -is [System.Net.Http.HttpRequestException] -and
+                    $transportError.HttpRequestError -in 'ConnectionError', 'ResponseEnded')) {
+                throw [System.Management.Automation.ErrorRecord]::new(
+                    [System.InvalidOperationException]::new($message),
+                    'PurviewAdminReadTransient', [System.Management.Automation.ErrorCategory]::ResourceUnavailable, $CmdletName
+                )
             }
             throw $message
         }
