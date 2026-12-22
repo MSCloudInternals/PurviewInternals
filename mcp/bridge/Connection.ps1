@@ -4,7 +4,7 @@ function Connect-Operator {
         $env:PURVIEW_MCP_OPERATOR -notmatch '^[^@\s]+@[^@\s]+\z') { throw 'invalid_configuration' }
 
     if ($env:PURVIEW_MCP_AUTH -ceq 'browser') {
-        Connect-PurviewPortal -BrowserSignIn -PrivateSession -ErrorAction Stop *> $null
+        Connect-PurviewPortal -Browser -PrivateSession -TenantId $env:PURVIEW_MCP_TENANT_ID -ErrorAction Stop *> $null
     } else {
         $keyFile = $env:PURVIEW_MCP_PASSKEY_FILE
         if ([string]::IsNullOrEmpty($keyFile) -or -not [IO.Path]::IsPathFullyQualified($keyFile) -or

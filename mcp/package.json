@@ -10,6 +10,7 @@
         "build": "tsc",
         "test": "npm run build && node --test tests/*.test.mjs",
         "test:installed": "node tests/installed-smoke.mjs",
+        "test:installed-smoke": "npm run test:installed",
         "test:live": "npm run build && node tests/live-read.mjs",
         "start": "node dist/index.js"
     },

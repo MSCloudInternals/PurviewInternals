@@ -609,12 +609,20 @@ function Get-PurviewJwtTokenDetail {
         $expiresOnUtc = [DateTimeOffset]::FromUnixTimeSeconds([long]$payload.exp).UtcDateTime
     }
 
+    $username = $null
+    foreach ($claim in ($payload.preferred_username, $payload.upn, $payload.unique_name)) {
+        if ($claim -is [string] -and -not [string]::IsNullOrWhiteSpace($claim)) {
+            $username = $claim
+            break
+        }
+    }
+
     return [pscustomobject]@{
         Header       = $header
         Payload      = $payload
         TenantId     = $payload.tid
         Audience     = $payload.aud
-        Username     = @($payload.preferred_username, $payload.upn, $payload.unique_name | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1)
+        Username     = $username
         ExpiresOnUtc = $expiresOnUtc
     }
 }

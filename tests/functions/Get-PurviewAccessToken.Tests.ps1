@@ -242,10 +242,11 @@ Describe 'Get-PurviewAccessToken real JWT decoding' {
             }
 
             $issued = Get-PurviewAccessToken -Resource 'https://example.test/'
-            $issued.Username[0] | Should -BeExactly 'fixture-user@example.test'
-            $issued.Username[0] = 'edited claim'
+            ($issued.Username -is [string]) | Should -BeTrue
+            $issued.Username | Should -BeExactly 'fixture-user@example.test'
+            $issued.Username = 'edited claim'
             $cached = Get-PurviewAccessToken -Resource 'https://example.test/'
-            $cached.Username[0] | Should -BeExactly 'fixture-user@example.test'
+            $cached.Username | Should -BeExactly 'fixture-user@example.test'
             Should -Invoke Invoke-PurviewPortalRequest -Exactly -Times 1
         }
     }

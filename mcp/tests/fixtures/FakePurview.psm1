@@ -9,10 +9,11 @@ function Write-Marker ($Value) {
 
 function Connect-PurviewPortal {
     [CmdletBinding()]
-    param([switch]$BrowserSignIn, [switch]$PrivateSession, [string]$KeyFilePath, [string]$TenantId)
-    if ($BrowserSignIn) {
+    param([Alias('BrowserSignIn')][switch]$Browser, [switch]$PrivateSession, [string]$KeyFilePath, [string]$TenantId)
+    if ($TenantId -ne $env:PURVIEW_MCP_TENANT_ID) { throw 'Expected configured tenant' }
+    if ($Browser) {
         if (-not $PrivateSession) { throw 'Expected private sign-in' }
-    } elseif (-not $KeyFilePath -or $TenantId -ne $env:PURVIEW_MCP_TENANT_ID) { throw 'Expected passkey sign-in' }
+    } elseif (-not $KeyFilePath) { throw 'Expected passkey sign-in' }
     Write-Marker 'connect'
     Write-Warning 'secret-cookie'
     Write-Information 'secret-cookie' -InformationAction Continue
@@ -41,6 +42,8 @@ function Test-MarkerForNextRead {
 }
 
 function Update-PurviewConnectionSettings {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification = 'Matches the Purview function used by the bridge.')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Updates synthetic session state and writes a test receipt.')]
     [CmdletBinding()]
     param()
     Write-Marker 'refresh'
@@ -91,7 +94,7 @@ function Invoke-FakeRead {
     }
 }
 
-function New-FakeRecords {
+function Get-FakeRecord {
     Invoke-FakeRead
     if ($env:TEST_DATA -eq 'empty') { return }
     if ($env:TEST_DATA -eq 'malformed') { return 'fake-secret' }
@@ -180,7 +183,7 @@ foreach ($noun in @(
     'AdaptiveScope', 'InsiderRiskPolicy', 'InsiderRiskIndicatorProfile', 'InformationBarrierPolicy',
     'InformationBarrierSegment', 'TrainableClassifier', 'CommunicationCompliancePolicy', 'EDiscoveryCase'
 )) {
-    Set-Item -Path "Function:Get-Purview$noun" -Value { [CmdletBinding()]param(); New-FakeRecords }
+    Set-Item -Path "Function:Get-Purview$noun" -Value { [CmdletBinding()]param(); Get-FakeRecord }
 }
 
 Export-ModuleMember -Function '*-Purview*'
