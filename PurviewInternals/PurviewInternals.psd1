@@ -18,6 +18,7 @@
 
     FormatsToProcess  = @('PurviewInternals.Format.ps1xml')
     FunctionsToExport = @(
+        'Close-PurviewComplianceCase',
         'Connect-PurviewPortal',
         'Connect-PurviewPortalByBrowser',
         'Disconnect-PurviewPortal',
@@ -150,7 +151,9 @@
         'New-PurviewAuditLogRetentionPolicy',
         'New-PurviewAutoSensitivityLabelPolicy',
         'New-PurviewAutoSensitivityLabelRule',
+        'New-PurviewComplianceCase',
         'New-PurviewComplianceSearch',
+        'New-PurviewComplianceSearchAction',
         'New-PurviewDlpComplianceRule',
         'New-PurviewDlpCompliancePolicy',
         'New-PurviewFilePlanPropertyAuthority',
@@ -171,7 +174,9 @@
         'Remove-PurviewAuditLogRetentionPolicy',
         'Remove-PurviewAutoSensitivityLabelPolicy',
         'Remove-PurviewAutoSensitivityLabelRule',
+        'Remove-PurviewComplianceCase',
         'Remove-PurviewComplianceSearch',
+        'Remove-PurviewComplianceSearchAction',
         'Remove-PurviewDlpComplianceRule',
         'Remove-PurviewDlpCompliancePolicy',
         'Remove-PurviewEndpointDlpApplicationGroup',
@@ -211,6 +216,7 @@
         'Set-PurviewAuditLogRetentionPolicy',
         'Set-PurviewAutoSensitivityLabelPolicy',
         'Set-PurviewAutoSensitivityLabelRule',
+        'Set-PurviewComplianceCase',
         'Set-PurviewComplianceSearch',
         'Set-PurviewConnectionSettings',
         'Set-PurviewDlpComplianceRule',

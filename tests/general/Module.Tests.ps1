@@ -1,6 +1,7 @@
 Describe 'PurviewInternals module' {
     It 'exports the expected public functions' {
         $expectedFunctions = @(
+            'Close-PurviewComplianceCase',
             'Connect-PurviewPortal',
             'Connect-PurviewPortalByBrowser',
             'Disconnect-PurviewPortal',
@@ -127,7 +128,9 @@ Describe 'PurviewInternals module' {
             'New-PurviewAuditLogRetentionPolicy',
             'New-PurviewAutoSensitivityLabelPolicy',
             'New-PurviewAutoSensitivityLabelRule',
+            'New-PurviewComplianceCase',
             'New-PurviewComplianceSearch',
+            'New-PurviewComplianceSearchAction',
             'New-PurviewDlpComplianceRule',
             'New-PurviewDlpCompliancePolicy',
             'New-PurviewFilePlanPropertyAuthority',
@@ -154,7 +157,9 @@ Describe 'PurviewInternals module' {
             'Remove-PurviewAuditLogRetentionPolicy',
             'Remove-PurviewAutoSensitivityLabelPolicy',
             'Remove-PurviewAutoSensitivityLabelRule',
+            'Remove-PurviewComplianceCase',
             'Remove-PurviewComplianceSearch',
+            'Remove-PurviewComplianceSearchAction',
             'Remove-PurviewDlpComplianceRule',
             'Remove-PurviewDlpCompliancePolicy',
             'Remove-PurviewEndpointDlpApplicationGroup',
@@ -194,6 +199,7 @@ Describe 'PurviewInternals module' {
             'Set-PurviewAuditLogRetentionPolicy',
             'Set-PurviewAutoSensitivityLabelPolicy',
             'Set-PurviewAutoSensitivityLabelRule',
+            'Set-PurviewComplianceCase',
             'Set-PurviewComplianceSearch',
             'Set-PurviewConnectionSettings',
             'Set-PurviewDlpComplianceRule',

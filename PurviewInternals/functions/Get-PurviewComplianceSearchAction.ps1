@@ -52,9 +52,9 @@ function Get-PurviewComplianceSearchAction {
         return $response
     }
 
-    Get-PurviewComplianceAdminRecord -Response $response | Where-Object {
+    Get-PurviewComplianceAdminRecord -Response $response -ResourceIdProperty 'ActionId' | Where-Object {
         (-not $PSBoundParameters.ContainsKey('Identity') -or (Test-PurviewComplianceIdentifierMatch -StrictString -Target $Identity -Values @(
-            $_.Identity, $_.Name, $_.DisplayName, $_.UnrestrictedName, $_.Guid, $_.ImmutableId, $_.ExchangeObjectId, $_.Id, $_.ActionId
+            $_.Identity, $_.Name, $_.DisplayName, $_.UnrestrictedName, $_.Guid, $_.ImmutableId, $_.ImmutableIdentity, $_.ExchangeObjectId, $_.Id, $_.ActionId
         ))) -and
         (-not $PSBoundParameters.ContainsKey('SearchName') -or (Test-PurviewComplianceIdentifierMatch -StrictString -Target $SearchName -Values @(
             $_.SearchName
