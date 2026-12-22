@@ -66,6 +66,7 @@ if ($Focused) {
         (Join-Path $PSScriptRoot 'functions/ComplianceAdminCrud.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/NodocVerifiedGetters.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/SensitivityAndRetentionCrud.Tests.ps1')
+        (Join-Path $PSScriptRoot 'functions/AutoSensitivityAndFilePlan.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/PipelineErgonomics.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Get-PurviewEDiscoveryCase.Tests.ps1')
         (Join-Path $PSScriptRoot 'functions/Get-PurviewAuditSearchHistory.Tests.ps1')

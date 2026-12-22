@@ -458,7 +458,8 @@ Describe 'Sensitivity and retention CRUD' {
 
         { New-PurviewRetentionRule -Name Pilot -Policy Requested -PassThru -Confirm:$false } |
             Should -Throw '*could not confirm a unique record*'
-        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+        $requestCount = if ($PolicyField -eq 'PolicyName') { 1 } else { 4 }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times $requestCount
     }
 
     It 'rejects a different rule even when its <ParentField> matches the piped rule' -ForEach @(

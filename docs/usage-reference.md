@@ -297,6 +297,45 @@ Use `-AdditionalParameters` with create and update cmdlets to pass service field
 
 These six cmdlets require confirmation by default. `-WhatIf` previews the action without contacting Purview. Use `-PassThru` on create or update to return the record after the cmdlet verifies a unique match. If verification fails, check the existing record in Purview before retrying the write.
 
+## Auto-sensitivity labeling
+
+| Resource | List | Create | Update | Remove |
+| --- | --- | --- | --- | --- |
+| Policy | `Get-PurviewAutoSensitivityLabelPolicy` | `New-PurviewAutoSensitivityLabelPolicy` | `Set-PurviewAutoSensitivityLabelPolicy` | `Remove-PurviewAutoSensitivityLabelPolicy` |
+| Rule | `Get-PurviewAutoSensitivityLabelRule` | `New-PurviewAutoSensitivityLabelRule` | `Set-PurviewAutoSensitivityLabelRule` | `Remove-PurviewAutoSensitivityLabelRule` |
+
+Create a policy with `-Name` and `-ApplySensitivityLabel`. Use `-Mode` with `TestWithoutNotifications`, `TestWithNotifications`, `Enable`, or `Disable`. Policy creation accepts Exchange, SharePoint, and OneDrive locations. Use the corresponding `Add` and `Remove` location parameters to change the policy scope.
+
+A rule requires `-Name` and `-Policy` at creation. Supply `-ContentContainsSensitiveInformation` as JSON text or a structured object or array. The rule getter streams records and supports exact case-insensitive filtering by `-Identity` and `-Policy`. Call it with `-Raw` alone to retrieve the response envelope or top-level JSON array.
+
+Policy and rule setters and removers accept an identity or pipeline records. All six write commands support `-WhatIf` and `-Confirm`. Creates and updates optionally return the verified record with `-PassThru`.
+
+```powershell
+New-PurviewAutoSensitivityLabelPolicy -Name 'Pilot' -ApplySensitivityLabel 'Confidential' -Mode TestWithoutNotifications -ExchangeLocation 'pilot@contoso.com' -WhatIf
+Set-PurviewAutoSensitivityLabelPolicy -Identity 'Pilot' -Mode TestWithNotifications -WhatIf
+New-PurviewAutoSensitivityLabelRule -Name 'Pilot rule' -Policy 'Pilot' -Workload Exchange -WhatIf
+Get-PurviewAutoSensitivityLabelRule -Policy 'Pilot' -Identity 'Pilot rule' |
+    Set-PurviewAutoSensitivityLabelRule -Disabled $true -PassThru -WhatIf
+Remove-PurviewAutoSensitivityLabelRule -Identity 'Pilot rule' -WhatIf
+Remove-PurviewAutoSensitivityLabelPolicy -Identity 'Pilot' -WhatIf
+```
+
+## Records Management file plan properties
+
+- `Get-PurviewFilePlanPropertyAuthority`
+- `Get-PurviewFilePlanPropertyCategory`
+- `Get-PurviewFilePlanPropertyCitation`
+- `Get-PurviewFilePlanPropertyDepartment`
+- `Get-PurviewFilePlanPropertyReferenceId`
+- `Get-PurviewFilePlanPropertySubCategory`
+
+Each getter streams records. Use `-Identity` for an exact case-insensitive match on `Name`, `DisplayName`, `UnrestrictedName`, `Identity`, `Guid`, or `ImmutableId`. Use `-Raw` without `-Identity` to retrieve the response envelope or top-level JSON array. Both file plan and auto-sensitivity cmdlets accept `-TenantId` to override the request tenant.
+
+```powershell
+Get-PurviewFilePlanPropertyDepartment -Identity 'Finance'
+Get-PurviewFilePlanPropertyReferenceId -Raw
+```
+
 ## DLP compliance policies and rules
 
 DataInsights getters stream records by default. Use `-Raw` to inspect the portal response envelope. The DLP policy and rule getters accept `-Identity` (alias `-Name`) for a case-insensitive exact match on name or ID. `Get-PurviewDlpComplianceRule -Policy` matches the owning policy fields returned by the portal. Supply the policy ID when the rule records expose the ID alone. Run the getters with `-Raw` separately from `-Identity` or `-Policy`.
