@@ -171,7 +171,9 @@ function Test-PurviewComplianceRecordIdentity {
 function Get-PurviewComplianceEnvelopeInfo {
     param(
         [object]$Record,
-        [string[]]$StableIdentityField = @(Get-PurviewComplianceStableIdentityField)
+        [string[]]$StableIdentityField = @(Get-PurviewComplianceStableIdentityField),
+
+        [switch]$TreatNullAsEnvelope
     )
 
     $properties = if ($Record -is [System.Collections.IDictionary]) { $Record.psbase.Keys } else { $Record.PSObject.Properties.Name }
@@ -179,7 +181,8 @@ function Get-PurviewComplianceEnvelopeInfo {
     $hasIdentity = $identityFields.Where({ $_ -in $properties }, 'First').Count -gt 0
     $envelopeFields = @(
         foreach ($field in $properties) {
-            if ($field -in 'value', 'ResultData' -and (Test-PurviewComplianceEnvelopeValue -Value $Record.$field -HasIdentity:$hasIdentity)) {
+            if ($field -in 'value', 'ResultData' -and
+                (Test-PurviewComplianceEnvelopeValue -Value $Record.$field -HasIdentity:($hasIdentity -and -not $TreatNullAsEnvelope))) {
                 $field
             }
         }
@@ -400,22 +403,45 @@ function Get-PurviewComplianceAdminRecord {
 
         [switch]$IncludeEnvelope,
 
-        [string[]]$ResourceIdProperty
+        [string[]]$ResourceIdProperty,
+
+        [switch]$RequireRecordIdentity,
+
+        [switch]$InsideEnvelope
     )
 
     $stableFields = @(Get-PurviewComplianceStableIdentityField -ResourceIdProperty $ResourceIdProperty)
+    $isCollection = $Response -is [System.Collections.IList]
     foreach ($item in $Response) {
-        if ($item -is [string] -and -not (Test-PurviewComplianceEnvelopeJson -Value $item)) {
+        if ($null -eq $item) {
             continue
         }
-        $decoded = if ($item -is [string]) { ,(ConvertFrom-PurviewComplianceEnvelopeJson -Value $item) } else { ,$item }
+        if ($item -is [string] -and -not (Test-PurviewComplianceEnvelopeJson -Value $item)) {
+            if ($RequireRecordIdentity) {
+                throw 'A compliance response envelope must contain individual records.'
+            }
+            continue
+        }
+        if ($RequireRecordIdentity) {
+            # Keep each member intact so PowerShell cannot enumerate a nested array.
+            $decoded = ,$item
+            if ($item -is [string]) {
+                $decoded[0] = ConvertFrom-PurviewComplianceEnvelopeJson -Value $item
+            }
+        }
+        else {
+            $decoded = if ($item -is [string]) { ,(ConvertFrom-PurviewComplianceEnvelopeJson -Value $item) } else { ,$item }
+        }
         foreach ($payload in $decoded) {
             if ($payload -is [System.Collections.IList]) {
-                Get-PurviewComplianceAdminRecord -Response $payload -IncludeEnvelope:$IncludeEnvelope -ResourceIdProperty $ResourceIdProperty
+                if ($RequireRecordIdentity -and $isCollection) {
+                    throw 'A compliance response envelope must contain individual records without nested collections.'
+                }
+                Get-PurviewComplianceAdminRecord -Response $payload -IncludeEnvelope:$IncludeEnvelope -ResourceIdProperty $ResourceIdProperty -RequireRecordIdentity:$RequireRecordIdentity
                 continue
             }
 
-            $envelope = Get-PurviewComplianceEnvelopeInfo -Record $payload -StableIdentityField $stableFields
+            $envelope = Get-PurviewComplianceEnvelopeInfo -Record $payload -StableIdentityField $stableFields -TreatNullAsEnvelope:$RequireRecordIdentity
             if ($envelope.Fields.Count -gt 1) {
                 throw 'Ambiguous compliance response. Multiple response envelopes are present.'
             }
@@ -425,6 +451,9 @@ function Get-PurviewComplianceAdminRecord {
                 if (-not ($IncludeEnvelope -and $nested -is [System.Collections.IList] -and $nested.Count -eq 0)) {
                     throw 'Ambiguous compliance response. A record also contains a response envelope.'
                 }
+            }
+            if ($RequireRecordIdentity -and $envelope.Fields.Count -and ($isCollection -or $InsideEnvelope)) {
+                throw 'A compliance response envelope must contain records without nested envelopes.'
             }
             if (($IncludeEnvelope -or $envelope.Fields.Count -eq 0) -and
                 ($payload -is [System.Collections.IDictionary] -or
@@ -439,13 +468,22 @@ function Get-PurviewComplianceAdminRecord {
                             $payload.$_ -isnot [string] -or -not [string]::IsNullOrWhiteSpace($payload.$_))
                     }, 'First')
                     if (-not $recordProperties.Count) {
+                        if ($RequireRecordIdentity) {
+                            throw 'The compliance response contains a record without an identity.'
+                        }
                         continue
                     }
                 }
+                if ($RequireRecordIdentity) {
+                    $null = Resolve-PurviewCompliancePipelineIdentity -InputObject $payload -ResourceIdProperty $ResourceIdProperty
+                }
                 $payload
             }
+            elseif ($RequireRecordIdentity -and -not $envelope.Fields.Count) {
+                throw 'A compliance response envelope must contain individual records.'
+            }
             foreach ($field in $envelope.Fields) {
-                Get-PurviewComplianceAdminRecord -Response $payload.$field -IncludeEnvelope:$IncludeEnvelope -ResourceIdProperty $ResourceIdProperty
+                Get-PurviewComplianceAdminRecord -Response $payload.$field -IncludeEnvelope:$IncludeEnvelope -ResourceIdProperty $ResourceIdProperty -RequireRecordIdentity:$RequireRecordIdentity -InsideEnvelope
             }
         }
     }
@@ -673,6 +711,8 @@ function Invoke-PurviewComplianceAdminChange {
 
         [string]$ClientPage,
 
+        [switch]$UseExchangeAdmin,
+
         [string]$TenantId,
 
         [hashtable]$ConnectionGuard = (Get-PurviewComplianceConnectionGuard -TenantId $TenantId),
@@ -728,7 +768,12 @@ function Invoke-PurviewComplianceAdminChange {
         RefererPath = $RefererPath
         ClientPage = $ClientPage
         TenantId = $TenantId
-        AdditionalHeaders = @{
+    }
+    if ($UseExchangeAdmin) {
+        $adminRequest.UseExchangeAdmin = $true
+    }
+    else {
+        $adminRequest.AdditionalHeaders = @{
             'x-clientpkgversion' = '1.1.722.14'
             'x-servicetype'      = 'Ucc'
         }
@@ -748,7 +793,7 @@ function Invoke-PurviewComplianceAdminChange {
         throw "Purview reported that $CmdletName failed."
     }
     if (-not $PassThru) {
-        if ('PolicyId' -in $ResourceIdProperty -and 'PolicyGuid' -in $ResourceIdProperty) {
+        if ($UseExchangeAdmin -or ('PolicyId' -in $ResourceIdProperty -and 'PolicyGuid' -in $ResourceIdProperty)) {
             $null = Get-PurviewComplianceAdminRecord -Response $response -IncludeEnvelope -ResourceIdProperty $ResourceIdProperty
         }
         return
@@ -836,7 +881,10 @@ function Invoke-PurviewComplianceAdminChange {
         $writeIdentifiers[$comparisonField] = $ReadbackAssignedGuids[$field]
     }
 
-    $targetGuid = Get-PurviewComplianceAssignedGuid -Value $Parameters['Identity']
+    $targetGuid = if (-not $RequireCanonicalName) {
+        Get-PurviewComplianceAssignedGuid -Value $Parameters['Identity']
+    }
+    $requireExchangeTargetMatch = $UseExchangeAdmin -and $AllowReadbackById -and -not $targetGuid
     $guidSource = if ($ReadbackIdentitySource -in $stableFields) { $ReadbackIdentitySource }
     if ($hasPolicyAliases -and $guidSource -eq 'PolicyGuid') {
         $guidSource = 'PolicyId'
@@ -918,6 +966,11 @@ function Invoke-PurviewComplianceAdminChange {
                 }
                 if ($ExpectedFilePlanParent -and
                     -not (Get-PurviewComplianceFilePlanParentEvidence -Record $record -ExpectedIdentifiers $filePlanParentIdentifiers)) {
+                    continue
+                }
+                if ($requireExchangeTargetMatch -and
+                    -not ($record.Name -is [string] -and [string]::Equals($record.Name, $expectedIdentity, [StringComparison]::OrdinalIgnoreCase)) -and
+                    -not (Test-PurviewComplianceRecordIdentity -Record $record -Identity $expectedIdentity -StableFields $stableFields)) {
                     continue
                 }
                 $matchesResourceId = ($mayMatchResourceId -or $requireResourceIdMatch) -and
