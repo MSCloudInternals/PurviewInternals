@@ -138,15 +138,22 @@ function Get-PurviewComplianceStableIdentityField {
     return @('Identity', 'Guid') + @($ResourceIdProperty | Where-Object { $_ }) + @('ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id')
 }
 
-function Assert-PurviewCompliancePolicyIdentity {
+function Get-PurviewCompliancePolicyId {
     param([object]$Record)
 
     # These two fields identify the same policy. Other stable IDs can be distinct.
+    foreach ($value in $Record.PolicyId, $Record.PolicyGuid) {
+        if ($null -ne $value -and $value -isnot [string] -and $value -isnot [guid] -and
+            $value -isnot [int] -and $value -isnot [long]) {
+            throw 'Conflicting compliance policy identifiers. PolicyId and PolicyGuid must be scalar identifiers.'
+        }
+    }
     $policyId = Get-PurviewComplianceIdentifier -Value $Record.PolicyId
     $policyGuid = Get-PurviewComplianceIdentifier -Value $Record.PolicyGuid
     if ($policyId -and $policyGuid -and $policyId -ne $policyGuid) {
         throw 'Conflicting compliance policy identifiers.'
     }
+    return ($policyId ?? $policyGuid)
 }
 
 function Test-PurviewComplianceRecordIdentity {
@@ -263,7 +270,7 @@ function Resolve-PurviewCompliancePipelineIdentity {
             throw 'A compliance response envelope must contain records without nested envelopes.'
         }
         if ('PolicyId' -in $ResourceIdProperty -and 'PolicyGuid' -in $ResourceIdProperty) {
-            Assert-PurviewCompliancePolicyIdentity -Record $record
+            $null = Get-PurviewCompliancePolicyId -Record $record
         }
         if ($ValidatePolicyOwnership -and -not (Test-PurviewComplianceRulePolicy -Rule $record)) {
             throw 'Conflicting compliance rule policy ownership.'
@@ -393,18 +400,20 @@ function Get-PurviewComplianceAdminRecord {
 
         [switch]$IncludeEnvelope,
 
-        [string[]]$ResourceIdProperty
+        [string[]]$ResourceIdProperty,
+
+        [switch]$EnvelopeField
     )
 
     $stableFields = @(Get-PurviewComplianceStableIdentityField -ResourceIdProperty $ResourceIdProperty)
     foreach ($item in $Response) {
-        if ($item -is [string] -and -not (Test-PurviewComplianceEnvelopeJson -Value $item)) {
+        if ($item -is [string] -and -not (Test-PurviewComplianceEnvelopeJson -Value $item -EnvelopeField:$EnvelopeField)) {
             continue
         }
         $decoded = if ($item -is [string]) { ,(ConvertFrom-PurviewComplianceEnvelopeJson -Value $item) } else { ,$item }
         foreach ($payload in $decoded) {
             if ($payload -is [System.Collections.IList]) {
-                Get-PurviewComplianceAdminRecord -Response $payload -IncludeEnvelope:$IncludeEnvelope -ResourceIdProperty $ResourceIdProperty
+                Get-PurviewComplianceAdminRecord -Response $payload -IncludeEnvelope:$IncludeEnvelope -ResourceIdProperty $ResourceIdProperty -EnvelopeField:$EnvelopeField
                 continue
             }
 
@@ -423,7 +432,7 @@ function Get-PurviewComplianceAdminRecord {
                 ($payload -is [System.Collections.IDictionary] -or
                     $payload.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject])) {
                 if ('PolicyId' -in $ResourceIdProperty -and 'PolicyGuid' -in $ResourceIdProperty) {
-                    Assert-PurviewCompliancePolicyIdentity -Record $payload
+                    $null = Get-PurviewCompliancePolicyId -Record $payload
                 }
                 if (-not $IncludeEnvelope) {
                     $properties = if ($payload -is [System.Collections.IDictionary]) { $payload.psbase.Keys } else { $payload.PSObject.Properties.Name }
@@ -438,7 +447,7 @@ function Get-PurviewComplianceAdminRecord {
                 $payload
             }
             foreach ($field in $envelope.Fields) {
-                Get-PurviewComplianceAdminRecord -Response $payload.$field -IncludeEnvelope:$IncludeEnvelope -ResourceIdProperty $ResourceIdProperty
+                Get-PurviewComplianceAdminRecord -Response $payload.$field -IncludeEnvelope:$IncludeEnvelope -ResourceIdProperty $ResourceIdProperty -EnvelopeField:($EnvelopeField -or $field -eq 'ResultData')
             }
         }
     }
@@ -466,18 +475,18 @@ function Test-PurviewComplianceAdminErrorData {
 }
 
 function Test-PurviewComplianceAdminError {
-    param([object]$Response, [int]$JsonDepth = 0)
+    param([object]$Response, [int]$JsonDepth = 0, [switch]$EnvelopeField)
 
     foreach ($payload in $Response) {
-        if (Test-PurviewComplianceEnvelopeJson -Value $payload) {
+        if (Test-PurviewComplianceEnvelopeJson -Value $payload -EnvelopeField:$EnvelopeField) {
             # Fail closed when the payload exceeds the encoded JSON depth limit.
-            if ($JsonDepth -ge 4 -or (Test-PurviewComplianceAdminError -Response (ConvertFrom-PurviewComplianceEnvelopeJson -Value $payload) -JsonDepth ($JsonDepth + 1))) {
+            if ($JsonDepth -ge 4 -or (Test-PurviewComplianceAdminError -Response (ConvertFrom-PurviewComplianceEnvelopeJson -Value $payload) -JsonDepth ($JsonDepth + 1) -EnvelopeField:$EnvelopeField)) {
                 return $true
             }
             continue
         }
         if ($payload -is [System.Collections.IList]) {
-            if (Test-PurviewComplianceAdminError -Response $payload -JsonDepth $JsonDepth) {
+            if (Test-PurviewComplianceAdminError -Response $payload -JsonDepth $JsonDepth -EnvelopeField:$EnvelopeField) {
                 return $true
             }
             continue
@@ -500,7 +509,7 @@ function Test-PurviewComplianceAdminError {
             return $true
         }
         foreach ($field in (Get-PurviewComplianceEnvelopeInfo -Record $payload).Fields) {
-            if (Test-PurviewComplianceAdminError -Response $payload.$field -JsonDepth $JsonDepth) {
+            if (Test-PurviewComplianceAdminError -Response $payload.$field -JsonDepth $JsonDepth -EnvelopeField:($EnvelopeField -or $field -eq 'ResultData')) {
                 return $true
             }
         }
@@ -523,35 +532,48 @@ function Get-PurviewCompliancePolicyIdentifier {
 
     foreach ($field in 'Policy', 'PolicyId', 'PolicyGuid', 'PolicyName') {
         foreach ($value in $Record.$field) {
-            Get-PurviewComplianceIdentifier -Value $value
+            $identifier = Get-PurviewComplianceIdentifier -Value $value
+            if ($identifier) {
+                [pscustomobject]@{
+                    Value = $identifier
+                    IsId  = $field -in 'PolicyId', 'PolicyGuid' -or [bool](Get-PurviewComplianceAssignedGuid -Value $identifier)
+                }
+            }
         }
     }
 }
 
 function Test-PurviewComplianceRulePolicy {
-    param([object]$Rule, [string[]]$ExpectedIdentifiers, [switch]$RequireMatch)
+    param([object]$Rule, [object[]]$ExpectedIdentifiers, [string]$RequestedPolicy, [switch]$RequireMatch)
 
     $actual = @(Get-PurviewCompliancePolicyIdentifier -Record $Rule)
-    $identifiers = @($ExpectedIdentifiers + $actual | Where-Object { $_ })
+    $identifiers = @($ExpectedIdentifiers) + $actual
     $names = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    $guids = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $ids = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($identifier in $identifiers) {
-        $assignedGuid = Get-PurviewComplianceAssignedGuid -Value $identifier
-        if ($assignedGuid) {
-            $null = $guids.Add($assignedGuid)
+        if ($identifier.IsId) {
+            $null = $ids.Add($identifier.Value)
         }
-        else {
-            $null = $names.Add($identifier)
+        elseif ($identifier.Value) {
+            $null = $names.Add($identifier.Value)
         }
     }
-    if ($names.Count -gt 1 -or $guids.Count -gt 1) {
+    if ($RequestedPolicy) {
+        if ($ids.Contains($RequestedPolicy) -or (Get-PurviewComplianceAssignedGuid -Value $RequestedPolicy)) {
+            $null = $ids.Add($RequestedPolicy)
+        }
+        else {
+            $null = $names.Add($RequestedPolicy)
+        }
+    }
+    if ($names.Count -gt 1 -or $ids.Count -gt 1) {
         return $false
     }
     if (-not $RequireMatch) {
         return $true
     }
     foreach ($identifier in $actual) {
-        if (Test-PurviewComplianceIdentifierMatch -Target $identifier -Values $ExpectedIdentifiers) {
+        if ($identifier.Value -eq $RequestedPolicy -or $identifier.Value -in $ExpectedIdentifiers.Value) {
             return $true
         }
     }
@@ -671,7 +693,7 @@ function Invoke-PurviewComplianceAdminChange {
 
         [hashtable]$ReadbackAssignedGuids = @{},
 
-        [string[]]$ReadbackPolicyIdentifiers,
+        [object[]]$ReadbackPolicyIdentifiers,
 
         [string]$ExpectedPolicy,
 
@@ -737,6 +759,11 @@ function Invoke-PurviewComplianceAdminChange {
     $readbackFailure = "$CmdletName completed, but PassThru could not confirm a unique record."
     $isCreate = $CmdletName.StartsWith('New-', [StringComparison]::OrdinalIgnoreCase)
     $stableFields = @(Get-PurviewComplianceStableIdentityField -ResourceIdProperty $ResourceIdProperty)
+    $hasPolicyAliases = 'PolicyId' -in $ResourceIdProperty -and 'PolicyGuid' -in $ResourceIdProperty
+    $comparisonFields = $stableFields
+    if ($hasPolicyAliases) {
+        $comparisonFields = $stableFields.Where({ $_ -ne 'PolicyGuid' })
+    }
     $expectedIdentity = Get-PurviewComplianceIdentifier -Value $ReadbackIdentity
     $mayMatchResourceId = $AllowReadbackById
     $requireResourceIdMatch = $false
@@ -778,11 +805,14 @@ function Invoke-PurviewComplianceAdminChange {
         }
     }
     $writeIdentifiers = @{}
-    foreach ($field in $stableFields) {
+    foreach ($field in $comparisonFields) {
         $identifiers = @(
             foreach ($record in $writeRecords) {
                 if ($field -eq 'Identity' -and -not $ReadbackSearchAction) {
                     Get-PurviewComplianceAssignedGuid -Value $record.$field
+                }
+                elseif ($hasPolicyAliases -and $field -eq 'PolicyId') {
+                    Get-PurviewCompliancePolicyId -Record $record
                 }
                 else {
                     Get-PurviewComplianceIdentifier -Value $record.$field
@@ -801,14 +831,18 @@ function Invoke-PurviewComplianceAdminChange {
         if ($PolicyOwnedRule -and $field -notin $stableFields) {
             continue
         }
-        if ($writeIdentifiers.ContainsKey($field) -and $writeIdentifiers[$field] -ne $ReadbackAssignedGuids[$field]) {
+        $comparisonField = if ($hasPolicyAliases -and $field -eq 'PolicyGuid') { 'PolicyId' } else { $field }
+        if ($writeIdentifiers.ContainsKey($comparisonField) -and $writeIdentifiers[$comparisonField] -ne $ReadbackAssignedGuids[$field]) {
             throw $readbackFailure
         }
-        $writeIdentifiers[$field] = $ReadbackAssignedGuids[$field]
+        $writeIdentifiers[$comparisonField] = $ReadbackAssignedGuids[$field]
     }
 
     $targetGuid = Get-PurviewComplianceAssignedGuid -Value $Parameters['Identity']
     $guidSource = if ($ReadbackIdentitySource -in $stableFields) { $ReadbackIdentitySource }
+    if ($hasPolicyAliases -and $guidSource -eq 'PolicyGuid') {
+        $guidSource = 'PolicyId'
+    }
     if ($targetGuid -and $guidSource) {
         $writeSourceGuid = Get-PurviewComplianceAssignedGuid -Value $writeIdentifiers[$guidSource]
         if ($writeSourceGuid -and $writeSourceGuid -ne $targetGuid) {
@@ -826,9 +860,6 @@ function Invoke-PurviewComplianceAdminChange {
     $readbackParameters = @{ Identity = $ReadbackIdentity }
     $policyIdentifiers = if ($PolicyOwnedRule) {
         @(
-            if ($expectedPolicyIdentifier) {
-                $expectedPolicyIdentifier
-            }
             foreach ($identifier in $ReadbackPolicyIdentifiers) {
                 $identifier
             }
@@ -837,7 +868,7 @@ function Invoke-PurviewComplianceAdminChange {
             }
         )
     }
-    if ($PolicyOwnedRule -and -not (Test-PurviewComplianceRulePolicy -ExpectedIdentifiers $policyIdentifiers)) {
+    if ($PolicyOwnedRule -and -not (Test-PurviewComplianceRulePolicy -ExpectedIdentifiers $policyIdentifiers -RequestedPolicy $expectedPolicyIdentifier)) {
         throw $readbackFailure
     }
     for ($attempt = 1; $attempt -le 3; $attempt++) {
@@ -909,7 +940,7 @@ function Invoke-PurviewComplianceAdminChange {
                     }
                 }
                 if ($PolicyOwnedRule -and
-                    -not (Test-PurviewComplianceRulePolicy -Rule $record -ExpectedIdentifiers $policyIdentifiers -RequireMatch:($RequirePolicyMatch -and $policyIdentifiers))) {
+                    -not (Test-PurviewComplianceRulePolicy -Rule $record -ExpectedIdentifiers $policyIdentifiers -RequestedPolicy $expectedPolicyIdentifier -RequireMatch:($RequirePolicyMatch -and ($policyIdentifiers -or $expectedPolicyIdentifier)))) {
                     continue
                 }
 
@@ -918,6 +949,9 @@ function Invoke-PurviewComplianceAdminChange {
                 foreach ($field in $writeIdentifiers.psbase.Keys) {
                     $actualId = if ($field -eq 'Identity' -and -not $ReadbackSearchAction) {
                         Get-PurviewComplianceAssignedGuid -Value $record.$field
+                    }
+                    elseif ($hasPolicyAliases -and $field -eq 'PolicyId') {
+                        Get-PurviewCompliancePolicyId -Record $record
                     }
                     else {
                         Get-PurviewComplianceIdentifier -Value $record.$field

@@ -492,6 +492,7 @@ Describe 'Supervisory review policy and rule writes' {
         foreach ($operation in $targeted.Where({ $_.Resource -eq 'SupervisoryReviewRule' })) {
             $operation + @{ Evidence = 'name'; OwnerFields = @{ PolicyName = 'Wrong' } }
             $operation + @{ Evidence = 'GUID'; OwnerFields = @{ PolicyId = '11111111-1111-1111-1111-111111111111'; PolicyGuid = '22222222-2222-2222-2222-222222222222' } }
+            $operation + @{ Evidence = 'mixed ID types'; OwnerFields = @{ PolicyId = 'opaque-A'; PolicyGuid = '22222222-2222-2222-2222-222222222222' } }
         }
     ) {
         $record = @{ Name = 'Pilot'; RuleId = 'rule-1'; Policy = 'Owner' } + $OwnerFields
@@ -524,5 +525,118 @@ Describe 'Supervisory review policy and rule writes' {
 
         { & $Command -Name Pilot -Comment Updated -PassThru } | Should -Throw '*could not confirm a unique record*'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+    }
+
+    It '<Command> rejects contradictory policy aliases when <ArrayField> is an array' -ForEach @(
+        foreach ($operation in $targeted.Where({ $_.Resource -eq 'SupervisoryReviewPolicy' })) {
+            foreach ($field in 'PolicyId', 'PolicyGuid') {
+                $operation + @{ ArrayField = $field }
+            }
+        }
+    ) {
+        $record = @{ Name = 'Pilot'; PolicyId = $assignedId; PolicyGuid = '22222222-2222-2222-2222-222222222222' }
+        $selectedId = $record[$ArrayField]
+        $record[$ArrayField] = @($selectedId)
+        $reply = ConvertTo-Json -InputObject @{ value = @($record) } -Depth 5 -Compress
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $reply }
+        } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq 'Get-SupervisoryReviewPolicyV2' }
+        $updateArgs = if ($Verb -eq 'Set') { @{ Comment = 'Updated' } } else { @{} }
+
+        { $record | & $Command @updateArgs -Confirm:$false } | Should -Throw '*must be scalar identifiers*'
+        { Get-PurviewSupervisoryReviewPolicy -Identity $selectedId | & $Command @updateArgs -Confirm:$false } |
+            Should -Throw '*must be scalar identifiers*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter {
+            (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq $Backend
+        }
+    }
+
+    It '<Command> compares <WriteField> from the acknowledgement with <ReadField> in readback' -ForEach @(
+        foreach ($operation in $readbacks.Where({ $_.Resource -eq 'SupervisoryReviewPolicy' })) {
+            $operation + @{ WriteField = 'PolicyId'; ReadField = 'PolicyGuid' }
+            $operation + @{ WriteField = 'PolicyGuid'; ReadField = 'PolicyId' }
+        }
+    ) {
+        $writeReply = ConvertTo-Json -InputObject @{ value = @(@{ Name = 'Pilot'; $WriteField = $assignedId }) } -Compress
+        $readRecord = @{ Name = 'Pilot'; Guid = $assignedId; $ReadField = '22222222-2222-2222-2222-222222222222' }
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $writeReply }
+        } -ModuleName PurviewInternals
+        Mock Get-PurviewSupervisoryReviewPolicy { $readRecord } -ModuleName PurviewInternals
+
+        { & $Command @writeArgs -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
+        $readRecord[$ReadField] = $assignedId
+        (& $Command @writeArgs -PassThru -Confirm:$false).$ReadField | Should -Be $assignedId
+        Should -Invoke Get-PurviewSupervisoryReviewPolicy -ModuleName PurviewInternals -Exactly -Times 4
+    }
+
+    It 'compares the input policy alias with the acknowledgement before readback' {
+        $inputRecord = @{ Name = 'Pilot'; PolicyGuid = $assignedId }
+        Mock Invoke-WebRequest {
+            @{
+                StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '{"value":[{"Name":"Pilot","PolicyId":"22222222-2222-2222-2222-222222222222"}]}'
+            }
+        } -ModuleName PurviewInternals
+        { $inputRecord | Set-PurviewSupervisoryReviewPolicy -Comment Updated -PassThru } |
+            Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+    }
+
+    It 'rejects mixed opaque and GUID ownership in rule <Stage> evidence' -ForEach @(
+        @{ Stage = 'acknowledgement'; Reads = 0 }
+        @{ Stage = 'readback'; Reads = 3 }
+    ) {
+        $readRecord = @{ Name = 'Pilot'; PolicyId = 'opaque-A'; PolicyName = 'Owner' }
+        $writeRecord = $readRecord.Clone()
+        $contradiction = '22222222-2222-2222-2222-222222222222'
+        if ($Stage -eq 'acknowledgement') { $writeRecord.PolicyGuid = $contradiction } else { $readRecord.PolicyGuid = $contradiction }
+        $reply = ConvertTo-Json -InputObject @{ value = @($writeRecord) } -Compress
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $reply }
+        } -ModuleName PurviewInternals
+        Mock Get-PurviewSupervisoryReviewRule { $readRecord } -ModuleName PurviewInternals
+
+        { New-PurviewSupervisoryReviewRule -Name Pilot -Policy Owner -PassThru } |
+            Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Get-PurviewSupervisoryReviewRule -ModuleName PurviewInternals -Exactly -Times $Reads
+    }
+
+    It 'accepts a policy name and a matching opaque policy ID on rule readback' {
+        $record = @{ Name = 'Pilot'; RuleId = 'r1'; PolicyName = 'Owner'; PolicyId = 'opaque-A' }
+        $reply = ConvertTo-Json -InputObject @{ value = @($record) } -Compress
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $reply }
+        } -ModuleName PurviewInternals
+        foreach ($policy in 'Owner', 'opaque-A') {
+            (New-PurviewSupervisoryReviewRule -Name Pilot -Policy $policy -PassThru).PolicyId | Should -Be 'opaque-A'
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+    }
+
+    It 'rejects a <Encoding> ResultData collection with truncated JSON before mutation and in an acknowledgement' -ForEach @(
+        @{ Encoding = 'native' }
+        @{ Encoding = 'JSON-encoded' }
+    ) {
+        $records = @(@{ Name = 'Pilot'; RuleId = 'p1' }, '{"ErrorData":{"ErrorMessage":"PRIVATE_MARKER"')
+        $resultData = if ($Encoding -eq 'native') { ,$records } else { ConvertTo-Json -InputObject $records -Compress }
+        $reply = ConvertTo-Json -InputObject @{ ResultData = $resultData } -Depth 5 -Compress
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $reply }
+        } -ModuleName PurviewInternals
+
+        $failure = { Get-PurviewSupervisoryReviewRule | Remove-PurviewSupervisoryReviewRule -Confirm:$false } |
+            Should -Throw '*could not be decoded*' -PassThru
+        ($failure | Out-String) | Should -Not -Match 'PRIVATE_MARKER'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter {
+            (ConvertFrom-Json $Body).CmdletInput.CmdletName -ne 'Get-SupervisoryReviewRule'
+        }
+        $failure = { Set-PurviewSupervisoryReviewRule -Identity Pilot -Comment Updated } |
+            Should -Throw '*could not be decoded*' -PassThru
+        ($failure | Out-String) | Should -Not -Match 'PRIVATE_MARKER'
+        ($global:Error | Out-String) | Should -Not -Match 'PRIVATE_MARKER'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
     }
 }
