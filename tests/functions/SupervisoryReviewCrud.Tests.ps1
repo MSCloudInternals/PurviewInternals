@@ -615,13 +615,22 @@ Describe 'Supervisory review policy and rule writes' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
     }
 
-    It 'rejects a <Encoding> ResultData collection with truncated JSON before mutation and in an acknowledgement' -ForEach @(
-        @{ Encoding = 'native' }
-        @{ Encoding = 'JSON-encoded' }
+    It 'rejects a truncated JSON <Shape> in <Collection> before mutation and in an acknowledgement' -ForEach @(
+        foreach ($collection in 'native ResultData', 'encoded ResultData', 'native value', 'encoded value', 'a top-level array') {
+            @{ Collection = $collection; Shape = 'object'; Prefix = '' }
+            @{ Collection = $collection; Shape = 'array'; Prefix = '[' }
+        }
     ) {
-        $records = @(@{ Name = 'Pilot'; RuleId = 'p1' }, '{"ErrorData":{"ErrorMessage":"PRIVATE_MARKER"')
-        $resultData = if ($Encoding -eq 'native') { ,$records } else { ConvertTo-Json -InputObject $records -Compress }
-        $reply = ConvertTo-Json -InputObject @{ ResultData = $resultData } -Depth 5 -Compress
+        $records = @(@{ Name = 'Pilot'; RuleId = 'p1' }, ($Prefix + '{"ErrorData":{"ErrorMessage":"PRIVATE_MARKER"'))
+        $encoded = ConvertTo-Json -InputObject $records -Compress
+        $payload = switch ($Collection) {
+            'native ResultData' { @{ ResultData = $records } }
+            'encoded ResultData' { @{ ResultData = $encoded } }
+            'native value' { @{ value = $records } }
+            'encoded value' { @{ value = $encoded } }
+            'a top-level array' { ,$records }
+        }
+        $reply = ConvertTo-Json -InputObject $payload -Depth 5 -Compress
         Mock Invoke-WebRequest {
             @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $reply }
         } -ModuleName PurviewInternals
@@ -638,5 +647,41 @@ Describe 'Supervisory review policy and rule writes' {
         ($failure | Out-String) | Should -Not -Match 'PRIVATE_MARKER'
         ($global:Error | Out-String) | Should -Not -Match 'PRIVATE_MARKER'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+    }
+
+    It 'preserves a full error history while reading and acknowledging bracketed scalars across collections' {
+        $records = @('[draft]', @{ Name = 'Pilot'; RuleId = 'p1'; value = '[draft]' }, '{pending}')
+        $encoded = ConvertTo-Json -InputObject $records -Compress
+        $replies = @(
+            $encoded
+            ConvertTo-Json -InputObject @{ value = $records } -Depth 5 -Compress
+            ConvertTo-Json -InputObject @{ value = $encoded } -Compress
+        )
+        $originalErrors = $global:Error.ToArray()
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $reply }
+        } -ModuleName PurviewInternals
+        try {
+            $global:Error.Clear()
+            foreach ($number in 1..256) {
+                Write-Error "history entry $number" -ErrorAction SilentlyContinue
+            }
+            $previousErrors = $global:Error.ToArray()
+            $previousErrors.Count | Should -Be 256
+            foreach ($reply in $replies) {
+                $output = @(Get-PurviewSupervisoryReviewRule)
+                $output.Count | Should -Be 1
+                $output[0].value | Should -BeExactly '[draft]'
+                Set-PurviewSupervisoryReviewRule -Identity p1 -Comment Updated
+                $global:Error.Count | Should -Be 256
+                for ($index = 0; $index -lt 256; $index++) {
+                    [object]::ReferenceEquals($global:Error[$index], $previousErrors[$index]) | Should -BeTrue
+                }
+            }
+        }
+        finally {
+            $global:Error.Clear()
+            $global:Error.AddRange($originalErrors)
+        }
     }
 }

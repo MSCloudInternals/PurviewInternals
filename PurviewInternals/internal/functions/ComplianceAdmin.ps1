@@ -55,7 +55,7 @@ function Test-PurviewComplianceIdentifierMatch {
 }
 
 function Test-PurviewComplianceEnvelopeJson {
-    param([object]$Value, [switch]$EnvelopeField)
+    param([object]$Value)
 
     if ($Value -isnot [string] -or $Value -notmatch '^\s*[\[{]') {
         return $false
@@ -78,7 +78,7 @@ function Test-PurviewComplianceEnvelopeJson {
         }
         # Complete bracketed labels can be scalar fields. Truncated or structurally
         # JSON-like envelope strings must never reach identity or error processing.
-        if ($EnvelopeField -and $Value -notmatch '^\s*(?:\{[^{}\[\]":]*\}|\[[^{}\[\]":]*\])\s*$') {
+        if ($Value -notmatch '^\s*(?:\{[^{}\[\]":]*\}|\[[^{}\[\]":]*\])\s*$') {
             throw 'A compliance response envelope could not be decoded.'
         }
         return $false
@@ -91,7 +91,7 @@ function Test-PurviewComplianceEnvelopeValue {
     return ($Value -is [System.Collections.IList] -or $Value -is [System.Collections.IDictionary] -or
         $Value.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject] -or
         (-not $HasIdentity -and $null -eq $Value) -or
-        (Test-PurviewComplianceEnvelopeJson -Value $Value -EnvelopeField))
+        (Test-PurviewComplianceEnvelopeJson -Value $Value))
 }
 
 function ConvertFrom-PurviewComplianceEnvelopeJson {
@@ -400,20 +400,18 @@ function Get-PurviewComplianceAdminRecord {
 
         [switch]$IncludeEnvelope,
 
-        [string[]]$ResourceIdProperty,
-
-        [switch]$EnvelopeField
+        [string[]]$ResourceIdProperty
     )
 
     $stableFields = @(Get-PurviewComplianceStableIdentityField -ResourceIdProperty $ResourceIdProperty)
     foreach ($item in $Response) {
-        if ($item -is [string] -and -not (Test-PurviewComplianceEnvelopeJson -Value $item -EnvelopeField:$EnvelopeField)) {
+        if ($item -is [string] -and -not (Test-PurviewComplianceEnvelopeJson -Value $item)) {
             continue
         }
         $decoded = if ($item -is [string]) { ,(ConvertFrom-PurviewComplianceEnvelopeJson -Value $item) } else { ,$item }
         foreach ($payload in $decoded) {
             if ($payload -is [System.Collections.IList]) {
-                Get-PurviewComplianceAdminRecord -Response $payload -IncludeEnvelope:$IncludeEnvelope -ResourceIdProperty $ResourceIdProperty -EnvelopeField:$EnvelopeField
+                Get-PurviewComplianceAdminRecord -Response $payload -IncludeEnvelope:$IncludeEnvelope -ResourceIdProperty $ResourceIdProperty
                 continue
             }
 
@@ -447,7 +445,7 @@ function Get-PurviewComplianceAdminRecord {
                 $payload
             }
             foreach ($field in $envelope.Fields) {
-                Get-PurviewComplianceAdminRecord -Response $payload.$field -IncludeEnvelope:$IncludeEnvelope -ResourceIdProperty $ResourceIdProperty -EnvelopeField:($EnvelopeField -or $field -eq 'ResultData')
+                Get-PurviewComplianceAdminRecord -Response $payload.$field -IncludeEnvelope:$IncludeEnvelope -ResourceIdProperty $ResourceIdProperty
             }
         }
     }
@@ -475,18 +473,18 @@ function Test-PurviewComplianceAdminErrorData {
 }
 
 function Test-PurviewComplianceAdminError {
-    param([object]$Response, [int]$JsonDepth = 0, [switch]$EnvelopeField)
+    param([object]$Response, [int]$JsonDepth = 0)
 
     foreach ($payload in $Response) {
-        if (Test-PurviewComplianceEnvelopeJson -Value $payload -EnvelopeField:$EnvelopeField) {
+        if (Test-PurviewComplianceEnvelopeJson -Value $payload) {
             # Fail closed when the payload exceeds the encoded JSON depth limit.
-            if ($JsonDepth -ge 4 -or (Test-PurviewComplianceAdminError -Response (ConvertFrom-PurviewComplianceEnvelopeJson -Value $payload) -JsonDepth ($JsonDepth + 1) -EnvelopeField:$EnvelopeField)) {
+            if ($JsonDepth -ge 4 -or (Test-PurviewComplianceAdminError -Response (ConvertFrom-PurviewComplianceEnvelopeJson -Value $payload) -JsonDepth ($JsonDepth + 1))) {
                 return $true
             }
             continue
         }
         if ($payload -is [System.Collections.IList]) {
-            if (Test-PurviewComplianceAdminError -Response $payload -JsonDepth $JsonDepth -EnvelopeField:$EnvelopeField) {
+            if (Test-PurviewComplianceAdminError -Response $payload -JsonDepth $JsonDepth) {
                 return $true
             }
             continue
@@ -509,7 +507,7 @@ function Test-PurviewComplianceAdminError {
             return $true
         }
         foreach ($field in (Get-PurviewComplianceEnvelopeInfo -Record $payload).Fields) {
-            if (Test-PurviewComplianceAdminError -Response $payload.$field -JsonDepth $JsonDepth -EnvelopeField:($EnvelopeField -or $field -eq 'ResultData')) {
+            if (Test-PurviewComplianceAdminError -Response $payload.$field -JsonDepth $JsonDepth) {
                 return $true
             }
         }
