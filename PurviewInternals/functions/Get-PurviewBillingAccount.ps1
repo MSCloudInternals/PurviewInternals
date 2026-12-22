@@ -1,6 +1,6 @@
 function Get-PurviewBillingAccount {
     [CmdletBinding()]
-    [OutputType([object])]
+    [OutputType([object], [object[]])]
     param(
         [string]$TenantId,
 

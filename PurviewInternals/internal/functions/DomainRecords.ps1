@@ -278,14 +278,7 @@ function Resolve-PurviewDataInsightsResult {
         return
     }
 
-    if ('value' -in $properties) {
-        if ($null -ne $Response.value) {
-            return $Response.value | Where-Object { $null -ne $_ }
-        }
-        return
-    }
-
-    return $Response
+    Resolve-PurviewProxyCollection -Response $Response
 }
 
 function Resolve-PurviewProxyCollection {
@@ -300,8 +293,25 @@ function Resolve-PurviewProxyCollection {
     }
 
     $records = $Response
-    if ($null -ne $Response -and $Response -isnot [array] -and $Response.PSObject.Properties['value']) {
-        $records = $Response.value
+    if ($null -ne $Response -and $Response -isnot [System.Collections.IList]) {
+        $properties = if ($Response -is [System.Collections.IDictionary]) {
+            $Response.psbase.Keys
+        }
+        else {
+            $Response.PSObject.Properties.Name
+        }
+
+        if ('value' -in $properties) {
+            $value = $Response.value
+            $hasRecordIdentity = 'Id' -in $properties -or 'Identity' -in $properties -or
+                'Name' -in $properties -or 'DisplayName' -in $properties
+            # Some envelopes contain one object directly or use null for an empty collection.
+            if ($value -is [System.Collections.IList] -or (-not $hasRecordIdentity -and
+                    ($null -eq $value -or $value -is [System.Collections.IDictionary] -or
+                        $value.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]))) {
+                $records = $value
+            }
+        }
     }
 
     foreach ($record in $records) {

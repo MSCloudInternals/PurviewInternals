@@ -20,6 +20,9 @@ Describe 'PurviewInternals architecture guardrails' {
         $publicScripts = @($moduleScripts | Where-Object {
             $_.File.Extension -eq '.ps1' -and $_.File.FullName.StartsWith($publicPrefix, [StringComparison]::Ordinal)
         })
+        if ($publicScripts.Count -eq 0) {
+            throw 'No public Purview cmdlet scripts were found.'
+        }
     }
 
     It 'parses every module script and data file without errors' {
@@ -88,7 +91,12 @@ Describe 'PurviewInternals architecture guardrails' {
         $violations | Should -BeNullOrEmpty
     }
 
-    It 'declares singular output types on public cmdlets and excludes hashtable types' {
+    It 'declares singular output types on public cmdlets except for documented raw arrays and excludes hashtable types' {
+        $rawArrayCmdlets = @(
+            'Get-PurviewAIHubActionStatus'
+            'Get-PurviewBillingAccount'
+            'Get-PurviewBillingConfiguration'
+        )
         $violations = foreach ($scriptFile in $publicScripts) {
             foreach ($definition in $scriptFile.Ast.FindAll({ $args[0] -is [FunctionDefinitionAst] }, $false)) {
                 $attributes = @($definition.Body.ParamBlock.Attributes | Where-Object {
@@ -107,6 +115,9 @@ Describe 'PurviewInternals architecture guardrails' {
                             { $_ -is [StringConstantExpressionAst] } { $_.Value }
                         }
                         $type = ([PSTypeName]$typeName).Type ?? ([PSTypeName]"System.Management.Automation.$typeName").Type
+                        if ($type -eq [object[]] -and $definition.Name -in $rawArrayCmdlets) {
+                            continue
+                        }
                         if ($type.IsArray -or $type -eq [array] -or $typeName -match '\[[,]*\]$' -or
                             $type -in [hashtable], [OrderedHashtable] -or
                             $typeName -match '(?:^|\.)(?:Ordered)?Hashtable$') {

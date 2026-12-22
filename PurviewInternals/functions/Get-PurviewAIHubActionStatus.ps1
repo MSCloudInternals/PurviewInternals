@@ -1,6 +1,6 @@
 function Get-PurviewAIHubActionStatus {
     [CmdletBinding()]
-    [OutputType([object])]
+    [OutputType([object], [object[]])]
     param(
         [string]$TenantId,
 

@@ -1,5 +1,6 @@
 function Invoke-PurviewProxyRequest {
     [CmdletBinding(DefaultParameterSetName = 'Path')]
+    [OutputType([object], [object[]])]
     param(
         [Parameter(Mandatory, ParameterSetName = 'Path')]
         [string]$Path,
@@ -236,7 +237,7 @@ function Invoke-PurviewProxyRequest {
     $contentType = [string]$response.Headers['Content-Type']
     Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
     if (Test-PurviewUnexpectedHtmlResponse -Content $content) {
-        throw "Purview apiproxy request returned HTML instead of the expected payload for $Method $requestUri."
+        throw "Purview apiproxy request returned HTML instead of the expected payload for $Method."
     }
 
     $result = $content

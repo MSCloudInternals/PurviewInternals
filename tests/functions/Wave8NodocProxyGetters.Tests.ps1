@@ -85,6 +85,27 @@ Describe 'Wave 8B nodoc Purview proxy getters' {
             $failure.Exception.Message | Should -BeExactly 'Purview apiproxy request failed for GET.'
         }
 
+        It 'redacts the URI, tenant, and response body from HTML errors' {
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{
+                    StatusCode = 200
+                    Headers = @{ 'Content-Type' = 'text/html' }
+                    Content = '<html><body>private-html-body</body></html>'
+                }
+            } -ModuleName PurviewInternals
+
+            $tenant = 'a/b?c=1#d'
+            $sensitiveData = 'purview\.microsoft\.com|a/b\?c=1#d|a%2Fb%3Fc%3D1%23d|private-html-body'
+            $previousErrors = @($global:Error)
+            $failure = { & $Getter -TenantId $tenant } | Should -Throw -PassThru
+            $recordedErrors = @($global:Error | Where-Object { $_ -notin $previousErrors })
+
+            $failure.Exception.Message | Should -BeExactly 'Purview apiproxy request returned HTML instead of the expected payload for GET.'
+            ($failure | Out-String) | Should -Not -Match $sensitiveData
+            $recordedErrors | Should -Not -BeNullOrEmpty
+            ($recordedErrors | Out-String) | Should -Not -Match $sensitiveData
+        }
+
         if (-not $NoRaw) {
             It 'streams the top-level <Shape> and preserves the raw payload' -ForEach @(
                 @{ Shape = 'empty array'; Json = '[]'; Names = @() }
@@ -105,6 +126,19 @@ Describe 'Wave 8B nodoc Purview proxy getters' {
         }
 
         if ($Envelope) {
+            It 'keeps the whole direct record when value is <Kind>' -ForEach @(
+                @{ Kind = 'a string'; ValueJson = '"scalar"' }
+                @{ Kind = 'a Boolean'; ValueJson = 'false' }
+                @{ Kind = 'a number'; ValueJson = '42' }
+                @{ Kind = 'null'; ValueJson = 'null' }
+            ) {
+                $payload = '{{"Name":"item","value":{0}}}' -f $ValueJson
+                $records = @(& $Getter)
+                $records | Should -HaveCount 1
+                ConvertTo-Json -InputObject $records[0] -Depth 10 -Compress | Should -BeExactly $payload
+                ConvertTo-Json -InputObject (& $Getter -Raw) -Depth 10 -Compress | Should -BeExactly $payload
+            }
+
             It 'streams <Shape> from its envelope and preserves the raw envelope' -ForEach @(
                 @{ Shape = 'a record array'; Items = '[{"name":"A"},null,{"name":"B"}]'; Names = @('A', 'B') }
                 @{ Shape = 'a singleton record'; Items = '{"name":"A","value":42}'; Names = @('A') }
