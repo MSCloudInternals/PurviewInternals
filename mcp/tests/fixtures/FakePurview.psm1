@@ -126,6 +126,10 @@ function Get-FakeRule {
         [pscustomobject]@{ Name = 'First rule'; RuleId = 'r1'; Id = 'fallback'; PolicyId = 'policy-id'; Mode = 'm' * 530; IsEnabled = $false; Token = 'fake-secret' }
         [pscustomobject]@{ Name = 'Second rule'; RuleId = 'r2'; PolicyId = 'policy-id' }
         [pscustomobject]@{ Name = 'Third rule'; ImmutableIdentity = 'r3'; PolicyGuid = '33333333-3333-3333-3333-333333333333' }
+        [pscustomobject]@{
+            DisplayName = '  '; Name = 'Rule with blank fields'; RuleId = ''; Id = 'r4'
+            PolicyName = ''; Policy = '  '; PolicyGuid = '33333333-3333-3333-3333-333333333333'
+        }
         [pscustomobject]@{ Name = 'Rule without ID'; PolicyId = 'other-policy-id' }
     )
     $rules | Where-Object { -not $Policy -or $Policy -in @($_.PolicyId, $_.PolicyGuid) }
@@ -156,6 +160,7 @@ function Get-PurviewAuditLogRetentionPolicy {
     param()
     Invoke-FakeRead 'Get-UnifiedAuditLogRetentionPolicy'
     [pscustomobject]@{ Name = 'Audit policy'; Id = 'audit'; RetentionDuration = 'd' * 530; Priority = '7'; Disabled = $true; Mode = 'fake-secret' }
+    [pscustomobject]@{ UnrestrictedName = 'Legacy audit'; ExchangeObjectId = [guid]'44444444-4444-4444-4444-444444444444' }
 }
 
 function Get-PurviewComplianceSearch {
@@ -168,6 +173,7 @@ function Get-PurviewComplianceSearch {
             Name = 'Requested search'; SearchId = 'search'; Case = 'Requested case'; Status = 's' * 530
             CreatedDateTime = '2025-01-01T01:00:00+01:00'; ContentMatchQuery = 'fake-secret'
         }
+        [pscustomobject]@{ Id = ''; Name = ' '; UnrestrictedName = 'Legacy search'; ExchangeObjectId = 'legacy-search'; Case = 'Requested case' }
     }
 }
 
@@ -184,6 +190,9 @@ function Get-PurviewComplianceSearchAction {
             Name = 'Export'; ActionId = 'export'; SearchName = 'Requested search'; Action = 'Export'
             Status = 's' * 530; CreatedTime = '2025-01-01Z'; Results = 'fake-secret'
         }
+        [pscustomobject]@{
+            UnrestrictedName = 'Legacy export'; ExchangeObjectId = 'legacy-export'; SearchName = 'Requested search'; ActionType = 'Export'
+        }
     }
 }
 
@@ -197,6 +206,7 @@ function Get-PurviewComplianceCase {
             Name = 'Requested case'; CaseId = 'case'; Status = 'Active'; CaseType = 'c' * 530
             CreatedDateTime = '2025-01-01Z'; CreatedTime = '2026-01-01Z'; Members = 'fake-secret'
         }
+        [pscustomobject]@{ UnrestrictedName = 'Legacy case'; ExchangeObjectId = 'legacy-case'; Status = 'Active' }
     }
 }
 

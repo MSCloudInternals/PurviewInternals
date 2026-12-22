@@ -42,6 +42,16 @@ function Limit-Text {
     return $Value.Substring(0, $length)
 }
 
+function Select-BoundedText {
+    param([object[]]$Candidates)
+    foreach ($candidate in $Candidates) {
+        if ($candidate -is [guid] -or ($candidate -is [string] -and -not [string]::IsNullOrWhiteSpace($candidate))) {
+            return (Limit-Text $candidate)
+        }
+    }
+    return $null
+}
+
 function Limit-Count {
     param($Value)
     $number = 0L
@@ -86,14 +96,14 @@ function ConvertTo-PortalSummary {
         }
     }
 
-    $item = @{ name = Limit-Text ($Record.DisplayName ?? $Record.Name) }
+    $item = @{ name = Select-BoundedText @($Record.DisplayName, $Record.Name) }
     if ($Operation -cin @('list_retention_rules', 'list_dlp_rules', 'list_auto_sensitivity_label_rules')) {
-        $item.id = Limit-Text ($Record.RuleId ?? $Record.Id ?? $Record.ImmutableId ??
-            $Record.ImmutableIdentity ?? $Record.Guid ?? $Record.Identity)
-        $item.policy = Limit-Text ($Record.PolicyName ?? $Record.Policy ?? $Record.PolicyId ?? $Record.PolicyGuid)
+        $item.id = Select-BoundedText @($Record.RuleId, $Record.Id, $Record.ImmutableId,
+            $Record.ImmutableIdentity, $Record.Guid, $Record.Identity)
+        $item.policy = Select-BoundedText @($Record.PolicyName, $Record.Policy, $Record.PolicyId, $Record.PolicyGuid)
     } else {
-        $item.id = Limit-Text ($Record.Id ?? $Record.Identity ?? $Record.Guid ?? $Record.ImmutableId ??
-            $Record.PolicyId ?? $Record.RuleId ?? $Record.ScopeId ?? $Record.SegmentId ?? $Record.SenseMachineId)
+        $item.id = Select-BoundedText @($Record.Id, $Record.Identity, $Record.Guid, $Record.ImmutableId,
+            $Record.PolicyId, $Record.RuleId, $Record.ScopeId, $Record.SegmentId, $Record.SenseMachineId)
     }
     if ($Operation -cmatch '_policies$|_rules$' -and $Operation -cne 'list_communication_compliance_policies') {
         if ($Operation -cne 'list_audit_log_retention_policies') { $item.mode = Limit-Text $Record.Mode }
@@ -115,24 +125,25 @@ function ConvertTo-PortalSummary {
         'list_trainable_classifiers' { $item.type = Limit-Text $Record.Type }
         'list_ediscovery_cases' { $item.status = Limit-Text $Record.Status }
         'list_audit_log_retention_policies' {
+            $item.id ??= Select-BoundedText @($Record.ExchangeObjectId)
             $item.retentionDuration = Limit-Text $Record.RetentionDuration
             $item.priority = Limit-Count $Record.Priority
         }
         'list_compliance_searches' {
-            $item.id ??= Limit-Text $Record.SearchId
+            $item.id ??= Select-BoundedText @($Record.SearchId, $Record.ExchangeObjectId)
             $item.status = Limit-Text $Record.Status
             $item.caseName = Limit-Text ($Record.CaseName ?? $Record.Case)
             $item.createdTime = Limit-Date ($Record.CreatedTime ?? $Record.CreatedDateTime)
         }
         'list_compliance_search_actions' {
-            $item.id ??= Limit-Text $Record.ActionId
+            $item.id ??= Select-BoundedText @($Record.ActionId, $Record.ExchangeObjectId)
             $item.searchName = Limit-Text $Record.SearchName
-            $item.action = Limit-Text $Record.Action
+            $item.action = Select-BoundedText @($Record.Action, $Record.ActionType)
             $item.status = Limit-Text $Record.Status
             $item.createdTime = Limit-Date ($Record.CreatedTime ?? $Record.CreatedDateTime)
         }
         'list_compliance_cases' {
-            $item.id ??= Limit-Text $Record.CaseId
+            $item.id ??= Select-BoundedText @($Record.CaseId, $Record.ExchangeObjectId)
             $item.status = Limit-Text $Record.Status
             $item.caseType = Limit-Text $Record.CaseType
             $item.createdTime = Limit-Date ($Record.CreatedDateTime ?? $Record.CreatedTime)
@@ -142,6 +153,10 @@ function ConvertTo-PortalSummary {
             $item.healthStatus = Limit-Text $Record.HealthStatus
             $item.lastSeen = Limit-Date $Record.LastSeen
         }
+    }
+    if ($Operation -cin @('list_audit_log_retention_policies', 'list_compliance_searches',
+            'list_compliance_search_actions', 'list_compliance_cases')) {
+        $item.name ??= Select-BoundedText @($Record.UnrestrictedName)
     }
     if ($null -eq $item.id -and $null -eq $item.name) { throw 'invalid_response' }
     return $item

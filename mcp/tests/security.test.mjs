@@ -321,9 +321,10 @@ for (const name of ["purview_list_dlp_rules", "purview_list_retention_rules", "p
                 [["r1", "policy-id"], ["r2", "policy-id"]]);
 
             const policyGuid = "33333333-3333-3333-3333-333333333333";
-            const guidOnly = await call(client, name, { ...page, policy: policyGuid });
+            const guidOnly = await call(client, name, { ...page, pageSize: 5, policy: policyGuid });
             assert.ok(!guidOnly.isError);
-            assert.deepEqual(guidOnly.structuredContent.items.map(({ id, policy }) => [id, policy]), [["r3", policyGuid]]);
+            assert.deepEqual(guidOnly.structuredContent.items.map(({ name, id, policy }) => [name, id, policy]),
+                [["Third rule", "r3", policyGuid], ["Rule with blank fields", "r4", policyGuid]]);
 
             const noId = await call(client, name, { ...page, policy: "other-policy-id" });
             assert.ok(!noId.isError);
@@ -389,6 +390,31 @@ test("new list tools forward filters and expose only bounded summary fields", as
             assert.ok(!reply.isError, `${name} ${reply.content[0].text}`);
             assert.deepEqual(reply.structuredContent, { items: [expected[op]], limitReached: true });
             assert.deepEqual(JSON.parse(reply.content[0].text), reply.structuredContent);
+        }
+    });
+});
+
+test("audit and compliance lists project alternate names, IDs and action types", async () => {
+    const expected = {
+        list_audit_log_retention_policies: {
+            name: "Legacy audit", id: "44444444-4444-4444-4444-444444444444", retentionDuration: null, priority: null, enabled: null,
+        },
+        list_compliance_searches: {
+            name: "Legacy search", id: "legacy-search", status: null, caseName: "Requested case", createdTime: null,
+        },
+        list_compliance_search_actions: {
+            name: "Legacy export", id: "legacy-export", searchName: "Requested search", action: "Export", status: null, createdTime: null,
+        },
+        list_compliance_cases: {
+            name: "Legacy case", id: "legacy-case", status: "Active", caseType: null, createdTime: null,
+        },
+    };
+    await withStdio({}, async client => {
+        for (const [name, operation, args] of cases.filter(([, operation]) => Object.hasOwn(expected, operation))) {
+            const reply = await call(client, name, { ...args, pageSize: 2 });
+            assert.ok(!reply.isError, `${name} ${reply.content[0].text}`);
+            assert.equal(reply.structuredContent.items.length, 2);
+            assert.deepEqual(reply.structuredContent.items[1], expected[operation]);
         }
     });
 });
