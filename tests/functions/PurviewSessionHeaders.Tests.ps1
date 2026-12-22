@@ -66,7 +66,7 @@ Describe 'Reusable session header isolation' {
             if ($Fail) { $headers['x-fail'] = 'yes' }
             $first = { Invoke-PurviewRestMethod -WebSession $session -Surface $Surface -Path '/di/first' -TenantId selected -Headers $headers }
             if ($Fail) {
-                $diagnostic = if ($Surface -eq 'Proxy') { '*Purview apiproxy request failed for Get.*' } else { '*synthetic dispatch failure*' }
+                $diagnostic = if ($Surface -eq 'Proxy') { '*Purview apiproxy request failed for Get.*' } else { 'Purview portal request failed for Get.' }
                 $first | Should -Throw $diagnostic
             }
             else { & $first | Should -Be 'ok' }

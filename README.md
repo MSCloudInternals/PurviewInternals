@@ -111,6 +111,26 @@ Disconnect-PurviewPortal
 | `Search-PurviewCatalog` | Search a provisioned Purview Data Catalog. |
 | `Get-PurviewClassificationType` | Read Data Governance classification definitions for the four Home page types. Use `-Types` to supply an array of individual names. |
 
+### Live-verified portal getters
+
+| Cmdlet | Purpose |
+| --- | --- |
+| `Get-PurviewAiDefaultWorkspace` | Read the default AI workspace. |
+| `Get-PurviewAiOversharingAssessment` | List AI oversharing assessments. |
+| `Get-PurviewComplianceManagerPremiumRegulationSummary` | Read the premium regulation summary. |
+| `Get-PurviewComplianceManagerRegulationTemplate` | List Compliance Manager regulation templates. |
+| `Get-PurviewComplianceManagerTenantFilter` | Read the Compliance Manager tenant filters. |
+| `Get-PurviewComplianceManagerUserProfile` | Read the current Compliance Manager user profile. |
+| `Get-PurviewDispositionStatistic` | List disposition statistics. |
+| `Get-PurviewEndpointDlpLogCollectionSetting` | Read the Endpoint DLP log collection settings. |
+| `Get-PurviewEndpointDlpMachineCount` | Read the Endpoint DLP machine count. |
+| `Get-PurviewInformationProtectionTenantInfo` | Read Information Protection tenant information. |
+| `Get-PurviewInsiderRiskIndicatorProfile` | List Insider Risk indicator profiles with counts. |
+| `Get-PurviewInsiderRiskOnboardingChecklist` | Read the Insider Risk onboarding checklist. |
+| `Get-PurviewSharePointAipSetting` | Read the SharePoint AIP integration and PDF sensitivity label settings. |
+
+See the [usage reference](docs/usage-reference.md#live-verified-portal-getters) for response shapes and filtering.
+
 ### eDiscovery read cmdlets
 
 - `Get-PurviewEDiscoveryCase`

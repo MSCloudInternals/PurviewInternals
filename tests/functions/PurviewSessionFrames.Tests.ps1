@@ -131,7 +131,7 @@ Describe 'Persistent session defaults during dispatch' {
             $headers = @{ 'x-extra' = 'once'; 'User-Agent' = 'outer-agent'; 'Content-Type' = 'application/x-www-form-urlencoded' }
             $invoke = { Invoke-PurviewRestMethod -WebSession $session -Path '/api/outer' -TenantId once -Headers $headers }
             if ($Fail) {
-                $invoke | Should -Throw '*Purview apiproxy request failed for Post.*'
+                $invoke | Should -Throw 'Purview portal request failed for Get.'
             }
             else { & $invoke | Should -Be 'ok' }
             $script:frameOptions.Restored | Should -BeTrue
@@ -524,7 +524,7 @@ Describe 'Persistent session defaults during dispatch' {
             }
             switch ($Outcome) {
                 'returns' { & $outer | Should -Be 'ok' }
-                'throws' { $outer | Should -Throw '*synthetic dispatch failure*' }
+                'throws' { $outer | Should -Throw 'Purview portal request failed for Get.' }
                 'reconnects the owner' { $outer | Should -Throw '*connection changed*' }
             }
 

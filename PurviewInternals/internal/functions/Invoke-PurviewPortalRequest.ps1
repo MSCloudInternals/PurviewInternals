@@ -34,7 +34,9 @@ function Invoke-PurviewPortalRequest {
         [ValidateRange(1, [int]::MaxValue)]
         [int]$OperationTimeoutSeconds,
 
-        [switch]$RequireJsonObject
+        [switch]$RequireJsonObject,
+
+        [switch]$CallerHandlesHttpRetry
     )
 
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:purviewPortalSession }
@@ -114,7 +116,8 @@ function Invoke-PurviewPortalRequest {
         Method      = $Method
         WebSession  = $resolvedSession
         Headers     = $mergedHeaders
-        ErrorAction = 'Stop'
+        ErrorAction = 'Ignore'
+        SkipHttpErrorCheck = $true
     }
 
     if ($PSBoundParameters.ContainsKey('ConnectionTimeoutSeconds')) {
@@ -124,18 +127,43 @@ function Invoke-PurviewPortalRequest {
         $invokeParams.OperationTimeoutSeconds = $OperationTimeoutSeconds
     }
 
+    if ($CallerHandlesHttpRetry) {
+        $invokeParams.MaximumRetryCount = 0
+    }
+
     Set-PurviewWebRequestBody -Request $invokeParams -Options $PSBoundParameters
 
+    $response = $null
+    $statusCode = $null
     Assert-PurviewConnectionNotDisconnected @connectionGuard
     try {
         $response = Invoke-PurviewSessionWebRequest -Request $invokeParams
+        $statusCode = $response.StatusCode
     }
     catch {
-        Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
-        throw "Purview portal request failed for $Method $requestUri. $($_.Exception.Message)"
+        $exception = $_.Exception
+        Remove-PurviewRequestErrorRecord -Record $_
+        if ($exception -is [Microsoft.PowerShell.Commands.HttpResponseException]) {
+            $statusCode = $exception.Response.StatusCode
+        }
+        elseif ($exception -is [System.Net.Http.HttpRequestException]) {
+            $statusCode = $exception.StatusCode
+        }
     }
 
     Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
+    if ($null -eq $response -or ($null -ne $statusCode -and [int]$statusCode -notin 200..299)) {
+        $message = "Purview portal request failed for $Method."
+        if ($statusCode -ge 100 -and $statusCode -le 599) {
+            $message += " HTTP $([int]$statusCode)."
+        }
+        $failure = [InvalidOperationException]::new($message)
+        if ($null -ne $statusCode) {
+            $failure.Data['StatusCode'] = [int]$statusCode
+        }
+        throw $failure
+    }
+
     if ($RawResponse -and -not $ValidationHeaders) {
         return $response
     }
@@ -145,7 +173,7 @@ function Invoke-PurviewPortalRequest {
     Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
     if ((Test-PurviewUnexpectedHtmlResponse -Content $content) -or
         ($ValidationHeaders -and $contentType -match '^\s*text/html(?:\s*;|\s*$)')) {
-        throw "Purview portal request returned HTML instead of the expected payload for $Method $requestUri."
+        throw "Purview portal request returned HTML instead of the expected payload for $Method."
     }
 
     if ($RawResponse) {
