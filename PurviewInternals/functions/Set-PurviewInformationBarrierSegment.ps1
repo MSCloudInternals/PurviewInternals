@@ -43,7 +43,7 @@ function Set-PurviewInformationBarrierSegment {
     begin {
         $disconnectEpoch = $script:purviewDisconnectEpoch
         $connectionRevision = $script:purviewConnectionRevision
-        $connectionGuard = @{ Epoch = $disconnectEpoch; ConnectionRevision = $connectionRevision }
+        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
     }
 
     process {
@@ -76,6 +76,7 @@ function Set-PurviewInformationBarrierSegment {
                     ReadbackCmdlet         = 'Get-OrganizationSegment'
                     ReadbackIdentity       = $targetIdentity
                     ReadbackIdentitySource = $target.SourceField
+                    ReadbackAssignedGuids  = $target.AssignedGuids
                     ResourceIdProperty     = 'SegmentId'
                 }
                 Invoke-PurviewComplianceAdminChange @change
