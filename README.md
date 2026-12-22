@@ -115,6 +115,12 @@ The local Purview MCP server exposes 24 curated tools for bounded reads. The ope
 | `New-PurviewAutoSensitivityLabelPolicy`, `Set-PurviewAutoSensitivityLabelPolicy`, `Remove-PurviewAutoSensitivityLabelPolicy` | Manage auto-sensitivity label policies and their locations. [Usage examples](docs/usage-reference.md#auto-sensitivity-labeling). |
 | `Get-PurviewAutoSensitivityLabelRule`, `New-PurviewAutoSensitivityLabelRule`, `Set-PurviewAutoSensitivityLabelRule`, `Remove-PurviewAutoSensitivityLabelRule` | List and manage rules within auto-sensitivity label policies. [Usage examples](docs/usage-reference.md#auto-sensitivity-labeling). |
 | `Get-PurviewFilePlanPropertyAuthority`, `Get-PurviewFilePlanPropertyCategory`, `Get-PurviewFilePlanPropertyCitation`, `Get-PurviewFilePlanPropertyDepartment`, `Get-PurviewFilePlanPropertyReferenceId`, `Get-PurviewFilePlanPropertySubCategory` | List Records Management file plan properties. [Usage examples](docs/usage-reference.md#records-management-file-plan-properties). |
+| `New-PurviewFilePlanPropertyAuthority`, `Remove-PurviewFilePlanPropertyAuthority` | Create or remove a file plan authority. [File plan command reference](docs/purview-read-endpoints.md#records-management-file-plan-endpoints). |
+| `New-PurviewFilePlanPropertyCategory`, `Remove-PurviewFilePlanPropertyCategory` | Create or remove a file plan category. |
+| `New-PurviewFilePlanPropertyCitation`, `Remove-PurviewFilePlanPropertyCitation` | Create or remove a file plan citation. |
+| `New-PurviewFilePlanPropertyDepartment`, `Remove-PurviewFilePlanPropertyDepartment` | Create or remove a file plan department. |
+| `New-PurviewFilePlanPropertyReferenceId`, `Remove-PurviewFilePlanPropertyReferenceId` | Create or remove a file plan reference ID. |
+| `New-PurviewFilePlanPropertySubCategory`, `Remove-PurviewFilePlanPropertySubCategory` | Create or remove a file plan subcategory. |
 | `Get-PurviewDlpCompliancePolicy` | List, summarize, or filter DLP compliance policies. |
 | `Get-PurviewDlpComplianceRule` | List DLP compliance rules or filter by policy and rule identity. |
 | `New-PurviewDlpCompliancePolicy`, `Set-PurviewDlpCompliancePolicy`, `Remove-PurviewDlpCompliancePolicy` | Manage DLP compliance policies, including Endpoint DLP device scope. [Usage examples](docs/usage-reference.md#dlp-compliance-policies-and-rules). |

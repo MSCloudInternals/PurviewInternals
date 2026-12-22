@@ -49,7 +49,9 @@ function Get-PurviewFilePlanPropertySubCategory {
         return $response
     }
 
-    Get-PurviewComplianceAdminRecord -Response $response | Where-Object {
+    # Validate the entire response before passing any records to a downstream command.
+    $records = @(Get-PurviewComplianceAdminRecord -Response $response)
+    $records | Where-Object {
         -not $Identity -or (Test-PurviewComplianceIdentifierMatch -Target $Identity -Values @(
             $_.Name, $_.DisplayName, $_.UnrestrictedName, $_.Identity, $_.Guid, $_.ImmutableId
         ))
