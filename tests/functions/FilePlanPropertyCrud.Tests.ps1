@@ -277,7 +277,7 @@ Describe 'File plan property CRUD' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
     }
 
-    It '<Command> binds the Identity aliases from pipeline properties' -ForEach $inputCommands {
+    It '<Command> resolves the supported identifier fields in pipeline records' -ForEach $inputCommands {
         foreach ($field in 'Identity', 'Name', 'Guid', 'ImmutableId', 'Id') {
             [pscustomobject]@{ $field = "property-$field" } | & $Command -Confirm:$false
             Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
@@ -292,7 +292,7 @@ Describe 'File plan property CRUD' {
             @{ Keys = 'shadow'; Identity = 'first'; Name = 'unused' }
             [pscustomobject]@{ Identity = ' '; DisplayName = 'second' }
             @{ ResultData = @(@{ Guid = 'third' }, @{ Name = 'fourth' }) }
-        ) | & $Command -ByInputObject -Confirm:$false
+        ) | & $Command -Confirm:$false
         foreach ($expectedIdentity in 'first', 'second', 'third', 'fourth') {
             Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
                 (ConvertFrom-Json -InputObject $Body).CmdletInput.Parameters.Identity -ceq $expectedIdentity
@@ -303,7 +303,7 @@ Describe 'File plan property CRUD' {
 
     It '<Command> rejects empty identities, bare collections, and ambiguous envelopes' -ForEach $inputCommands {
         $bare = @(@{ Name = 'first' }, @{ Name = 'second' })
-        { ,$bare | & $Command -ByInputObject -Confirm:$false } | Should -Throw '*single compliance record*'
+        { ,$bare | & $Command -Confirm:$false } | Should -Throw '*single compliance record*'
         { & $Command -Identity ' ' -Confirm:$false } | Should -Throw '*name or an assigned identity*'
         { & $Command -Identity '' -Confirm:$false } | Should -Throw '*null or empty*'
         { & $Command -InputObject @{ Name = ' ' } -Confirm:$false } | Should -Throw '*without an identity*'
@@ -311,5 +311,157 @@ Describe 'File plan property CRUD' {
         { & $Command -InputObject @{ Keys = 'shadow'; Name = 'Outer'; value = $bare } -Confirm:$false } | Should -Throw '*Ambiguous*'
         { [pscustomobject]@{ Name = 'Outer'; value = $bare } | & $Command -Confirm:$false } | Should -Throw '*Ambiguous*'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It '<Command> rejects native and encoded ambiguous envelopes before dispatch' -ForEach $inputCommands {
+        $inner = @{ Name = 'Inner' }
+        foreach ($field in 'ResultData', 'value') {
+            foreach ($shape in @($inner, @($inner), '{"Name":"Inner"}', '[{"Name":"Inner"}]')) {
+                { @{ Keys = 'shadow'; Name = 'Outer'; $field = $shape } | & $Command -Confirm:$false } |
+                    Should -Throw '*Ambiguous compliance input*'
+            }
+        }
+        $nested = @{ ResultData = @(@{ Name = 'Inner'; value = '[{"Name":"Nested"}]' }) }
+        { $nested | & $Command -Confirm:$false } | Should -Throw '*without nested envelopes*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It '<Command> accepts an encoded collection envelope and preserves bracketed scalar fields' -ForEach $inputCommands {
+        @(
+            @{ ResultData = '[{"Name":"Encoded","value":"[draft]"}]' }
+            @{ Name = 'Scalar'; ResultData = '{draft}'; value = '[draft]' }
+        ) | & $Command -Confirm:$false
+        foreach ($expectedIdentity in 'Encoded', 'Scalar') {
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+                (ConvertFrom-Json -InputObject $Body).CmdletInput.Parameters.Identity -ceq $expectedIdentity
+            }
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+    }
+
+    It '<Command> removes getter records by their strongest available identifier' -ForEach $inputCommands {
+        $getter = $Command -replace '^Remove-', 'Get-'
+        $readBackend = $Backend -replace '^Remove-', 'Get-'
+        Mock Invoke-WebRequest {
+            $records = @(
+                @{ Name = 'Shared'; Guid = '11111111-1111-1111-1111-111111111111' }
+                @{ Name = 'Shared'; Identity = [guid]::Empty; Guid = '22222222-2222-2222-2222-222222222222' }
+                @{ Name = 'Shared'; Identity = ' '; Guid = '33333333-3333-3333-3333-333333333333' }
+                @{ Name = 'Shared'; Identity = $null; Guid = '44444444-4444-4444-4444-444444444444' }
+                @{ Name = 'Shared'; Identity = 'Shared'; ImmutableId = '55555555-5555-5555-5555-555555555555' }
+                @{ DisplayName = 'Display only'; value = '[draft]' }
+                @{ Keys = 'shadow'; Name = 'Shared'; Guid = '66666666-6666-6666-6666-666666666666' }
+            )
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = ConvertTo-Json -InputObject @{ value = $records } -Depth 5
+            }
+        } -ModuleName PurviewInternals -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $readBackend
+        }
+
+        & $getter -Identity '11111111-1111-1111-1111-111111111111' | & $Command -Confirm:$false
+        & $getter | & $Command -Confirm:$false
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2 -ParameterFilter {
+            $sent = (ConvertFrom-Json -InputObject $Body).CmdletInput
+            $sent.CmdletName -ceq $Backend -and $sent.Parameters.Identity -ceq '11111111-1111-1111-1111-111111111111'
+        }
+        foreach ($expectedIdentity in '22222222-2222-2222-2222-222222222222', '33333333-3333-3333-3333-333333333333',
+            '44444444-4444-4444-4444-444444444444', '55555555-5555-5555-5555-555555555555',
+            '66666666-6666-6666-6666-666666666666', 'Display only') {
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+                $sent = (ConvertFrom-Json -InputObject $Body).CmdletInput
+                $sent.CmdletName -ceq $Backend -and $sent.Parameters.Identity -ceq $expectedIdentity
+            }
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 10
+    }
+
+    It '<Command> rejects a contradictory canonical write name before any readback' -ForEach $creates {
+        foreach ($assignedGuid in $false, $true) {
+            $writeRecord = @{ Name = 'Other' }
+            $readRecords = @(@{ Name = 'Other' }, @{ Name = 'Pilot' })
+            if ($assignedGuid) {
+                $writeRecord.Guid = '11111111-1111-1111-1111-111111111111'
+                $readRecords[1].Guid = $writeRecord.Guid
+            }
+            Mock Invoke-WebRequest {
+                $sent = (ConvertFrom-Json -InputObject $Body).CmdletInput
+                $records = if ($sent.CmdletName -eq $Read) { $readRecords } else { $writeRecord }
+                @{
+                    StatusCode = 200
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Content = ConvertTo-Json -InputObject @{ value = @($records) } -Depth 5
+                }
+            } -ModuleName PurviewInternals
+            { & $Command @arguments -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2 -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -ceq $Backend
+        }
+    }
+
+    It 'rejects contradictory <ParentField> in the <Phase> with assigned GUID <AssignedGuid>' -ForEach @(
+        foreach ($field in 'ParentCategory', 'Category', 'ParentName', 'ParentId') {
+            foreach ($phase in 'write', 'readback') {
+                foreach ($assigned in $false, $true) {
+                    @{ ParentField = $field; Phase = $phase; AssignedGuid = $assigned }
+                }
+            }
+        }
+    ) {
+        $expectedParent = if ($ParentField -eq 'ParentId') { 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' } else { 'ParentA' }
+        $otherParent = if ($ParentField -eq 'ParentId') { 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' } else { 'ParentB' }
+
+        Mock Invoke-WebRequest {
+            $isRead = (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq 'Get-FilePlanPropertySubCategory'
+            $record = @{ Name = 'Sub' }
+            $record[$ParentField] = if ($isRead -eq ($Phase -eq 'readback')) { $otherParent } else { $expectedParent }
+            if ($AssignedGuid) {
+                $record.Guid = '11111111-1111-1111-1111-111111111111'
+            }
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = ConvertTo-Json -InputObject @{ value = @($record) } -Depth 5
+            }
+        } -ModuleName PurviewInternals
+
+        { New-PurviewFilePlanPropertySubCategory -Name Sub -ParentCategory $expectedParent -PassThru -Confirm:$false } |
+            Should -Throw '*could not confirm a unique record*'
+        $expectedCalls = if ($Phase -eq 'write') { 1 } else { 4 }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times $expectedCalls
+    }
+
+    It 'selects the same-name subcategory under the requested parent' {
+        Mock Invoke-WebRequest {
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '{"value":[{"Name":"Sub","Category":"ParentB"},{"Name":"Sub","ParentName":"parenta","ParentId":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"}]}'
+            }
+        } -ModuleName PurviewInternals -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq 'Get-FilePlanPropertySubCategory'
+        }
+        $record = New-PurviewFilePlanPropertySubCategory -Name Sub -ParentCategory ParentA -PassThru -Confirm:$false
+        $record.ParentName | Should -BeExactly 'parenta'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+    }
+
+    It 'rejects a changed parent GUID even when the requested parent name still matches' {
+        Mock Invoke-WebRequest {
+            $isRead = (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq 'Get-FilePlanPropertySubCategory'
+            $parentId = if ($isRead) { 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' } else { 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' }
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = ConvertTo-Json -InputObject @{ value = @(@{ Name = 'Sub'; ParentName = 'ParentA'; ParentId = $parentId }) }
+            }
+        } -ModuleName PurviewInternals
+        { New-PurviewFilePlanPropertySubCategory -Name Sub -ParentCategory ParentA -PassThru -Confirm:$false } |
+            Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
     }
 }

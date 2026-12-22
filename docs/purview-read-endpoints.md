@@ -53,7 +53,7 @@ File plan commands use the Purview Admin API with the Data Lifecycle Management 
 
 Creation requires `-Name`. Subcategory creation also requires `-ParentCategory`, and citation creation accepts `-CitationJurisdiction`. Use `-PassThru` to return a uniquely verified record. Verification makes up to three read attempts after the write.
 
-Removal accepts a name or ID through `-Identity`, or records from the corresponding getter through the pipeline. Use `-ByInputObject` to bind whole pipeline items, including response envelopes and dictionaries. Both creation and removal support `-WhatIf` and `-Confirm`.
+Removal accepts a name or ID through `-Identity`, or records from the corresponding getter through the pipeline. The pipeline resolves each whole record and prefers a stable identifier when available. You can also pipe response envelopes or dictionaries. Both creation and removal support `-WhatIf` and `-Confirm`.
 
 ```powershell
 New-PurviewFilePlanPropertySubCategory -Name 'Invoices' -ParentCategory 'Finance' -PassThru

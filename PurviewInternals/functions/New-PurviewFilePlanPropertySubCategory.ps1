@@ -58,16 +58,17 @@ function New-PurviewFilePlanPropertySubCategory {
         $connectionGuard = Get-PurviewComplianceConnectionGuard
         if ($PSCmdlet.ShouldProcess($Name, 'Create Purview file plan subcategory')) {
             $change = @{
-                CmdletName           = 'New-FilePlanPropertySubCategory'
-                Parameters           = $parameters
-                RefererPath          = '/datalifecyclemanagement/microsoft365/labels'
-                ClientPage           = 'datalifecyclemanagementlabels@mip'
-                TenantId             = $TenantId
-                ConnectionGuard      = $connectionGuard
-                PassThru             = $PassThru
-                ReadbackIdentity     = $Name
-                RequireCanonicalName = $true
-                Readback             = {
+                CmdletName             = 'New-FilePlanPropertySubCategory'
+                Parameters             = $parameters
+                RefererPath            = '/datalifecyclemanagement/microsoft365/labels'
+                ClientPage             = 'datalifecyclemanagementlabels@mip'
+                TenantId               = $TenantId
+                ConnectionGuard        = $connectionGuard
+                PassThru               = $PassThru
+                ReadbackIdentity       = $Name
+                RequireCanonicalName   = $true
+                ExpectedFilePlanParent = $ParentCategory
+                Readback               = {
                     param([string]$ReadbackTenantId)
 
                     Get-PurviewFilePlanPropertySubCategory -TenantId $ReadbackTenantId -Raw
