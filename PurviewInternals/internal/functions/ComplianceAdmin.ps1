@@ -832,7 +832,7 @@ function Invoke-PurviewComplianceAdminChange {
                     continue
                 }
 
-                if ($writeIdentifiers.psbase.Count) {
+                if ($writeIdentifiers.psbase.Count -and (-not $isCreate -or $ReadbackSearchAction)) {
                     if ($matchedIdentifier) {
                         $record
                     }
@@ -840,7 +840,7 @@ function Invoke-PurviewComplianceAdminChange {
                 }
 
                 if ($isCreate) {
-                    if ($record.Name -is [string] -and
+                    if ((-not $writeIdentifiers.psbase.Count -or $matchedIdentifier) -and $record.Name -is [string] -and
                         [string]::Equals($record.Name, $ReadbackIdentity, [StringComparison]::OrdinalIgnoreCase)) {
                         $record
                     }
