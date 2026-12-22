@@ -55,6 +55,12 @@ Get-PurviewComplianceCase -Status 'Active'
 | `New-PurviewAppRetentionRule` | `New-AppRetentionComplianceRule` |
 | `Set-PurviewAppRetentionRule` | `Set-AppRetentionComplianceRule` |
 | `Remove-PurviewAppRetentionRule` | `Remove-AppRetentionComplianceRule` |
+| `New-PurviewSupervisoryReviewPolicy` | `New-SupervisoryReviewPolicyV2` |
+| `Set-PurviewSupervisoryReviewPolicy` | `Set-SupervisoryReviewPolicyV2` |
+| `Remove-PurviewSupervisoryReviewPolicy` | `Remove-SupervisoryReviewPolicyV2` |
+| `New-PurviewSupervisoryReviewRule` | `New-SupervisoryReviewRule` |
+| `Set-PurviewSupervisoryReviewRule` | `Set-SupervisoryReviewRule` |
+| `Remove-PurviewSupervisoryReviewRule` | `Remove-SupervisoryReviewRule` |
 | `New-PurviewHoldCompliancePolicy` | `New-HoldCompliancePolicy` |
 | `Set-PurviewHoldCompliancePolicy` | `Set-HoldCompliancePolicy` |
 | `Remove-PurviewHoldCompliancePolicy` | `Remove-HoldCompliancePolicy` |
@@ -116,6 +122,18 @@ Policy and rule updates require at least one change. Use `-Identity` or pipe rec
 New-PurviewAppRetentionRule -Name 'App pilot' -Policy 'Pilot policy' -RetentionDuration 365 -WhatIf
 Get-PurviewHoldCompliancePolicy -Identity 'Investigation A' | Set-PurviewHoldCompliancePolicy -ExchangeLocation investigator@example.com -WhatIf
 Update-PurviewEDiscoveryCaseAdmin -Users admin1@example.com, admin2@example.com -WhatIf
+```
+
+### Supervisory review policies and rules
+
+Policy writes accept `-Comment` and `-Reviewers`. Policy updates also accept `-AddReviewers` and `-RemoveReviewers`. Rule creation requires the owning `-Policy`. Rule writes accept `-Comment`, `-SamplingRate`, and `-Condition`.
+
+Use `-Name` for a canonical name on updates, `-Identity` for a name or assigned ID, or pipe a record from the corresponding getter. Updates require at least one change. `-AdditionalParameters` accepts extra Admin API fields and reserves typed fields and request controls. With `-PassThru`, creates and updates use up to three getter reads to verify a unique record. Rule creation also verifies policy ownership.
+
+```powershell
+New-PurviewSupervisoryReviewPolicy -Name 'Review pilot' -Reviewers 'reviewer@example.com' -WhatIf
+New-PurviewSupervisoryReviewRule -Name 'Pilot sample' -Policy 'Review pilot' -SamplingRate 10 -WhatIf
+Get-PurviewSupervisoryReviewRule -Policy 'Review pilot' | Set-PurviewSupervisoryReviewRule -SamplingRate 20 -WhatIf
 ```
 
 ## Records Management file plan endpoints

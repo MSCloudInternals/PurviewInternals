@@ -83,7 +83,7 @@ Disconnect-PurviewPortal
 
 ## Read-only MCP server
 
-The local Purview MCP server exposes 24 curated tools for bounded reads. The operator configures authentication and selects the expected account and tenant. The server fails closed when it cannot verify the session. See the [MCP operator guide](mcp/README.md) for setup and the tool catalog.
+The local Purview MCP server exposes curated read-only tools for bounded reads. The operator configures authentication and selects the expected account and tenant. The server fails closed when it cannot verify the session. See the [MCP operator guide](mcp/README.md) for setup and the tool catalog.
 
 ## Available Cmdlets
 
@@ -103,8 +103,8 @@ The local Purview MCP server exposes 24 curated tools for bounded reads. The ope
 | `Get-PurviewAppRetentionPolicy`, `New-PurviewAppRetentionPolicy`, `Set-PurviewAppRetentionPolicy`, `Remove-PurviewAppRetentionPolicy` | List and manage app retention policies. |
 | `Get-PurviewAppRetentionRule`, `New-PurviewAppRetentionRule`, `Set-PurviewAppRetentionRule`, `Remove-PurviewAppRetentionRule` | List and manage rules for app retention policies. |
 | `Get-PurviewHoldCompliancePolicy`, `New-PurviewHoldCompliancePolicy`, `Set-PurviewHoldCompliancePolicy`, `Remove-PurviewHoldCompliancePolicy` | List and manage hold compliance policies. |
-| `Get-PurviewSupervisoryReviewPolicy` | List supervisory review policies. |
-| `Get-PurviewSupervisoryReviewRule` | List supervisory review rules. |
+| `Get-PurviewSupervisoryReviewPolicy`, `New-PurviewSupervisoryReviewPolicy`, `Set-PurviewSupervisoryReviewPolicy`, `Remove-PurviewSupervisoryReviewPolicy` | List and manage supervisory review policies. |
+| `Get-PurviewSupervisoryReviewRule`, `New-PurviewSupervisoryReviewRule`, `Set-PurviewSupervisoryReviewRule`, `Remove-PurviewSupervisoryReviewRule` | List and manage supervisory review rules. |
 | `Get-PurviewRetentionTagStorage` | List retention tag storage records. |
 | `Get-PurviewEDiscoveryCaseAdmin`, `Update-PurviewEDiscoveryCaseAdmin` | List or replace all eDiscovery case administrators for a tenant. |
 | `Get-PurviewManagementRole` | List management roles. |
