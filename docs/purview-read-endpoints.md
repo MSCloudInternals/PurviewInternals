@@ -178,3 +178,26 @@ These cmdlets use an active Purview portal connection. Each accepts `-TenantId` 
 | `Get-PurviewInsiderRiskIndicatorProfileCount` | `/apiproxy/insiderrisk/insiderrisk/api/v1.0/{tenantId}/IptIndicatorProfilesWithCounts` | Streams `value` or top-level array items |
 
 Use `-Raw` with any cmdlet in the table except `Get-PurviewTenantContext` to return the original response payload, including its envelope and empty or singleton arrays. Collection getters skip null items in their default output.
+
+## Exchange retention Admin API endpoints
+
+These commands use the Exchange Admin API route for Messaging Records Management (MRM) policies and tags. They use the active Purview portal connection and accept `-TenantId` to select a tenant explicitly.
+
+| Cmdlet | Admin command |
+| --- | --- |
+| `Get-PurviewExchangeRetentionPolicy` | `Get-RetentionPolicy` |
+| `New-PurviewExchangeRetentionPolicy` | `New-RetentionPolicy` |
+| `Set-PurviewExchangeRetentionPolicy` | `Set-RetentionPolicy` |
+| `Remove-PurviewExchangeRetentionPolicy` | `Remove-RetentionPolicy` |
+| `Get-PurviewExchangeRetentionTag` | `Get-RetentionPolicyTag` |
+| `New-PurviewExchangeRetentionTag` | `New-RetentionPolicyTag` |
+| `Set-PurviewExchangeRetentionTag` | `Set-RetentionPolicyTag` |
+| `Remove-PurviewExchangeRetentionTag` | `Remove-RetentionPolicyTag` |
+
+The getters accept a wildcard `-Name` filter against the name or identity. Use `-Raw` by itself or with `-TenantId` to inspect the validated response in its original shape. To update or remove an existing record, pass `-Identity` or pipe the record from its getter. Set commands also accept `-Name` to target the canonical name and require at least one update field. Create and update commands accept `-PassThru` for a uniquely verified record after up to three reads. All six write commands support `-WhatIf` and `-Confirm`.
+
+```powershell
+New-PurviewExchangeRetentionTag -Name 'Archive after one year' -Type Personal -RetentionEnabled $true -AgeLimitForRetention '365.00:00:00' -RetentionAction MoveToArchive -WhatIf
+New-PurviewExchangeRetentionPolicy -Name 'Mailbox pilot' -RetentionPolicyTagLinks 'Archive after one year' -WhatIf
+Get-PurviewExchangeRetentionPolicy -Name 'Mailbox pilot' | Set-PurviewExchangeRetentionPolicy -RetentionPolicyTagLinks 'Archive after one year' -WhatIf
+```

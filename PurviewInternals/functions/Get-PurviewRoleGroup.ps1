@@ -23,7 +23,7 @@ function Get-PurviewRoleGroup {
         )
 
         $roleIdentifier = $RoleGroup.RoleIdentifier
-        $roleIdentifiers = @($RoleGroup.RBACRoleIdentifiers)
+        $roleIdentifiers = @($RoleGroup.RBACRoleIdentifiers | Where-Object { $null -ne $_ })
         return [pscustomobject][ordered]@{
             DisplayName          = [string]$RoleGroup.DisplayName
             Name                 = [string]$roleIdentifier.Name
@@ -127,7 +127,7 @@ function Get-PurviewRoleGroup {
         }
         $assignmentRaw = @(Invoke-PurviewRegisteredRoute -Name 'GetPurviewRoleGroupAssignment' -Headers $headers -TenantId $TenantId -Body $assignmentBody)
         $assignments = @($assignmentRaw | ForEach-Object { ConvertTo-PurviewRoleAssignmentRecord -Assignment $_ })
-        $roles = foreach ($roleEntry in @($detail.RBACRoleIdentifiers)) {
+        $roles = foreach ($roleEntry in @($detail.RBACRoleIdentifiers | Where-Object { $null -ne $_ })) {
             $resolvedRoleDefinition = $roleDefinitionById[[string]$roleEntry.RoleId]
             if ($null -eq $resolvedRoleDefinition) {
                 continue

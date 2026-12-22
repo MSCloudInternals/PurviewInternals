@@ -400,18 +400,26 @@ function Get-PurviewComplianceAdminRecord {
 
         [switch]$IncludeEnvelope,
 
-        [string[]]$ResourceIdProperty
+        [string[]]$ResourceIdProperty,
+
+        [switch]$RequireRecordIdentity
     )
 
     $stableFields = @(Get-PurviewComplianceStableIdentityField -ResourceIdProperty $ResourceIdProperty)
     foreach ($item in $Response) {
+        if ($null -eq $item) {
+            continue
+        }
         if ($item -is [string] -and -not (Test-PurviewComplianceEnvelopeJson -Value $item)) {
+            if ($RequireRecordIdentity) {
+                throw 'A compliance response envelope must contain individual records.'
+            }
             continue
         }
         $decoded = if ($item -is [string]) { ,(ConvertFrom-PurviewComplianceEnvelopeJson -Value $item) } else { ,$item }
         foreach ($payload in $decoded) {
             if ($payload -is [System.Collections.IList]) {
-                Get-PurviewComplianceAdminRecord -Response $payload -IncludeEnvelope:$IncludeEnvelope -ResourceIdProperty $ResourceIdProperty
+                Get-PurviewComplianceAdminRecord -Response $payload -IncludeEnvelope:$IncludeEnvelope -ResourceIdProperty $ResourceIdProperty -RequireRecordIdentity:$RequireRecordIdentity
                 continue
             }
 
@@ -439,13 +447,22 @@ function Get-PurviewComplianceAdminRecord {
                             $payload.$_ -isnot [string] -or -not [string]::IsNullOrWhiteSpace($payload.$_))
                     }, 'First')
                     if (-not $recordProperties.Count) {
+                        if ($RequireRecordIdentity) {
+                            throw 'The compliance response contains a record without an identity.'
+                        }
                         continue
                     }
                 }
+                if ($RequireRecordIdentity) {
+                    $null = Resolve-PurviewCompliancePipelineIdentity -InputObject $payload -ResourceIdProperty $ResourceIdProperty
+                }
                 $payload
             }
+            elseif ($RequireRecordIdentity -and -not $envelope.Fields.Count) {
+                throw 'A compliance response envelope must contain individual records.'
+            }
             foreach ($field in $envelope.Fields) {
-                Get-PurviewComplianceAdminRecord -Response $payload.$field -IncludeEnvelope:$IncludeEnvelope -ResourceIdProperty $ResourceIdProperty
+                Get-PurviewComplianceAdminRecord -Response $payload.$field -IncludeEnvelope:$IncludeEnvelope -ResourceIdProperty $ResourceIdProperty -RequireRecordIdentity:$RequireRecordIdentity
             }
         }
     }
@@ -673,6 +690,8 @@ function Invoke-PurviewComplianceAdminChange {
 
         [string]$ClientPage,
 
+        [switch]$UseExchangeAdmin,
+
         [string]$TenantId,
 
         [hashtable]$ConnectionGuard = (Get-PurviewComplianceConnectionGuard -TenantId $TenantId),
@@ -728,7 +747,9 @@ function Invoke-PurviewComplianceAdminChange {
         RefererPath = $RefererPath
         ClientPage = $ClientPage
         TenantId = $TenantId
-        AdditionalHeaders = @{
+    }
+    if (-not $UseExchangeAdmin) {
+        $adminRequest.AdditionalHeaders = @{
             'x-clientpkgversion' = '1.1.722.14'
             'x-servicetype'      = 'Ucc'
         }
@@ -748,7 +769,7 @@ function Invoke-PurviewComplianceAdminChange {
         throw "Purview reported that $CmdletName failed."
     }
     if (-not $PassThru) {
-        if ('PolicyId' -in $ResourceIdProperty -and 'PolicyGuid' -in $ResourceIdProperty) {
+        if ($UseExchangeAdmin -or ('PolicyId' -in $ResourceIdProperty -and 'PolicyGuid' -in $ResourceIdProperty)) {
             $null = Get-PurviewComplianceAdminRecord -Response $response -IncludeEnvelope -ResourceIdProperty $ResourceIdProperty
         }
         return
