@@ -9,6 +9,12 @@ $operations = [Collections.Generic.Dictionary[string, string]]::new([StringCompa
     list_retention_policies                = 'Get-PurviewRetentionPolicy'
     list_retention_label_policies          = 'Get-PurviewRetentionLabelPolicy'
     list_retention_rules                   = 'Get-PurviewRetentionRule'
+    list_app_retention_policies            = 'Get-PurviewAppRetentionPolicy'
+    list_app_retention_rules               = 'Get-PurviewAppRetentionRule'
+    list_hold_compliance_policies          = 'Get-PurviewHoldCompliancePolicy'
+    list_supervisory_review_policies       = 'Get-PurviewSupervisoryReviewPolicy'
+    list_role_groups                       = 'Get-PurviewRoleGroup'
+    list_dlp_keyword_dictionaries          = 'Get-PurviewDlpKeywordDictionary'
     list_dlp_policies                      = 'Get-PurviewDlpCompliancePolicy'
     list_dlp_rules                         = 'Get-PurviewDlpComplianceRule'
     list_sensitive_information_types        = 'Get-PurviewDlpSensitiveInformationType'
@@ -29,8 +35,11 @@ $operations = [Collections.Generic.Dictionary[string, string]]::new([StringCompa
     search_activity_explorer               = 'Search-PurviewActivityExplorer'
     get_audit_status                       = 'Get-PurviewAuditStatus'
     get_compliance_posture                 = 'Get-PurviewComplianceManagerOverview'
+    get_tenant_context                     = 'Get-PurviewTenantContext'
     get_tenant_posture                     = 'Get-PurviewInformationProtectionTenantInfo'
 }.GetEnumerator() | ForEach-Object { $operations.Add($_.Key, $_.Value) }
+
+$ruleOperations = @('list_retention_rules', 'list_dlp_rules', 'list_auto_sensitivity_label_rules', 'list_app_retention_rules')
 
 function Limit-Text {
     param($Value)
@@ -97,9 +106,10 @@ function ConvertTo-PortalSummary {
     }
 
     $item = @{ name = Select-BoundedText @($Record.DisplayName, $Record.Name) }
-    if ($Operation -cin @('list_retention_rules', 'list_dlp_rules', 'list_auto_sensitivity_label_rules')) {
+    if ($Operation -cin $ruleOperations) {
         $item.id = Select-BoundedText @($Record.RuleId, $Record.Id, $Record.ImmutableId,
-            $Record.ImmutableIdentity, $Record.Guid, $Record.Identity)
+            $Record.ImmutableIdentity, $Record.Guid, $Record.Identity, $Record.ExchangeObjectId)
+        $item.name ??= Select-BoundedText @($Record.UnrestrictedName)
         $item.policy = Select-BoundedText @($Record.PolicyName, $Record.Policy, $Record.PolicyId, $Record.PolicyGuid)
     } else {
         $item.id = Select-BoundedText @($Record.Id, $Record.Identity, $Record.Guid, $Record.ImmutableId,
@@ -111,6 +121,21 @@ function ConvertTo-PortalSummary {
         if ($null -eq $item.enabled -and $Record.Disabled -is [bool]) { $item.enabled = -not $Record.Disabled }
     }
     switch -CaseSensitive ($Operation) {
+        'list_dlp_keyword_dictionaries' {
+            $item.id = Select-BoundedText @($Record.DictionaryId, $Record.KeywordDictionaryId, $Record.Id,
+                $Record.Identity, $Record.Guid, $Record.ImmutableId, $Record.ExchangeObjectId)
+            $item.description = Limit-Text $Record.Description
+        }
+        { $_ -cin @('list_app_retention_policies', 'list_hold_compliance_policies', 'list_supervisory_review_policies') } {
+            $item.id ??= Select-BoundedText @($Record.ImmutableIdentity, $Record.ExchangeObjectId)
+        }
+        'list_role_groups' {
+            $item.id = Select-BoundedText @($Record.RoleGroupId, $Record.RoleId, $Record.Id, $Record.Identity,
+                $Record.Guid, $Record.ImmutableId, $Record.ExchangeObjectId)
+            $item.isBuiltIn = Limit-Flag $Record.IsBuiltIn
+            $item.isEnabled = Limit-Flag ($Record.IsEnabled ?? $Record.Enabled)
+            $item.roleCount = Limit-Count ($Record.RoleCount ?? @($Record.RoleNames ?? @()).Count)
+        }
         'list_sensitivity_labels' { $item.priority = Limit-Count $Record.Priority }
         'list_retention_labels' { $item.retentionDays = Limit-Count ($Record.RetentionDuration ?? $Record.RetentionDays) }
         'list_sensitive_information_types' { $item.publisher = Limit-Text $Record.Publisher }
@@ -155,7 +180,9 @@ function ConvertTo-PortalSummary {
         }
     }
     if ($Operation -cin @('list_audit_log_retention_policies', 'list_compliance_searches',
-            'list_compliance_search_actions', 'list_compliance_cases')) {
+            'list_compliance_search_actions', 'list_compliance_cases', 'list_app_retention_policies',
+            'list_hold_compliance_policies', 'list_supervisory_review_policies', 'list_role_groups',
+            'list_dlp_keyword_dictionaries')) {
         $item.name ??= Select-BoundedText @($Record.UnrestrictedName)
     }
     if ($null -eq $item.id -and $null -eq $item.name) { throw 'invalid_response' }
@@ -230,6 +257,16 @@ function Invoke-PortalRead {
     }
 
     switch -CaseSensitive ($Operation) {
+        'get_tenant_context' {
+            if ($records.Count -ne 1 -or ($records[0] -isnot [pscustomobject] -and
+                    $records[0] -isnot [Collections.IDictionary])) { throw 'invalid_response' }
+            return @{
+                environmentName = Limit-Text $records[0].EnvironmentName
+                orgId           = Limit-Text $records[0].OrgId
+                geoRegion       = Limit-Text $records[0].GeoRegion
+                dataCenter      = Limit-Text $records[0].DataCenter
+            }
+        }
         'get_audit_status' {
             if ($records.Count -ne 1 -or $records[0] -isnot [bool]) { throw 'invalid_response' }
             return @{ enabled = $records[0] }

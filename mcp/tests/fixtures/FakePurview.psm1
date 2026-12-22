@@ -127,7 +127,7 @@ function Get-FakeRule {
         [pscustomobject]@{ Name = 'Second rule'; RuleId = 'r2'; PolicyId = 'policy-id' }
         [pscustomobject]@{ Name = 'Third rule'; ImmutableIdentity = 'r3'; PolicyGuid = '33333333-3333-3333-3333-333333333333' }
         [pscustomobject]@{
-            DisplayName = '  '; Name = 'Rule with blank fields'; RuleId = ''; Id = 'r4'
+            DisplayName = '  '; Name = ''; UnrestrictedName = 'Rule with blank fields'; RuleId = ''; ExchangeObjectId = 'r4'
             PolicyName = ''; Policy = '  '; PolicyGuid = '33333333-3333-3333-3333-333333333333'
         }
         [pscustomobject]@{ Name = 'Rule without ID'; PolicyId = 'other-policy-id' }
@@ -153,6 +153,85 @@ function Get-PurviewAutoSensitivityLabelRule {
     param([string]$Policy)
     Invoke-FakeRead 'Get-AutoSensitivityLabelRule'
     Get-FakeRule -Policy $Policy
+}
+
+function Get-PurviewAppRetentionRule {
+    [CmdletBinding()]
+    param([string]$Policy)
+    Invoke-FakeRead 'Get-AppRetentionComplianceRule'
+    Get-FakeRule -Policy $Policy
+}
+
+function Get-PurviewDlpKeywordDictionary {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead 'Get-DlpKeywordDictionary'
+    [pscustomobject]@{
+        Name = 'Dictionary'; DictionaryId = 'dictionary'; KeywordDictionaryId = 'alternate'; Id = 'generic'
+        Description = ('d' * 499) + [char]::ConvertFromUtf32(0x1F600); Keywords = @('fake-secret')
+    }
+    [pscustomobject]@{
+        DisplayName = ' '; Name = ''; UnrestrictedName = 'Legacy dictionary'
+        DictionaryId = ''; KeywordDictionaryId = 'legacy-dictionary'; Id = 'generic'
+    }
+    [pscustomobject]@{ Name = 'Exchange dictionary'; Identity = ' '; ExchangeObjectId = 'exchange-dictionary' }
+}
+
+function Get-FakePolicySummary ($Name) {
+    [pscustomobject]@{ Name = $Name; PolicyId = 'policy'; Mode = 'Enforce'; Enabled = $true; Token = 'fake-secret' }
+    [pscustomobject]@{
+        DisplayName = ''; Name = ' '; UnrestrictedName = "Legacy $Name"; Id = ' '; PolicyId = ''
+        ExchangeObjectId = 'legacy-policy'; Disabled = $true
+    }
+}
+
+function Get-PurviewAppRetentionPolicy {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead
+    Get-FakePolicySummary 'App retention'
+}
+
+function Get-PurviewHoldCompliancePolicy {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead 'Get-HoldCompliancePolicy'
+    Get-FakePolicySummary 'Hold compliance'
+}
+
+function Get-PurviewSupervisoryReviewPolicy {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead 'Get-SupervisoryReviewPolicyV2'
+    Get-FakePolicySummary 'Supervisory review'
+}
+
+function Get-PurviewRoleGroup {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead
+    [pscustomobject]@{
+        Name = 'Role group'; RoleGroupId = ' '; RoleId = 'role'; IsBuiltIn = $true
+        IsEnabled = $false; Enabled = $true; RoleCount = 0; RoleNames = @('fake-secret')
+    }
+    [pscustomobject]@{
+        Name = ' '; UnrestrictedName = 'Legacy role group'; RoleGroupId = 'legacy-role'; RoleId = ''
+        Enabled = 'True'; RoleNames = @('Reader', 'Auditor')
+    }
+    [pscustomobject]@{ Name = 'Missing roles'; RoleNames = $null }
+    [pscustomobject]@{ Name = 'Absent roles' }
+}
+
+function Get-PurviewTenantContext {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead
+    if ($env:TEST_DATA -eq 'empty') { return }
+    if ($env:TEST_DATA -eq 'malformed') { return 'fake-secret' }
+    [pscustomobject]@{
+        EnvironmentName = 'Production'; OrgId = [guid]'11111111-1111-1111-1111-111111111111'
+        GeoRegion = 'NAM'; DataCenter = 'dc'; Token = 'fake-secret'
+    }
 }
 
 function Get-PurviewAuditLogRetentionPolicy {

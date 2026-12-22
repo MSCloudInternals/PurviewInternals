@@ -4,6 +4,8 @@ This optional local stdio server gives one operator bounded, read-only access to
 
 ## Available tools
 
+The server exposes 36 read-only tools.
+
 | Tool | Scope |
 | --- | --- |
 | `purview_list_sensitivity_labels` | Sensitivity labels and their priorities |
@@ -14,6 +16,12 @@ This optional local stdio server gives one operator bounded, read-only access to
 | `purview_list_retention_policies` | Retention policy summaries |
 | `purview_list_retention_label_policies` | Retention label policy summaries |
 | `purview_list_retention_rules` | Retention rules with an optional exact `policy` name or ID |
+| `purview_list_app_retention_policies` | App retention policy summaries |
+| `purview_list_app_retention_rules` | App retention rules with an optional exact `policy` name or ID |
+| `purview_list_hold_compliance_policies` | Hold compliance policy summaries |
+| `purview_list_supervisory_review_policies` | Supervisory review policy summaries |
+| `purview_list_role_groups` | Role group names, IDs, built-in and enabled flags, and role counts |
+| `purview_list_dlp_keyword_dictionaries` | DLP keyword dictionary names, IDs and descriptions |
 | `purview_list_dlp_policies` | DLP compliance policy summaries |
 | `purview_list_dlp_rules` | DLP compliance rules with an optional exact `policy` name or ID |
 | `purview_list_sensitive_information_types` | Sensitive information types with an optional literal `nameContains` filter |
@@ -34,15 +42,16 @@ This optional local stdio server gives one operator bounded, read-only access to
 | `purview_search_activity_explorer` | First Activity Explorer page with activity, time, workload and platform |
 | `purview_get_audit_status` | Tenant audit enabled status |
 | `purview_get_compliance_posture` | Compliance Manager score and premium regulation count |
+| `purview_get_tenant_context` | Tenant environment, organization ID, geo region and data center |
 | `purview_get_tenant_posture` | Information protection, SharePoint, Endpoint DLP and Purview for AI settings |
 
-List tools require integer `page` (1–10) and `pageSize` (1–50). Collection getters use the service's current order and apply filters before slicing. Device reads send the requested page directly to the service. Activity Explorer requires integer `days` (1–30) and `pageSize` (1–50). Each posture or status tool takes `{}`.
+List tools require integer `page` (1–10) and `pageSize` (1–50). Collection getters use the service's current order and apply filters before slicing. Device reads send the requested page directly to the service. Activity Explorer requires integer `days` (1–30) and `pageSize` (1–50). Each context, posture or status tool takes `{}`.
 
 Supply `policy` as 1–160 characters or `nameContains` as 1–100 characters. The name match is case-insensitive and literal. Alert severity accepts `Informational`, `Low`, `Medium` or `High`. Set `enabledOnly` to `true` to restrict results to enabled policies. Omit unused filters.
 
 Compliance searches accept `case` as 1–160 characters. Compliance search actions accept `searchName` as 1–160 characters and `action` as one of `Preview`, `Export` or `Purge`. These values filter existing action records. Compliance cases accept `status` as 1–64 characters.
 
-Tools return the same payload in `structuredContent` and JSON text. List and Activity Explorer payloads have an `items` array and `limitReached`. A full page sets `limitReached` to true. Activity Explorer also sets it when the source reports another page. Status and posture tools return an `items` object. A null field means the source omitted the value or returned an unsupported shape.
+Tools return the same payload in `structuredContent` and JSON text. List and Activity Explorer payloads have an `items` array and `limitReached`. A full page sets `limitReached` to true. Activity Explorer also sets it when the source reports another page. Context, status and posture tools return an `items` object. A null field means the source omitted the value or returned an unsupported shape.
 
 ## Local setup
 

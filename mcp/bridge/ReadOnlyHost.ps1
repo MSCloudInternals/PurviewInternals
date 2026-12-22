@@ -30,7 +30,7 @@ function Assert-ArgumentSet {
         if (-not (Test-BoundedInteger $Arguments.page 10)) { throw 'invalid_arguments' }
     }
     switch -CaseSensitive ($Operation) {
-        { $_ -cin @('list_retention_rules', 'list_dlp_rules', 'list_auto_sensitivity_label_rules') } {
+        { $_ -cin $ruleOperations } {
             $allowed += 'policy'
             if ($Arguments.ContainsKey('policy') -and
                 ($Arguments.policy -isnot [string] -or $Arguments.policy.Length -notin 1..160)) { throw 'invalid_arguments' }

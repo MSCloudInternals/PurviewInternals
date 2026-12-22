@@ -3,6 +3,7 @@ import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { outputs } from "../dist/outputs.js";
 import { cases } from "./fixture.mjs";
 
 const statuses = new Set([
@@ -48,9 +49,8 @@ try {
             continue;
         }
         const { items, limitReached } = reply.structuredContent ?? {};
-        const valid = input.pageSize ? Array.isArray(items) && items.length <= input.pageSize &&
-            typeof limitReached === "boolean" && (items.length < input.pageSize || limitReached)
-            : items && typeof items === "object" && !Array.isArray(items);
+        const valid = outputs[operation].safeParse(reply.structuredContent).success &&
+            (!input.pageSize || (items.length <= input.pageSize && (items.length < input.pageSize || limitReached)));
         if (!valid) {
             console.log(`${name} ok=false status=invalid_response`);
             process.exitCode = 1;

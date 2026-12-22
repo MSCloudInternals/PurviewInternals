@@ -54,7 +54,7 @@ async function smoke(root, synthetic) {
         assert.ok(invalid.isError);
         assert.equal(invalid.content[0].text, "invalid_arguments");
         if (synthetic) {
-            for (const [toolName, , input] of cases) {
+            for (const [toolName, operation, input] of cases) {
                 const result = await tool(toolName, input);
                 assert.ok(!result.isError, toolName);
                 assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
@@ -62,7 +62,12 @@ async function smoke(root, synthetic) {
                 if (input.pageSize) {
                     assert.ok(Array.isArray(items) && items.length > 0 && items.length <= input.pageSize);
                     assert.equal(limitReached, items.length === input.pageSize);
-                } else assert.ok(items && !Array.isArray(items));
+                } else {
+                    assert.ok(items && !Array.isArray(items));
+                    if (operation === "get_tenant_context") assert.deepEqual(items, {
+                        environmentName: "Production", orgId: operator.PURVIEW_MCP_TENANT_ID, geoRegion: "NAM", dataCenter: "dc",
+                    });
+                }
             }
         } else {
             for (const [toolName, , input] of cases) {
