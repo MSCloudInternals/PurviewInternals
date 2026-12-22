@@ -73,6 +73,11 @@ Describe 'Auto-sensitivity labeling and file plan properties' {
                 $getter + @{ Raw = $true }
             }
         )
+        $encodedErrorCases = foreach ($case in $errorCases) {
+            foreach ($encoding in 'object array', 'string array') {
+                $case + @{ Encoding = $encoding }
+            }
+        }
         $pipelineChanges = foreach ($operation in $inputCommands) {
             foreach ($change in 'revision', 'epoch', 'tenant') {
                 $operation + @{ Change = $change }
@@ -297,7 +302,8 @@ Describe 'Auto-sensitivity labeling and file plan properties' {
 
         { New-PurviewAutoSensitivityLabelRule -Name Pilot -Policy Requested -PassThru -Confirm:$false } |
             Should -Throw '*could not confirm a unique record*'
-        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+        $requestCount = if ($PolicyField -eq 'PolicyName') { 1 } else { 4 }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times $requestCount
     }
 
     It 'rejects a different rule even when its <ParentField> matches the piped rule' -ForEach @(
@@ -382,6 +388,102 @@ Describe 'Auto-sensitivity labeling and file plan properties' {
         } -ModuleName PurviewInternals
         { & $Command @arguments -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+    }
+
+    It 'rejects contradictory write ownership in <PolicyField> before readback' -ForEach @(
+        @{ PolicyField = 'Policy'; Requested = 'Parent'; Written = 'Different' }
+        @{ PolicyField = 'PolicyName'; Requested = 'Parent'; Written = 'Different' }
+        @{ PolicyField = 'PolicyId'; Requested = '22222222-2222-2222-2222-222222222222'; Written = '33333333-3333-3333-3333-333333333333' }
+        @{ PolicyField = 'PolicyGuid'; Requested = '22222222-2222-2222-2222-222222222222'; Written = '33333333-3333-3333-3333-333333333333' }
+    ) {
+        Mock Invoke-WebRequest {
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = ConvertTo-Json -InputObject @{ Name = 'Pilot'; $PolicyField = $Written }
+            }
+        } -ModuleName PurviewInternals
+        { New-PurviewAutoSensitivityLabelRule -Name Pilot -Policy $Requested -PassThru -Confirm:$false } |
+            Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+    }
+
+    It 'rejects an empty GUID policy before dispatch with or without PassThru' {
+        foreach ($pass in $true, $false) {
+            {
+                New-PurviewAutoSensitivityLabelRule -Name Pilot -Policy ([guid]::Empty.ToString()) -PassThru:$pass -Confirm:$false
+            } | Should -Throw '*valid parent policy*'
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It 'rejects a conflicting <Conflict> on rule readback' -ForEach @(
+        @{
+            Conflict = 'canonical name against display-name alias'
+            InputRecord = @{ Name = 'A'; PolicyId = 'Parent' }
+            WrittenRecord = @{}
+            ReadRecord = @{ Name = 'B'; DisplayName = 'A'; PolicyId = 'Parent' }
+        }
+        @{
+            Conflict = 'canonical name with matching identity'
+            InputRecord = @{ Name = 'A'; Identity = 'A' }
+            WrittenRecord = @{}
+            ReadRecord = @{ Name = 'B'; Identity = 'A' }
+        }
+        @{
+            Conflict = 'canonical name with matching RuleId'
+            InputRecord = @{ Name = 'A'; RuleId = 'rule-a' }
+            WrittenRecord = @{}
+            ReadRecord = @{ Name = 'B'; RuleId = 'rule-a' }
+        }
+        @{
+            Conflict = 'non-GUID piped RuleId'
+            InputRecord = @{ Name = 'A'; Identity = 'A'; RuleId = 'rule-a' }
+            WrittenRecord = @{}
+            ReadRecord = @{ Name = 'A'; Identity = 'A'; RuleId = 'rule-b' }
+        }
+        @{
+            Conflict = 'non-GUID write RuleId'
+            InputRecord = @{ Name = 'A' }
+            WrittenRecord = @{ RuleId = 'rule-a'; Guid = '11111111-1111-1111-1111-111111111111' }
+            ReadRecord = @{ Name = 'A'; RuleId = 'rule-b'; Guid = '11111111-1111-1111-1111-111111111111' }
+        }
+        @{
+            Conflict = 'primary Identity when a different field matches'
+            InputRecord = @{ Identity = 'rule-a' }
+            WrittenRecord = @{}
+            ReadRecord = @{ DisplayName = 'rule-a'; Identity = 'rule-b' }
+        }
+    ) {
+        Mock Invoke-WebRequest {
+            $sent = (ConvertFrom-Json -InputObject $Body).CmdletInput
+            $record = if ($sent.CmdletName -eq 'Set-AutoSensitivityLabelRule') { $WrittenRecord } else { $ReadRecord }
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = ConvertTo-Json -InputObject $record
+            }
+        } -ModuleName PurviewInternals
+        { $InputRecord | Set-PurviewAutoSensitivityLabelRule -Comment test -PassThru -Confirm:$false } |
+            Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+    }
+
+    It 'pipes a rule with scalar value through <Command>' -ForEach @(
+        @{ Command = 'Set-PurviewAutoSensitivityLabelRule'; Backend = 'Set-AutoSensitivityLabelRule'; Fields = @{ Comment = 'Changed' } }
+        @{ Command = 'Remove-PurviewAutoSensitivityLabelRule'; Backend = 'Remove-AutoSensitivityLabelRule'; Fields = @{} }
+    ) {
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '[{"Name":"A","value":42,"ResultData":null}]' }
+        } -ModuleName PurviewInternals -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq 'Get-AutoSensitivityLabelRule'
+        }
+        Get-PurviewAutoSensitivityLabelRule | & $Command @Fields -Confirm:$false
+        & $Command @Fields -InputObject @{ value = @(@{ Name = 'A'; value = 42 }) } -Confirm:$false
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2 -ParameterFilter {
+            $sent = (ConvertFrom-Json -InputObject $Body).CmdletInput
+            $sent.CmdletName -ceq $Backend -and $sent.Parameters.Identity -ceq 'A'
+        }
     }
 
     It 'requires comparable ownership on a created rule' {
@@ -496,12 +598,15 @@ Describe 'Auto-sensitivity labeling and file plan properties' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
     }
 
-    It '<Command> redacts nested JSON-string errors before emitting records' -ForEach $errorCases {
+    It '<Command> redacts JSON errors in an encoded <Encoding> before emitting records' -ForEach $encodedErrorCases {
+        $errorObject = @{ error = 'AUTOSENSITIVITY-RESPMARKER'; ResultStatus = 'Failed' }
+        $element = if ($Encoding -eq 'string array') { ConvertTo-Json -InputObject $errorObject -Compress } else { $errorObject }
+        $encodedArray = ConvertTo-Json -InputObject @($element) -Compress
         Mock Invoke-WebRequest {
             @{
                 StatusCode = 200
                 Headers = @{ 'Content-Type' = 'application/json' }
-                Content = '{"value":[{"Name":"A"},{"ResultData":"[{\"error\":\"AUTOSENSITIVITY-RESPMARKER\",\"ResultStatus\":\"Failed\"}]"}]}'
+                Content = ConvertTo-Json -InputObject @{ value = @(@{ Name = 'A' }, @{ ResultData = $encodedArray }) } -Depth 5
             }
         } -ModuleName PurviewInternals
         $records = [System.Collections.Generic.List[object]]::new()
@@ -521,4 +626,19 @@ Describe 'Auto-sensitivity labeling and file plan properties' {
         $records.Count | Should -Be 0
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
     }
+    It 'fails closed when JSON string nesting exceeds the decoder limit' {
+        $encodedArray = '{"Name":"deep record"}'
+        for ($depth = 0; $depth -lt 5; $depth++) {
+            $encodedArray = ConvertTo-Json -InputObject @($encodedArray) -Compress
+        }
+        Mock Invoke-WebRequest {
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = ConvertTo-Json -InputObject @{ ResultData = $encodedArray }
+            }
+        } -ModuleName PurviewInternals
+        { Get-PurviewAutoSensitivityLabelRule -Raw } | Should -Throw '*Get-AutoSensitivityLabelRule failed*'
+    }
+
 }
