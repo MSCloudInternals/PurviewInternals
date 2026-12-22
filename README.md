@@ -107,6 +107,7 @@ The local Purview MCP server exposes curated read-only tools for bounded reads. 
 | `Get-PurviewHoldCompliancePolicy`, `New-PurviewHoldCompliancePolicy`, `Set-PurviewHoldCompliancePolicy`, `Remove-PurviewHoldCompliancePolicy` | List and manage hold compliance policies. |
 | `Get-PurviewSupervisoryReviewPolicy`, `New-PurviewSupervisoryReviewPolicy`, `Set-PurviewSupervisoryReviewPolicy`, `Remove-PurviewSupervisoryReviewPolicy` | List and manage supervisory review policies. |
 | `Get-PurviewSupervisoryReviewRule`, `New-PurviewSupervisoryReviewRule`, `Set-PurviewSupervisoryReviewRule`, `Remove-PurviewSupervisoryReviewRule` | List and manage supervisory review rules. |
+| `Get-PurviewJournalRule`, `New-PurviewJournalRule`, `Set-PurviewJournalRule`, `Enable-PurviewJournalRule`, `Disable-PurviewJournalRule`, `Remove-PurviewJournalRule` | List, create, update, enable, disable, and remove Exchange journal rules. |
 | `Get-PurviewRetentionTagStorage` | List retention tag storage records. |
 | `Get-PurviewEDiscoveryCaseAdmin`, `Update-PurviewEDiscoveryCaseAdmin` | List or replace all eDiscovery case administrators for a tenant. |
 | `Get-PurviewManagementRole` | List management roles. |

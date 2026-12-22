@@ -7,14 +7,16 @@ function Get-PurviewJournalRule {
         [string]$TenantId
     )
 
-    $journalRuleResponse = Invoke-PurviewAdminApiCommand -CmdletName 'Get-JournalRule' -RefererPath '/datalifecyclemanagement/exchange/journalrules' -ClientPage 'datalifecyclemanagementexchangejournalrules@datagovernance' -TenantId $TenantId
-    $transportConfigResponse = Invoke-PurviewAdminApiCommand -CmdletName 'Get-TransportConfig' -RefererPath '/datalifecyclemanagement/exchange/journalrules' -ClientPage 'datalifecyclemanagementexchangejournalrules@datagovernance' -TenantId $TenantId
-
-    $journalRules = @(${journalRuleResponse}?.value | Where-Object { $null -ne $_ })
+    $journalRuleResponse = Invoke-PurviewAdminApiCommand -CmdletName 'Get-JournalRule' -RefererPath '/datalifecyclemanagement/exchange/journalrules' -ClientPage 'datalifecyclemanagementexchangejournalrules@datagovernance' -TenantId $TenantId -UseExchangeAdmin -PreserveJsonArray
+    if (Test-PurviewComplianceAdminError -Response $journalRuleResponse) {
+        throw 'Purview reported that Get-JournalRule failed.'
+    }
+    $journalRules = @(Get-PurviewComplianceAdminRecord -Response $journalRuleResponse)
     if (-not [string]::IsNullOrWhiteSpace($Name)) {
         $journalRules = @($journalRules | Where-Object { $_.Name -like $Name -or $_.Identity -like $Name })
     }
 
+    $transportConfigResponse = Invoke-PurviewAdminApiCommand -CmdletName 'Get-TransportConfig' -RefererPath '/datalifecyclemanagement/exchange/journalrules' -ClientPage 'datalifecyclemanagementexchangejournalrules@datagovernance' -TenantId $TenantId -UseExchangeAdmin
     $transportConfig = if ($transportConfigResponse.value) {
         @($transportConfigResponse.value | Select-Object -First 1)[0]
     }

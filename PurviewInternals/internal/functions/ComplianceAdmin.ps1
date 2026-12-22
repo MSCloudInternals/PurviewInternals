@@ -721,7 +721,7 @@ function Invoke-PurviewComplianceAdminChange {
 
         [string]$ReadbackCmdlet,
 
-        [string]$ReadbackGetter,
+        [object]$ReadbackGetter,
 
         [string]$ReadbackIdentity,
 
@@ -931,6 +931,9 @@ function Invoke-PurviewComplianceAdminChange {
             elseif ($ReadbackGetter -and $RequirePolicyMatch -and $ExpectedPolicy) {
                 $readback = & $ReadbackGetter -Policy $ExpectedPolicy -TenantId $TenantId -ErrorAction Stop
             }
+            elseif ($ReadbackGetter -is [scriptblock]) {
+                $readback = & $ReadbackGetter $adminRequest
+            }
             elseif ($ReadbackGetter) {
                 $readback = & $ReadbackGetter -TenantId $TenantId -Raw -ErrorAction Stop
             }
@@ -984,7 +987,7 @@ function Invoke-PurviewComplianceAdminChange {
                     -not ($mayMatchResourceId -and $matchesResourceId)) {
                     continue
                 }
-                if ($PolicyOwnedRule -and $ReadbackIdentitySource -in 'Identity', 'RuleId') {
+                if (($PolicyOwnedRule -or ($UseExchangeAdmin -and $ReadbackIdentitySource -eq 'Identity' -and $RefererPath -eq '/datalifecyclemanagement/exchange/journalrules')) -and $ReadbackIdentitySource -in 'Identity', 'RuleId') {
                     $actualSourceIdentity = Get-PurviewComplianceIdentifier -Value $record.$ReadbackIdentitySource
                     if ($actualSourceIdentity -and -not [string]::Equals($actualSourceIdentity, $expectedIdentity, [StringComparison]::OrdinalIgnoreCase)) {
                         continue
