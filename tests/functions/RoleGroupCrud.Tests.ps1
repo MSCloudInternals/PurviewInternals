@@ -45,10 +45,11 @@ Describe 'Purview role group Admin commands' {
             $script:purviewConnectionRevision = [object]::new()
         }
         $reply = '{"value":[]}'
+        $responseContentType = 'application/json'
         Mock Test-PurviewConnectionRefreshRequired { $false } -ModuleName PurviewInternals
         Mock Start-Sleep {} -ModuleName PurviewInternals
         Mock Invoke-WebRequest {
-            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $reply }
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = $responseContentType }; Content = $reply }
         } -ModuleName PurviewInternals
 
 
@@ -154,11 +155,64 @@ Describe 'Purview role group Admin commands' {
         foreach ($inputRecord in @(
             @{ Keys = 'shadow'; value = $records; RoleGroupId = $guid }
             @{ Name = 'Pilot'; ResultData = $json }
+            @{ RoleId = $guid; value = $records }
             [pscustomobject]@{ value = $records; ResultData = $records }
             [pscustomobject]@{ value = $json; ResultData = $json }
         )) {
             { $inputRecord | & $Command @Fields -Confirm:$false } | Should -Throw '*Ambiguous compliance input*'
         }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It '<Command> uses the RoleId projected by Get-PurviewRoleGroup' -ForEach $targeted {
+        Mock Get-PurviewPageHeader { @{} } -ModuleName PurviewInternals
+        Mock Invoke-PurviewRegisteredRoute {
+            [pscustomobject]@{
+                DisplayName = 'Pilot'
+                RoleIdentifier = [pscustomobject]@{ Name = 'Pilot'; RoleId = $guid }
+            }
+        } -ModuleName PurviewInternals
+
+        Get-PurviewRoleGroup | & $Command @Fields -Confirm:$false
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.Parameters.Identity -ceq $guid
+        }
+    }
+
+    It 'rejects duplicate encoded names without losing history to the decoder error' {
+        $originalErrors = $global:Error.ToArray()
+        try {
+            $global:Error.Clear()
+            foreach ($number in 1..256) {
+                Write-Error "entry$number" -ErrorAction SilentlyContinue
+            }
+            $previousErrors = $global:Error.ToArray()
+            try {
+                @{ ResultData = '[{"Name":"Pilot","Name":"private-duplicate-value"}]' } |
+                    Remove-PurviewRoleGroup -Confirm:$false
+                throw 'The duplicate name was accepted.'
+            }
+            catch {
+                $_.Exception.Message | Should -BeExactly 'A compliance response envelope could not be decoded.'
+            }
+            $global:Error.Count | Should -Be 256
+            for ($index = 1; $index -lt 256; $index++) {
+                [object]::ReferenceEquals($global:Error[$index], $previousErrors[$index - 1]) | Should -BeTrue
+            }
+        }
+        finally {
+            $global:Error.Clear()
+            $global:Error.AddRange($originalErrors)
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It 'rejects escaped duplicate properties and case variants before membership replacement' -ForEach @(
+        @{ Encoded = '[{"RoleGroupId":"First","Role\u0047roupId":"Other"}]' }
+        @{ Encoded = '[{"RoleGroupId":"First","rolegroupid":"Other"}]' }
+    ) {
+        { @{ value = $Encoded } | Update-PurviewRoleGroupMember -Members @() -Confirm:$false } |
+            Should -Throw '*compliance response envelope could not be decoded*'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
     }
 
@@ -221,13 +275,31 @@ Describe 'Purview role group Admin commands' {
         }
     }
 
-    It 'rejects a malformed Get result before emitting any records' {
-        $reply = '[{"Name":"Alice"},{"Name":"Ambiguous","ResultData":"[{}]"}]'
+    It 'rejects an ambiguous Get result before emitting any records' -ForEach @(
+        @{ Field = 'Name' }
+        @{ Field = 'RoleGroupId' }
+        @{ Field = 'RoleId' }
+    ) {
+        $reply = '[{"Name":"Alice"},{"' + $Field + '":"Ambiguous","ResultData":"[{}]"}]'
         $records = [System.Collections.Generic.List[object]]::new()
         { Get-PurviewRoleGroupMember Pilot | ForEach-Object { $records.Add($_) } } |
             Should -Throw '*Ambiguous compliance response*'
         $records | Should -HaveCount 0
         { Get-PurviewRoleGroupMember Pilot -Raw } | Should -Throw '*Ambiguous compliance response*'
+    }
+
+    It 'rejects malformed JSON in Get with Raw=<Raw> and content type <MediaType>' -ForEach @(
+        @{ Raw = $false; MediaType = 'application/json'; InvalidBody = '{"value":[{"Name":"private-parser-detail"}' }
+        @{ Raw = $true; MediaType = 'text/plain'; InvalidBody = '[{"Name":"private-parser-detail"}' }
+        @{ Raw = $true; MediaType = 'application/problem+json'; InvalidBody = 'private-parser-detail' }
+    ) {
+        $reply = $InvalidBody
+        $responseContentType = $MediaType
+        $caughtError = { Get-PurviewRoleGroupMember Pilot -Raw:$Raw } |
+            Should -Throw 'Purview admin InvokeCommand request failed for Get-RoleGroupMember.' -PassThru
+        $caughtError.Exception.InnerException | Should -BeNullOrEmpty
+        ($global:Error | Out-String) | Should -Not -Match 'private-parser-detail'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
     }
 
     Context 'PassThru' {
@@ -236,7 +308,7 @@ Describe 'Purview role group Admin commands' {
             Mock Invoke-WebRequest {
                 @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $readbackReply }
             } -ModuleName PurviewInternals -ParameterFilter {
-                (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $Read
+                (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -in 'Get-RoleGroup', 'Get-RoleGroupMember'
             }
         }
 
@@ -274,6 +346,42 @@ Describe 'Purview role group Admin commands' {
             Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
         }
 
+        It 'rejects a conflicting RoleId in the write acknowledgement' {
+            $reply = ConvertTo-Json -InputObject @{ value = @(@{ Name = 'Pilot'; RoleId = $otherGuid }) } -Compress
+            { @{ Name = 'Pilot'; RoleId = $guid } | Set-PurviewRoleGroup -Description 'updated' -PassThru } |
+                Should -Throw '*PassThru could not confirm a unique record*'
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+        }
+
+        It 'preserves opaque <Field> evidence and rejects contradictions in <Phase>' -ForEach @(
+            @{ Field = 'ImmutableId'; Phase = 'acknowledgement' }
+            @{ Field = 'ImmutableIdentity'; Phase = 'acknowledgement' }
+            @{ Field = 'ImmutableId'; Phase = 'readback' }
+            @{ Field = 'ImmutableIdentity'; Phase = 'readback' }
+        ) {
+            $pipelineRecord = @{ Name = 'Pilot'; Guid = $guid; $Field = 'imm-A' }
+            $conflictingRecord = @{ Name = 'Pilot'; Guid = $guid; $Field = 'imm-B' }
+            $readbackReply = ConvertTo-Json -InputObject @{ value = @($conflictingRecord) } -Compress
+            $reply = if ($Phase -eq 'acknowledgement') {
+                $readbackReply
+            }
+            else {
+                '{"value":[]}'
+            }
+
+            { $pipelineRecord | Set-PurviewRoleGroup -Description 'updated' -PassThru } |
+                Should -Throw '*PassThru could not confirm a unique record*'
+            $expectedCalls = if ($Phase -eq 'acknowledgement') { 1 } else { 4 }
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times $expectedCalls
+        }
+
+        It 'accepts a readback with matching opaque ImmutableIdentity' {
+            $pipelineRecord = @{ Name = 'Pilot'; ImmutableIdentity = 'imm-A' }
+            $readbackReply = ConvertTo-Json -InputObject @{ value = @($pipelineRecord) } -Compress
+            $result = $pipelineRecord | Set-PurviewRoleGroup -Description 'updated' -PassThru
+            $result.ImmutableIdentity | Should -BeExactly 'imm-A'
+        }
+
         It '<Command> reads the group membership once after the write' -ForEach $memberReadbacks {
             $readbackReply = '{"ResultData":[{"Name":"Alice"},{"Name":"Bob"}]}'
             $result = & $Command @arguments -PassThru -TenantId 'override'
@@ -288,6 +396,15 @@ Describe 'Purview role group Admin commands' {
         It '<Command> rejects conflicting membership envelopes' -ForEach $memberReadbacks {
             $readbackReply = '{"value":[{"Name":"Alice"}],"ResultData":"[{\"Name\":\"Bob\"}]"}'
             { & $Command @arguments -PassThru } | Should -Throw '*Ambiguous compliance response*'
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+        }
+
+        It '<Command> rejects malformed readback after a single write' -ForEach $memberReadbacks {
+            $readbackReply = '{"value":[{"Name":"private-readback-detail"}'
+            $caughtError = { & $Command @arguments -PassThru } |
+                Should -Throw 'Purview admin InvokeCommand request failed for Get-RoleGroupMember.' -PassThru
+            $caughtError.Exception.InnerException | Should -BeNullOrEmpty
+            ($global:Error | Out-String) | Should -Not -Match 'private-readback-detail'
             Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
         }
     }

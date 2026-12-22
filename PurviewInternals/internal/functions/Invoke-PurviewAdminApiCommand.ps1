@@ -97,31 +97,25 @@ function Invoke-PurviewAdminApiCommand {
         }
 
         Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
-        if ($RawResponse) {
-            return $response
-        }
-
         $content = $response.Content
         $contentType = [string]$response.Headers['Content-Type']
         Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
-        if (Test-PurviewUnexpectedHtmlResponse -Content $content) {
+        if (-not $RawResponse -and (Test-PurviewUnexpectedHtmlResponse -Content $content)) {
             throw "Purview admin InvokeCommand returned HTML instead of the expected payload for $CmdletName."
         }
 
         $result = $content
-        if ($contentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($content)) {
-            try {
-                $result = $content | ConvertFrom-Json -Depth 50 -NoEnumerate:$PreserveJsonArray -ErrorAction Stop
-            }
-            catch {
-                Remove-PurviewRequestErrorRecord -Record $_
-                if (-not $isRead) {
-                    throw
-                }
-            }
+        if (-not [string]::IsNullOrWhiteSpace($content) -and ($contentType -match 'json' -or $content -match '^\s*[\[{]')) {
+            $options = [System.Text.Json.JsonDocumentOptions]@{ MaxDepth = 50 }
+            $document = [System.Text.Json.JsonDocument]::Parse([string]$content, $options)
+            $document.Dispose()
+            $result = ConvertFrom-Json -InputObject $content -Depth 50 -NoEnumerate:$PreserveJsonArray -ErrorAction Stop
         }
 
         Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
+        if ($RawResponse) {
+            return $response
+        }
     }
     catch {
         if ($_.Exception -is [Microsoft.PowerShell.Commands.HttpResponseException]) {

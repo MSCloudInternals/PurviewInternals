@@ -44,7 +44,7 @@ function Set-PurviewRoleGroup {
 
     process {
         $identities = @(if ($PSCmdlet.ParameterSetName -eq 'ByInputObject') {
-            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RoleGroupId' -PreferAssignedGuid -IncludeSourceField
+            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RoleGroupId', 'RoleId' -PreferAssignedGuid -IncludeSourceField
         }
         else {
             Resolve-PurviewCompliancePipelineIdentity -Identity $Identity -IncludeSourceField
@@ -73,7 +73,7 @@ function Set-PurviewRoleGroup {
                     VerifyReadbackName     = $true
                     ReadbackInputName      = $target.Name
                     ReadbackIdentity       = $targetIdentity
-                    ResourceIdProperty     = 'RoleGroupId'
+                    ResourceIdProperty     = 'RoleGroupId', 'RoleId'
                     ReadbackIdentitySource = $target.SourceField
                     ReadbackAssignedGuids  = $target.AssignedGuids
                 }

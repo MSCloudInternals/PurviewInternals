@@ -57,7 +57,7 @@ function Update-PurviewRoleGroupMember {
         }
 
         $identities = @(if ($PSCmdlet.ParameterSetName -eq 'ByInputObject') {
-            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RoleGroupId' -PreferAssignedGuid
+            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RoleGroupId', 'RoleId' -PreferAssignedGuid
         }
         else {
             Resolve-PurviewCompliancePipelineIdentity -Identity $Identity

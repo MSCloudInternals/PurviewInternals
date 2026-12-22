@@ -63,7 +63,7 @@ function New-PurviewRoleGroup {
             ReadbackCmdlet       = 'Get-RoleGroup'
             VerifyReadbackName   = $true
             ReadbackIdentity     = $Name
-            ResourceIdProperty   = 'RoleGroupId'
+            ResourceIdProperty   = 'RoleGroupId', 'RoleId'
             RequireCanonicalName = $true
         }
         Invoke-PurviewComplianceAdminChange @change

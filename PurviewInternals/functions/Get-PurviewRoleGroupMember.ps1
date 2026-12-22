@@ -48,7 +48,7 @@ function Get-PurviewRoleGroupMember {
         }
 
         # Validate the whole payload before emitting any records.
-        $records = @(Get-PurviewComplianceAdminRecord -Response $response)
+        $records = @(Get-PurviewComplianceAdminRecord -Response $response -ResourceIdProperty 'RoleGroupId', 'RoleId')
         if ($Raw) {
             if ($response -is [array]) {
                 ,$response
