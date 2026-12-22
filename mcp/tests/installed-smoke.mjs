@@ -65,7 +65,11 @@ async function smoke(root, synthetic) {
                 } else assert.ok(items && !Array.isArray(items));
             }
         } else {
-            assert.equal((await tool(name, args)).content[0].text, "not_connected");
+            for (const [toolName, , input] of cases) {
+                const result = await tool(toolName, input);
+                assert.ok(result.isError, toolName);
+                assert.equal(result.content[0].text, "not_connected", toolName);
+            }
         }
     } finally {
         child.stdin.end();
@@ -130,7 +134,7 @@ try {
         cpSync(join(cwd, file), join(fixture, "mcp", file), { recursive: true });
     }
     await smoke(fixture, true);
-    console.log("Installed stdio passed with unsigned-in module and 24 synthetic operations.");
+    console.log(`Installed stdio passed with unsigned-in module and ${cases.length} synthetic operations.`);
 } finally {
     rmSync(scratch, { recursive: true, force: true });
 }

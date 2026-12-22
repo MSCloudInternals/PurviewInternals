@@ -65,7 +65,7 @@ function Get-UpstreamErrorCode {
         }
         # These module transports replace HTTP exceptions with fixed diagnostic messages.
         if ($null -eq $statusCode -and $exception.Message -cmatch
-            '\APurview (?:apiproxy request failed for (?:GET|POST)|admin InvokeCommand request failed for Get-RetentionComplianceRule)\. HTTP (401|403|404)\.\z') {
+            '\APurview (?:apiproxy request failed for (?:GET|POST)|admin InvokeCommand request failed for Get-(?:RetentionComplianceRule|UnifiedAuditLogRetentionPolicy|ComplianceSearch(?:Action)?|ComplianceCase|AutoSensitivityLabelRule))\. HTTP (401|403|404)\.\z') {
             $statusCode = [int]$Matches[1]
         }
         switch ($statusCode -as [int]) {

@@ -30,10 +30,29 @@ function Assert-ArgumentSet {
         if (-not (Test-BoundedInteger $Arguments.page 10)) { throw 'invalid_arguments' }
     }
     switch -CaseSensitive ($Operation) {
-        { $_ -cin @('list_retention_rules', 'list_dlp_rules') } {
+        { $_ -cin @('list_retention_rules', 'list_dlp_rules', 'list_auto_sensitivity_label_rules') } {
             $allowed += 'policy'
             if ($Arguments.ContainsKey('policy') -and
                 ($Arguments.policy -isnot [string] -or $Arguments.policy.Length -notin 1..160)) { throw 'invalid_arguments' }
+        }
+        'list_compliance_searches' {
+            $allowed += 'case'
+            if ($Arguments.ContainsKey('case') -and
+                ($Arguments.case -isnot [string] -or $Arguments.case.Length -notin 1..160)) { throw 'invalid_arguments' }
+        }
+        'list_compliance_search_actions' {
+            $allowed += @('searchName', 'action')
+            if ($Arguments.ContainsKey('searchName') -and
+                ($Arguments.searchName -isnot [string] -or $Arguments.searchName.Length -notin 1..160)) { throw 'invalid_arguments' }
+            if ($Arguments.ContainsKey('action') -and
+                ($Arguments.action -isnot [string] -or $Arguments.action -cnotin @('Preview', 'Export', 'Purge'))) {
+                throw 'invalid_arguments'
+            }
+        }
+        'list_compliance_cases' {
+            $allowed += 'status'
+            if ($Arguments.ContainsKey('status') -and
+                ($Arguments.status -isnot [string] -or $Arguments.status.Length -notin 1..64)) { throw 'invalid_arguments' }
         }
         'list_sensitive_information_types' {
             $allowed += 'nameContains'
