@@ -37,7 +37,8 @@ export function createServer(bridge: Bridge): McpServer {
 
     const pageSize = z.number().int().min(1).max(50);
     const page = z.strictObject({ page: z.number().int().min(1).max(10), pageSize });
-    const rules = page.extend({ policy: z.string().min(1).max(160).optional() });
+    // Keep the advertised length bounds and match PowerShell's UTF-16 length check.
+    const rules = page.extend({ policy: z.string().min(1).max(160).refine(value => value.length <= 160).optional() });
     const empty = z.strictObject({});
     const tools = {
         list_sensitivity_labels: ["List sensitivity labels", page],

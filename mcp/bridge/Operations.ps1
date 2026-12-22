@@ -111,6 +111,9 @@ function ConvertTo-PortalSummary {
             $Record.ImmutableIdentity, $Record.Guid, $Record.Identity, $Record.ExchangeObjectId)
         $item.name ??= Select-BoundedText @($Record.UnrestrictedName)
         $item.policy = Select-BoundedText @($Record.PolicyName, $Record.Policy, $Record.PolicyId, $Record.PolicyGuid)
+    } elseif ($Operation -cin @('list_app_retention_policies', 'list_hold_compliance_policies', 'list_supervisory_review_policies')) {
+        $item.id = Select-BoundedText @($Record.PolicyId, $Record.PolicyGuid, $Record.Id, $Record.Identity,
+            $Record.Guid, $Record.ImmutableId, $Record.ImmutableIdentity, $Record.ExchangeObjectId)
     } else {
         $item.id = Select-BoundedText @($Record.Id, $Record.Identity, $Record.Guid, $Record.ImmutableId,
             $Record.PolicyId, $Record.RuleId, $Record.ScopeId, $Record.SegmentId, $Record.SenseMachineId)
@@ -123,11 +126,8 @@ function ConvertTo-PortalSummary {
     switch -CaseSensitive ($Operation) {
         'list_dlp_keyword_dictionaries' {
             $item.id = Select-BoundedText @($Record.DictionaryId, $Record.KeywordDictionaryId, $Record.Id,
-                $Record.Identity, $Record.Guid, $Record.ImmutableId, $Record.ExchangeObjectId)
+                $Record.Identity, $Record.Guid, $Record.ImmutableId, $Record.ImmutableIdentity, $Record.ExchangeObjectId)
             $item.description = Limit-Text $Record.Description
-        }
-        { $_ -cin @('list_app_retention_policies', 'list_hold_compliance_policies', 'list_supervisory_review_policies') } {
-            $item.id ??= Select-BoundedText @($Record.ImmutableIdentity, $Record.ExchangeObjectId)
         }
         'list_role_groups' {
             $item.id = Select-BoundedText @($Record.RoleGroupId, $Record.RoleId, $Record.Id, $Record.Identity,
@@ -258,13 +258,15 @@ function Invoke-PortalRead {
 
     switch -CaseSensitive ($Operation) {
         'get_tenant_context' {
-            if ($records.Count -ne 1 -or ($records[0] -isnot [pscustomobject] -and
-                    $records[0] -isnot [Collections.IDictionary])) { throw 'invalid_response' }
+            if ($records.Count -ne 1) { throw 'invalid_response' }
+            $record = $records[0]
+            if (-not ($record -is [Collections.IDictionary] -or ($null -ne $record -and
+                        $record.PSObject.BaseObject -is [Management.Automation.PSCustomObject]))) { throw 'invalid_response' }
             return @{
-                environmentName = Limit-Text $records[0].EnvironmentName
-                orgId           = Limit-Text $records[0].OrgId
-                geoRegion       = Limit-Text $records[0].GeoRegion
-                dataCenter      = Limit-Text $records[0].DataCenter
+                environmentName = Limit-Text $record.EnvironmentName
+                orgId           = Limit-Text $record.OrgId
+                geoRegion       = Limit-Text $record.GeoRegion
+                dataCenter      = Limit-Text $record.DataCenter
             }
         }
         'get_audit_status' {

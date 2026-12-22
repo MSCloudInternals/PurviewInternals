@@ -373,6 +373,34 @@ test("both validation layers reject invalid arguments for the new tools before s
     assert.equal(existsSync(mcpLog), false);
 });
 
+test("rule policy length is capped at 160 UTF-16 code units in both validation layers", async () => {
+    const operation = "list_app_retention_rules";
+    const input = length => ({ ...page, policy: "😀".repeat(length) });
+    const [valid, invalid] = runHost([request(1, operation, input(80)), request(2, operation, input(81))]);
+    assert.deepEqual(valid.data, []);
+    assert.equal(invalid.error, "invalid_arguments");
+
+    const invocations = [];
+    const server = createServer({ invoke: async (op, args) => {
+        invocations.push([op, args]);
+        return [];
+    } });
+    const client = new Client({ name: "policy-length", version: "1" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    try {
+        await server.connect(serverTransport);
+        await client.connect(clientTransport);
+        const accepted = await call(client, `purview_${operation}`, input(80));
+        assert.deepEqual(accepted.structuredContent, { items: [], limitReached: false });
+        const rejected = await call(client, `purview_${operation}`, input(81));
+        assert.equal(rejected.isError, true);
+        assert.deepEqual(invocations, [[operation, input(80)]]);
+    } finally {
+        await client.close();
+        await server.close();
+    }
+});
+
 test("new list tools forward filters and expose only bounded summary fields", async () => {
     const createdTime = "2025-01-01T00:00:00.0000000+00:00";
     const expected = {
@@ -430,7 +458,7 @@ test("audit and compliance lists project alternate names, IDs and action types",
 test("keyword dictionaries, policies and role groups retain bounded fields and alternate identifiers", async () => {
     await withStdio({}, async client => {
         const read = async operation => {
-            const reply = await call(client, `purview_${operation}`, { ...page, pageSize: 5 });
+            const reply = await call(client, `purview_${operation}`, { ...page, pageSize: 6 });
             assert.ok(!reply.isError, `${operation} ${reply.content[0].text}`);
             return reply.structuredContent;
         };
@@ -439,6 +467,8 @@ test("keyword dictionaries, policies and role groups retain bounded fields and a
                 { name: "Dictionary", id: "dictionary", description: "d".repeat(499) },
                 { name: "Legacy dictionary", id: "legacy-dictionary", description: null },
                 { name: "Exchange dictionary", id: "exchange-dictionary", description: null },
+                { name: "sample", id: "imm", description: null },
+                { name: null, id: "imm", description: null },
             ],
             limitReached: false,
         });
@@ -451,6 +481,9 @@ test("keyword dictionaries, policies and role groups retain bounded fields and a
                 items: [
                     { name, id: "policy", mode: "Enforce", enabled: true },
                     { name: `Legacy ${name}`, id: "legacy-policy", mode: null, enabled: false },
+                    { name: "GUID policy", id: "policy-guid", mode: null, enabled: null },
+                    { name: "Immutable policy", id: "immutable-policy", mode: null, enabled: null },
+                    { name: "No policy ID", id: null, mode: null, enabled: null },
                 ],
                 limitReached: false,
             });
@@ -474,6 +507,15 @@ test("tenant context projects one bounded object and rejects missing or malforme
     });
     for (const TEST_DATA of ["empty", "malformed"]) {
         assert.equal(read({ TEST_DATA }).error, "invalid_response");
+    }
+});
+
+test("tenant context rejects transport-decoded JSON scalars", () => {
+    for (const value of ["garbage", 123, false]) {
+        const [reply] = runHost([request(1, "get_tenant_context", {})], {
+            TEST_TENANT_CONTEXT_JSON: JSON.stringify(value),
+        });
+        assert.equal(reply.error, "invalid_response", JSON.stringify(value));
     }
 });
 

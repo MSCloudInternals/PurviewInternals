@@ -175,14 +175,22 @@ function Get-PurviewDlpKeywordDictionary {
         DictionaryId = ''; KeywordDictionaryId = 'legacy-dictionary'; Id = 'generic'
     }
     [pscustomobject]@{ Name = 'Exchange dictionary'; Identity = ' '; ExchangeObjectId = 'exchange-dictionary' }
+    '{"Name":"sample","ImmutableIdentity":"imm"}' | ConvertFrom-Json
+    '{"ImmutableIdentity":"imm"}' | ConvertFrom-Json
 }
 
 function Get-FakePolicySummary ($Name) {
-    [pscustomobject]@{ Name = $Name; PolicyId = 'policy'; Mode = 'Enforce'; Enabled = $true; Token = 'fake-secret' }
+    [pscustomobject]@{
+        Name = $Name; PolicyId = 'policy'; PolicyGuid = 'other-policy'; Id = 'generic'
+        Mode = 'Enforce'; Enabled = $true; Token = 'fake-secret'
+    }
     [pscustomobject]@{
         DisplayName = ''; Name = ' '; UnrestrictedName = "Legacy $Name"; Id = ' '; PolicyId = ''
-        ExchangeObjectId = 'legacy-policy'; Disabled = $true
+        ExchangeObjectId = 'legacy-policy'; Disabled = $true; RuleId = 'rule'; ScopeId = 'scope'
     }
+    [pscustomobject]@{ Name = 'GUID policy'; PolicyId = ' '; PolicyGuid = 'policy-guid'; Id = 'generic' }
+    [pscustomobject]@{ Name = 'Immutable policy'; ImmutableIdentity = 'immutable-policy'; SegmentId = 'segment' }
+    [pscustomobject]@{ Name = 'No policy ID'; RuleId = 'rule'; ScopeId = 'scope'; SegmentId = 'segment'; SenseMachineId = 'machine' }
 }
 
 function Get-PurviewAppRetentionPolicy {
@@ -228,6 +236,9 @@ function Get-PurviewTenantContext {
     Invoke-FakeRead
     if ($env:TEST_DATA -eq 'empty') { return }
     if ($env:TEST_DATA -eq 'malformed') { return 'fake-secret' }
+    if ($env:TEST_TENANT_CONTEXT_JSON) {
+        return ($env:TEST_TENANT_CONTEXT_JSON | ConvertFrom-Json -Depth 50)
+    }
     [pscustomobject]@{
         EnvironmentName = 'Production'; OrgId = [guid]'11111111-1111-1111-1111-111111111111'
         GeoRegion = 'NAM'; DataCenter = 'dc'; Token = 'fake-secret'
