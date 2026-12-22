@@ -27,7 +27,7 @@ function Remove-PurviewComplianceSearch {
     )
 
     begin {
-        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId
+        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -TrackActiveTenant
     }
 
     process {

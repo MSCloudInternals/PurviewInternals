@@ -44,7 +44,7 @@ function New-PurviewComplianceSearch {
         }
 
         $parameters = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters
-        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId
+        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -TrackActiveTenant
 
         if ($PSCmdlet.ShouldProcess($Name, 'Create Purview compliance search')) {
             $change = @{
@@ -56,6 +56,7 @@ function New-PurviewComplianceSearch {
                 ConnectionGuard      = $connectionGuard
                 PassThru             = $PassThru
                 ReadbackGetter       = 'Get-PurviewComplianceSearch'
+                VerifyReadbackName   = $true
                 ReadbackIdentity     = $Name
                 ResourceIdProperty   = 'SearchId'
                 RequireCanonicalName = $true

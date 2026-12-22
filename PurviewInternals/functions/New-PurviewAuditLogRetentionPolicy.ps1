@@ -46,7 +46,7 @@ function New-PurviewAuditLogRetentionPolicy {
         }
 
         $parameters = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters
-        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId
+        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -TrackActiveTenant
 
         if ($PSCmdlet.ShouldProcess($Name, 'Create Purview unified audit log retention policy')) {
             $change = @{
@@ -58,6 +58,7 @@ function New-PurviewAuditLogRetentionPolicy {
                 ConnectionGuard      = $connectionGuard
                 PassThru             = $PassThru
                 ReadbackGetter       = 'Get-PurviewAuditLogRetentionPolicy'
+                VerifyReadbackName   = $true
                 ReadbackIdentity     = $Name
                 ResourceIdProperty   = 'PolicyId'
                 RequireCanonicalName = $true

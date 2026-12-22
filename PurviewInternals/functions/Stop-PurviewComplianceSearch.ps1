@@ -32,7 +32,7 @@ function Stop-PurviewComplianceSearch {
     )
 
     begin {
-        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId
+        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -TrackActiveTenant
     }
 
     process {
@@ -56,6 +56,8 @@ function Stop-PurviewComplianceSearch {
                     ConnectionGuard        = $connectionGuard
                     PassThru               = $PassThru
                     ReadbackGetter         = 'Get-PurviewComplianceSearch'
+                    VerifyReadbackName     = $true
+                    ReadbackInputName      = $target.Name
                     ReadbackIdentity       = $targetIdentity
                     ResourceIdProperty     = 'SearchId'
                     ReadbackIdentitySource = $target.SourceField

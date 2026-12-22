@@ -49,7 +49,7 @@ function Set-PurviewAuditLogRetentionPolicy {
     )
 
     begin {
-        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId
+        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -TrackActiveTenant
     }
 
     process {
@@ -80,6 +80,8 @@ function Set-PurviewAuditLogRetentionPolicy {
                     ConnectionGuard        = $connectionGuard
                     PassThru               = $PassThru
                     ReadbackGetter         = 'Get-PurviewAuditLogRetentionPolicy'
+                    VerifyReadbackName     = $true
+                    ReadbackInputName      = $target.Name
                     ReadbackIdentity       = $targetIdentity
                     ResourceIdProperty     = 'PolicyId'
                     ReadbackIdentitySource = $target.SourceField

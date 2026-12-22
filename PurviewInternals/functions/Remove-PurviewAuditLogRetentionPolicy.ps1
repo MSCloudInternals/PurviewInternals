@@ -27,7 +27,7 @@ function Remove-PurviewAuditLogRetentionPolicy {
     )
 
     begin {
-        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId
+        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -TrackActiveTenant
     }
 
     process {

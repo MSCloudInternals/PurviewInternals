@@ -28,11 +28,13 @@ function Get-PurviewComplianceConnectionGuard {
 
         [object]$Epoch = $script:purviewDisconnectEpoch,
 
-        [object]$ConnectionRevision = $script:purviewConnectionRevision
+        [object]$ConnectionRevision = $script:purviewConnectionRevision,
+
+        [switch]$TrackActiveTenant
     )
 
     $guard = @{ Epoch = $Epoch; ConnectionRevision = $ConnectionRevision }
-    if ([string]::IsNullOrWhiteSpace($TenantId)) {
+    if ($TrackActiveTenant -or [string]::IsNullOrWhiteSpace($TenantId)) {
         $guard.ConnectionTenantId = [string](Resolve-PurviewSessionTenantId)
     }
     return $guard
@@ -52,16 +54,37 @@ function Test-PurviewComplianceIdentifierMatch {
     return $false
 }
 
+function Test-PurviewComplianceEnvelopeJson {
+    param([object]$Value)
+
+    if ($Value -isnot [string] -or $Value -notmatch '^\s*[\[{]') {
+        return $false
+    }
+    try {
+        # Classify deep inputs as envelopes even when the record decoder will reject them.
+        $options = [System.Text.Json.JsonDocumentOptions]@{ MaxDepth = [int]::MaxValue }
+        $document = [System.Text.Json.JsonDocument]::Parse([string]$Value, $options)
+        $document.Dispose()
+        return $true
+    }
+    catch [System.Text.Json.JsonException] {
+        Remove-PurviewRequestErrorRecord -Record $_
+        return $false
+    }
+}
+
 function Test-PurviewComplianceEnvelopeValue {
     param([object]$Value, [switch]$HasIdentity)
 
     return ($Value -is [System.Collections.IList] -or $Value -is [System.Collections.IDictionary] -or
         $Value.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject] -or
-        (-not $HasIdentity -and ($null -eq $Value -or ($Value -is [string] -and $Value -match '^\s*[\[{]'))))
+        (-not $HasIdentity -and $null -eq $Value) -or
+        (Test-PurviewComplianceEnvelopeJson -Value $Value))
 }
 
 function Resolve-PurviewCompliancePipelineIdentity {
     [CmdletBinding(DefaultParameterSetName = 'Identity')]
+    [OutputType([string], [pscustomobject])]
     param(
         [Parameter(Mandatory, ParameterSetName = 'Identity')]
         [string]$Identity,
@@ -81,7 +104,7 @@ function Resolve-PurviewCompliancePipelineIdentity {
             throw 'Supply a name or an assigned identity.'
         }
         if ($IncludeSourceField) {
-            return [pscustomobject]@{ Identity = $Identity; SourceField = $null; AssignedGuids = @{}; PolicyIdentifiers = @() }
+            return [pscustomobject]@{ Identity = $Identity; SourceField = $null; Name = $null; AssignedGuids = @{}; PolicyIdentifiers = @() }
         }
         return $Identity
     }
@@ -110,6 +133,15 @@ function Resolve-PurviewCompliancePipelineIdentity {
     $records = @($InputObject)
     if ($envelopeFields.Count) {
         $collection = $InputObject.($envelopeFields[0])
+        if ($collection -is [string]) {
+            try {
+                $collection = ConvertFrom-Json -InputObject $collection -AsHashtable -NoEnumerate -Depth 100 -ErrorAction Stop
+            }
+            catch {
+                Remove-PurviewRequestErrorRecord -Record $_
+                throw 'A compliance response envelope could not be decoded.'
+            }
+        }
         if ($null -ne $collection -and $collection -isnot [System.Collections.IList]) {
             throw 'A compliance response envelope must contain a collection of records.'
         }
@@ -157,6 +189,7 @@ function Resolve-PurviewCompliancePipelineIdentity {
             $resolved = [pscustomobject]@{
                 Identity = $resolved.Identity
                 SourceField = $resolved.SourceField
+                Name = if ($record.Name -is [string]) { $record.Name }
                 AssignedGuids = $assignedGuids
                 PolicyIdentifiers = @(if ($PolicyOwnedRule) { Get-PurviewCompliancePolicyIdentifier -Record $record })
             }
@@ -280,7 +313,7 @@ function Test-PurviewComplianceAdminError {
     param([object]$Response, [int]$JsonDepth = 0)
 
     foreach ($payload in $Response) {
-        if ($payload -is [string] -and $payload -match '^\s*[\[{]') {
+        if (Test-PurviewComplianceEnvelopeJson -Value $payload) {
             # Fail closed when the payload exceeds the encoded JSON depth limit.
             if ($JsonDepth -ge 4 -or (Test-PurviewComplianceAdminError -Response (ConvertFrom-PurviewJsonValue -Value $payload) -JsonDepth ($JsonDepth + 1))) {
                 return $true
@@ -381,6 +414,8 @@ function Invoke-PurviewComplianceAdminChange {
 
         [string]$ReadbackIdentitySource,
 
+        [string]$ReadbackInputName,
+
         [hashtable]$ReadbackAssignedGuids = @{},
 
         [string[]]$ReadbackPolicyIdentifiers,
@@ -390,6 +425,8 @@ function Invoke-PurviewComplianceAdminChange {
         [switch]$PolicyOwnedRule,
 
         [switch]$RequireCanonicalName,
+
+        [switch]$VerifyReadbackName,
 
         [switch]$RequirePolicyMatch,
 
@@ -438,6 +475,20 @@ function Invoke-PurviewComplianceAdminChange {
     $stableFields = @($ResourceIdProperty) + @('Guid', 'ImmutableId', 'ExchangeObjectId', 'Id')
     $guidFields = @('Identity') + $stableFields
     $writeRecords = @(Get-PurviewComplianceAdminRecord -Response $response -IncludeEnvelope)
+    $inputName = if ($PolicyOwnedRule) { $ReadbackAssignedGuids['Name'] }
+    if ($VerifyReadbackName) {
+        $inputName = if ($isCreate) { $Parameters['Name'] } else { $ReadbackInputName }
+        foreach ($record in $writeRecords) {
+            if ($record.Name -isnot [string] -or [string]::IsNullOrWhiteSpace($record.Name)) {
+                continue
+            }
+            if (-not [string]::IsNullOrWhiteSpace($inputName) -and
+                -not [string]::Equals($inputName, $record.Name, [StringComparison]::OrdinalIgnoreCase)) {
+                throw $readbackFailure
+            }
+            $inputName = $record.Name
+        }
+    }
     if ($PolicyOwnedRule -and $expectedPolicyIdentifier) {
         foreach ($record in $writeRecords) {
             if (-not (Test-PurviewComplianceRulePolicy -Rule $record -ExpectedIdentifiers $expectedPolicyIdentifier)) {
@@ -486,7 +537,6 @@ function Invoke-PurviewComplianceAdminChange {
 
     $readbackParameters = @{ Identity = $ReadbackIdentity }
     $expectedIdentity = Get-PurviewComplianceIdentifier -Value $ReadbackIdentity
-    $inputName = if ($PolicyOwnedRule) { $ReadbackAssignedGuids['Name'] }
     $policyIdentifiers = @(
         if ($PolicyOwnedRule) {
             if ($expectedPolicyIdentifier) {
@@ -535,7 +585,8 @@ function Invoke-PurviewComplianceAdminChange {
                         -not [string]::Equals($record.Name, $ReadbackIdentity, [StringComparison]::OrdinalIgnoreCase))) {
                     continue
                 }
-                if ($inputName -and $record.Name -is [string] -and -not [string]::IsNullOrWhiteSpace($record.Name) -and
+                if (-not [string]::IsNullOrWhiteSpace($inputName) -and
+                    $record.Name -is [string] -and -not [string]::IsNullOrWhiteSpace($record.Name) -and
                     -not [string]::Equals($inputName, $record.Name, [StringComparison]::OrdinalIgnoreCase)) {
                     continue
                 }

@@ -39,6 +39,7 @@ Describe 'Audit retention and compliance search Admin commands' {
         )
         $pipelineCommands = $mutators.Where({ $_.Verb -ne 'New' })
         $passThruCommands = $mutators.Where({ $_.Verb -ne 'Remove' })
+        $pipelineReadbacks = $passThruCommands.Where({ $_.Verb -ne 'New' })
         $setters = $mutators.Where({ $_.Verb -eq 'Set' })
         $parameterized = $mutators.Where({ $_.Verb -in 'New', 'Set' })
     }
@@ -107,6 +108,16 @@ Describe 'Audit retention and compliance search Admin commands' {
         }
         $reply = '{"ResultData":[{"Name":"Pilot"}]}'
         (& $Command -Raw).ResultData[0].Name | Should -Be 'Pilot'
+    }
+
+    It '<Command> leaves bracket-prefixed scalar strings intact during error inspection' -ForEach $getters {
+        foreach ($scalar in '[draft]', '[NaN]', '[1,]') {
+            $reply = ConvertTo-Json -InputObject @(@{ Name = 'Pilot'; value = $scalar; ResultData = '{pending}' }) -Compress
+            $record = & $Command -Identity 'Pilot'
+            $record.value | Should -BeExactly $scalar
+            $record.ResultData | Should -BeExactly '{pending}'
+            (& $Command -Raw)[0].Name | Should -BeExactly 'Pilot'
+        }
     }
 
     It '<Command> filters exact strings and applies all supplied filters' -ForEach $getters {
@@ -226,6 +237,34 @@ Describe 'Audit retention and compliance search Admin commands' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
     }
 
+    It '<Command> rejects encoded competing envelopes before dispatch' -ForEach $pipelineCommands {
+        foreach ($field in 'ResultData', 'value') {
+            foreach ($encoded in '[{"Name":"inner"}]', '{"Name":"inner"}', '[]') {
+                $record = @{ Name = 'outer'; $field = $encoded }
+                { $record | & $Command @Fields -Confirm:$false } | Should -Throw '*Ambiguous compliance input*'
+            }
+        }
+        $reply = '{"Name":"outer","ResultData":"[{\"Name\":\"inner\"}]"}'
+        { Get-PurviewComplianceSearch -Raw | & $Command @Fields -Confirm:$false } |
+            Should -Throw '*Ambiguous compliance input*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq 'Get-ComplianceSearch'
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $Backend
+        }
+    }
+
+    It '<Command> accepts encoded collection envelopes and ordinary scalar fields' -ForEach $pipelineCommands {
+        @{ ResultData = '[{"Name":"Pilot","value":"[draft]","ResultData":"{pending}"}]' } |
+            & $Command @Fields -Confirm:$false
+        @{ Name = 'Pilot'; value = '[draft]'; ResultData = '{pending}' } |
+            & $Command @Fields -Confirm:$false
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2 -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.Parameters.Identity -ceq 'Pilot'
+        }
+    }
+
     It '<Command> stops before the next write if the connection tenant or revision changes' -ForEach $pipelineCommands {
         foreach ($change in 'Tenant', 'Revision') {
             {
@@ -247,6 +286,45 @@ Describe 'Audit retention and compliance search Admin commands' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter {
             (ConvertFrom-Json -InputObject $Body).CmdletInput.Parameters.Identity -eq 'second'
         }
+    }
+
+    It '<Command> guards the active tenant between pipeline writes with an explicit target tenant' -ForEach $pipelineCommands {
+        {
+            & {
+                'first'
+                InModuleScope PurviewInternals { $script:purviewPortalConnection.TenantId = 'changed-tenant' }
+                'second'
+            } | & $Command @Fields -TenantId 'override' -Confirm:$false
+        } | Should -Throw '*active Purview portal connection changed*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $Headers['x-tid'] -eq 'override' -and (ConvertFrom-Json -InputObject $Body).CmdletInput.Parameters.Identity -eq 'first'
+        }
+    }
+
+    It '<Command> guards the active tenant after dispatch with an explicit target tenant' -ForEach $mutators {
+        Mock Invoke-WebRequest {
+            & (Get-Module PurviewInternals) { $script:purviewPortalConnection.TenantId = 'changed-tenant' }
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{}' }
+        } -ModuleName PurviewInternals
+        if ($Verb -ne 'Remove') {
+            $arguments.PassThru = $true
+        }
+        { & $Command @arguments -TenantId 'override' -Confirm:$false } |
+            Should -Throw '*active Purview portal connection changed*request was already attempted*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+    }
+
+    It '<Command> guards the active tenant before retrying readback with an explicit target tenant' -ForEach $passThruCommands {
+        Mock Start-Sleep {
+            & (Get-Module PurviewInternals) { $script:purviewPortalConnection.TenantId = 'changed-tenant' }
+        } -ModuleName PurviewInternals
+
+        { & $Command @arguments -TenantId 'override' -PassThru -Confirm:$false } |
+            Should -Throw '*active Purview portal connection changed*request was already attempted*'
+        Should -Invoke Start-Sleep -ModuleName PurviewInternals -Exactly -Times 1
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2 -ParameterFilter { $Headers['x-tid'] -eq 'override' }
     }
 
     It '<Command> retries readback up to three times without repeating the mutation' -ForEach $passThruCommands {
@@ -278,6 +356,47 @@ Describe 'Audit retention and compliance search Admin commands' {
 
         { & $Command @arguments -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+    }
+
+    It '<Command> rejects a write response that contradicts the input name' -ForEach $passThruCommands {
+        $reply = '{"ResultData":[{"Name":"Other"}]}'
+        if ($Verb -ne 'New') {
+            $arguments.Remove('Identity')
+            $arguments.InputObject = [pscustomobject]@{ Name = 'Pilot' }
+        }
+        { & $Command @arguments -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+    }
+
+    It '<Command> rejects a readback name that contradicts the input even when DisplayName matches' -ForEach $pipelineReadbacks {
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"value":[{"Name":"Other","DisplayName":"Pilot"}]}' }
+        } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $Read }
+
+        { [pscustomobject]@{ Name = 'Pilot' } | & $Command @Fields -PassThru -Confirm:$false } |
+            Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+    }
+
+    It '<Command> checks the write and readback names while allowing distinct secondary GUID fields' -ForEach $pipelineReadbacks {
+        $guid = '11111111-1111-1111-1111-111111111111'
+        $immutableId = '22222222-2222-2222-2222-222222222222'
+        $exchangeObjectId = '33333333-3333-3333-3333-333333333333'
+        $reply = ConvertTo-Json -InputObject @{ Name = 'Pilot'; Guid = $guid; ImmutableId = $immutableId; ExchangeObjectId = $exchangeObjectId } -Compress
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $readbackReply }
+        } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $Read }
+
+        $readbackReply = $reply.Replace('Pilot', 'Other')
+        { & $Command @Fields -Identity $guid -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
+
+        $readbackReply = $reply.Replace('Pilot', 'PILOT')
+        $record = [pscustomobject]@{ Name = 'pilot'; Guid = $guid; ImmutableId = $immutableId; ExchangeObjectId = $exchangeObjectId }
+        $verified = $record | & $Command @Fields -PassThru -Confirm:$false
+        $verified.Name | Should -BeExactly 'PILOT'
+        $verified.ImmutableId | Should -Be $immutableId
+        $verified.ExchangeObjectId | Should -Be $exchangeObjectId
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 6
     }
 
     It '<Command> rejects conflicting assigned identifiers' -ForEach $passThruCommands {
