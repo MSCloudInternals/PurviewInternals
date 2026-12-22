@@ -62,4 +62,24 @@ Describe 'Null entries in Purview collection responses' {
             }
         }
     }
+
+    It 'returns the expected email templates among null entries <Scenario>' -ForEach @(
+        @{ Scenario = 'without a filter'; Filter = @{}; Expected = @('Alpha', 'Bravo') }
+        @{ Scenario = 'with the Alpha filter'; Filter = @{ Name = 'Alpha' }; Expected = @('Alpha') }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Filter = $Filter; Expected = $Expected } {
+            param($Filter, $Expected)
+
+            Mock Get-PurviewPortalRequestHeader { @{} }
+            Mock Invoke-PurviewRegisteredRoute {
+                $alpha = [pscustomobject]@{ Name = 'Alpha' }
+                $bravo = [pscustomobject]@{ TemplateName = 'Bravo' }
+                [pscustomobject]@{ ResultData = @($null, $alpha, $null, $bravo, $null) }
+            }
+
+            $templates = @(Get-PurviewDlpEmailTemplate @Filter -ErrorAction Stop)
+            $templates.Count | Should -Be $Expected.Count
+            ($templates.Name -join ',') | Should -BeExactly ($Expected -join ',')
+        }
+    }
 }

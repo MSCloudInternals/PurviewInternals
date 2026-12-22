@@ -12,7 +12,7 @@ function Get-PurviewDlpEmailTemplate {
     $templates = @(${response}?.ResultData | Where-Object { $null -ne $_ })
 
     $output = foreach ($template in $templates) {
-        $name = if ($template.PSObject.Properties.Name -contains 'Name') {
+        $templateName = if ($template.PSObject.Properties.Name -contains 'Name') {
             [string]$template.Name
         }
         elseif ($template.PSObject.Properties.Name -contains 'TemplateName') {
@@ -29,12 +29,12 @@ function Get-PurviewDlpEmailTemplate {
             [string]$template.Title
         }
         else {
-            $name
+            $templateName
         }
 
         [pscustomobject][ordered]@{
             TemplateId  = if ($template.PSObject.Properties.Name -contains 'TemplateId') { [string]$template.TemplateId } elseif ($template.PSObject.Properties.Name -contains 'Id') { [string]$template.Id } else { $null }
-            Name        = $name
+            Name        = $templateName
             DisplayName = $displayName
             Subject     = if ($template.PSObject.Properties.Name -contains 'Subject') { [string]$template.Subject } elseif ($template.PSObject.Properties.Name -contains 'EmailSubject') { [string]$template.EmailSubject } else { $null }
             Locale      = if ($template.PSObject.Properties.Name -contains 'Locale') { [string]$template.Locale } elseif ($template.PSObject.Properties.Name -contains 'Language') { [string]$template.Language } else { $null }
