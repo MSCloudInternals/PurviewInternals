@@ -319,20 +319,24 @@ function Get-PurviewCompliancePolicyIdentifier {
 }
 
 function Test-PurviewComplianceRulePolicy {
-    param([object]$Rule, [string[]]$ExpectedIdentifiers)
+    param([object]$Rule, [string[]]$ExpectedIdentifiers, [switch]$RequireMatch)
 
+    $matched = $false
     foreach ($actual in (Get-PurviewCompliancePolicyIdentifier -Record $Rule)) {
         $actualIsGuid = [bool](Get-PurviewComplianceAssignedGuid -Value $actual)
         foreach ($expected in $ExpectedIdentifiers) {
             $expectedIsGuid = [bool](Get-PurviewComplianceAssignedGuid -Value $expected)
             # A policy name and GUID cannot corroborate each other.
-            if ($expectedIsGuid -eq $actualIsGuid -and
-                -not [string]::Equals($expected, $actual, [StringComparison]::OrdinalIgnoreCase)) {
+            if ($expectedIsGuid -ne $actualIsGuid) {
+                continue
+            }
+            if (-not [string]::Equals($expected, $actual, [StringComparison]::OrdinalIgnoreCase)) {
                 return $false
             }
+            $matched = $true
         }
     }
-    return $true
+    return (-not $RequireMatch -or $matched)
 }
 
 function Invoke-PurviewComplianceAdminChange {
@@ -365,13 +369,17 @@ function Invoke-PurviewComplianceAdminChange {
 
         [switch]$PolicyOwnedRule,
 
+        [switch]$RequireCanonicalName,
+
+        [switch]$RequirePolicyMatch,
+
         [string[]]$ResourceIdProperty,
 
         [ValidateRange(0, 1500)]
         [int]$ReadbackRetryDelayMs = 1500
     )
 
-    if ($ConnectionGuard.ContainsKey('ConnectionTenantId')) {
+    if ([string]::IsNullOrWhiteSpace($TenantId) -and $ConnectionGuard.ContainsKey('ConnectionTenantId')) {
         $TenantId = $ConnectionGuard.ConnectionTenantId
     }
     $adminRequest = @{
@@ -466,7 +474,7 @@ function Invoke-PurviewComplianceAdminChange {
         }
 
         try {
-            $readback = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $ReadbackCmdlet -Parameters $readbackParameters
+            $readback = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $ReadbackCmdlet -Parameters $readbackParameters -PreserveJsonArray
             $readbackRejected = Test-PurviewComplianceAdminError -Response $readback
         }
         catch {
@@ -484,8 +492,12 @@ function Invoke-PurviewComplianceAdminChange {
 
         $verifiedRecords = @(
             :candidate foreach ($record in (Get-PurviewComplianceAdminRecord -Response $readback)) {
+                if ($RequireCanonicalName -and ($record.Name -isnot [string] -or
+                        -not [string]::Equals($record.Name, $ReadbackIdentity, [StringComparison]::OrdinalIgnoreCase))) {
+                    continue
+                }
                 if ($policyIdentifiers -and
-                    -not (Test-PurviewComplianceRulePolicy -Rule $record -ExpectedIdentifiers $policyIdentifiers)) {
+                    -not (Test-PurviewComplianceRulePolicy -Rule $record -ExpectedIdentifiers $policyIdentifiers -RequireMatch:$RequirePolicyMatch)) {
                     continue
                 }
 

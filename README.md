@@ -103,6 +103,9 @@ Disconnect-PurviewPortal
 | `New-PurviewRetentionLabel`, `Set-PurviewRetentionLabel`, `Remove-PurviewRetentionLabel` | Manage retention labels. |
 | `New-PurviewRetentionPolicy`, `Set-PurviewRetentionPolicy`, `Remove-PurviewRetentionPolicy` | Manage retention policies and their locations. |
 | `Get-PurviewRetentionRule`, `New-PurviewRetentionRule`, `Set-PurviewRetentionRule`, `Remove-PurviewRetentionRule` | List and manage rules within retention policies. [Usage examples](docs/usage-reference.md#sensitivity-labels-and-retention). |
+| `New-PurviewAutoSensitivityLabelPolicy`, `Set-PurviewAutoSensitivityLabelPolicy`, `Remove-PurviewAutoSensitivityLabelPolicy` | Manage auto-sensitivity label policies and their locations. [Usage examples](docs/usage-reference.md#auto-sensitivity-labeling). |
+| `Get-PurviewAutoSensitivityLabelRule`, `New-PurviewAutoSensitivityLabelRule`, `Set-PurviewAutoSensitivityLabelRule`, `Remove-PurviewAutoSensitivityLabelRule` | List and manage rules within auto-sensitivity label policies. [Usage examples](docs/usage-reference.md#auto-sensitivity-labeling). |
+| `Get-PurviewFilePlanPropertyAuthority`, `Get-PurviewFilePlanPropertyCategory`, `Get-PurviewFilePlanPropertyCitation`, `Get-PurviewFilePlanPropertyDepartment`, `Get-PurviewFilePlanPropertyReferenceId`, `Get-PurviewFilePlanPropertySubCategory` | List Records Management file plan properties. [Usage examples](docs/usage-reference.md#records-management-file-plan-properties). |
 | `Get-PurviewDlpCompliancePolicy` | List, summarize, or filter DLP compliance policies. |
 | `Get-PurviewDlpComplianceRule` | List DLP compliance rules or filter by policy and rule identity. |
 | `New-PurviewDlpCompliancePolicy`, `Set-PurviewDlpCompliancePolicy`, `Remove-PurviewDlpCompliancePolicy` | Manage DLP compliance policies, including Endpoint DLP device scope. [Usage examples](docs/usage-reference.md#dlp-compliance-policies-and-rules). |
