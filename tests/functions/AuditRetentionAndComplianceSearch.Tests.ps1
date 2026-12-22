@@ -1,0 +1,315 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification = 'Pester consumes discovery data and shares setup variables with tests.')]
+param()
+
+Describe 'Audit retention and compliance search Admin commands' {
+    BeforeDiscovery {
+        $audit = @{ Path = '/audit/auditretentionpolicies'; Page = 'auditretentionpolicies@scc' }
+        $search = @{ Path = '/ediscovery'; Page = 'ediscovery@scc' }
+        $auditFields = @{
+            RetentionDuration = 'OneYear'; RecordTypes = @('ExchangeItem', 'SharePoint')
+            Operations = @(); UserIds = @('pilot@example.test'); Priority = 0; Description = ''
+        }
+        $searchFields = @{
+            ExchangeLocation = @('pilot@example.test'); SharePointLocation = @('https://contoso.example.test/sites/pilot')
+            PublicFolderLocation = @(); ContentMatchQuery = 'subject:pilot'; Description = ''
+        }
+        $getters = @(
+            ($audit + @{ Command = 'Get-PurviewAuditLogRetentionPolicy'; Backend = 'Get-UnifiedAuditLogRetentionPolicy'; Filters = @{} })
+            ($search + @{ Command = 'Get-PurviewComplianceSearch'; Backend = 'Get-ComplianceSearch'; Filters = @{ Case = 'CaseName' } })
+            ($search + @{ Command = 'Get-PurviewComplianceSearchAction'; Backend = 'Get-ComplianceSearchAction'; Filters = @{ SearchName = 'SearchName'; Action = 'Action' } })
+            @{ Command = 'Get-PurviewDlpSensitiveInformationTypeRulePackage'; Backend = 'Get-DlpSensitiveInformationTypeRulePackage'
+                Path = '/dataclassification/sensitiveinfotypes'; Page = 'sensitiveinfotypes@mip'; Filters = @{ Publisher = 'Publisher' } }
+            ($search + @{ Command = 'Get-PurviewComplianceCase'; Backend = 'Get-ComplianceCase'; Filters = @{ Status = 'Status' } })
+        )
+        $mutators = @(
+            foreach ($verb in 'New', 'Set', 'Remove') {
+                $fields = if ($verb -eq 'Remove') { @{} } else { $auditFields }
+                $audit + @{ Command = "$verb-PurviewAuditLogRetentionPolicy"; Backend = "$verb-UnifiedAuditLogRetentionPolicy"
+                    Verb = $verb; Read = 'Get-UnifiedAuditLogRetentionPolicy'; Fields = $fields }
+            }
+            foreach ($verb in 'New', 'Set', 'Start', 'Stop', 'Remove') {
+                $fields = switch ($verb) {
+                    'New' { $searchFields + @{ Case = 'Case pilot' } }
+                    'Set' { $searchFields }
+                    default { @{} }
+                }
+                $search + @{ Command = "$verb-PurviewComplianceSearch"; Backend = "$verb-ComplianceSearch"
+                    Verb = $verb; Read = 'Get-ComplianceSearch'; Fields = $fields }
+            }
+        )
+        $pipelineCommands = $mutators.Where({ $_.Verb -ne 'New' })
+        $passThruCommands = $mutators.Where({ $_.Verb -ne 'Remove' })
+        $setters = $mutators.Where({ $_.Verb -eq 'Set' })
+        $parameterized = $mutators.Where({ $_.Verb -in 'New', 'Set' })
+    }
+
+    BeforeEach {
+        InModuleScope PurviewInternals {
+            $script:wave6OriginalConnection = @{
+                Session = $script:purviewPortalSession; Connection = $script:purviewPortalConnection
+                Headers = $script:purviewPortalHeaders; Epoch = $script:purviewDisconnectEpoch
+                Revision = $script:purviewConnectionRevision
+            }
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $script:purviewPortalSession.Cookies.Add([Net.Cookie]::new('XSRF-TOKEN', 'offline%3Atoken', '/', 'purview.microsoft.com'))
+            $script:purviewPortalConnection = [pscustomobject]@{ TenantId = 'offline-tenant' }
+            $script:purviewPortalHeaders = @{}
+            $script:purviewDisconnectEpoch = [object]::new()
+            $script:purviewConnectionRevision = [object]::new()
+        }
+        $reply = '{"value":[]}'
+        Mock Test-PurviewConnectionRefreshRequired { $false } -ModuleName PurviewInternals
+        Mock Start-Sleep {} -ModuleName PurviewInternals
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $reply }
+        } -ModuleName PurviewInternals
+
+        if ($Verb) {
+            $targetParameter = if ($Verb -eq 'New') { 'Name' } else { 'Identity' }
+            $arguments = $Fields.Clone()
+            $arguments[$targetParameter] = 'Pilot'
+        }
+    }
+
+    AfterEach {
+        InModuleScope PurviewInternals {
+            $script:purviewPortalSession.Dispose()
+            $script:purviewPortalSession = $script:wave6OriginalConnection.Session
+            $script:purviewPortalConnection = $script:wave6OriginalConnection.Connection
+            $script:purviewPortalHeaders = $script:wave6OriginalConnection.Headers
+            $script:purviewDisconnectEpoch = $script:wave6OriginalConnection.Epoch
+            $script:purviewConnectionRevision = $script:wave6OriginalConnection.Revision
+            Remove-Variable wave6OriginalConnection -Scope Script
+        }
+    }
+
+    It '<Command> sends a Ucc list request with the explicit tenant and streams records' -ForEach $getters {
+        $reply = '{"ResultData":[null,{"Name":"Pilot"},null]}'
+        @(& $Command -TenantId 'override').Name | Should -Be 'Pilot'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $sent = (ConvertFrom-Json -InputObject $Body -AsHashtable).CmdletInput
+            $sent.CmdletName -ceq $Backend -and -not $sent.Contains('Parameters') -and
+                $Method -eq 'Post' -and $Uri -eq 'https://purview.microsoft.com/apiproxy/admin/Beta/override/InvokeCommand' -and
+                $Headers['x-tid'] -eq 'override' -and $Headers['x-servicetype'] -eq 'Ucc' -and
+                $Headers['x-clientpkgversion'] -eq '1.1.722.14' -and $Headers['x-clientpage'] -eq $Page -and
+                $Headers['Referer'] -eq "https://purview.microsoft.com$Path"
+        }
+    }
+
+    It '<Command> preserves raw arrays and envelopes and drops null records from normal output' -ForEach $getters {
+        foreach ($reply in 'null', '[]', '[null]', '{"value":[null]}') {
+            @(& $Command | ForEach-Object { $_ }).Count | Should -Be 0
+        }
+        foreach ($reply in '[]', '[null]', '[{"Name":"Pilot"}]', '[{"Name":"Pilot"},{"Name":"Other"}]') {
+            $raw = & $Command -Raw
+            $raw.GetType().IsArray | Should -BeTrue
+            ConvertTo-Json -InputObject $raw -Compress | Should -BeExactly $reply
+        }
+        $reply = '{"ResultData":[{"Name":"Pilot"}]}'
+        (& $Command -Raw).ResultData[0].Name | Should -Be 'Pilot'
+    }
+
+    It '<Command> filters exact strings and applies all supplied filters' -ForEach $getters {
+        $exact = @{ Name = 'PILOT'; Id = '02'; Marker = 'match' }
+        $numeric = @{ Name = 'PILOT'; Id = 2; Marker = 'numeric' }
+        $stringTwo = @{ Name = 'PILOT'; Id = '2'; Marker = 'string-two' }
+        $records = @($null, $exact, $numeric, $stringTwo)
+        $filterArguments = @{ Identity = '02' }
+        foreach ($filter in $Filters.GetEnumerator()) {
+            $field = $filter.Value
+            $exact[$field] = 'pIlOt'
+            $numeric[$field] = 'pilot'
+            $stringTwo[$field] = 'pilot'
+            $filterArguments[$filter.Key] = 'PILOT'
+            $decoy = $exact.Clone()
+            $decoy[$field] = 'pilot extra'
+            $decoy.Marker = 'partial match'
+            $records += $decoy
+        }
+        $reply = ConvertTo-Json -InputObject @{ ResultData = @{ value = $records } } -Depth 5 -Compress
+        @(& $Command @filterArguments).Marker | Should -Be @('match')
+        @(& $Command -Identity '2').Marker | Should -Be @('string-two')
+        @(& $Command -Identity 'pil').Count | Should -Be 0
+        foreach ($filter in $Filters.Keys) {
+            $recordField = $Filters[$filter]
+            $reply = ConvertTo-Json -InputObject @(@{ Name = 'Numeric'; $recordField = 2 }, @{ Name = 'String'; $recordField = '02' }) -Compress
+            $argumentsForFilter = @{ $filter = '02' }
+            @(& $Command @argumentsForFilter).Name | Should -Be @('String')
+        }
+    }
+
+    It '<Command> rejects Raw with every supported filter before sending a request' -ForEach $getters {
+        foreach ($filter in @('Identity') + @($Filters.Keys)) {
+            $filterArguments = @{ $filter = 'Pilot' }
+            { & $Command @filterArguments -Raw } | Should -Throw '*-Raw cannot be combined*'
+        }
+        foreach ($filter in @('Case', 'Publisher', 'Status').Where({ $_ -in $Filters.Keys })) {
+            $filterArguments = @{ $filter = '' }
+            { & $Command @filterArguments -Raw } | Should -Throw '*-Raw cannot be combined*'
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It '<Command> sends the correct cmdlet, body and Ucc headers' -ForEach $mutators {
+        $expected = $arguments.Clone()
+        if ($Verb -eq 'Remove') {
+            $expected.Confirm = $false
+        }
+        if ($Verb -in 'New', 'Set') {
+            $arguments.AdditionalParameters = @{ ExtraOption = @{ Enabled = $false } }
+            $expected.ExtraOption = @{ Enabled = $false }
+        }
+
+        @(& $Command @arguments -TenantId 'override' -Confirm:$false).Count | Should -Be 0
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $sent = (ConvertFrom-Json -InputObject $Body -AsHashtable).CmdletInput
+            $sent.CmdletName | Should -BeExactly $Backend
+            $sent.Parameters.psbase.Count | Should -Be $expected.Count
+            foreach ($key in $expected.Keys) {
+                $sent.Parameters.Contains($key) | Should -BeTrue
+                ConvertTo-Json -InputObject $sent.Parameters[$key] -Compress | Should -BeExactly (
+                    ConvertTo-Json -InputObject $expected[$key] -Compress
+                )
+            }
+            $Method -eq 'Post' -and $Uri -eq 'https://purview.microsoft.com/apiproxy/admin/Beta/override/InvokeCommand' -and
+                $Headers['x-tid'] -eq 'override' -and $Headers['x-servicetype'] -eq 'Ucc' -and
+                $Headers['x-clientpkgversion'] -eq '1.1.722.14' -and $Headers['x-clientpage'] -eq $Page -and
+                $Headers['Referer'] -eq "https://purview.microsoft.com$Path"
+        }
+    }
+
+    It '<Command> previews WhatIf without sending a request' -ForEach $mutators {
+        if ($Verb -ne 'Remove') {
+            $arguments.PassThru = $true
+        }
+        @(& $Command @arguments -WhatIf).Count | Should -Be 0
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It '<Command> refuses an empty update' -ForEach $setters {
+        { & $Command -Identity Pilot -AdditionalParameters @{} -Confirm:$false } | Should -Throw '*at least one update*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It '<Command> rejects reserved extra parameters before sending a request' -ForEach $parameterized {
+        foreach ($key in 'identity', 'nAME', 'tenantId', 'confirm', 'description', 'passthru') {
+            { & $Command @arguments -AdditionalParameters @{ $key = 'shadow' } -Confirm:$false } |
+                Should -Throw '*duplicate or reserved parameter name*'
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It '<Command> accepts strings, records and envelope records through the pipeline' -ForEach $pipelineCommands {
+        @('first', [pscustomobject]@{ Name = 'second' }, @{ ResultData = @(@{ Identity = 'third' }, @{ Guid = 'fourth' }) }) |
+            & $Command @Fields -Confirm:$false
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+        foreach ($identity in 'first', 'second', 'third', 'fourth') {
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+                (ConvertFrom-Json -InputObject $Body).CmdletInput.Parameters.Identity -ceq $identity
+            }
+        }
+    }
+
+    It '<Command> refuses collections and ambiguous or Keys-shadowed envelopes' -ForEach $pipelineCommands {
+        $record = @{ Name = 'Pilot' }
+        { & $Command @Fields -InputObject @($record) -Confirm:$false } | Should -Throw '*single compliance record*'
+        foreach ($inputRecord in @(
+            @{ Identity = 'Pilot'; value = @($record) }
+            @{ ResultData = @($record); value = @($record) }
+            @{ Keys = @('ResultData'); ResultData = @($record); Identity = 'Pilot' }
+            @{ Keys = @('Identity'); ResultData = @($record); value = @($record) }
+        )) {
+            { & $Command @Fields -InputObject $inputRecord -Confirm:$false } | Should -Throw '*Ambiguous compliance input*'
+            { $inputRecord | & $Command @Fields -Confirm:$false } | Should -Throw '*Ambiguous compliance input*'
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It '<Command> stops before the next write if the connection tenant or revision changes' -ForEach $pipelineCommands {
+        foreach ($change in 'Tenant', 'Revision') {
+            {
+                & {
+                    'first'
+                    InModuleScope PurviewInternals -Parameters @{ Change = $change } {
+                        if ($Change -eq 'Tenant') {
+                            $script:purviewPortalConnection.TenantId = 'changed-tenant'
+                        }
+                        else {
+                            $script:purviewConnectionRevision = [object]::new()
+                        }
+                    }
+                    'second'
+                } | & $Command @Fields -Confirm:$false
+            } | Should -Throw '*active Purview portal connection changed*'
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.Parameters.Identity -eq 'second'
+        }
+    }
+
+    It '<Command> retries readback up to three times without repeating the mutation' -ForEach $passThruCommands {
+        $attempts = [System.Collections.Generic.List[string]]::new()
+        Mock Invoke-WebRequest {
+            $wireCommand = (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName
+            $attempts.Add($wireCommand)
+            $content = if ($attempts.Count -eq 4) { '[null,{"Name":"PILOT"}]' } else { '{"ResultData":[]}' }
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $content }
+        } -ModuleName PurviewInternals
+
+        (& $Command @arguments -PassThru -Confirm:$false).Name | Should -BeExactly 'PILOT'
+        $attempts.ToArray() | Should -Be @($Backend, $Read, $Read, $Read)
+    }
+
+    It '<Command> fails bounded readback when the requested identity never appears' -ForEach $passThruCommands {
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '[{"Name":"Unrelated"}]' }
+        } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $Read }
+
+        { & $Command @arguments -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+    }
+
+    It '<Command> fails readback on duplicate identities' -ForEach $passThruCommands {
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '[{"Name":"Pilot"},{"Name":"PILOT"}]' }
+        } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $Read }
+
+        { & $Command @arguments -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+    }
+
+    It '<Command> rejects conflicting assigned identifiers' -ForEach $passThruCommands {
+        $reply = '{"ResultData":[{"Name":"Pilot","Guid":"11111111-1111-1111-1111-111111111111"}]}'
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '[{"Name":"Pilot","Guid":"22222222-2222-2222-2222-222222222222"}]' }
+        } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $Read }
+
+        { & $Command @arguments -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+    }
+
+    It '<Command> reports a redacted failure when the readback service rejects the request' -ForEach $passThruCommands {
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"value":[{"ErrorMessage":"private-service-detail"}]}' }
+        } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $Read }
+
+        $caughtError = { & $Command @arguments -PassThru -Confirm:$false } |
+            Should -Throw '*could not confirm a unique record*' -PassThru
+        ($caughtError | Out-String) | Should -Not -Match 'private-service-detail'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+    }
+
+    It '<Command> redacts errors nested in encoded results' -ForEach ($getters + $mutators) {
+        $reply = '{"ResultData":"[{\"value\":[{\"ErrorData\":{\"Message\":\"private-service-detail\"}}]}]"}'
+        $caughtError = if ($Verb) {
+            { & $Command @arguments -Confirm:$false } | Should -Throw "Purview reported that $Backend failed." -PassThru
+        }
+        else {
+            { & $Command -Raw } | Should -Throw "Purview reported that $Backend failed." -PassThru
+        }
+        ($caughtError | Out-String) | Should -Not -Match 'private-service-detail'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+    }
+}

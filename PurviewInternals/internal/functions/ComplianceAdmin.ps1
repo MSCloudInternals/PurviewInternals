@@ -39,11 +39,11 @@ function Get-PurviewComplianceConnectionGuard {
 }
 
 function Test-PurviewComplianceIdentifierMatch {
-    param([object[]]$Values, [string]$Target)
+    param([object[]]$Values, [string]$Target, [switch]$StrictString)
 
     foreach ($value in $Values) {
         foreach ($candidate in $value) {
-            if (($candidate -is [string] -or $candidate -is [ValueType]) -and
+            if (($candidate -is [string] -or (-not $StrictString -and $candidate -is [ValueType])) -and
                 [string]::Equals([string]$candidate, $Target, [StringComparison]::OrdinalIgnoreCase)) {
                 return $true
             }
@@ -375,6 +375,8 @@ function Invoke-PurviewComplianceAdminChange {
 
         [string]$ReadbackCmdlet,
 
+        [string]$ReadbackGetter,
+
         [string]$ReadbackIdentity,
 
         [string]$ReadbackIdentitySource,
@@ -506,7 +508,12 @@ function Invoke-PurviewComplianceAdminChange {
         }
 
         try {
-            $readback = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $ReadbackCmdlet -Parameters $readbackParameters -PreserveJsonArray
+            if ($ReadbackGetter) {
+                $readback = & $ReadbackGetter -TenantId $TenantId -Raw -ErrorAction Stop
+            }
+            else {
+                $readback = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $ReadbackCmdlet -Parameters $readbackParameters -PreserveJsonArray
+            }
             $readbackRejected = Test-PurviewComplianceAdminError -Response $readback
         }
         catch {
