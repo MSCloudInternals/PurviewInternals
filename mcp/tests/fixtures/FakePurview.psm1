@@ -79,11 +79,15 @@ function Get-PurviewConnection {
     }
 }
 
-function Invoke-FakeRead {
+function Invoke-FakeRead ($AdminGetter) {
     Write-Marker 'read'
     $script:reads++
     if ($env:TEST_CHANGE -eq 'during-read') { $script:verified = $false }
     if ($env:TEST_STATUS) {
+        if ($AdminGetter -and $env:TEST_STATUS -match '^admin(401|403|404)$') {
+            try { throw "Purview admin InvokeCommand request failed for ${AdminGetter}. HTTP $($Matches[1])." }
+            catch { throw 'fake-secret' }
+        }
         if ($env:TEST_STATUS -eq 'wrapped403') {
             try { throw 'Purview apiproxy request failed for GET. HTTP 403.' } catch { throw 'eDiscovery failed' }
         }
@@ -116,23 +120,94 @@ function Get-FakeRecord {
     [pscustomobject]@{ Id = 'second'; Name = 'Type [literal]'; Priority = 2; RetentionDuration = 30 }
 }
 
+function Get-FakeRule {
+    param([string]$Policy)
+    $rules = @(
+        [pscustomobject]@{ Name = 'First rule'; RuleId = 'r1'; Id = 'fallback'; PolicyId = 'policy-id'; Mode = 'm' * 530; IsEnabled = $false; Token = 'fake-secret' }
+        [pscustomobject]@{ Name = 'Second rule'; RuleId = 'r2'; PolicyId = 'policy-id' }
+        [pscustomobject]@{ Name = 'Third rule'; ImmutableIdentity = 'r3'; PolicyGuid = '33333333-3333-3333-3333-333333333333' }
+        [pscustomobject]@{
+            DisplayName = '  '; Name = 'Rule with blank fields'; RuleId = ''; Id = 'r4'
+            PolicyName = ''; Policy = '  '; PolicyGuid = '33333333-3333-3333-3333-333333333333'
+        }
+        [pscustomobject]@{ Name = 'Rule without ID'; PolicyId = 'other-policy-id' }
+    )
+    $rules | Where-Object { -not $Policy -or $Policy -in @($_.PolicyId, $_.PolicyGuid) }
+}
+
 function Get-PurviewRetentionRule {
     [CmdletBinding()]
     param([string]$Policy)
     Invoke-FakeRead
-    $rules = @(
-        [pscustomobject]@{ Name = 'First rule'; RuleId = 'r1'; PolicyId = 'policy-id' }
-        [pscustomobject]@{ Name = 'Second rule'; RuleId = 'r2'; PolicyId = 'policy-id' }
-        [pscustomobject]@{ Name = 'Third rule'; ImmutableIdentity = 'r3'; PolicyGuid = '33333333-3333-3333-3333-333333333333' }
-        [pscustomobject]@{ Name = 'Rule without ID'; PolicyId = 'other-policy-id' }
-    )
-    $rules | Where-Object { -not $Policy -or $Policy -in @($_.PolicyId, $_.PolicyGuid) }
+    Get-FakeRule -Policy $Policy
 }
 
 function Get-PurviewDlpComplianceRule {
     [CmdletBinding()]
     param([string]$Policy)
     Get-PurviewRetentionRule @PSBoundParameters
+}
+
+function Get-PurviewAutoSensitivityLabelRule {
+    [CmdletBinding()]
+    param([string]$Policy)
+    Invoke-FakeRead 'Get-AutoSensitivityLabelRule'
+    Get-FakeRule -Policy $Policy
+}
+
+function Get-PurviewAuditLogRetentionPolicy {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead 'Get-UnifiedAuditLogRetentionPolicy'
+    [pscustomobject]@{ Name = 'Audit policy'; Id = 'audit'; RetentionDuration = 'd' * 530; Priority = '7'; Disabled = $true; Mode = 'fake-secret' }
+    [pscustomobject]@{ UnrestrictedName = 'Legacy audit'; ExchangeObjectId = [guid]'44444444-4444-4444-4444-444444444444' }
+}
+
+function Get-PurviewComplianceSearch {
+    [CmdletBinding()]
+    param([string]$Case)
+    Invoke-FakeRead 'Get-ComplianceSearch'
+    if (-not $Case) { [pscustomobject]@{ Name = 'Other search'; Case = 'Other case' } }
+    if (-not $Case -or $Case -eq 'Requested case') {
+        [pscustomobject]@{
+            Name = 'Requested search'; SearchId = 'search'; Case = 'Requested case'; Status = 's' * 530
+            CreatedDateTime = '2025-01-01T01:00:00+01:00'; ContentMatchQuery = 'fake-secret'
+        }
+        [pscustomobject]@{ Id = ''; Name = ' '; UnrestrictedName = 'Legacy search'; ExchangeObjectId = 'legacy-search'; Case = 'Requested case' }
+    }
+}
+
+function Get-PurviewComplianceSearchAction {
+    [CmdletBinding()]
+    param([string]$SearchName, [string]$Action)
+    Invoke-FakeRead 'Get-ComplianceSearchAction'
+    if (-not $SearchName) { [pscustomobject]@{ Name = 'Other export'; SearchName = 'Other search'; Action = 'Export' } }
+    if ((-not $SearchName -or $SearchName -eq 'Requested search') -and (-not $Action -or $Action -eq 'Preview')) {
+        [pscustomobject]@{ Name = 'Preview'; SearchName = 'Requested search'; Action = 'Preview' }
+    }
+    if ((-not $SearchName -or $SearchName -eq 'Requested search') -and (-not $Action -or $Action -eq 'Export')) {
+        [pscustomobject]@{
+            Name = 'Export'; ActionId = 'export'; SearchName = 'Requested search'; Action = 'Export'
+            Status = 's' * 530; CreatedTime = '2025-01-01Z'; Results = 'fake-secret'
+        }
+        [pscustomobject]@{
+            UnrestrictedName = 'Legacy export'; ExchangeObjectId = 'legacy-export'; SearchName = 'Requested search'; ActionType = 'Export'
+        }
+    }
+}
+
+function Get-PurviewComplianceCase {
+    [CmdletBinding()]
+    param([string]$Status)
+    Invoke-FakeRead 'Get-ComplianceCase'
+    if (-not $Status -or $Status -eq 'Closed') { [pscustomobject]@{ Name = 'Closed case'; Status = 'Closed' } }
+    if (-not $Status -or $Status -eq 'Active') {
+        [pscustomobject]@{
+            Name = 'Requested case'; CaseId = 'case'; Status = 'Active'; CaseType = 'c' * 530
+            CreatedDateTime = '2025-01-01Z'; CreatedTime = '2026-01-01Z'; Members = 'fake-secret'
+        }
+        [pscustomobject]@{ UnrestrictedName = 'Legacy case'; ExchangeObjectId = 'legacy-case'; Status = 'Active' }
+    }
 }
 
 function Get-PurviewAlertPolicy {

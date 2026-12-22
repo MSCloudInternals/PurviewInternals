@@ -36,7 +36,7 @@ try {
         throw new Error("invalid_response");
     }
 
-    for (const [index, [name, operation, args]] of cases.entries()) {
+    for (const [index, [name, operation]] of cases.entries()) {
         const input = operation.startsWith("get_") ? {}
             : operation === "search_activity_explorer" ? { days: 7, pageSize: 5 } : { page: 1, pageSize: 5 };
         const reply = await client.callTool({ name, arguments: input }, undefined, { timeout: index === 0 ? 390_000 : 70_000 });
@@ -47,8 +47,9 @@ try {
             if (["access_denied", "not_connected", "invalid_configuration", "session_lost", "session_timed_out"].includes(code)) break;
             continue;
         }
-        const items = reply.structuredContent?.items;
-        const valid = args.pageSize ? Array.isArray(items) && items.length <= input.pageSize
+        const { items, limitReached } = reply.structuredContent ?? {};
+        const valid = input.pageSize ? Array.isArray(items) && items.length <= input.pageSize &&
+            typeof limitReached === "boolean" && (items.length < input.pageSize || limitReached)
             : items && typeof items === "object" && !Array.isArray(items);
         if (!valid) {
             console.log(`${name} ok=false status=invalid_response`);

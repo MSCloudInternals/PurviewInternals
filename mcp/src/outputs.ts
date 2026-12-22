@@ -5,6 +5,7 @@ const flag = z.boolean().nullable();
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable();
 const named = { id: text, name: text };
 const policy = { ...named, mode: text, enabled: flag };
+const rule = z.strictObject({ ...policy, policy: text });
 const page = <T extends z.ZodType>(item: T) =>
     z.strictObject({ items: z.array(item).max(50), limitReached: z.boolean() });
 const summary = <T extends z.ZodRawShape>(shape: T) =>
@@ -14,12 +15,13 @@ export const outputs = {
     list_sensitivity_labels: page(z.strictObject({ ...named, priority: count })),
     list_sensitivity_label_policies: page(z.strictObject(policy)),
     list_auto_sensitivity_label_policies: page(z.strictObject(policy)),
+    list_auto_sensitivity_label_rules: page(rule),
     list_retention_labels: page(z.strictObject({ ...named, retentionDays: count })),
     list_retention_policies: page(z.strictObject(policy)),
     list_retention_label_policies: page(z.strictObject(policy)),
-    list_retention_rules: page(z.strictObject({ ...policy, policy: text })),
+    list_retention_rules: page(rule),
     list_dlp_policies: page(z.strictObject(policy)),
-    list_dlp_rules: page(z.strictObject({ ...policy, policy: text })),
+    list_dlp_rules: page(rule),
     list_sensitive_information_types: page(z.strictObject({ ...named, publisher: text })),
     list_alert_policies: page(z.strictObject({ ...policy, severity: text, workload: text })),
     list_adaptive_scopes: page(z.strictObject({ ...named, locationType: text })),
@@ -30,6 +32,10 @@ export const outputs = {
     list_trainable_classifiers: page(z.strictObject({ ...named, type: text })),
     list_communication_compliance_policies: page(z.strictObject({ ...named, state: text })),
     list_ediscovery_cases: page(z.strictObject({ ...named, status: text })),
+    list_audit_log_retention_policies: page(z.strictObject({ ...named, retentionDuration: text, priority: count, enabled: flag })),
+    list_compliance_searches: page(z.strictObject({ ...named, status: text, caseName: text, createdTime: text })),
+    list_compliance_search_actions: page(z.strictObject({ ...named, searchName: text, action: text, status: text, createdTime: text })),
+    list_compliance_cases: page(z.strictObject({ ...named, status: text, caseType: text, createdTime: text })),
     list_devices: page(z.strictObject({ ...named, osPlatform: text, healthStatus: text, lastSeen: text })),
     search_activity_explorer: page(z.strictObject({ activity: text, happened: text, workload: text, platform: text })),
     get_audit_status: summary({ enabled: z.boolean() }),

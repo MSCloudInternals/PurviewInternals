@@ -9,6 +9,7 @@ This optional local stdio server gives one operator bounded, read-only access to
 | `purview_list_sensitivity_labels` | Sensitivity labels and their priorities |
 | `purview_list_sensitivity_label_policies` | Sensitivity label policy summaries |
 | `purview_list_auto_sensitivity_label_policies` | Auto-sensitivity label policy summaries |
+| `purview_list_auto_sensitivity_label_rules` | Auto-sensitivity label rules with an optional exact `policy` name or ID |
 | `purview_list_retention_labels` | Retention labels and duration in days |
 | `purview_list_retention_policies` | Retention policy summaries |
 | `purview_list_retention_label_policies` | Retention label policy summaries |
@@ -25,6 +26,10 @@ This optional local stdio server gives one operator bounded, read-only access to
 | `purview_list_trainable_classifiers` | Trainable classifier names, IDs and types |
 | `purview_list_communication_compliance_policies` | Communication compliance policy names, IDs and states |
 | `purview_list_ediscovery_cases` | eDiscovery case names, IDs and statuses |
+| `purview_list_audit_log_retention_policies` | Audit log retention policy names, IDs, durations, priorities and enabled states |
+| `purview_list_compliance_searches` | Compliance search summaries with an optional exact `case` name or ID |
+| `purview_list_compliance_search_actions` | Existing search action summaries with optional exact `searchName` and `action` filters |
+| `purview_list_compliance_cases` | Compliance case summaries with an optional exact `status` filter |
 | `purview_list_devices` | One native endpoint device page with platform, health and last seen time |
 | `purview_search_activity_explorer` | First Activity Explorer page with activity, time, workload and platform |
 | `purview_get_audit_status` | Tenant audit enabled status |
@@ -34,6 +39,8 @@ This optional local stdio server gives one operator bounded, read-only access to
 List tools require integer `page` (1–10) and `pageSize` (1–50). Collection getters use the service's current order and apply filters before slicing. Device reads send the requested page directly to the service. Activity Explorer requires integer `days` (1–30) and `pageSize` (1–50). Each posture or status tool takes `{}`.
 
 Supply `policy` as 1–160 characters or `nameContains` as 1–100 characters. The name match is case-insensitive and literal. Alert severity accepts `Informational`, `Low`, `Medium` or `High`. Set `enabledOnly` to `true` to restrict results to enabled policies. Omit unused filters.
+
+Compliance searches accept `case` as 1–160 characters. Compliance search actions accept `searchName` as 1–160 characters and `action` as one of `Preview`, `Export` or `Purge`. These values filter existing action records. Compliance cases accept `status` as 1–64 characters.
 
 Tools return the same payload in `structuredContent` and JSON text. List and Activity Explorer payloads have an `items` array and `limitReached`. A full page sets `limitReached` to true. Activity Explorer also sets it when the source reports another page. Status and posture tools return an `items` object. A null field means the source omitted the value or returned an unsupported shape.
 

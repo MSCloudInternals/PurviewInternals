@@ -4,6 +4,7 @@ $operations = [Collections.Generic.Dictionary[string, string]]::new([StringCompa
     list_sensitivity_labels                = 'Get-PurviewSensitivityLabel'
     list_sensitivity_label_policies        = 'Get-PurviewSensitivityLabelPolicy'
     list_auto_sensitivity_label_policies   = 'Get-PurviewAutoSensitivityLabelPolicy'
+    list_auto_sensitivity_label_rules      = 'Get-PurviewAutoSensitivityLabelRule'
     list_retention_labels                  = 'Get-PurviewRetentionLabel'
     list_retention_policies                = 'Get-PurviewRetentionPolicy'
     list_retention_label_policies          = 'Get-PurviewRetentionLabelPolicy'
@@ -20,6 +21,10 @@ $operations = [Collections.Generic.Dictionary[string, string]]::new([StringCompa
     list_trainable_classifiers             = 'Get-PurviewTrainableClassifier'
     list_communication_compliance_policies = 'Get-PurviewCommunicationCompliancePolicy'
     list_ediscovery_cases                  = 'Get-PurviewEDiscoveryCase'
+    list_audit_log_retention_policies       = 'Get-PurviewAuditLogRetentionPolicy'
+    list_compliance_searches               = 'Get-PurviewComplianceSearch'
+    list_compliance_search_actions         = 'Get-PurviewComplianceSearchAction'
+    list_compliance_cases                  = 'Get-PurviewComplianceCase'
     list_devices                          = 'Get-PurviewDevice'
     search_activity_explorer               = 'Search-PurviewActivityExplorer'
     get_audit_status                       = 'Get-PurviewAuditStatus'
@@ -35,6 +40,16 @@ function Limit-Text {
     # Keep a UTF-16 surrogate pair intact when truncating.
     $length = if ([char]::IsHighSurrogate($Value[499])) { 499 } else { 500 }
     return $Value.Substring(0, $length)
+}
+
+function Select-BoundedText {
+    param([object[]]$Candidates)
+    foreach ($candidate in $Candidates) {
+        if ($candidate -is [guid] -or ($candidate -is [string] -and -not [string]::IsNullOrWhiteSpace($candidate))) {
+            return (Limit-Text $candidate)
+        }
+    }
+    return $null
 }
 
 function Limit-Count {
@@ -81,17 +96,17 @@ function ConvertTo-PortalSummary {
         }
     }
 
-    $item = @{ name = Limit-Text ($Record.DisplayName ?? $Record.Name) }
-    if ($Operation -cin @('list_retention_rules', 'list_dlp_rules')) {
-        $item.id = Limit-Text ($Record.RuleId ?? $Record.Id ?? $Record.ImmutableId ??
-            $Record.ImmutableIdentity ?? $Record.Guid ?? $Record.Identity)
-        $item.policy = Limit-Text ($Record.PolicyName ?? $Record.Policy ?? $Record.PolicyId ?? $Record.PolicyGuid)
+    $item = @{ name = Select-BoundedText @($Record.DisplayName, $Record.Name) }
+    if ($Operation -cin @('list_retention_rules', 'list_dlp_rules', 'list_auto_sensitivity_label_rules')) {
+        $item.id = Select-BoundedText @($Record.RuleId, $Record.Id, $Record.ImmutableId,
+            $Record.ImmutableIdentity, $Record.Guid, $Record.Identity)
+        $item.policy = Select-BoundedText @($Record.PolicyName, $Record.Policy, $Record.PolicyId, $Record.PolicyGuid)
     } else {
-        $item.id = Limit-Text ($Record.Id ?? $Record.Identity ?? $Record.Guid ?? $Record.ImmutableId ??
-            $Record.PolicyId ?? $Record.RuleId ?? $Record.ScopeId ?? $Record.SegmentId ?? $Record.SenseMachineId)
+        $item.id = Select-BoundedText @($Record.Id, $Record.Identity, $Record.Guid, $Record.ImmutableId,
+            $Record.PolicyId, $Record.RuleId, $Record.ScopeId, $Record.SegmentId, $Record.SenseMachineId)
     }
     if ($Operation -cmatch '_policies$|_rules$' -and $Operation -cne 'list_communication_compliance_policies') {
-        $item.mode = Limit-Text $Record.Mode
+        if ($Operation -cne 'list_audit_log_retention_policies') { $item.mode = Limit-Text $Record.Mode }
         $item.enabled = Limit-Flag ($Record.Enabled ?? $Record.IsEnabled)
         if ($null -eq $item.enabled -and $Record.Disabled -is [bool]) { $item.enabled = -not $Record.Disabled }
     }
@@ -109,11 +124,39 @@ function ConvertTo-PortalSummary {
         }
         'list_trainable_classifiers' { $item.type = Limit-Text $Record.Type }
         'list_ediscovery_cases' { $item.status = Limit-Text $Record.Status }
+        'list_audit_log_retention_policies' {
+            $item.id ??= Select-BoundedText @($Record.ExchangeObjectId)
+            $item.retentionDuration = Limit-Text $Record.RetentionDuration
+            $item.priority = Limit-Count $Record.Priority
+        }
+        'list_compliance_searches' {
+            $item.id ??= Select-BoundedText @($Record.SearchId, $Record.ExchangeObjectId)
+            $item.status = Limit-Text $Record.Status
+            $item.caseName = Limit-Text ($Record.CaseName ?? $Record.Case)
+            $item.createdTime = Limit-Date ($Record.CreatedTime ?? $Record.CreatedDateTime)
+        }
+        'list_compliance_search_actions' {
+            $item.id ??= Select-BoundedText @($Record.ActionId, $Record.ExchangeObjectId)
+            $item.searchName = Limit-Text $Record.SearchName
+            $item.action = Select-BoundedText @($Record.Action, $Record.ActionType)
+            $item.status = Limit-Text $Record.Status
+            $item.createdTime = Limit-Date ($Record.CreatedTime ?? $Record.CreatedDateTime)
+        }
+        'list_compliance_cases' {
+            $item.id ??= Select-BoundedText @($Record.CaseId, $Record.ExchangeObjectId)
+            $item.status = Limit-Text $Record.Status
+            $item.caseType = Limit-Text $Record.CaseType
+            $item.createdTime = Limit-Date ($Record.CreatedDateTime ?? $Record.CreatedTime)
+        }
         'list_devices' {
             $item.osPlatform = Limit-Text $Record.OsPlatform
             $item.healthStatus = Limit-Text $Record.HealthStatus
             $item.lastSeen = Limit-Date $Record.LastSeen
         }
+    }
+    if ($Operation -cin @('list_audit_log_retention_policies', 'list_compliance_searches',
+            'list_compliance_search_actions', 'list_compliance_cases')) {
+        $item.name ??= Select-BoundedText @($Record.UnrestrictedName)
     }
     if ($null -eq $item.id -and $null -eq $item.name) { throw 'invalid_response' }
     return $item
@@ -133,11 +176,17 @@ function Invoke-ReadCommand {
             } $Command $Options $readErrors)
     } catch { $failure = $_ }
 
+    $notFound = $false
     foreach ($record in $readErrors) {
         $code = Get-UpstreamErrorCode $record
         if ($code -cin @('not_connected', 'access_denied')) { throw $code }
+        if ($code -ceq 'not_found') { $notFound = $true }
     }
-    if ($null -ne $failure) { throw (Get-UpstreamErrorCode $failure) }
+    if ($null -ne $failure) {
+        $code = Get-UpstreamErrorCode $failure
+        if ($code -cne 'upstream_failed' -or -not $notFound) { throw $code }
+    }
+    if ($notFound) { throw 'not_found' }
     Assert-Operator -AfterRead
     return $result
 }
@@ -149,6 +198,10 @@ function Invoke-PortalRead {
     $arguments = @{}
     $offset = 0
     if ($Parameters.ContainsKey('policy')) { $arguments.Policy = $Parameters.policy }
+    if ($Parameters.ContainsKey('case')) { $arguments.Case = $Parameters.case }
+    if ($Parameters.ContainsKey('searchName')) { $arguments.SearchName = $Parameters.searchName }
+    if ($Parameters.ContainsKey('action')) { $arguments.Action = $Parameters.action }
+    if ($Parameters.ContainsKey('status')) { $arguments.Status = $Parameters.status }
     if ($Operation -ceq 'list_alert_policies' -and $Parameters.enabledOnly) { $arguments.EnabledOnly = $true }
     if ($Operation -ceq 'list_devices') {
         $arguments.PageIndex = $Parameters.page
