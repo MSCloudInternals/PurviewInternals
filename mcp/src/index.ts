@@ -37,7 +37,8 @@ export function createServer(bridge: Bridge): McpServer {
 
     const pageSize = z.number().int().min(1).max(50);
     const page = z.strictObject({ page: z.number().int().min(1).max(10), pageSize });
-    const rules = page.extend({ policy: z.string().min(1).max(160).optional() });
+    // Keep the advertised length bounds and match PowerShell's UTF-16 length check.
+    const rules = page.extend({ policy: z.string().min(1).max(160).refine(value => value.length <= 160).optional() });
     const empty = z.strictObject({});
     const tools = {
         list_sensitivity_labels: ["List sensitivity labels", page],
@@ -48,6 +49,12 @@ export function createServer(bridge: Bridge): McpServer {
         list_retention_policies: ["List retention policies", page],
         list_retention_label_policies: ["List retention label policies", page],
         list_retention_rules: ["List retention rules, optionally by exact policy name or ID", rules],
+        list_app_retention_policies: ["List app retention policies", page],
+        list_app_retention_rules: ["List app retention rules, optionally by exact policy name or ID", rules],
+        list_hold_compliance_policies: ["List hold compliance policies", page],
+        list_supervisory_review_policies: ["List supervisory review policies", page],
+        list_role_groups: ["List role group summaries", page],
+        list_dlp_keyword_dictionaries: ["List DLP keyword dictionary summaries", page],
         list_dlp_policies: ["List DLP compliance policies", page],
         list_dlp_rules: ["List DLP compliance rules, optionally by exact policy name or ID", rules],
         list_sensitive_information_types: ["List sensitive information types, optionally by literal name substring",
@@ -79,6 +86,7 @@ export function createServer(bridge: Bridge): McpServer {
             z.strictObject({ days: z.number().int().min(1).max(30), pageSize })],
         get_audit_status: ["Read the tenant audit enabled status", empty],
         get_compliance_posture: ["Read Compliance Manager score and premium regulation count", empty],
+        get_tenant_context: ["Read tenant environment, organization ID, geo region and data center", empty],
         get_tenant_posture: ["Read information protection, SharePoint, Endpoint DLP and Purview for AI settings", empty],
     } satisfies Record<Operation, [string, z.ZodType<Record<string, number | string | boolean>>]>;
 

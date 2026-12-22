@@ -272,7 +272,7 @@ test("PowerShell independently rejects invalid framing, operations and arguments
     assert.equal(existsSync(log), false);
 });
 
-test("all 29 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
+test("all 36 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
     for (let pass = 0; pass < 2; pass++) {
         await withStdio({}, async client => {
             const { tools } = await client.listTools();
@@ -312,7 +312,8 @@ test("all 29 tools advertise strict schemas and return bounded projections in tw
     }
 });
 
-for (const name of ["purview_list_dlp_rules", "purview_list_retention_rules", "purview_list_auto_sensitivity_label_rules"]) {
+for (const name of ["purview_list_dlp_rules", "purview_list_retention_rules",
+    "purview_list_auto_sensitivity_label_rules", "purview_list_app_retention_rules"]) {
     test(`${name} keeps rule identifiers distinct from policy references`, async () => {
         await withStdio({}, async client => {
             const shared = await call(client, name, { page: 1, pageSize: 5, policy: "policy-id" });
@@ -339,6 +340,7 @@ test("both validation layers reject invalid arguments for the new tools before s
         ["list_compliance_search_actions", "searchName", 160],
         ["list_compliance_cases", "status", 64],
         ["list_auto_sensitivity_label_rules", "policy", 160],
+        ["list_app_retention_rules", "policy", 160],
     ];
     const invalid = filters.flatMap(([operation, key, max]) => [null, 1, [], "", "x".repeat(max + 1)].map(
         value => [operation, { ...page, [key]: value }],
@@ -350,6 +352,12 @@ test("both validation layers reject invalid arguments for the new tools before s
         ["list_compliance_cases", { ...page, case: "Requested case" }],
         ["list_audit_log_retention_policies", { ...page, raw: true }],
         ["list_audit_log_retention_policies", { page: 11, pageSize: 1 }]);
+    for (const operation of ["list_dlp_keyword_dictionaries", "list_app_retention_policies", "list_app_retention_rules",
+        "list_hold_compliance_policies", "list_supervisory_review_policies", "list_role_groups"]) {
+        invalid.push([operation, { page: 0, pageSize: 1 }], [operation, { page: 1, pageSize: 51 }],
+            [operation, { ...page, raw: true }]);
+    }
+    invalid.push(["get_tenant_context", page]);
     const hostLog = marker("new-invalid-host");
     const replies = runHost(invalid.map(([op, args], index) => request(index + 1, op, args)), { TEST_MARKER: hostLog });
     assert.ok(replies.every(reply => !reply.ok && reply.error === "invalid_arguments"));
@@ -363,6 +371,34 @@ test("both validation layers reject invalid arguments for the new tools before s
         }
     });
     assert.equal(existsSync(mcpLog), false);
+});
+
+test("rule policy length is capped at 160 UTF-16 code units in both validation layers", async () => {
+    const operation = "list_app_retention_rules";
+    const input = length => ({ ...page, policy: "😀".repeat(length) });
+    const [valid, invalid] = runHost([request(1, operation, input(80)), request(2, operation, input(81))]);
+    assert.deepEqual(valid.data, []);
+    assert.equal(invalid.error, "invalid_arguments");
+
+    const invocations = [];
+    const server = createServer({ invoke: async (op, args) => {
+        invocations.push([op, args]);
+        return [];
+    } });
+    const client = new Client({ name: "policy-length", version: "1" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    try {
+        await server.connect(serverTransport);
+        await client.connect(clientTransport);
+        const accepted = await call(client, `purview_${operation}`, input(80));
+        assert.deepEqual(accepted.structuredContent, { items: [], limitReached: false });
+        const rejected = await call(client, `purview_${operation}`, input(81));
+        assert.equal(rejected.isError, true);
+        assert.deepEqual(invocations, [[operation, input(80)]]);
+    } finally {
+        await client.close();
+        await server.close();
+    }
 });
 
 test("new list tools forward filters and expose only bounded summary fields", async () => {
@@ -419,16 +455,83 @@ test("audit and compliance lists project alternate names, IDs and action types",
     });
 });
 
+test("keyword dictionaries, policies and role groups retain bounded fields and alternate identifiers", async () => {
+    await withStdio({}, async client => {
+        const read = async operation => {
+            const reply = await call(client, `purview_${operation}`, { ...page, pageSize: 6 });
+            assert.ok(!reply.isError, `${operation} ${reply.content[0].text}`);
+            return reply.structuredContent;
+        };
+        assert.deepEqual(await read("list_dlp_keyword_dictionaries"), {
+            items: [
+                { name: "Dictionary", id: "dictionary", description: "d".repeat(499) },
+                { name: "Legacy dictionary", id: "legacy-dictionary", description: null },
+                { name: "Exchange dictionary", id: "exchange-dictionary", description: null },
+                { name: "sample", id: "imm", description: null },
+                { name: null, id: "imm", description: null },
+            ],
+            limitReached: false,
+        });
+        for (const [operation, name] of [
+            ["list_app_retention_policies", "App retention"],
+            ["list_hold_compliance_policies", "Hold compliance"],
+            ["list_supervisory_review_policies", "Supervisory review"],
+        ]) {
+            assert.deepEqual(await read(operation), {
+                items: [
+                    { name, id: "policy", mode: "Enforce", enabled: true },
+                    { name: `Legacy ${name}`, id: "legacy-policy", mode: null, enabled: false },
+                    { name: "GUID policy", id: "policy-guid", mode: null, enabled: null },
+                    { name: "Immutable policy", id: "immutable-policy", mode: null, enabled: null },
+                    { name: "No policy ID", id: null, mode: null, enabled: null },
+                ],
+                limitReached: false,
+            });
+        }
+        assert.deepEqual(await read("list_role_groups"), {
+            items: [
+                { name: "Role group", id: "role", isBuiltIn: true, isEnabled: false, roleCount: 0 },
+                { name: "Legacy role group", id: "legacy-role", isBuiltIn: null, isEnabled: true, roleCount: 2 },
+                { name: "Missing roles", id: null, isBuiltIn: null, isEnabled: null, roleCount: 0 },
+                { name: "Absent roles", id: null, isBuiltIn: null, isEnabled: null, roleCount: 0 },
+            ],
+            limitReached: false,
+        });
+    });
+});
+
+test("tenant context projects one bounded object and rejects missing or malformed records", () => {
+    const read = overrides => runHost([request(1, "get_tenant_context", {})], overrides)[0];
+    assert.deepEqual(read().data, {
+        environmentName: "Production", orgId: operator.PURVIEW_MCP_TENANT_ID, geoRegion: "NAM", dataCenter: "dc",
+    });
+    for (const TEST_DATA of ["empty", "malformed"]) {
+        assert.equal(read({ TEST_DATA }).error, "invalid_response");
+    }
+});
+
+test("tenant context rejects transport-decoded JSON scalars", () => {
+    for (const value of ["garbage", 123, false]) {
+        const [reply] = runHost([request(1, "get_tenant_context", {})], {
+            TEST_TENANT_CONTEXT_JSON: JSON.stringify(value),
+        });
+        assert.equal(reply.error, "invalid_response", JSON.stringify(value));
+    }
+});
+
 test("new Admin getters sanitize wrapped HTTP failures", () => {
     const operations = ["list_audit_log_retention_policies", "list_compliance_searches", "list_compliance_search_actions",
-        "list_compliance_cases", "list_auto_sensitivity_label_rules"];
+        "list_compliance_cases", "list_auto_sensitivity_label_rules", "list_dlp_keyword_dictionaries",
+        "list_app_retention_rules", "list_hold_compliance_policies", "list_supervisory_review_policies"];
     const notFound = runHost(operations.map((op, index) => request(index + 1, op)), { TEST_STATUS: "admin404" });
     assert.deepEqual(notFound.map(reply => reply.error), operations.map(() => "not_found"));
     for (const [status, code, operation] of [
         ["admin401", "not_connected", "list_compliance_searches"],
         ["admin403", "access_denied", "list_auto_sensitivity_label_rules"],
+        ["admin401", "not_connected", "list_app_retention_rules"],
+        ["admin403", "access_denied", "list_hold_compliance_policies"],
     ]) {
-        const log = marker(status);
+        const log = marker(`${status}-${operation}`);
         const replies = runHost([request(1, operation), request(2, operation)], { TEST_STATUS: status, TEST_MARKER: log });
         assert.deepEqual(replies.map(reply => reply.error), [code, "not_connected"]);
         assert.deepEqual(readFileSync(log, "utf8").trim().split(/\r?\n/), ["connect", "verify", "read", "disconnect"]);
