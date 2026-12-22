@@ -107,6 +107,18 @@ function Get-PurviewComplianceStableIdentityField {
     return @('Identity', 'Guid') + @($ResourceIdProperty | Where-Object { $_ }) + @('ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id')
 }
 
+function Test-PurviewComplianceRecordIdentity {
+    param([object]$Record, [string]$Identity, [string[]]$StableFields)
+
+    foreach ($field in $StableFields) {
+        $value = Get-PurviewComplianceIdentifier -Value $Record.$field
+        if ($value -and [string]::Equals($value, $Identity, [StringComparison]::OrdinalIgnoreCase)) {
+            return $true
+        }
+    }
+    return $false
+}
+
 function Get-PurviewComplianceEnvelopeInfo {
     param(
         [object]$Record,
@@ -163,6 +175,8 @@ function Resolve-PurviewCompliancePipelineIdentity {
 
     $stableFields = @(Get-PurviewComplianceStableIdentityField -ResourceIdProperty $ResourceIdProperty)
     $identityOrder = $stableFields + @('Name', 'DisplayName')
+    $opaqueIdOrder = @($ResourceIdProperty | Where-Object { $_ }) +
+        $identityOrder.Where({ $_ -notin $ResourceIdProperty })
     $assignedGuidFields = $stableFields + @('ScopeId', 'SegmentId', 'PolicyId', 'RuleId')
     if ($PolicyOwnedRule) {
         $assignedGuidFields = $stableFields
@@ -221,10 +235,16 @@ function Resolve-PurviewCompliancePipelineIdentity {
         }
 
         $candidateFields = $identityOrder
-        if ($PreferAssignedGuid) {
-            $candidateFields = $stableFields.Where({
+        if ($PreferAssignedGuid -or $ResourceIdProperty) {
+            $guidField = $stableFields.Where({
                 Get-PurviewComplianceAssignedGuid -Value $record.$_
-            }, 'First') + $identityOrder
+            }, 'First')
+            if (-not $guidField.Count) {
+                $candidateFields = $opaqueIdOrder
+            }
+            elseif ($PreferAssignedGuid) {
+                $candidateFields = $guidField + $identityOrder
+            }
         }
         $resolved = foreach ($field in $candidateFields) {
             $candidate = Get-PurviewComplianceIdentifier -Value $record.$field
@@ -472,22 +492,31 @@ function Get-PurviewCompliancePolicyIdentifier {
 function Test-PurviewComplianceRulePolicy {
     param([object]$Rule, [string[]]$ExpectedIdentifiers, [switch]$RequireMatch)
 
-    $matched = $false
-    foreach ($actual in (Get-PurviewCompliancePolicyIdentifier -Record $Rule)) {
-        $actualIsGuid = [bool](Get-PurviewComplianceAssignedGuid -Value $actual)
-        foreach ($expected in $ExpectedIdentifiers) {
-            $expectedIsGuid = [bool](Get-PurviewComplianceAssignedGuid -Value $expected)
-            # A policy name and GUID cannot corroborate each other.
-            if ($expectedIsGuid -ne $actualIsGuid) {
-                continue
-            }
-            if (-not [string]::Equals($expected, $actual, [StringComparison]::OrdinalIgnoreCase)) {
-                return $false
-            }
-            $matched = $true
+    $actual = @(Get-PurviewCompliancePolicyIdentifier -Record $Rule)
+    $identifiers = @($ExpectedIdentifiers + $actual | Where-Object { $_ })
+    $names = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $guids = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($identifier in $identifiers) {
+        $assignedGuid = Get-PurviewComplianceAssignedGuid -Value $identifier
+        if ($assignedGuid) {
+            $null = $guids.Add($assignedGuid)
+        }
+        else {
+            $null = $names.Add($identifier)
         }
     }
-    return (-not $RequireMatch -or $matched)
+    if ($names.Count -gt 1 -or $guids.Count -gt 1) {
+        return $false
+    }
+    if (-not $RequireMatch) {
+        return $true
+    }
+    foreach ($identifier in $actual) {
+        if (Test-PurviewComplianceIdentifierMatch -Target $identifier -Values $ExpectedIdentifiers) {
+            return $true
+        }
+    }
+    return $false
 }
 
 function Test-PurviewComplianceFilePlanParent {
@@ -613,6 +642,8 @@ function Invoke-PurviewComplianceAdminChange {
 
         [switch]$VerifyReadbackName,
 
+        [switch]$AllowReadbackById,
+
         [switch]$RequirePolicyMatch,
 
         [string[]]$ResourceIdProperty,
@@ -664,6 +695,9 @@ function Invoke-PurviewComplianceAdminChange {
     $readbackFailure = "$CmdletName completed, but PassThru could not confirm a unique record."
     $isCreate = $CmdletName.StartsWith('New-', [StringComparison]::OrdinalIgnoreCase)
     $stableFields = @(Get-PurviewComplianceStableIdentityField -ResourceIdProperty $ResourceIdProperty)
+    $expectedIdentity = Get-PurviewComplianceIdentifier -Value $ReadbackIdentity
+    $mayMatchResourceId = $AllowReadbackById
+    $requireResourceIdMatch = $false
     $writeRecords = @(Get-PurviewComplianceAdminRecord -Response $response -IncludeEnvelope -ResourceIdProperty $ResourceIdProperty)
     $inputName = if ($PolicyOwnedRule) { $ReadbackAssignedGuids['Name'] }
     if ($VerifyReadbackName) {
@@ -674,9 +708,13 @@ function Invoke-PurviewComplianceAdminChange {
             }
             if (-not [string]::IsNullOrWhiteSpace($inputName) -and
                 -not [string]::Equals($inputName, $record.Name, [StringComparison]::OrdinalIgnoreCase)) {
-                throw $readbackFailure
+                if (-not ($mayMatchResourceId -and (Test-PurviewComplianceRecordIdentity -Record $record -Identity $expectedIdentity -StableFields $stableFields))) {
+                    throw $readbackFailure
+                }
+                $requireResourceIdMatch = $true
             }
             $inputName = $record.Name
+            $mayMatchResourceId = $false
         }
     }
     $filePlanParentIdentifiers = @(Get-PurviewComplianceIdentifier -Value $ExpectedFilePlanParent)
@@ -695,13 +733,6 @@ function Invoke-PurviewComplianceAdminChange {
                 throw $readbackFailure
             }
             $filePlanParentIdentifiers = @($filePlanParentIdentifiers + $writeParent.Identifiers | Select-Object -Unique)
-        }
-    }
-    if ($PolicyOwnedRule -and $expectedPolicyIdentifier) {
-        foreach ($record in $writeRecords) {
-            if (-not (Test-PurviewComplianceRulePolicy -Rule $record -ExpectedIdentifiers $expectedPolicyIdentifier)) {
-                throw $readbackFailure
-            }
         }
     }
     $writeIdentifiers = @{}
@@ -751,9 +782,8 @@ function Invoke-PurviewComplianceAdminChange {
     ) | Select-Object -Unique
 
     $readbackParameters = @{ Identity = $ReadbackIdentity }
-    $expectedIdentity = Get-PurviewComplianceIdentifier -Value $ReadbackIdentity
-    $policyIdentifiers = @(
-        if ($PolicyOwnedRule) {
+    $policyIdentifiers = if ($PolicyOwnedRule) {
+        @(
             if ($expectedPolicyIdentifier) {
                 $expectedPolicyIdentifier
             }
@@ -763,8 +793,11 @@ function Invoke-PurviewComplianceAdminChange {
             foreach ($record in $writeRecords) {
                 Get-PurviewCompliancePolicyIdentifier -Record $record
             }
-        }
-    ) | Select-Object -Unique
+        )
+    }
+    if ($PolicyOwnedRule -and -not (Test-PurviewComplianceRulePolicy -ExpectedIdentifiers $policyIdentifiers)) {
+        throw $readbackFailure
+    }
     for ($attempt = 1; $attempt -le 3; $attempt++) {
         Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
         if ($attempt -gt 1 -and $ReadbackRetryDelayMs -gt 0) {
@@ -775,6 +808,9 @@ function Invoke-PurviewComplianceAdminChange {
         try {
             if ($ReadbackSearchAction) {
                 $readback = & $ReadbackGetter -SearchName $ReadbackSearchName -Action $ReadbackSearchAction -TenantId $TenantId -ErrorAction Stop
+            }
+            elseif ($ReadbackGetter -and $RequirePolicyMatch -and $ExpectedPolicy) {
+                $readback = & $ReadbackGetter -Policy $ExpectedPolicy -TenantId $TenantId -ErrorAction Stop
             }
             elseif ($ReadbackGetter) {
                 $readback = & $ReadbackGetter -TenantId $TenantId -Raw -ErrorAction Stop
@@ -813,9 +849,15 @@ function Invoke-PurviewComplianceAdminChange {
                     -not (Get-PurviewComplianceFilePlanParentEvidence -Record $record -ExpectedIdentifiers $filePlanParentIdentifiers)) {
                     continue
                 }
+                $matchesResourceId = ($mayMatchResourceId -or $requireResourceIdMatch) -and
+                    (Test-PurviewComplianceRecordIdentity -Record $record -Identity $expectedIdentity -StableFields $stableFields)
+                if ($requireResourceIdMatch -and -not $matchesResourceId) {
+                    continue
+                }
                 if (-not [string]::IsNullOrWhiteSpace($inputName) -and
                     $record.Name -is [string] -and -not [string]::IsNullOrWhiteSpace($record.Name) -and
-                    -not [string]::Equals($inputName, $record.Name, [StringComparison]::OrdinalIgnoreCase)) {
+                    -not [string]::Equals($inputName, $record.Name, [StringComparison]::OrdinalIgnoreCase) -and
+                    -not ($mayMatchResourceId -and $matchesResourceId)) {
                     continue
                 }
                 if ($PolicyOwnedRule -and $ReadbackIdentitySource -in 'Identity', 'RuleId') {
@@ -824,8 +866,8 @@ function Invoke-PurviewComplianceAdminChange {
                         continue
                     }
                 }
-                if ($policyIdentifiers -and
-                    -not (Test-PurviewComplianceRulePolicy -Rule $record -ExpectedIdentifiers $policyIdentifiers -RequireMatch:$RequirePolicyMatch)) {
+                if ($PolicyOwnedRule -and
+                    -not (Test-PurviewComplianceRulePolicy -Rule $record -ExpectedIdentifiers $policyIdentifiers -RequireMatch:($RequirePolicyMatch -and $policyIdentifiers))) {
                     continue
                 }
 

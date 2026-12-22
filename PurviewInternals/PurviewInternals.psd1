@@ -173,6 +173,9 @@
         'New-PurviewAutoSensitivityLabelRule',
         'New-PurviewComplianceCase',
         'New-PurviewDlpKeywordDictionary',
+        'New-PurviewAppRetentionPolicy',
+        'New-PurviewAppRetentionRule',
+        'New-PurviewHoldCompliancePolicy',
         'New-PurviewComplianceSearch',
         'New-PurviewComplianceSearchAction',
         'New-PurviewDlpComplianceRule',
@@ -198,6 +201,9 @@
         'Remove-PurviewAutoSensitivityLabelRule',
         'Remove-PurviewComplianceCase',
         'Remove-PurviewDlpKeywordDictionary',
+        'Remove-PurviewAppRetentionPolicy',
+        'Remove-PurviewAppRetentionRule',
+        'Remove-PurviewHoldCompliancePolicy',
         'Remove-PurviewComplianceSearch',
         'Remove-PurviewComplianceSearchAction',
         'Remove-PurviewDlpComplianceRule',
@@ -245,6 +251,9 @@
         'Set-PurviewAutoSensitivityLabelRule',
         'Set-PurviewComplianceCase',
         'Set-PurviewDlpKeywordDictionary',
+        'Set-PurviewAppRetentionPolicy',
+        'Set-PurviewAppRetentionRule',
+        'Set-PurviewHoldCompliancePolicy',
         'Set-PurviewComplianceSearch',
         'Set-PurviewConnectionSettings',
         'Set-PurviewDlpComplianceRule',
@@ -285,6 +294,7 @@
         'Test-PurviewCommunicationComplianceCapability',
         'Test-PurviewRoleGroupPermission',
         'Update-PurviewConnectionSettings',
+        'Update-PurviewEDiscoveryCaseAdmin',
         'Update-PurviewRoleGroupMember'
     )
 
