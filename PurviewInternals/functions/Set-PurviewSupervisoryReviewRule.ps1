@@ -55,7 +55,7 @@ function Set-PurviewSupervisoryReviewRule {
 
     process {
         $identities = if ($PSCmdlet.ParameterSetName -eq 'ByInputObject') {
-            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RuleId' -PolicyOwnedRule -PreferAssignedGuid -IncludeSourceField
+            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RuleId' -PolicyOwnedRule -ValidatePolicyOwnership -PreferAssignedGuid -IncludeSourceField
         }
         else {
             $directIdentity = if ($PSCmdlet.ParameterSetName -eq 'ByName') { $Name } else { $Identity }
@@ -83,6 +83,7 @@ function Set-PurviewSupervisoryReviewRule {
                     PassThru                  = $PassThru
                     ReadbackGetter            = 'Get-PurviewSupervisoryReviewRule'
                     VerifyReadbackName        = $true
+                    RequireCanonicalName     = $PSCmdlet.ParameterSetName -eq 'ByName'
                     ReadbackInputName         = if ($PSCmdlet.ParameterSetName -eq 'ByName') { $Name } else { $target.Name }
                     AllowReadbackById         = $PSCmdlet.ParameterSetName -eq 'ByIdentity'
                     ReadbackIdentity          = $targetIdentity

@@ -237,6 +237,8 @@ Describe 'Supervisory review policy and rule writes' {
             $operation + @{ Shape = 'dual envelope'; Envelope = @{ Value = @(@{ Name = 'A' }); ResultData = '[{"Name":"B"}]' }; ErrorPattern = '*Ambiguous*' }
             $operation + @{ Shape = 'nested native envelope'; Envelope = @{ Value = @(@{ Name = 'A' }, @{ ResultData = @(@{ Name = 'B' }) }) }; ErrorPattern = '*nested envelopes*' }
             $operation + @{ Shape = 'nested encoded envelope'; Envelope = @{ ResultData = '[{"Name":"A"},{"Value":[{"Name":"B"}]}]' }; ErrorPattern = '*nested envelopes*' }
+            $operation + @{ Shape = 'truncated ResultData'; Envelope = @{ Keys = 'shadow'; Name = 'outer'; ResultData = '[{"Name":"private-marker"' }; ErrorPattern = '*could not be decoded*' }
+            $operation + @{ Shape = 'truncated value'; Envelope = @{ Name = 'outer'; value = '{' }; ErrorPattern = '*could not be decoded*' }
         }
     ) {
         $updateArgs = if ($Verb -eq 'Set') { $Fields.Clone() } else { @{} }
@@ -402,5 +404,125 @@ Describe 'Supervisory review policy and rule writes' {
             $sent = (ConvertFrom-Json $Body).CmdletInput
             $sent.CmdletName -eq 'Set-SupervisoryReviewPolicyV2' -and $sent.Parameters.Identity -eq $assignedId
         }
+    }
+
+    It '<Command> aborts a getter pipeline on <Shape> before any write' -ForEach @(
+        foreach ($operation in $targeted) {
+            $field = if ($operation.Resource -eq 'SupervisoryReviewPolicy') { 'PolicyGuid' } else { 'RuleId' }
+            $duplicate = '[{"Name":"Valid"},{"' + $field + '":"private-marker","' + $field + '":"last"}]'
+            $operation + @{ Shape = 'duplicate HTTP property'; Reply = '{"value":' + $duplicate + '}'; Pattern = '*InvokeCommand request failed*' }
+            foreach ($envelope in 'ResultData', 'value') {
+                $operation + @{
+                    Shape = "duplicate property in encoded $envelope"
+                    Reply = ConvertTo-Json -InputObject @{ $envelope = $duplicate } -Compress
+                    Pattern = '*could not be decoded*'
+                }
+            }
+            $operation + @{
+                Shape = 'malformed encoded envelope after a valid record'
+                Reply = '{"value":[{"Name":"Valid"},{"Name":"outer","ResultData":"[{\"Name\":\"private-marker\""}]}'
+                Pattern = '*could not be decoded*'
+            }
+        }
+    ) {
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $Reply }
+        } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq "Get-$Remote" }
+        $updateArgs = if ($Verb -eq 'Set') { @{ Comment = 'Updated' } } else { @{} }
+
+        $failure = { & "Get-Purview$Resource" | & $Command @updateArgs -Confirm:$false } | Should -Throw $Pattern -PassThru
+        ($failure | Out-String) | Should -Not -Match 'private-marker'
+        ($global:Error | Out-String) | Should -Not -Match 'private-marker'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter {
+            (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq $Backend
+        }
+    }
+
+    It '<Command> rejects a malformed acknowledgement without PassThru' -ForEach $operations {
+        Mock Invoke-WebRequest {
+            @{
+                StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }
+                Content = ConvertTo-Json -InputObject @{ ResultData = '{"ErrorData":{"ErrorMessage":"private-marker"' } -Compress
+            }
+        } -ModuleName PurviewInternals
+        $failure = { & $Command @writeArgs -Confirm:$false } | Should -Throw '*could not be decoded*' -PassThru
+        ($failure | Out-String) | Should -Not -Match 'private-marker'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+    }
+
+    It '<Command> rejects policy aliases that disagree before dispatch' -ForEach $targeted.Where({ $_.Resource -eq 'SupervisoryReviewPolicy' }) {
+        $record = @{ Name = 'Pilot'; PolicyId = $assignedId; PolicyGuid = '22222222-2222-2222-2222-222222222222' }
+        $reply = ConvertTo-Json -InputObject @{ value = @(@{ Name = 'Earlier' }, $record) } -Compress
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $reply }
+        } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq 'Get-SupervisoryReviewPolicyV2' }
+        $updateArgs = if ($Verb -eq 'Set') { @{ Comment = 'Updated' } } else { @{} }
+
+        { $record | & $Command @updateArgs -Confirm:$false } | Should -Throw '*Conflicting compliance policy identifiers*'
+        { Get-PurviewSupervisoryReviewPolicy -Identity $record.PolicyGuid | & $Command @updateArgs -Confirm:$false } |
+            Should -Throw '*Conflicting compliance policy identifiers*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter {
+            (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq $Backend
+        }
+    }
+
+    It 'rejects policy aliases that disagree during <Stage> verification' -ForEach @(
+        @{ Stage = 'acknowledgement'; Reads = 0 }
+        @{ Stage = 'readback'; Reads = 1 }
+    ) {
+        $record = @{ Name = 'Pilot'; PolicyId = $assignedId }
+        $contradictory = $record + @{ PolicyGuid = '22222222-2222-2222-2222-222222222222' }
+        Mock Invoke-WebRequest {
+            $isRead = (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq 'Get-SupervisoryReviewPolicyV2'
+            $responseRecord = if ($isRead -eq ($Stage -eq 'readback')) { $contradictory } else { $record }
+            @{
+                StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }
+                Content = ConvertTo-Json -InputObject @{ value = @($responseRecord) } -Compress
+            }
+        } -ModuleName PurviewInternals
+
+        { Set-PurviewSupervisoryReviewPolicy -Identity $assignedId -Comment Updated -PassThru } |
+            Should -Throw '*Conflicting compliance policy identifiers*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times ($Reads + 1)
+    }
+
+    It '<Command> rejects contradictory ownership by <Evidence> before dispatch without PassThru' -ForEach @(
+        foreach ($operation in $targeted.Where({ $_.Resource -eq 'SupervisoryReviewRule' })) {
+            $operation + @{ Evidence = 'name'; OwnerFields = @{ PolicyName = 'Wrong' } }
+            $operation + @{ Evidence = 'GUID'; OwnerFields = @{ PolicyId = '11111111-1111-1111-1111-111111111111'; PolicyGuid = '22222222-2222-2222-2222-222222222222' } }
+        }
+    ) {
+        $record = @{ Name = 'Pilot'; RuleId = 'rule-1'; Policy = 'Owner' } + $OwnerFields
+        $reply = ConvertTo-Json -InputObject @{ value = @(@{ Name = 'Earlier'; Policy = 'Owner' }, $record) } -Compress
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $reply }
+        } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq 'Get-SupervisoryReviewRule' }
+        $updateArgs = if ($Verb -eq 'Set') { @{ Comment = 'Updated' } } else { @{} }
+
+        { @{ value = @(@{ Name = 'Earlier' }, $record) } | & $Command @updateArgs -Confirm:$false } |
+            Should -Throw '*Conflicting compliance rule policy ownership*'
+        { Get-PurviewSupervisoryReviewRule -Policy Owner | & $Command @updateArgs -Confirm:$false } |
+            Should -Throw '*Conflicting compliance rule policy ownership*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter {
+            (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq $Backend
+        }
+    }
+
+    It '<Command> requires a canonical Name when readback only matches by <Evidence>' -ForEach @(
+        foreach ($operation in $updates) {
+            $operation + @{ Evidence = 'DisplayName'; Record = @{ DisplayName = 'Pilot'; $operation.IdField = 'different' } }
+            $operation + @{ Evidence = 'assigned ID'; Record = @{ $operation.IdField = 'Pilot' } }
+        }
+    ) {
+        $reply = ConvertTo-Json -InputObject @{ value = @($Record) } -Compress
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $reply }
+        } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq "Get-$Remote" }
+
+        { & $Command -Name Pilot -Comment Updated -PassThru } | Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
     }
 }

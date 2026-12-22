@@ -88,6 +88,7 @@ function Set-PurviewSupervisoryReviewPolicy {
                     PassThru               = $PassThru
                     ReadbackGetter         = 'Get-PurviewSupervisoryReviewPolicy'
                     VerifyReadbackName     = $true
+                    RequireCanonicalName   = $PSCmdlet.ParameterSetName -eq 'ByName'
                     ReadbackInputName      = if ($PSCmdlet.ParameterSetName -eq 'ByName') { $Name } else { $target.Name }
                     AllowReadbackById      = $PSCmdlet.ParameterSetName -eq 'ByIdentity'
                     ReadbackIdentity       = $targetIdentity

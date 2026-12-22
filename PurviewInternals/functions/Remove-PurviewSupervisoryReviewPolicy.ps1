@@ -42,12 +42,13 @@ function Remove-PurviewSupervisoryReviewPolicy {
             $parameters = @{ Identity = $target; Confirm = $false }
             if ($PSCmdlet.ShouldProcess($target, 'Remove Purview supervisory review policy')) {
                 $change = @{
-                    CmdletName      = 'Remove-SupervisoryReviewPolicyV2'
-                    Parameters      = $parameters
-                    RefererPath     = '/settings/application-settings/cc'
-                    ClientPage      = 'settings_appview@scc-runtime'
-                    TenantId        = $TenantId
-                    ConnectionGuard = $connectionGuard
+                    CmdletName         = 'Remove-SupervisoryReviewPolicyV2'
+                    Parameters         = $parameters
+                    RefererPath        = '/settings/application-settings/cc'
+                    ClientPage         = 'settings_appview@scc-runtime'
+                    TenantId           = $TenantId
+                    ConnectionGuard    = $connectionGuard
+                    ResourceIdProperty = @('PolicyId', 'PolicyGuid')
                 }
                 Invoke-PurviewComplianceAdminChange @change
             }
