@@ -92,6 +92,11 @@ The local Purview MCP server exposes 24 curated tools for bounded reads. The ope
 | `Connect-PurviewPortal` | Connect to the Purview portal. |
 | `Get-PurviewConnection` | Inspect the connection or verify the active account and resource tenant. |
 | `Disconnect-PurviewPortal` | Clear the active module connection and cached tokens. |
+| `Get-PurviewAuditLogRetentionPolicy`, `New-PurviewAuditLogRetentionPolicy`, `Set-PurviewAuditLogRetentionPolicy`, `Remove-PurviewAuditLogRetentionPolicy` | List and manage unified audit log retention policies. |
+| `Get-PurviewComplianceSearch`, `New-PurviewComplianceSearch`, `Set-PurviewComplianceSearch`, `Start-PurviewComplianceSearch`, `Stop-PurviewComplianceSearch`, `Remove-PurviewComplianceSearch` | List and manage compliance searches. |
+| `Get-PurviewComplianceSearchAction` | List actions associated with compliance searches. |
+| `Get-PurviewDlpSensitiveInformationTypeRulePackage` | List sensitive information type rule packages. |
+| `Get-PurviewComplianceCase` | List compliance cases and filter by status. [Admin API endpoint reference](docs/purview-read-endpoints.md). |
 | `Get-PurviewAuditSearchResult` | Read one page of audit search history. |
 | `Get-PurviewAuditSearchSummary` | Summarize audit search jobs, including from a page already in memory. |
 | `Get-PurviewCopilotDataShareSetting` | Read the Security Copilot data-sharing settings payload from the Purview portal. |
