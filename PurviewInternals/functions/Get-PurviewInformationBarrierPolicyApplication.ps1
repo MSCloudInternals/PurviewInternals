@@ -9,7 +9,7 @@ function Get-PurviewInformationBarrierPolicyApplication {
 
     $headers = Get-PurviewPageHeader -Page 'InformationBarrier' -TenantId $TenantId -RefererPath '/informationbarrier/applications'
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewInformationBarrierPolicyApplicationStatus' -Headers $headers -TenantId $TenantId
-    $applications = @($response.ResultData)
+    $applications = @(${response}?.ResultData | Where-Object { $null -ne $_ })
 
     $resolveValue = {
         param(

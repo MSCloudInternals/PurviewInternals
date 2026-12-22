@@ -13,7 +13,7 @@ function Get-PurviewAlertPolicy {
 
     $headers = Get-PurviewPageHeader -Page 'ComplianceAlerts' -TenantId $TenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetProtectionAlert' -Headers $headers -TenantId $TenantId
-    $policies = @($response.ResultData)
+    $policies = @(${response}?.ResultData | Where-Object { $null -ne $_ })
 
     if (-not [string]::IsNullOrWhiteSpace($Name)) {
         $policies = @($policies | Where-Object { $_.Name -like $Name -or $_.Policy -like $Name })

@@ -34,6 +34,50 @@ Describe 'Set-PurviewConnectionSettings' {
         }
     }
 
+    It 'selects a scalar JWT username for <Scenario>' -ForEach @(
+        @{ Scenario = 'preferred username takes precedence'; Json = '{"preferred_username":"preferred@example.test","upn":"upn@example.test","unique_name":"unique@example.test"}'; Expected = 'preferred@example.test' }
+        @{ Scenario = 'UPN follows whitespace'; Json = '{"preferred_username":"  ","upn":"upn@example.test","unique_name":"unique@example.test"}'; Expected = 'upn@example.test' }
+        @{ Scenario = 'unique name follows an array and object'; Json = '{"preferred_username":["array@example.test"],"upn":{"name":"object@example.test"},"unique_name":"unique@example.test"}'; Expected = 'unique@example.test' }
+        @{ Scenario = 'missing claims'; Json = '{}' }
+        @{ Scenario = 'non-string claims'; Json = '{"preferred_username":["array@example.test"],"upn":{"name":"object@example.test"},"unique_name":123}' }
+        @{ Scenario = 'whitespace-only claims'; Json = '{"preferred_username":" ","upn":"","unique_name":"\t"}' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Json = $Json; Expected = $Expected } {
+            param($Json, $Expected)
+            $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Json)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+            $detail = Get-PurviewJwtTokenDetail -AccessToken "e30.$encoded.fixture"
+
+            if ($null -eq $Expected) {
+                ($null -eq $detail.Username) | Should -BeTrue
+            } else {
+                ($detail.Username -is [string]) | Should -BeTrue
+                $detail.Username | Should -BeExactly $Expected
+            }
+        }
+    }
+
+    It 'stores the scalar JWT username in the active connection' {
+        InModuleScope PurviewInternals {
+            Mock Invoke-WebRequest { throw 'Unexpected wire request.' }
+            Mock Invoke-PurviewPortalRequest {
+                if ($Path -like '/api/Auth/getToken?*') {
+                    $json = '{"preferred_username":"operator@example.test"}'
+                    $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+                    return [pscustomobject]@{ Token = "e30.$encoded.fixture" }
+                }
+                return [pscustomobject]@{ StatusCode = 200 }
+            }
+
+            $connection = Set-PurviewConnectionSettingsCore -SccAuth 'synthetic-cookie' -Xsrf 'synthetic-xsrf'
+
+            ($connection.Username -is [string]) | Should -BeTrue
+            ($script:purviewPortalConnection.Username -is [string]) | Should -BeTrue
+            $username = (Get-PurviewConnection).Username
+            ($username -is [string]) | Should -BeTrue
+            $username | Should -BeExactly 'operator@example.test'
+        }
+    }
+
     It 'captures each connection once in the public OutVariable' {
         InModuleScope PurviewInternals {
             Mock Invoke-WebRequest { throw 'Unexpected wire request.' }

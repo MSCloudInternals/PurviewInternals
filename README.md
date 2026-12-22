@@ -81,6 +81,10 @@ New-PurviewAdaptiveScope -Name 'Pilot Users' -RawQuery "Department -eq 'Research
 Disconnect-PurviewPortal
 ```
 
+## Read-only MCP server
+
+The local Purview MCP server exposes 24 curated tools for bounded reads. The operator configures authentication and selects the expected account and tenant. The server fails closed when it cannot verify the session. See the [MCP operator guide](mcp/README.md) for setup and the tool catalog.
+
 ## Available Cmdlets
 
 | Cmdlet | Description |

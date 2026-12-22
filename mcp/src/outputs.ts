@@ -1,0 +1,50 @@
+import { z } from "zod";
+
+const text = z.string().max(500).nullable();
+const flag = z.boolean().nullable();
+const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable();
+const named = { id: text, name: text };
+const policy = { ...named, mode: text, enabled: flag };
+const page = <T extends z.ZodType>(item: T) =>
+    z.strictObject({ items: z.array(item).max(50), limitReached: z.boolean() });
+const summary = <T extends z.ZodRawShape>(shape: T) =>
+    z.strictObject({ items: z.strictObject(shape) });
+
+export const outputs = {
+    list_sensitivity_labels: page(z.strictObject({ ...named, priority: count })),
+    list_sensitivity_label_policies: page(z.strictObject(policy)),
+    list_auto_sensitivity_label_policies: page(z.strictObject(policy)),
+    list_retention_labels: page(z.strictObject({ ...named, retentionDays: count })),
+    list_retention_policies: page(z.strictObject(policy)),
+    list_retention_label_policies: page(z.strictObject(policy)),
+    list_retention_rules: page(z.strictObject({ ...policy, policy: text })),
+    list_dlp_policies: page(z.strictObject(policy)),
+    list_dlp_rules: page(z.strictObject({ ...policy, policy: text })),
+    list_sensitive_information_types: page(z.strictObject({ ...named, publisher: text })),
+    list_alert_policies: page(z.strictObject({ ...policy, severity: text, workload: text })),
+    list_adaptive_scopes: page(z.strictObject({ ...named, locationType: text })),
+    list_insider_risk_policies: page(z.strictObject(policy)),
+    list_insider_risk_indicator_profiles: page(z.strictObject(named)),
+    list_information_barrier_policies: page(z.strictObject({ ...policy, state: text })),
+    list_information_barrier_segments: page(z.strictObject({ ...named, state: text })),
+    list_trainable_classifiers: page(z.strictObject({ ...named, type: text })),
+    list_communication_compliance_policies: page(z.strictObject({ ...named, state: text })),
+    list_ediscovery_cases: page(z.strictObject({ ...named, status: text })),
+    list_devices: page(z.strictObject({ ...named, osPlatform: text, healthStatus: text, lastSeen: text })),
+    search_activity_explorer: page(z.strictObject({ activity: text, happened: text, workload: text, platform: text })),
+    get_audit_status: summary({ enabled: z.boolean() }),
+    get_compliance_posture: summary({
+        scorePercentage: z.number().min(0).max(100).nullable(),
+        premiumRegulationCount: count,
+    }),
+    get_tenant_posture: summary({
+        informationProtectionEnabled: flag,
+        sharePointAipEnabled: flag,
+        sharePointPdfLabelingEnabled: flag,
+        endpointDlpMachineCount: count,
+        endpointDlpLogCollectionEnabled: flag,
+        purviewForAiEnabled: flag,
+    }),
+};
+
+export type Operation = keyof typeof outputs;

@@ -8,7 +8,7 @@ function Get-PurviewExchangeRetentionPolicy {
     )
 
     $response = Invoke-PurviewAdminApiCommand -CmdletName 'Get-RetentionPolicy' -RefererPath '/datalifecyclemanagement/exchange/retentionpolicies' -ClientPage 'datalifecyclemanagementexchangeretentionpolicies@datagovernance' -TenantId $TenantId
-    $policies = @($response.value)
+    $policies = @(${response}?.value | Where-Object { $null -ne $_ })
 
     if ([string]::IsNullOrWhiteSpace($Name)) {
         return $policies
