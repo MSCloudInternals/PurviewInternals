@@ -97,6 +97,14 @@ The local Purview MCP server exposes 24 curated tools for bounded reads. The ope
 | `Get-PurviewComplianceSearchAction`, `New-PurviewComplianceSearchAction`, `Remove-PurviewComplianceSearchAction` | List, create, and remove preview, export, and purge actions for compliance searches. |
 | `Get-PurviewDlpSensitiveInformationTypeRulePackage` | List sensitive information type rule packages. |
 | `Get-PurviewComplianceCase`, `New-PurviewComplianceCase`, `Set-PurviewComplianceCase`, `Close-PurviewComplianceCase`, `Remove-PurviewComplianceCase` | List, create, update, close, and remove compliance cases. [Admin API endpoint reference](docs/purview-read-endpoints.md). |
+| `Get-PurviewDlpKeywordDictionary`, `New-PurviewDlpKeywordDictionary`, `Set-PurviewDlpKeywordDictionary`, `Remove-PurviewDlpKeywordDictionary` | Manage DLP keyword dictionaries using raw bytes or keyword strings. [Admin API endpoint reference](docs/purview-read-endpoints.md). |
+| `Get-PurviewAppRetentionRule` | List app retention rules. |
+| `Get-PurviewHoldCompliancePolicy` | List hold compliance policies. |
+| `Get-PurviewSupervisoryReviewPolicy` | List supervisory review policies. |
+| `Get-PurviewSupervisoryReviewRule` | List supervisory review rules. |
+| `Get-PurviewRetentionTagStorage` | List retention tag storage records. |
+| `Get-PurviewEDiscoveryCaseAdmin` | List eDiscovery case administrators. |
+| `Get-PurviewManagementRole` | List management roles. |
 | `Get-PurviewAuditSearchResult` | Read one page of audit search history. |
 | `Get-PurviewAuditSearchSummary` | Summarize audit search jobs, including from a page already in memory. |
 | `Get-PurviewCopilotDataShareSetting` | Read the Security Copilot data-sharing settings payload from the Purview portal. |
@@ -176,6 +184,7 @@ See the [proxy GET endpoint reference](docs/purview-read-endpoints.md#portal-pro
 ### eDiscovery read cmdlets
 
 - `Get-PurviewEDiscoveryCase`
+- `Get-PurviewEDiscoveryCaseAdmin`
 - `Get-PurviewEDiscoveryRoleMapping`
 
 List every exported command or open its help from PowerShell:

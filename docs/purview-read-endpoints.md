@@ -1,6 +1,6 @@
 # Purview Admin API endpoints
 
-## Purview Admin API endpoints for audit retention and compliance search
+## Ucc Admin API endpoints
 
 These commands use an active Purview portal connection. They send Admin API POST requests to `/apiproxy/admin/Beta/{TenantId}/InvokeCommand` with service type `Ucc` and client package version `1.1.722.14`. Use `-TenantId` to select a tenant explicitly.
 
@@ -11,6 +11,14 @@ These commands use an active Purview portal connection. They send Admin API POST
 | `Get-PurviewComplianceSearchAction` | `Get-ComplianceSearchAction` | `-Identity`, `-SearchName`, `-Action` |
 | `Get-PurviewDlpSensitiveInformationTypeRulePackage` | `Get-DlpSensitiveInformationTypeRulePackage` | `-Identity`, `-Publisher` |
 | `Get-PurviewComplianceCase` | `Get-ComplianceCase` | `-Identity`, `-Status` |
+| `Get-PurviewDlpKeywordDictionary` | `Get-DlpKeywordDictionary` | `-Identity` |
+| `Get-PurviewAppRetentionRule` | `Get-AppRetentionComplianceRule` | `-Identity`, `-Policy` |
+| `Get-PurviewHoldCompliancePolicy` | `Get-HoldCompliancePolicy` | `-Identity` |
+| `Get-PurviewSupervisoryReviewPolicy` | `Get-SupervisoryReviewPolicyV2` | `-Identity` |
+| `Get-PurviewSupervisoryReviewRule` | `Get-SupervisoryReviewRule` | `-Identity`, `-Policy` |
+| `Get-PurviewRetentionTagStorage` | `Get-ComplianceTagStorage` | `-Identity` |
+| `Get-PurviewEDiscoveryCaseAdmin` | `Get-eDiscoveryCaseAdmin` | `-Identity` |
+| `Get-PurviewManagementRole` | `Get-ManagementRole` | `-Identity`, `-RoleType` |
 
 Filters match complete strings without regard to case. When you supply several filters, a record must match each one. Use `-Raw` by itself or with `-TenantId` to inspect the original Admin API payload, including any response envelope and array shape.
 
@@ -38,6 +46,9 @@ Get-PurviewComplianceCase -Status 'Active'
 | `Remove-PurviewComplianceCase` | `Remove-ComplianceCase` |
 | `New-PurviewComplianceSearchAction` | `New-ComplianceSearchAction` |
 | `Remove-PurviewComplianceSearchAction` | `Remove-ComplianceSearchAction` |
+| `New-PurviewDlpKeywordDictionary` | `New-DlpKeywordDictionary` |
+| `Set-PurviewDlpKeywordDictionary` | `Set-DlpKeywordDictionary` |
+| `Remove-PurviewDlpKeywordDictionary` | `Remove-DlpKeywordDictionary` |
 
 Write commands support `-WhatIf` and `-Confirm`. To target an existing resource, supply an identity or pipe in the record from the corresponding getter. Case updates accept `-Description`, `-ExternalId`, or fields supplied through `-AdditionalParameters`. Search action creation requires `-SearchName` and `-Action` (`Preview`, `Export`, or `Purge`). Use `-PurgeType` with `-Action Purge`.
 
@@ -48,6 +59,16 @@ New-PurviewAuditLogRetentionPolicy -Name 'Audit pilot' -RetentionDuration OneYea
 Get-PurviewComplianceSearch -Identity 'Investigation A mail' | Start-PurviewComplianceSearch -WhatIf
 Get-PurviewComplianceCase -Identity 'Investigation A' | Close-PurviewComplianceCase -WhatIf
 New-PurviewComplianceSearchAction -SearchName 'Investigation A mail' -Action Preview -WhatIf
+```
+
+### DLP keyword dictionaries
+
+Create a dictionary by name and supply either raw bytes with `-FileData` or keywords with `-Terms`. The cmdlets trim keyword strings, discard blank entries, and encode the remaining terms as UTF-8 separated by line feeds. Updates require at least one change. Use `-PassThru` on create or update to read back a unique matching dictionary.
+
+```powershell
+New-PurviewDlpKeywordDictionary -Name 'Project keywords' -Terms 'Orchid', 'Café' -PassThru
+Get-PurviewDlpKeywordDictionary -Identity 'Project keywords' | Set-PurviewDlpKeywordDictionary -Description 'Project terms' -WhatIf
+Get-PurviewDlpKeywordDictionary -Identity 'Project keywords' | Remove-PurviewDlpKeywordDictionary -WhatIf
 ```
 
 ## Records Management file plan endpoints
