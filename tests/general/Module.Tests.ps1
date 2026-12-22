@@ -1,6 +1,7 @@
 Describe 'PurviewInternals module' {
     It 'exports the expected public functions' {
         $expectedFunctions = @(
+            'Add-PurviewRoleGroupMember',
             'Close-PurviewComplianceCase',
             'Connect-PurviewPortal',
             'Connect-PurviewPortalByBrowser',
@@ -162,6 +163,7 @@ Describe 'PurviewInternals module' {
             'New-PurviewRetentionLabel',
             'New-PurviewRetentionPolicy',
             'New-PurviewRetentionRule',
+            'New-PurviewRoleGroup',
             'New-PurviewSensitivityLabel',
             'New-PurviewSensitivityLabelPolicy',
             'Get-PurviewMipSavedQuery',
@@ -203,10 +205,13 @@ Describe 'PurviewInternals module' {
             'Remove-PurviewRetentionLabel',
             'Remove-PurviewRetentionPolicy',
             'Remove-PurviewRetentionRule',
+            'Remove-PurviewRoleGroup',
+            'Remove-PurviewRoleGroupMember',
             'Remove-PurviewSensitivityLabel',
             'Remove-PurviewSensitivityLabelPolicy',
             'Get-PurviewRoleDefinition',
             'Get-PurviewRoleGroup',
+            'Get-PurviewRoleGroupMember',
             'Get-PurviewSensitivityLabel',
             'Get-PurviewSensitivityLabelPolicy',
             'Get-PurviewSharePointAipSetting',
@@ -252,6 +257,7 @@ Describe 'PurviewInternals module' {
             'Set-PurviewRetentionLabel',
             'Set-PurviewRetentionPolicy',
             'Set-PurviewRetentionRule',
+            'Set-PurviewRoleGroup',
             'Set-PurviewSensitivityLabel',
             'Set-PurviewSensitivityLabelPolicy',
             'Start-PurviewComplianceSearch',
@@ -261,7 +267,8 @@ Describe 'PurviewInternals module' {
             'Test-PurviewAdministrativeUnitPermission',
             'Test-PurviewCommunicationComplianceCapability',
             'Test-PurviewRoleGroupPermission',
-            'Update-PurviewConnectionSettings'
+            'Update-PurviewConnectionSettings',
+            'Update-PurviewRoleGroupMember'
         )
 
         $module = Get-Module PurviewInternals

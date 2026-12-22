@@ -228,18 +228,36 @@ Describe 'Invoke-PurviewAdminApiCommand' {
             }
         }
 
-        It 'fails closed for invalid write JSON and preserves the read response' {
+        It 'fails closed for invalid JSON on both writes and reads' {
             InModuleScope PurviewInternals {
                 Mock Invoke-WebRequest {
-                    [pscustomobject]@{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{invalid}' }
+                    [pscustomobject]@{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{synthetic-private-detail}' }
                 }
 
                 {
                     Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings' -ClientPage 'settings'
                 } | Should -Throw -ErrorId 'PurviewAdminCommandOutcomeUnknown'
-                Invoke-PurviewAdminApiCommand -CmdletName 'Get-RetentionPolicy' -RefererPath '/settings' -ClientPage 'settings' |
-                    Should -Be '{invalid}'
+                $failure = {
+                    Invoke-PurviewAdminApiCommand -CmdletName 'Get-RetentionPolicy' -RefererPath '/settings' -ClientPage 'settings'
+                } | Should -Throw 'Purview admin InvokeCommand request failed for Get-RetentionPolicy.' -PassThru
+                $failure.Exception.InnerException | Should -BeNullOrEmpty
                 Should -Invoke Invoke-WebRequest -Exactly -Times 2
+            }
+        }
+
+        It 'keeps empty JSON responses and plain text responses valid' {
+            InModuleScope PurviewInternals {
+                Mock Invoke-WebRequest {
+                    [pscustomobject]@{ StatusCode = 204; Headers = @{ 'Content-Type' = 'application/json' }; Content = '' }
+                }
+                Invoke-PurviewAdminApiCommand -CmdletName 'Get-RetentionPolicy' -RefererPath '/settings' -ClientPage 'settings' |
+                    Should -BeNullOrEmpty
+
+                Mock Invoke-WebRequest {
+                    [pscustomobject]@{ StatusCode = 200; Headers = @{ 'Content-Type' = 'text/plain' }; Content = 'success' }
+                }
+                Invoke-PurviewAdminApiCommand -CmdletName 'Get-RetentionPolicy' -RefererPath '/settings' -ClientPage 'settings' |
+                    Should -BeExactly 'success'
             }
         }
 

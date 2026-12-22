@@ -18,6 +18,7 @@
 
     FormatsToProcess  = @('PurviewInternals.Format.ps1xml')
     FunctionsToExport = @(
+        'Add-PurviewRoleGroupMember',
         'Close-PurviewComplianceCase',
         'Connect-PurviewPortal',
         'Connect-PurviewPortalByBrowser',
@@ -187,6 +188,7 @@
         'New-PurviewRetentionLabel',
         'New-PurviewRetentionPolicy',
         'New-PurviewRetentionRule',
+        'New-PurviewRoleGroup',
         'New-PurviewSensitivityLabel',
         'New-PurviewSensitivityLabelPolicy',
         'Remove-PurviewAdaptiveScope',
@@ -220,10 +222,13 @@
         'Remove-PurviewRetentionLabel',
         'Remove-PurviewRetentionPolicy',
         'Remove-PurviewRetentionRule',
+        'Remove-PurviewRoleGroup',
+        'Remove-PurviewRoleGroupMember',
         'Remove-PurviewSensitivityLabel',
         'Remove-PurviewSensitivityLabelPolicy',
         'Get-PurviewRoleDefinition',
         'Get-PurviewRoleGroup',
+        'Get-PurviewRoleGroupMember',
         'Get-PurviewSensitivityLabel',
         'Get-PurviewSensitivityLabelPolicy',
         'Get-PurviewSharePointAipSetting',
@@ -269,6 +274,7 @@
         'Set-PurviewRetentionLabel',
         'Set-PurviewRetentionPolicy',
         'Set-PurviewRetentionRule',
+        'Set-PurviewRoleGroup',
         'Set-PurviewSensitivityLabel',
         'Set-PurviewSensitivityLabelPolicy',
         'Start-PurviewComplianceSearch',
@@ -278,7 +284,8 @@
         'Test-PurviewAdministrativeUnitPermission',
         'Test-PurviewCommunicationComplianceCapability',
         'Test-PurviewRoleGroupPermission',
-        'Update-PurviewConnectionSettings'
+        'Update-PurviewConnectionSettings',
+        'Update-PurviewRoleGroupMember'
     )
 
     PrivateData       = @{

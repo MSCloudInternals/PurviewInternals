@@ -179,11 +179,24 @@ function Resolve-PurviewCompliancePipelineIdentity {
     if ($envelope.Fields.Count) {
         $collection = $InputObject.($envelope.Fields[0])
         if ($collection -is [string]) {
+            $initialErrorCount = $global:Error.Count
+            $oldestError = if ($initialErrorCount -gt 0) { $global:Error[$initialErrorCount - 1] }
             try {
+                $options = [System.Text.Json.JsonDocumentOptions]@{ MaxDepth = 100 }
+                $document = [System.Text.Json.JsonDocument]::Parse($collection, $options)
+                try {
+                    Assert-PurviewJsonMemberName -Element $document.RootElement
+                }
+                finally {
+                    $document.Dispose()
+                }
                 $collection = ConvertFrom-Json -InputObject $collection -AsHashtable -NoEnumerate -Depth 100 -ErrorAction Stop
             }
             catch {
                 Remove-PurviewRequestErrorRecord -Record $_
+                if ($global:Error.Count -lt $initialErrorCount) {
+                    $null = $global:Error.Add($oldestError)
+                }
                 throw 'A compliance response envelope could not be decoded.'
             }
         }
@@ -226,8 +239,8 @@ function Resolve-PurviewCompliancePipelineIdentity {
         if ($IncludeSourceField) {
             $assignedGuids = @{}
             foreach ($field in $assignedGuidFields) {
-                # A resource-specific identifier can be an opaque string.
-                $assigned = if ($field -in $ResourceIdProperty) {
+                # Assigned immutable and resource-specific identifiers can be opaque strings.
+                $assigned = if ($field -in $ResourceIdProperty -or $field -in 'ImmutableIdentity', 'ImmutableId') {
                     Get-PurviewComplianceIdentifier -Value $record.$field
                 }
                 else {

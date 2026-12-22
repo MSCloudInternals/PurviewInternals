@@ -71,6 +71,29 @@ Get-PurviewDlpKeywordDictionary -Identity 'Project keywords' | Set-PurviewDlpKey
 Get-PurviewDlpKeywordDictionary -Identity 'Project keywords' | Remove-PurviewDlpKeywordDictionary -WhatIf
 ```
 
+### Purview role groups
+
+| Cmdlet | Admin command |
+| --- | --- |
+| `Get-PurviewRoleGroupMember` | `Get-RoleGroupMember` |
+| `New-PurviewRoleGroup` | `New-RoleGroup` |
+| `Set-PurviewRoleGroup` | `Set-RoleGroup` |
+| `Remove-PurviewRoleGroup` | `Remove-RoleGroup` |
+| `Add-PurviewRoleGroupMember` | `Add-RoleGroupMember` |
+| `Remove-PurviewRoleGroupMember` | `Remove-RoleGroupMember` |
+| `Update-PurviewRoleGroupMember` | `Update-RoleGroupMember` |
+
+The commands use the Purview permissions client page. The member getter sends the required group `-Identity` to the service and accepts `-Raw` with it. To change an existing group, supply its name or ID, or pipe a role group record or an unambiguous response envelope. Write commands support `-WhatIf` and `-Confirm`.
+
+Create a group with `-Name` and optionally supply `-Roles`, `-Members`, and `-Description`. Set requires a description or at least one field in `-AdditionalParameters`. On create and set, `-PassThru` uses up to three Admin API `Get-RoleGroup` reads to verify a unique record. On add or replace, `-PassThru` reads the current member list once after the write. To clear the entire membership, explicitly supply `-Members @()` to `Update-PurviewRoleGroupMember`.
+
+```powershell
+New-PurviewRoleGroup -Name 'Audit pilot' -Roles 'View-Only Audit Logs' -WhatIf
+Get-PurviewRoleGroupMember -Identity 'Audit pilot'
+Add-PurviewRoleGroupMember -Identity 'Audit pilot' -Member 'analyst@example.com' -WhatIf
+Update-PurviewRoleGroupMember -Identity 'Audit pilot' -Members @() -WhatIf
+```
+
 ## Records Management file plan endpoints
 
 File plan commands use the Purview Admin API with the Data Lifecycle Management labels client page and the Ucc service type.
