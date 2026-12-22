@@ -66,3 +66,17 @@ jobs:
       - run: npm ci --ignore-scripts --prefix mcp
       - run: npm test --prefix mcp
       - run: npm audit --prefix mcp --omit=dev --audit-level=moderate
+      - run: npm run test:installed --prefix mcp
+      - name: Analyze the PowerShell bridge
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.25.0 -Repository PSGallery -Scope CurrentUser -Force
+          Import-Module PSScriptAnalyzer -RequiredVersion 1.25.0
+          $findings = @(foreach ($file in Get-ChildItem -Path mcp/bridge/*.ps1) {
+            Invoke-ScriptAnalyzer -Path $file.FullName -Severity Error,Warning
+          })
+          if ($findings.Count -gt 0) {
+            $findings | Format-Table -AutoSize
+            throw 'PSScriptAnalyzer found bridge errors or warnings.'
+          }

@@ -312,6 +312,26 @@ test("all 24 tools advertise strict schemas and return bounded projections in tw
     }
 });
 
+for (const name of ["purview_list_dlp_rules", "purview_list_retention_rules"]) {
+    test(`${name} keeps rule identifiers distinct from policy references`, async () => {
+        await withStdio({}, async client => {
+            const shared = await call(client, name, { page: 1, pageSize: 5, policy: "policy-id" });
+            assert.ok(!shared.isError);
+            assert.deepEqual(shared.structuredContent.items.map(({ id, policy }) => [id, policy]),
+                [["r1", "policy-id"], ["r2", "policy-id"]]);
+
+            const policyGuid = "33333333-3333-3333-3333-333333333333";
+            const guidOnly = await call(client, name, { ...page, policy: policyGuid });
+            assert.ok(!guidOnly.isError);
+            assert.deepEqual(guidOnly.structuredContent.items.map(({ id, policy }) => [id, policy]), [["r3", policyGuid]]);
+
+            const noId = await call(client, name, { ...page, policy: "other-policy-id" });
+            assert.ok(!noId.isError);
+            assert.deepEqual(noId.structuredContent.items.map(({ id, policy }) => [id, policy]), [[null, "other-policy-id"]]);
+        });
+    });
+}
+
 test("filters precede slicing and full pages, short pages and empty arrays retain their meaning", async () => {
     await withStdio({}, async client => {
         const second = await call(client, name, { page: 2, pageSize: 1 });

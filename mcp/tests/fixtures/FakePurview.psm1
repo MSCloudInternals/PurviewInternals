@@ -116,7 +116,14 @@ function New-FakeRecords {
 function Get-PurviewRetentionRule {
     [CmdletBinding()]
     param([string]$Policy)
-    New-FakeRecords | ForEach-Object { $_ | Add-Member -NotePropertyName PolicyName -NotePropertyValue $Policy -PassThru }
+    Invoke-FakeRead
+    $rules = @(
+        [pscustomobject]@{ Name = 'First rule'; RuleId = 'r1'; PolicyId = 'policy-id' }
+        [pscustomobject]@{ Name = 'Second rule'; RuleId = 'r2'; PolicyId = 'policy-id' }
+        [pscustomobject]@{ Name = 'Third rule'; ImmutableIdentity = 'r3'; PolicyGuid = '33333333-3333-3333-3333-333333333333' }
+        [pscustomobject]@{ Name = 'Rule without ID'; PolicyId = 'other-policy-id' }
+    )
+    $rules | Where-Object { -not $Policy -or $Policy -in @($_.PolicyId, $_.PolicyGuid) }
 }
 
 function Get-PurviewDlpComplianceRule {

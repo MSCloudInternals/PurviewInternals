@@ -81,10 +81,14 @@ function ConvertTo-PortalSummary {
         }
     }
 
-    $item = @{
-        id   = Limit-Text ($Record.Id ?? $Record.Identity ?? $Record.Guid ?? $Record.ImmutableId ??
+    $item = @{ name = Limit-Text ($Record.DisplayName ?? $Record.Name) }
+    if ($Operation -cin @('list_retention_rules', 'list_dlp_rules')) {
+        $item.id = Limit-Text ($Record.RuleId ?? $Record.Id ?? $Record.ImmutableId ??
+            $Record.ImmutableIdentity ?? $Record.Guid ?? $Record.Identity)
+        $item.policy = Limit-Text ($Record.PolicyName ?? $Record.Policy ?? $Record.PolicyId ?? $Record.PolicyGuid)
+    } else {
+        $item.id = Limit-Text ($Record.Id ?? $Record.Identity ?? $Record.Guid ?? $Record.ImmutableId ??
             $Record.PolicyId ?? $Record.RuleId ?? $Record.ScopeId ?? $Record.SegmentId ?? $Record.SenseMachineId)
-        name = Limit-Text ($Record.DisplayName ?? $Record.Name)
     }
     if ($Operation -cmatch '_policies$|_rules$' -and $Operation -cne 'list_communication_compliance_policies') {
         $item.mode = Limit-Text $Record.Mode
@@ -94,9 +98,6 @@ function ConvertTo-PortalSummary {
     switch -CaseSensitive ($Operation) {
         'list_sensitivity_labels' { $item.priority = Limit-Count $Record.Priority }
         'list_retention_labels' { $item.retentionDays = Limit-Count ($Record.RetentionDuration ?? $Record.RetentionDays) }
-        { $_ -cin @('list_retention_rules', 'list_dlp_rules') } {
-            $item.policy = Limit-Text ($Record.PolicyName ?? $Record.Policy ?? $Record.PolicyId)
-        }
         'list_sensitive_information_types' { $item.publisher = Limit-Text $Record.Publisher }
         'list_alert_policies' {
             $item.severity = Limit-Text $Record.Severity
