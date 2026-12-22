@@ -226,7 +226,13 @@ function Resolve-PurviewCompliancePipelineIdentity {
         if ($IncludeSourceField) {
             $assignedGuids = @{}
             foreach ($field in $assignedGuidFields) {
-                $assigned = Get-PurviewComplianceAssignedGuid -Value $record.$field
+                # A resource-specific identifier can be an opaque string.
+                $assigned = if ($field -in $ResourceIdProperty) {
+                    Get-PurviewComplianceIdentifier -Value $record.$field
+                }
+                else {
+                    Get-PurviewComplianceAssignedGuid -Value $record.$field
+                }
                 if ($assigned) {
                     $assignedGuids[$field] = $assigned
                 }
@@ -324,6 +330,9 @@ function Get-PurviewComplianceAdminRecord {
 
     $stableFields = @(Get-PurviewComplianceStableIdentityField -ResourceIdProperty $ResourceIdProperty)
     foreach ($item in $Response) {
+        if ($item -is [string] -and -not (Test-PurviewComplianceEnvelopeJson -Value $item)) {
+            continue
+        }
         foreach ($payload in (ConvertFrom-PurviewJsonValue -Value $item)) {
             if ($payload -is [System.Collections.IList]) {
                 Get-PurviewComplianceAdminRecord -Response $payload -IncludeEnvelope:$IncludeEnvelope -ResourceIdProperty $ResourceIdProperty
@@ -344,6 +353,16 @@ function Get-PurviewComplianceAdminRecord {
             if (($IncludeEnvelope -or $envelope.Fields.Count -eq 0) -and
                 ($payload -is [System.Collections.IDictionary] -or
                     $payload.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject])) {
+                if (-not $IncludeEnvelope) {
+                    $properties = if ($payload -is [System.Collections.IDictionary]) { $payload.psbase.Keys } else { $payload.PSObject.Properties.Name }
+                    $recordProperties = @($properties).Where({
+                        $null -ne $_ -and ($_ -notin 'value', 'ResultData' -or
+                            $payload.$_ -isnot [string] -or -not [string]::IsNullOrWhiteSpace($payload.$_))
+                    }, 'First')
+                    if (-not $recordProperties.Count) {
+                        continue
+                    }
+                }
                 $payload
             }
             foreach ($field in $envelope.Fields) {

@@ -49,7 +49,8 @@ function Get-PurviewSupervisoryReviewRule {
         return $response
     }
 
-    Get-PurviewComplianceAdminRecord -Response $response -ResourceIdProperty 'RuleId' | Where-Object {
+    $records = @(Get-PurviewComplianceAdminRecord -Response $response -ResourceIdProperty 'RuleId')
+    $records | Where-Object {
         (-not $PSBoundParameters.ContainsKey('Identity') -or (Test-PurviewComplianceIdentifierMatch -StrictString -Target $Identity -Values @(
             $_.Identity, $_.Name, $_.DisplayName, $_.UnrestrictedName, $_.Guid, $_.ImmutableId, $_.ImmutableIdentity, $_.ExchangeObjectId, $_.Id, $_.RuleId
         ))) -and

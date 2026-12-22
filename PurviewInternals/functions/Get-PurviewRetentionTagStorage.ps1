@@ -46,7 +46,8 @@ function Get-PurviewRetentionTagStorage {
         return $response
     }
 
-    Get-PurviewComplianceAdminRecord -Response $response -ResourceIdProperty 'TagId', 'ComplianceTagId', 'LabelId' | Where-Object {
+    $records = @(Get-PurviewComplianceAdminRecord -Response $response -ResourceIdProperty 'TagId', 'ComplianceTagId', 'LabelId')
+    $records | Where-Object {
         (-not $PSBoundParameters.ContainsKey('Identity') -or (Test-PurviewComplianceIdentifierMatch -StrictString -Target $Identity -Values @(
             $_.Identity, $_.Name, $_.DisplayName, $_.UnrestrictedName, $_.Guid, $_.ImmutableId, $_.ImmutableIdentity, $_.ExchangeObjectId, $_.Id, $_.TagId, $_.ComplianceTagId, $_.LabelId
         )))

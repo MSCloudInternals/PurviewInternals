@@ -223,6 +223,56 @@ Describe 'DLP keyword dictionaries and Ucc Admin getters' {
         { & $Command } | Should -Throw '*Ambiguous compliance response*'
     }
 
+    It '<Command> validates late ambiguous siblings before streaming any records' -ForEach $getters {
+        foreach ($reply in @(
+            '{"vAlUE":[{"Name":"Pilot"},{"vALue":[],"reSultData":[]}]}'
+            '{"vAlUE":[{"Name":"Pilot"},{"ExchangeObjectId":"other","resultData":[]}]}'
+        )) {
+            $streamed = [System.Collections.Generic.List[object]]::new()
+            { & $Command -Identity Pilot | ForEach-Object { $streamed.Add($_) } } |
+                Should -Throw '*Ambiguous compliance response*'
+            $streamed.Count | Should -Be 0
+        }
+    }
+
+    It '<Command> skips empty objects and blank envelope placeholders while preserving Raw' -ForEach $getters {
+        foreach ($reply in '{}', '{"value":[{},null]}', '{"ResultData":""}', '{"value":"  "}') {
+            @(& $Command).Count | Should -Be 0
+            ConvertTo-Json -InputObject (& $Command -Raw) -Depth 5 -Compress | Should -BeExactly $reply
+        }
+        $reply = '{"value":[null,{},42,{"Name":"real","ResultData":" "},{"Description":"metadata"}]}'
+        $records = @(& $Command)
+        $records.Count | Should -Be 2
+        $records[0].Name | Should -BeExactly 'real'
+        $records[0].ResultData | Should -BeExactly ' '
+        $records[1].Description | Should -BeExactly 'metadata'
+    }
+
+    It '<Command> ignores bracketed scalar array entries and preserves full error history' -ForEach $getters {
+        $reply = '{"value":[null,"[draft]","[NaN]","[1,]","{pending}",{"Name":"real"}]}'
+        $originalErrors = $global:Error.ToArray()
+        try {
+            $global:Error.Clear()
+            foreach ($number in 1..256) {
+                Write-Error "entry$number" -ErrorAction SilentlyContinue
+            }
+            $global:Error.Count | Should -Be 256
+            $previousErrors = $global:Error.ToArray()
+
+            $records = @(& $Command)
+            $records.Count | Should -Be 1
+            $records[0].Name | Should -BeExactly 'real'
+            $global:Error.Count | Should -Be 256
+            for ($index = 0; $index -lt $previousErrors.Count; $index++) {
+                [object]::ReferenceEquals($global:Error[$index], $previousErrors[$index]) | Should -BeTrue
+            }
+        }
+        finally {
+            $global:Error.Clear()
+            $global:Error.AddRange($originalErrors)
+        }
+    }
+
     It '<Command> sends the correct cmdlet, body and Ucc headers' -ForEach $cases {
         $expected = $arguments.Clone()
         if ($Verb -eq 'Remove') {
@@ -407,6 +457,63 @@ Describe 'DLP keyword dictionaries and Ucc Admin getters' {
         $reply = ConvertTo-Json -InputObject @{ $IdField = $guid; vAlUE = '[{"Name":"Pilot"}]' } -Compress
         { & $Getter | & $Command @Fields -Confirm:$false } | Should -Throw '*Ambiguous compliance response*'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+    }
+
+    It 'blocks <Command> when a later dictionary record is ambiguous (<Shape>)' -ForEach @(
+        foreach ($row in $targeted) {
+            $row + @{ Shape = 'multiple envelopes'; LateRecord = '{"vALue":[],"reSultData":[]}' }
+            $row + @{ Shape = 'identifier and envelope'; LateRecord = '{"ExchangeObjectId":"other","resultData":[]}' }
+        }
+    ) {
+        $reply = '{"vAlUE":[{"Name":"Pilot"},' + $LateRecord + ']}'
+        { Get-PurviewDlpKeywordDictionary -Identity Pilot | & $Command @Fields -Confirm:$false } |
+            Should -Throw '*Ambiguous compliance response*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq 'Get-DlpKeywordDictionary'
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -ne 'Get-DlpKeywordDictionary'
+        }
+    }
+
+    It '<Command> rejects a contradictory pipeline <Field> in <Stage> (GUID present <WithGuid>)' -ForEach @(
+        foreach ($field in 'DictionaryId', 'KeywordDictionaryId', 'CaseId') {
+            $command = if ($field -eq 'CaseId') { 'Set-PurviewComplianceCase' } else { 'Set-PurviewDlpKeywordDictionary' }
+            $getter = $command -replace '^Set-', 'Get-'
+            foreach ($stage in 'write acknowledgement', 'readback') {
+                foreach ($withGuid in $false, $true) {
+                    @{ Field = $field; Stage = $stage; WithGuid = $withGuid; Command = $command; Getter = $getter }
+                }
+            }
+        }
+    ) {
+        $record = @{ Name = 'Pilot'; $Field = 'resource-a' }
+        if ($WithGuid) { $record.Guid = $guid }
+        $reply = ConvertTo-Json -InputObject $record -Compress
+        $acknowledgement = $record.Clone()
+        if ($Stage -eq 'write acknowledgement') {
+            $acknowledgement[$Field] = 'resource-b'
+        }
+        else {
+            $acknowledgement.Remove($Field)
+            if (-not $WithGuid) { $record.Identity = 'resource-a' }
+        }
+        $writeReply = ConvertTo-Json -InputObject $acknowledgement -Compress
+        $record[$Field] = 'resource-b'
+        $readbackReply = ConvertTo-Json -InputObject $record -Compress
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $writeReply }
+        } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -like 'Set-*' }
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $readbackReply }
+        } -ModuleName PurviewInternals -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -like 'Get-*' -and $Headers['x-tid'] -eq 'override'
+        }
+
+        { & $Getter | & $Command -Description 'Updated' -PassThru -TenantId 'override' -Confirm:$false } |
+            Should -Throw '*could not confirm a unique record*'
+        $readAttempts = if ($Stage -eq 'readback') { 3 } else { 0 }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times ($readAttempts + 2)
     }
 
     It '<Command> rejects a contradictory write name before readback' -ForEach $readbacks {
