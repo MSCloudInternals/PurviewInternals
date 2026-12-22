@@ -104,7 +104,7 @@ function ConvertTo-PurviewComplianceInputDictionary {
 function Get-PurviewComplianceStableIdentityField {
     param([string[]]$ResourceIdProperty)
 
-    return @('Identity', 'Guid') + $ResourceIdProperty + @('ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id')
+    return @('Identity', 'Guid') + @($ResourceIdProperty | Where-Object { $_ }) + @('ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id')
 }
 
 function Get-PurviewComplianceEnvelopeInfo {
@@ -631,8 +631,7 @@ function Invoke-PurviewComplianceAdminChange {
 
     $readbackFailure = "$CmdletName completed, but PassThru could not confirm a unique record."
     $isCreate = $CmdletName.StartsWith('New-', [StringComparison]::OrdinalIgnoreCase)
-    $stableFields = @($ResourceIdProperty) + @('Guid', 'ImmutableId', 'ExchangeObjectId', 'Id')
-    $guidFields = @('Identity') + $stableFields
+    $stableFields = @(Get-PurviewComplianceStableIdentityField -ResourceIdProperty $ResourceIdProperty)
     $writeRecords = @(Get-PurviewComplianceAdminRecord -Response $response -IncludeEnvelope -ResourceIdProperty $ResourceIdProperty)
     $inputName = if ($PolicyOwnedRule) { $ReadbackAssignedGuids['Name'] }
     if ($VerifyReadbackName) {
@@ -674,13 +673,10 @@ function Invoke-PurviewComplianceAdminChange {
         }
     }
     $writeIdentifiers = @{}
-    foreach ($field in $guidFields) {
+    foreach ($field in $stableFields) {
         $identifiers = @(
             foreach ($record in $writeRecords) {
-                if ($ReadbackSearchAction -and $field -eq 'Identity') {
-                    Get-PurviewComplianceIdentifier -Value $record.Identity
-                }
-                elseif ($isCreate -or $field -eq 'Identity') {
+                if ($field -eq 'Identity' -and -not $ReadbackSearchAction) {
                     Get-PurviewComplianceAssignedGuid -Value $record.$field
                 }
                 else {
@@ -697,7 +693,7 @@ function Invoke-PurviewComplianceAdminChange {
     }
 
     foreach ($field in $ReadbackAssignedGuids.psbase.Keys) {
-        if ($PolicyOwnedRule -and $field -notin $guidFields) {
+        if ($PolicyOwnedRule -and $field -notin $stableFields) {
             continue
         }
         if ($writeIdentifiers.ContainsKey($field) -and $writeIdentifiers[$field] -ne $ReadbackAssignedGuids[$field]) {
@@ -707,13 +703,20 @@ function Invoke-PurviewComplianceAdminChange {
     }
 
     $targetGuid = Get-PurviewComplianceAssignedGuid -Value $Parameters['Identity']
-    $guidSource = if ($ReadbackIdentitySource -in $guidFields) { $ReadbackIdentitySource }
+    $guidSource = if ($ReadbackIdentitySource -in $stableFields) { $ReadbackIdentitySource }
     if ($targetGuid -and $guidSource) {
         $writeSourceGuid = Get-PurviewComplianceAssignedGuid -Value $writeIdentifiers[$guidSource]
         if ($writeSourceGuid -and $writeSourceGuid -ne $targetGuid) {
             throw $readbackFailure
         }
+        $writeIdentifiers[$guidSource] = $targetGuid
     }
+    $requiredGuids = @(
+        if ($targetGuid) { $targetGuid }
+        foreach ($field in $stableFields) {
+            Get-PurviewComplianceAssignedGuid -Value $writeIdentifiers[$field]
+        }
+    ) | Select-Object -Unique
 
     $readbackParameters = @{ Identity = $ReadbackIdentity }
     $expectedIdentity = Get-PurviewComplianceIdentifier -Value $ReadbackIdentity
@@ -804,17 +807,8 @@ function Invoke-PurviewComplianceAdminChange {
                         Get-PurviewComplianceIdentifier -Value $record.$field
                     }
                     if (-not $actualId) {
-                        if ($ReadbackSearchAction) {
-                            # The action getter can expose an assigned Identity GUID in another ID field.
-                            $assignedGuid = Get-PurviewComplianceAssignedGuid -Value $writeIdentifiers[$field]
-                            if ($assignedGuid) {
-                                $matchedIdentifier = $matchedIdentifier -or $guidFields.Where({
-                                    (Get-PurviewComplianceAssignedGuid -Value $record.$_) -eq $assignedGuid
-                                }, 'First').Count -gt 0
-                            }
-                            elseif ($field -eq 'Identity' -and $record.Name -eq $writeIdentifiers[$field]) {
-                                $matchedIdentifier = $true
-                            }
+                        if ($ReadbackSearchAction -and $field -eq 'Identity' -and $record.Name -eq $writeIdentifiers[$field]) {
+                            $matchedIdentifier = $true
                         }
                         continue
                     }
@@ -824,19 +818,17 @@ function Invoke-PurviewComplianceAdminChange {
                     $matchedIdentifier = $true
                 }
 
-                if ($targetGuid) {
-                    if ($guidSource) {
-                        $actualSourceGuid = Get-PurviewComplianceAssignedGuid -Value $record.$guidSource
-                        if ($actualSourceGuid -and $actualSourceGuid -ne $targetGuid) {
-                            continue
+                if ($requiredGuids) {
+                    # A getter can report an assigned GUID in a different stable field.
+                    $actualGuids = foreach ($field in $stableFields) {
+                        Get-PurviewComplianceAssignedGuid -Value $record.$field
+                    }
+                    foreach ($assignedGuid in $requiredGuids) {
+                        if ($assignedGuid -notin $actualGuids) {
+                            continue candidate
                         }
                     }
-                    foreach ($field in $guidFields) {
-                        if ((Get-PurviewComplianceAssignedGuid -Value $record.$field) -eq $targetGuid) {
-                            $record
-                            break
-                        }
-                    }
+                    $record
                     continue
                 }
 
@@ -855,7 +847,7 @@ function Invoke-PurviewComplianceAdminChange {
                     continue
                 }
 
-                foreach ($field in (@('Identity', 'Name', 'DisplayName') + $stableFields)) {
+                foreach ($field in ($stableFields + @('Name', 'DisplayName'))) {
                     $actualId = Get-PurviewComplianceIdentifier -Value $record.$field
                     if ($actualId -and [string]::Equals($actualId, $expectedIdentity, [StringComparison]::OrdinalIgnoreCase)) {
                         $record

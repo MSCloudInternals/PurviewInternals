@@ -285,6 +285,57 @@ Describe 'Compliance case and search action Admin commands' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
     }
 
+    It 'requires the assigned action GUID even when the textual identity matches (<Shape>)' -ForEach @(
+        @{ Shape = 'different GUID in another field'; Corroborates = $false; IdFields = @{ ActionId = '22222222-2222-2222-2222-222222222222' } }
+        @{ Shape = 'missing GUID'; Corroborates = $false; IdFields = @{} }
+        @{ Shape = 'matching GUID in another field'; Corroborates = $true; IdFields = @{ ActionId = '11111111-1111-1111-1111-111111111111' } }
+        @{ Shape = 'matching alternate GUID with conflicting same-field GUID'; Corroborates = $false
+            IdFields = @{ ActionId = '11111111-1111-1111-1111-111111111111'; Guid = '22222222-2222-2222-2222-222222222222' } }
+    ) {
+        $reply = ConvertTo-Json -InputObject @{ Name = 'Pilot_Preview'; Identity = 'Pilot_Preview'; Guid = $guid } -Compress
+        $readbackReply = ConvertTo-Json -InputObject ($IdFields + @{ Name = 'Pilot_Preview'; SearchName = 'Pilot'; Action = 'Preview' }) -Compress
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $readbackReply }
+        } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq 'Get-ComplianceSearchAction' }
+        if ($Corroborates) {
+            (New-PurviewComplianceSearchAction -SearchName Pilot -Action Preview -PassThru -Confirm:$false).ActionId | Should -Be $guid
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+        }
+        else {
+            { New-PurviewComplianceSearchAction -SearchName Pilot -Action Preview -PassThru -Confirm:$false } |
+                Should -Throw '*could not confirm a unique record*'
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+        }
+    }
+
+    It '<Command> rejects contradictory <EvidenceField> on create readback' -ForEach @(
+        foreach ($row in $readbacks.Where({ $_.Verb -eq 'New' })) {
+            $row + @{ EvidenceField = 'ImmutableIdentity'; Acknowledged = '11111111-1111-1111-1111-111111111111'; Conflicting = '22222222-2222-2222-2222-222222222222' }
+            $row + @{ EvidenceField = $row.IdField; Acknowledged = 'resource-a'; Conflicting = 'resource-b' }
+        }
+    ) {
+        $reply = ConvertTo-Json -InputObject @{ Name = $canonicalName; $EvidenceField = $Acknowledged } -Compress
+        $readRecord.Remove('Guid')
+        $readRecord[$EvidenceField] = $Conflicting
+        $readbackReply = ConvertTo-Json -InputObject $readRecord -Compress
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $readbackReply }
+        } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $Read }
+        { & $Command @arguments -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+    }
+
+    It '<Command> verifies a matching ImmutableIdentity through the case getter pipeline' -ForEach $readbacks.Where({ $_.Verb -in 'Set', 'Close' }) {
+        $reply = ConvertTo-Json -InputObject @{ Name = 'Pilot'; ImmutableIdentity = $guid } -Compress
+        $result = Get-PurviewComplianceCase -Identity $guid | & $Command @Fields -PassThru -Confirm:$false
+        $result.ImmutableIdentity | Should -BeExactly $guid
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 3
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $sent = (ConvertFrom-Json -InputObject $Body).CmdletInput
+            $sent.CmdletName -eq $Backend -and $sent.Parameters.Identity -ceq $guid
+        }
+    }
+
     It 'uses a returned action <Evidence> to choose between actions with the same search and type' -ForEach @(
         @{ Evidence = 'Identity' }, @{ Evidence = 'Guid' }, @{ Evidence = 'Name' }, @{ Evidence = 'IdentityGuid' }
     ) {
