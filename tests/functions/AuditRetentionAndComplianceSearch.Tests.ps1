@@ -146,6 +146,32 @@ Describe 'Audit retention and compliance search Admin commands' {
         }
     }
 
+    It '<Command> preserves all 256 error history entries in normal and Raw modes' -ForEach $getters {
+        $reply = '[{"Name":"Pilot","value":"[draft]","ResultData":"{pending}"}]'
+        $originalErrors = $global:Error.ToArray()
+        try {
+            $global:Error.Clear()
+            foreach ($number in 1..256) {
+                Write-Error "entry$number" -ErrorAction SilentlyContinue
+            }
+            $global:Error.Count | Should -Be 256
+            $previousErrors = $global:Error.ToArray()
+
+            foreach ($raw in $false, $true) {
+                $null = & $Command -Raw:$raw
+                $global:Error.Count | Should -Be 256
+                $global:Error[-1].Exception.Message | Should -BeExactly 'entry1'
+                for ($index = 0; $index -lt $previousErrors.Count; $index++) {
+                    [object]::ReferenceEquals($global:Error[$index], $previousErrors[$index]) | Should -BeTrue
+                }
+            }
+        }
+        finally {
+            $global:Error.Clear()
+            $global:Error.AddRange($originalErrors)
+        }
+    }
+
     It '<Command> filters exact strings and applies all supplied filters' -ForEach $getters {
         $exact = @{ Name = 'PILOT'; Id = '02'; Marker = 'match' }
         $numeric = @{ Name = 'PILOT'; Id = 2; Marker = 'numeric' }

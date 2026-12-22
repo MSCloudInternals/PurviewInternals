@@ -60,7 +60,9 @@ function Test-PurviewComplianceEnvelopeJson {
     if ($Value -isnot [string] -or $Value -notmatch '^\s*[\[{]') {
         return $false
     }
-    $previousError = if ($global:Error.Count -gt 0) { $global:Error[0] }
+    $initialErrorCount = $global:Error.Count
+    $previousError = if ($initialErrorCount -gt 0) { $global:Error[0] }
+    $oldestError = if ($initialErrorCount -gt 0) { $global:Error[$initialErrorCount - 1] }
     try {
         # Classify deep inputs as envelopes even when the record decoder will reject them.
         $options = [System.Text.Json.JsonDocumentOptions]@{ MaxDepth = [int]::MaxValue }
@@ -70,6 +72,10 @@ function Test-PurviewComplianceEnvelopeJson {
     }
     catch [System.Text.Json.JsonException] {
         Clear-PurviewAuthErrorHistory -Previous $previousError
+        # PowerShell evicts the oldest entry when it records an error at capacity.
+        if ($global:Error.Count -lt $initialErrorCount) {
+            $null = $global:Error.Add($oldestError)
+        }
         return $false
     }
 }
