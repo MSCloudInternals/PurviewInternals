@@ -106,9 +106,14 @@ function Invoke-PurviewAdminApiCommand {
 
         $result = $content
         if (-not [string]::IsNullOrWhiteSpace($content) -and ($contentType -match 'json' -or $content -match '^\s*[\[{]')) {
-            $options = [System.Text.Json.JsonDocumentOptions]@{ MaxDepth = 50 }
+            $options = [System.Text.Json.JsonDocumentOptions]@{ MaxDepth = 50; AllowDuplicateProperties = $false }
             $document = [System.Text.Json.JsonDocument]::Parse([string]$content, $options)
-            $document.Dispose()
+            try {
+                Assert-PurviewJsonMemberName -Element $document.RootElement
+            }
+            finally {
+                $document.Dispose()
+            }
             $result = ConvertFrom-Json -InputObject $content -Depth 50 -NoEnumerate:$PreserveJsonArray -ErrorAction Stop
         }
 

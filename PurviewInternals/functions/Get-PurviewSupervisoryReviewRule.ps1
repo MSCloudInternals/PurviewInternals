@@ -50,6 +50,11 @@ function Get-PurviewSupervisoryReviewRule {
     }
 
     $records = @(Get-PurviewComplianceAdminRecord -Response $response -ResourceIdProperty 'RuleId')
+    foreach ($record in $records) {
+        if (-not (Test-PurviewComplianceRulePolicy -Rule $record)) {
+            throw 'Conflicting compliance rule policy ownership.'
+        }
+    }
     $records | Where-Object {
         (-not $PSBoundParameters.ContainsKey('Identity') -or (Test-PurviewComplianceIdentifierMatch -StrictString -Target $Identity -Values @(
             $_.Identity, $_.Name, $_.DisplayName, $_.UnrestrictedName, $_.Guid, $_.ImmutableId, $_.ImmutableIdentity, $_.ExchangeObjectId, $_.Id, $_.RuleId
