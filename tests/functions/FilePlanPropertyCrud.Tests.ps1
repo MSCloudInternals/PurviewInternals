@@ -339,6 +339,59 @@ Describe 'File plan property CRUD' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
     }
 
+    It '<Command> never dispatches from a getter response with an ambiguous record' -ForEach $inputCommands {
+        $getter = $Command -replace '^Remove-', 'Get-'
+        $readBackend = $Backend -replace '^Remove-', 'Get-'
+        $inner = @{ Name = 'Inner'; Guid = '22222222-2222-2222-2222-222222222222' }
+        $shapes = @(
+            @{ Value = $inner }
+            @{ Value = @($inner) }
+            @{ Value = (ConvertTo-Json -InputObject $inner -Compress) }
+            @{ Value = (ConvertTo-Json -InputObject @($inner) -Compress) }
+        )
+        foreach ($field in 'ResultData', 'value', 'resultData', 'Value') {
+            foreach ($shape in $shapes) {
+                $ambiguous = @{ Name = 'Outer'; Guid = '11111111-1111-1111-1111-111111111111'; $field = $shape.Value }
+                $responseJson = ConvertTo-Json -InputObject @{ value = @(@{ Name = 'Earlier sibling' }, $ambiguous) } -Depth 7
+                Mock Invoke-WebRequest {
+                    @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $responseJson }
+                } -ModuleName PurviewInternals -ParameterFilter {
+                    (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $readBackend
+                }
+                { & $getter | & $Command -Confirm:$false } | Should -Throw '*Ambiguous compliance response*'
+            }
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 16
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $Backend
+        }
+    }
+
+    It '<Command> consumes normalized envelopes with bracketed scalar record fields without parse errors' -ForEach $inputCommands {
+        $getter = $Command -replace '^Remove-', 'Get-'
+        $readBackend = $Backend -replace '^Remove-', 'Get-'
+        Mock Invoke-WebRequest {
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '{"value":[{"ResultData":[{"Name":"Native","value":"[draft]"}]},{"resultData":"[{\"Name\":\"Encoded\",\"Value\":\"{draft}\"}]"}]}'
+            }
+        } -ModuleName PurviewInternals -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $readBackend
+        }
+
+        $previousError = $global:Error[0]
+        & $getter | & $Command -Confirm:$false
+        [object]::ReferenceEquals($previousError, $global:Error[0]) | Should -BeTrue
+        foreach ($expectedIdentity in 'Native', 'Encoded') {
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+                $sent = (ConvertFrom-Json -InputObject $Body).CmdletInput
+                $sent.CmdletName -eq $Backend -and $sent.Parameters.Identity -ceq $expectedIdentity
+            }
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 3
+    }
+
     It '<Command> removes getter records by their strongest available identifier' -ForEach $inputCommands {
         $getter = $Command -replace '^Remove-', 'Get-'
         $readBackend = $Backend -replace '^Remove-', 'Get-'
@@ -463,5 +516,54 @@ Describe 'File plan property CRUD' {
         { New-PurviewFilePlanPropertySubCategory -Name Sub -ParentCategory ParentA -PassThru -Confirm:$false } |
             Should -Throw '*could not confirm a unique record*'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+    }
+
+    It 'rejects <Shape> structured parent evidence in the <Phase>' -ForEach @(
+        foreach ($phase in 'write', 'readback') {
+            @{ Phase = $phase; Shape = 'contradictory name'; Evidence = @{ Name = 'Legal'; Guid = '11111111-1111-1111-1111-111111111111' } }
+            @{ Phase = $phase; Shape = 'unsupported object'; Evidence = @{ Label = 'Finance' } }
+            @{ Phase = $phase; Shape = 'unsupported scalar'; Evidence = $true }
+            @{ Phase = $phase; Shape = 'malformed identifier'; Evidence = @{ Name = @{ Value = 'Finance' }; DisplayName = 'Finance' } }
+            @{ Phase = $phase; Shape = 'conflicting aliases'; Evidence = @{ Name = 'Finance'; DisplayName = 'Legal' } }
+        }
+    ) {
+        Mock Invoke-WebRequest {
+            $isRead = (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq 'Get-FilePlanPropertySubCategory'
+            $parent = if ($isRead -eq ($Phase -eq 'readback')) { $Evidence } else { @{ Name = 'Finance' } }
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = ConvertTo-Json -InputObject @{ value = @(@{ Name = 'Pilot'; ParentCategory = $parent; ParentName = 'Finance' }) } -Depth 7
+            }
+        } -ModuleName PurviewInternals
+
+        { New-PurviewFilePlanPropertySubCategory -Name Pilot -ParentCategory Finance -PassThru -Confirm:$false } |
+            Should -Throw '*could not confirm a unique record*'
+        $expectedCalls = if ($Phase -eq 'write') { 1 } else { 4 }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times $expectedCalls
+    }
+
+    It 'accepts matching structured <Member> parent identifiers in both write and readback' -ForEach @(
+        foreach ($member in 'Name', 'DisplayName', 'Identity', 'Id', 'Guid', 'ImmutableId') {
+            @{ Member = $member; ExpectedParent = if ($member -in 'Name', 'DisplayName') { 'Finance' } else { '11111111-1111-1111-1111-111111111111' } }
+        }
+    ) {
+        Mock Invoke-WebRequest {
+            $isRead = (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq 'Get-FilePlanPropertySubCategory'
+            $parent = @{ $Member = $ExpectedParent }
+            if ($Member -eq 'Name') {
+                $parent.Guid = '11111111-1111-1111-1111-111111111111'
+            }
+            $field = if ($isRead) { 'Category' } else { 'ParentCategory' }
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = ConvertTo-Json -InputObject @{ value = @(@{ Name = 'Pilot'; $field = $parent }) } -Depth 7
+            }
+        } -ModuleName PurviewInternals
+
+        $record = New-PurviewFilePlanPropertySubCategory -Name Pilot -ParentCategory $ExpectedParent -PassThru -Confirm:$false
+        $record.Category.$Member | Should -BeExactly $ExpectedParent
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
     }
 }

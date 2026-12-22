@@ -319,9 +319,18 @@ function Get-PurviewComplianceAdminRecord {
             $hasIdentity = @('Identity', 'Name', 'Guid', 'ImmutableId', 'Id', 'DisplayName').Where({
                 $_ -in $properties
             }, 'First').Count -gt 0
-            $envelopeFields = @('value', 'ResultData').Where({
-                $_ -in $properties -and (Test-PurviewComplianceEnvelopeValue -Value $payload.$_ -HasIdentity:$hasIdentity)
+            $envelopeFields = @($properties).Where({
+                $_ -in 'value', 'ResultData' -and (Test-PurviewComplianceEnvelopeValue -Value $payload.$_ -HasIdentity:$hasIdentity)
             })
+            if ($hasIdentity -and $envelopeFields.Count) {
+                foreach ($field in $envelopeFields) {
+                    $nested = $payload.$field
+                    # A write acknowledgement can carry its assigned identity and an empty result list.
+                    if (-not ($IncludeEnvelope -and $nested -is [System.Collections.IList] -and $nested.Count -eq 0)) {
+                        throw 'Ambiguous compliance response. A record also contains a response envelope.'
+                    }
+                }
+            }
             if (($IncludeEnvelope -or $envelopeFields.Count -eq 0) -and
                 ($payload -is [System.Collections.IDictionary] -or
                     $payload.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject])) {
@@ -443,16 +452,6 @@ function Test-PurviewComplianceRulePolicy {
     return (-not $RequireMatch -or $matched)
 }
 
-function Get-PurviewComplianceFilePlanParentIdentifier {
-    param([object]$Record)
-
-    foreach ($field in 'ParentCategory', 'Category', 'ParentName', 'ParentId') {
-        foreach ($value in $Record.$field) {
-            Get-PurviewComplianceIdentifier -Value $value
-        }
-    }
-}
-
 function Test-PurviewComplianceFilePlanParent {
     param([string[]]$ActualIdentifiers, [string[]]$ExpectedIdentifiers)
 
@@ -470,6 +469,52 @@ function Test-PurviewComplianceFilePlanParent {
         }
     }
     return (-not $ActualIdentifiers.Count -or $matched)
+}
+
+function Get-PurviewComplianceFilePlanParentEvidence {
+    param([object]$Record, [string[]]$ExpectedIdentifiers)
+
+    $identifiers = @(
+        foreach ($field in 'ParentCategory', 'Category', 'ParentName', 'ParentId') {
+            foreach ($value in $Record.$field) {
+                if ($null -eq $value -or ($value -is [string] -and [string]::IsNullOrWhiteSpace($value))) {
+                    continue
+                }
+
+                if ($value -is [System.Collections.IDictionary] -or
+                    $value.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]) {
+                    $structuredIdentifiers = @(
+                        foreach ($member in 'Name', 'DisplayName', 'Identity', 'Id', 'Guid', 'ImmutableId') {
+                            $memberValue = $value.$member
+                            if ($null -eq $memberValue -or ($memberValue -is [string] -and [string]::IsNullOrWhiteSpace($memberValue))) {
+                                continue
+                            }
+                            $identifier = Get-PurviewComplianceIdentifier -Value $memberValue
+                            if (-not $identifier) {
+                                return
+                            }
+                            $identifier
+                        }
+                    )
+                    if (-not $structuredIdentifiers.Count -or
+                        -not (Test-PurviewComplianceFilePlanParent -ActualIdentifiers $structuredIdentifiers -ExpectedIdentifiers $ExpectedIdentifiers)) {
+                        return
+                    }
+                    $structuredIdentifiers
+                    continue
+                }
+
+                $identifier = Get-PurviewComplianceIdentifier -Value $value
+                if (-not $identifier) {
+                    return
+                }
+                $identifier
+            }
+        }
+    )
+    if (Test-PurviewComplianceFilePlanParent -ActualIdentifiers $identifiers -ExpectedIdentifiers $ExpectedIdentifiers) {
+        return @{ Identifiers = $identifiers }
+    }
 }
 
 function Invoke-PurviewComplianceAdminChange {
@@ -583,11 +628,11 @@ function Invoke-PurviewComplianceAdminChange {
             throw $readbackFailure
         }
         if ($ExpectedFilePlanParent) {
-            $writeParent = @(Get-PurviewComplianceFilePlanParentIdentifier -Record $record)
-            if (-not (Test-PurviewComplianceFilePlanParent -ActualIdentifiers $writeParent -ExpectedIdentifiers $filePlanParentIdentifiers)) {
+            $writeParent = Get-PurviewComplianceFilePlanParentEvidence -Record $record -ExpectedIdentifiers $filePlanParentIdentifiers
+            if (-not $writeParent) {
                 throw $readbackFailure
             }
-            $filePlanParentIdentifiers = @($filePlanParentIdentifiers + $writeParent | Select-Object -Unique)
+            $filePlanParentIdentifiers = @($filePlanParentIdentifiers + $writeParent.Identifiers | Select-Object -Unique)
         }
     }
     if ($PolicyOwnedRule -and $expectedPolicyIdentifier) {
@@ -690,7 +735,7 @@ function Invoke-PurviewComplianceAdminChange {
                     continue
                 }
                 if ($ExpectedFilePlanParent -and
-                    -not (Test-PurviewComplianceFilePlanParent -ActualIdentifiers @(Get-PurviewComplianceFilePlanParentIdentifier -Record $record) -ExpectedIdentifiers $filePlanParentIdentifiers)) {
+                    -not (Get-PurviewComplianceFilePlanParentEvidence -Record $record -ExpectedIdentifiers $filePlanParentIdentifiers)) {
                     continue
                 }
                 if (-not [string]::IsNullOrWhiteSpace($inputName) -and
