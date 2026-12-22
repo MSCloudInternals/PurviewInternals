@@ -60,6 +60,7 @@ function Test-PurviewComplianceEnvelopeJson {
     if ($Value -isnot [string] -or $Value -notmatch '^\s*[\[{]') {
         return $false
     }
+    $previousError = if ($global:Error.Count -gt 0) { $global:Error[0] }
     try {
         # Classify deep inputs as envelopes even when the record decoder will reject them.
         $options = [System.Text.Json.JsonDocumentOptions]@{ MaxDepth = [int]::MaxValue }
@@ -68,7 +69,7 @@ function Test-PurviewComplianceEnvelopeJson {
         return $true
     }
     catch [System.Text.Json.JsonException] {
-        Remove-PurviewRequestErrorRecord -Record $_
+        Clear-PurviewAuthErrorHistory -Previous $previousError
         return $false
     }
 }
@@ -80,6 +81,18 @@ function Test-PurviewComplianceEnvelopeValue {
         $Value.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject] -or
         (-not $HasIdentity -and $null -eq $Value) -or
         (Test-PurviewComplianceEnvelopeJson -Value $Value))
+}
+
+function ConvertTo-PurviewComplianceInputDictionary {
+    param([System.Collections.IDictionary]$Record)
+
+    $properties = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($key in $Record.psbase.Keys) {
+        if ($key -is [string] -and -not $properties.TryAdd($key, $Record[$key])) {
+            throw 'Ambiguous compliance input. Property names must be unique without regard to case.'
+        }
+    }
+    return $properties
 }
 
 function Resolve-PurviewCompliancePipelineIdentity {
@@ -104,7 +117,13 @@ function Resolve-PurviewCompliancePipelineIdentity {
             throw 'Supply a name or an assigned identity.'
         }
         if ($IncludeSourceField) {
-            return [pscustomobject]@{ Identity = $Identity; SourceField = $null; Name = $null; AssignedGuids = @{}; PolicyIdentifiers = @() }
+            return [pscustomobject]@{
+                Identity = $Identity
+                SourceField = $null
+                Name = if (-not (Get-PurviewComplianceAssignedGuid -Value $Identity)) { $Identity }
+                AssignedGuids = @{}
+                PolicyIdentifiers = @()
+            }
         }
         return $Identity
     }
@@ -121,7 +140,13 @@ function Resolve-PurviewCompliancePipelineIdentity {
         $identityFields = $identityFields + 'PolicyGuid'
         $assignedGuidFields = $stableFields
     }
-    $properties = if ($InputObject -is [System.Collections.IDictionary]) { $InputObject.psbase.Keys } else { $InputObject.PSObject.Properties.Name }
+    $properties = if ($InputObject -is [System.Collections.IDictionary]) {
+        $InputObject = ConvertTo-PurviewComplianceInputDictionary -Record $InputObject
+        $InputObject.psbase.Keys
+    }
+    else {
+        $InputObject.PSObject.Properties.Name
+    }
     $hasIdentity = [bool]$identityFields.Where({ $_ -in $properties }, 'First').Count
     $envelopeFields = @('ResultData', 'value').Where({
         $_ -in $properties -and (Test-PurviewComplianceEnvelopeValue -Value $InputObject.$_ -HasIdentity:$hasIdentity)
@@ -152,6 +177,9 @@ function Resolve-PurviewCompliancePipelineIdentity {
         if ($null -eq $record -or
             ($record -is [System.Collections.IEnumerable] -and $record -isnot [System.Collections.IDictionary])) {
             throw 'A compliance response envelope must contain individual records.'
+        }
+        if ($envelopeFields.Count -and $record -is [System.Collections.IDictionary]) {
+            $record = ConvertTo-PurviewComplianceInputDictionary -Record $record
         }
 
         if ((Test-PurviewComplianceEnvelopeValue -Value $record.ResultData -HasIdentity) -or

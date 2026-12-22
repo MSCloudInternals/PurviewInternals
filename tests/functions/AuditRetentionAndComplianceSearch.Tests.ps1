@@ -120,6 +120,32 @@ Describe 'Audit retention and compliance search Admin commands' {
         }
     }
 
+    It '<Command> leaves error history intact when checking scalar text in normal and Raw modes' -ForEach $getters {
+        $reply = '[{"Name":"Pilot","value":"[draft]","ResultData":"{pending}"}]'
+        $originalErrors = $global:Error.ToArray()
+        try {
+            $global:Error.Clear()
+            $null = & $Command
+            $global:Error.Count | Should -Be 0
+            $null = & $Command -Raw
+            $global:Error.Count | Should -Be 0
+
+            Write-Error 'First existing error' -ErrorAction SilentlyContinue
+            Write-Error 'Second existing error' -ErrorAction SilentlyContinue
+            $previousErrors = $global:Error.ToArray()
+            $null = & $Command
+            $null = & $Command -Raw
+            $global:Error.Count | Should -Be $previousErrors.Count
+            for ($index = 0; $index -lt $previousErrors.Count; $index++) {
+                [object]::ReferenceEquals($global:Error[$index], $previousErrors[$index]) | Should -BeTrue
+            }
+        }
+        finally {
+            $global:Error.Clear()
+            $global:Error.AddRange($originalErrors)
+        }
+    }
+
     It '<Command> filters exact strings and applies all supplied filters' -ForEach $getters {
         $exact = @{ Name = 'PILOT'; Id = '02'; Marker = 'match' }
         $numeric = @{ Name = 'PILOT'; Id = 2; Marker = 'numeric' }
@@ -265,6 +291,29 @@ Describe 'Audit retention and compliance search Admin commands' {
         }
     }
 
+    It '<Command> rejects case-varied envelope keys and case collisions before dispatch' -ForEach $pipelineCommands {
+        foreach ($json in @(
+            '{"ResultData":"[{\"Name\":\"outer\",\"Value\":[{\"Name\":\"inner\"}]}]"}'
+            '{"resultData":"[{\"Name\":\"outer\",\"resultData\":[{\"Name\":\"inner\"}]}]"}'
+            '{"name":"outer","resultData":[{"Name":"inner"}]}'
+            '{"NAME":"outer","Value":"[{\"Name\":\"inner\"}]"}'
+            '{"Name":"outer","value":"[draft]","Value":[{"Name":"inner"}]}'
+            '{"ResultData":"[{\"Name\":\"outer\",\"value\":\"[draft]\",\"Value\":[{\"Name\":\"inner\"}]}]"}'
+        )) {
+            $record = ConvertFrom-Json -InputObject $json -AsHashtable
+            { $record | & $Command @Fields -Confirm:$false } | Should -Throw '*compliance*'
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It '<Command> accepts case-varied unambiguous envelope and identity keys' -ForEach $pipelineCommands {
+        $record = ConvertFrom-Json -InputObject '{"resultData":"[{\"nAmE\":\"Pilot\",\"Value\":\"[draft]\"}]"}' -AsHashtable
+        $record | & $Command @Fields -Confirm:$false
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.Parameters.Identity -ceq 'Pilot'
+        }
+    }
+
     It '<Command> stops before the next write if the connection tenant or revision changes' -ForEach $pipelineCommands {
         foreach ($change in 'Tenant', 'Revision') {
             {
@@ -378,6 +427,33 @@ Describe 'Audit retention and compliance search Admin commands' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
     }
 
+    It '<Command> rejects a conflicting write name for direct identity, name alias and piped string' -ForEach $pipelineReadbacks {
+        $reply = '{"Name":"Other","Guid":"22222222-2222-2222-2222-222222222222"}'
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $reply }
+        } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $Read }
+
+        { & $Command @Fields -Identity Pilot -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
+        { & $Command @Fields -Name Pilot -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
+        { 'Pilot' | & $Command @Fields -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 3
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $Read
+        }
+    }
+
+    It '<Command> rejects a conflicting readback name for direct identity, name alias and piped string' -ForEach $pipelineReadbacks {
+        $reply = '{"Guid":"22222222-2222-2222-2222-222222222222"}'
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"Name":"Other","DisplayName":"Pilot","Guid":"22222222-2222-2222-2222-222222222222"}' }
+        } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $Read }
+
+        { & $Command @Fields -Identity Pilot -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
+        { & $Command @Fields -Name Pilot -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
+        { 'Pilot' | & $Command @Fields -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 12
+    }
+
     It '<Command> checks the write and readback names while allowing distinct secondary GUID fields' -ForEach $pipelineReadbacks {
         $guid = '11111111-1111-1111-1111-111111111111'
         $immutableId = '22222222-2222-2222-2222-222222222222'
@@ -396,7 +472,11 @@ Describe 'Audit retention and compliance search Admin commands' {
         $verified.Name | Should -BeExactly 'PILOT'
         $verified.ImmutableId | Should -Be $immutableId
         $verified.ExchangeObjectId | Should -Be $exchangeObjectId
-        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 6
+
+        $verifiedByGuid = & $Command @Fields -Identity $guid -PassThru -Confirm:$false
+        $verifiedByGuid.Name | Should -BeExactly 'PILOT'
+        $verifiedByGuid.ExchangeObjectId | Should -Be $exchangeObjectId
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 8
     }
 
     It '<Command> rejects conflicting assigned identifiers' -ForEach $passThruCommands {
