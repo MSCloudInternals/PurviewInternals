@@ -84,7 +84,7 @@ New-PurviewComplianceSearchAction -SearchName 'Investigation A mail' -Action Pre
 
 ### Exchange journal rules
 
-`Get-PurviewJournalRule` returns rule records in `.JournalRules` along with transport configuration. Pipe those records into the update, enable, disable, or remove cmdlet. Use `Set-PurviewJournalRule -Name` to target a canonical name, or use `-Identity` to supply a name or assigned identifier. Set requires at least one update.
+`Get-PurviewJournalRule` returns rule records in `.JournalRules` along with transport configuration. Pipe those records into the update, enable, disable, or remove cmdlet. Set, Enable, and Disable accept `-Name` to target a canonical name. Use `-Identity` to supply a name or assigned identifier such as a `RuleId`. Set requires at least one update.
 
 New, Set, Enable, and Disable support `-PassThru` for up to three readback attempts. Readback verifies the rule identity and returns the configuration Exchange reports at the time of the read.
 

@@ -58,7 +58,7 @@ function Set-PurviewJournalRule {
 
     process {
         $identities = if ($PSCmdlet.ParameterSetName -eq 'ByInputObject') {
-            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -PreferAssignedGuid -IncludeSourceField
+            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RuleId' -PreferAssignedGuid -IncludeSourceField
         }
         else {
             $directIdentity = if ($PSCmdlet.ParameterSetName -eq 'ByName') { $Name } else { $Identity }
@@ -82,6 +82,7 @@ function Set-PurviewJournalRule {
                     RefererPath            = '/datalifecyclemanagement/exchange/journalrules'
                     ClientPage             = 'datalifecyclemanagementexchangejournalrules@datagovernance'
                     UseExchangeAdmin       = $true
+                    ResourceIdProperty     = @('RuleId')
                     TenantId               = $TenantId
                     ConnectionGuard        = $connectionGuard
                     PassThru               = $PassThru

@@ -96,7 +96,7 @@ Describe 'Exchange journal rule lifecycle' {
     }
 
     It '<Command> rejects reserved parameters even with Keys shadowing' -ForEach $extraParameters {
-        foreach ($key in 'Confirm', 'TenantId', 'Identity', 'Name', 'AdditionalHeaders', 'Recipient', 'Scope', 'Enabled', 'JournalEmailAddress') {
+        foreach ($key in 'Confirm', 'TenantId', 'Identity', 'Name', 'AdditionalHeaders', 'ExcludeDefaultHeaders', 'Recipient', 'Scope', 'Enabled', 'JournalEmailAddress') {
             { & $Command @writeArgs -AdditionalParameters @{ Keys = 'shadow'; $key = 'blocked' } -Confirm:$false } |
                 Should -Throw '*reserved parameter*'
         }
@@ -198,15 +198,16 @@ Describe 'Exchange journal rule lifecycle' {
         Should -Invoke Start-Sleep -ModuleName PurviewInternals -Exactly -Times 2
     }
 
-    It 'distinguishes explicit Name from direct Identity during Set readback' {
+    It '<Command> distinguishes explicit Name from direct Identity during readback' -ForEach $targeted.Where({ $_.Verb -ne 'Remove' }) {
         Mock Invoke-WebRequest {
             @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"value":[{"Name":"Canonical","Identity":"Alias"}]}' }
         } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq 'Get-JournalRule' }
-        (Set-PurviewJournalRule -Identity Alias -Enabled $false -PassThru).Name | Should -BeExactly 'Canonical'
-        { Set-PurviewJournalRule -Name Alias -Enabled $false -PassThru } | Should -Throw '*could not confirm a unique record*'
+        (& $Command @updateArgs -Identity Alias -PassThru).Name | Should -BeExactly 'Canonical'
+        { & $Command @updateArgs -Name Alias -PassThru } | Should -Throw '*could not confirm a unique record*'
+        (& $Command @updateArgs -Name Canonical -PassThru).Name | Should -BeExactly 'Canonical'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2 -ParameterFilter {
             $request = (ConvertFrom-Json $Body -AsHashtable).CmdletInput
-            $request.CmdletName -eq 'Set-JournalRule' -and $request.Parameters.Identity -eq 'Alias' -and
+            $request.CmdletName -eq $Backend -and $request.Parameters.Identity -eq 'Alias' -and
                 -not $request.Parameters.Contains('Name')
         }
     }
@@ -236,5 +237,110 @@ Describe 'Exchange journal rule lifecycle' {
         } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq 'Get-JournalRule' }
         { Disable-PurviewJournalRule Pilot -PassThru } | Should -Throw '*could not confirm a unique record*'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+    }
+    It '<Command> prefers opaque rule and immutable identifiers over display identity' -ForEach $targeted {
+        @(
+            @{ Name = 'Pilot'; Identity = 'Pilot'; RuleId = 'rule-1' }
+            @{ RuleId = 'rule-2' }
+            @{ Identity = 'Pilot'; ImmutableIdentity = 'immutable-1' }
+            @{ Identity = 'Pilot'; ImmutableId = 'immutable-2' }
+        ) | & $Command @updateArgs -Confirm:$false
+
+        foreach ($expected in 'rule-1', 'rule-2', 'immutable-1', 'immutable-2') {
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+                $request = (ConvertFrom-Json $Body).CmdletInput
+                $request.CmdletName -eq $Backend -and $request.Parameters.Identity -eq $expected
+            }
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+    }
+
+    It '<Command> rejects a conflicting RuleId even when other evidence matches' -ForEach $readbacks {
+        foreach ($guidEvidence in @('', ',"Guid":"11111111-1111-1111-1111-111111111111"')) {
+            Mock Invoke-WebRequest {
+                @{
+                    StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }
+                    Content = '{"value":[{"Name":"Pilot","RuleId":"rule-1"' + $guidEvidence + '}]}'
+                }
+            } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq $Backend }
+            Mock Invoke-WebRequest {
+                @{
+                    StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }
+                    Content = '{"value":[{"Name":"Pilot","RuleId":"rule-2"' + $guidEvidence + '}]}'
+                }
+            } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq 'Get-JournalRule' }
+            { & $Command @writeArgs -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 8
+    }
+
+    It '<Command> reads back by a direct opaque RuleId' -ForEach $readbacks.Where({ $_.Verb -ne 'New' }) {
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"value":[{"Name":"Pilot","RuleId":"rule-1"}]}' }
+        } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq 'Get-JournalRule' }
+
+        (& $Command @updateArgs -Identity 'rule-1' -PassThru).RuleId | Should -BeExactly 'rule-1'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+    }
+
+    It 'excludes a mixed-case inherited service header on Exchange requests and preserves it on Ucc writes' {
+        InModuleScope PurviewInternals {
+            $script:purviewPortalSession.Headers['X-ServiceType'] = 'Ucc'
+        }
+        Mock Invoke-WebRequest {
+            if ((ConvertFrom-Json $Body).CmdletInput.CmdletName -eq 'Start-ComplianceSearch') {
+                $Headers['x-servicetype'] | Should -BeExactly 'Ucc'
+            }
+            else {
+                $Headers.ContainsKey('x-servicetype') | Should -BeFalse
+                $WebSession.Headers.ContainsKey('x-servicetype') | Should -BeFalse
+            }
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"value":[{"Name":"Pilot"}]}' }
+        } -ModuleName PurviewInternals
+
+        (Enable-PurviewJournalRule Pilot -PassThru).Name | Should -BeExactly 'Pilot'
+        (Get-PurviewJournalRule).RuleCount | Should -Be 1
+        Start-PurviewComplianceSearch Pilot
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 5
+        InModuleScope PurviewInternals {
+            $script:purviewPortalSession.Headers['X-ServiceType'] | Should -BeExactly 'Ucc'
+        }
+    }
+
+    It 'redacts nested transport configuration errors' {
+        Mock Invoke-WebRequest {
+            @{
+                StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '{"value":[{"ErrorData":{"ErrorMessage":"private-tenant-marker"}}]}'
+            }
+        } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq 'Get-TransportConfig' }
+
+        $failure = { Get-PurviewJournalRule } | Should -Throw '*Get-TransportConfig failed*' -PassThru
+        ($failure | Out-String) | Should -Not -Match 'private-tenant-marker'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+    }
+
+    It 'accepts an explicit tenant with a session that has no active tenant metadata' {
+        InModuleScope PurviewInternals {
+            $script:purviewPortalConnection = $null
+        }
+
+        (Get-PurviewJournalRule -TenantId 'target-tenant').RuleCount | Should -Be 0
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2 -ParameterFilter {
+            $Uri -eq 'https://purview.microsoft.com/apiproxy/admin/Beta/target-tenant/InvokeCommand'
+        }
+    }
+
+    It 'rejects active tenant drift after <DriftAt> even with an explicit tenant' -ForEach @(
+        @{ DriftAt = 'Get-JournalRule'; Calls = 1 }
+        @{ DriftAt = 'Get-TransportConfig'; Calls = 2 }
+    ) {
+        Mock Invoke-WebRequest {
+            & (Get-Module PurviewInternals) { $script:purviewPortalConnection.TenantId = 'different-active-tenant' }
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"value":[]}' }
+        } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq $DriftAt }
+
+        { Get-PurviewJournalRule -TenantId 'target-tenant' } | Should -Throw '*connection changed*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times $Calls
     }
 }

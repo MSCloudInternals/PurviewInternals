@@ -7,16 +7,30 @@ function Get-PurviewJournalRule {
         [string]$TenantId
     )
 
-    $journalRuleResponse = Invoke-PurviewAdminApiCommand -CmdletName 'Get-JournalRule' -RefererPath '/datalifecyclemanagement/exchange/journalrules' -ClientPage 'datalifecyclemanagementexchangejournalrules@datagovernance' -TenantId $TenantId -UseExchangeAdmin -PreserveJsonArray
+    $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -TrackActiveTenant
+    $request = @{
+        RefererPath      = '/datalifecyclemanagement/exchange/journalrules'
+        ClientPage       = 'datalifecyclemanagementexchangejournalrules@datagovernance'
+        TenantId         = if ([string]::IsNullOrWhiteSpace($TenantId)) { $connectionGuard.ConnectionTenantId } else { $TenantId }
+        UseExchangeAdmin = $true
+    }
+    Assert-PurviewConnectionNotDisconnected @connectionGuard
+    $journalRuleResponse = Invoke-PurviewAdminApiCommand @request -CmdletName 'Get-JournalRule' -PreserveJsonArray
+    Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
     if (Test-PurviewComplianceAdminError -Response $journalRuleResponse) {
         throw 'Purview reported that Get-JournalRule failed.'
     }
-    $journalRules = @(Get-PurviewComplianceAdminRecord -Response $journalRuleResponse)
+    $journalRules = @(Get-PurviewComplianceAdminRecord -Response $journalRuleResponse -ResourceIdProperty 'RuleId')
     if (-not [string]::IsNullOrWhiteSpace($Name)) {
         $journalRules = @($journalRules | Where-Object { $_.Name -like $Name -or $_.Identity -like $Name })
     }
 
-    $transportConfigResponse = Invoke-PurviewAdminApiCommand -CmdletName 'Get-TransportConfig' -RefererPath '/datalifecyclemanagement/exchange/journalrules' -ClientPage 'datalifecyclemanagementexchangejournalrules@datagovernance' -TenantId $TenantId -UseExchangeAdmin
+    Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
+    $transportConfigResponse = Invoke-PurviewAdminApiCommand @request -CmdletName 'Get-TransportConfig'
+    Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
+    if (Test-PurviewComplianceAdminError -Response $transportConfigResponse) {
+        throw 'Purview reported that Get-TransportConfig failed.'
+    }
     $transportConfig = if ($transportConfigResponse.value) {
         @($transportConfigResponse.value | Select-Object -First 1)[0]
     }

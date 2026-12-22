@@ -233,8 +233,8 @@ function Resolve-PurviewCompliancePipelineIdentity {
 
     $stableFields = @(Get-PurviewComplianceStableIdentityField -ResourceIdProperty $ResourceIdProperty)
     $identityOrder = $stableFields + @('Name', 'DisplayName')
-    $opaqueIdOrder = @($ResourceIdProperty | Where-Object { $_ }) +
-        $identityOrder.Where({ $_ -notin $ResourceIdProperty })
+    $opaqueIdFields = @($ResourceIdProperty | Where-Object { $_ }) + @('ImmutableId', 'ImmutableIdentity')
+    $opaqueIdOrder = $opaqueIdFields + $identityOrder.Where({ $_ -notin $opaqueIdFields })
     $assignedGuidFields = $stableFields + @('ScopeId', 'SegmentId', 'PolicyId', 'RuleId')
     if ($PolicyOwnedRule) {
         $assignedGuidFields = $stableFields
@@ -364,7 +364,7 @@ function Get-PurviewComplianceCommandParameter {
         $parameters[$commandKey] = $BoundParameters[$key]
     }
 
-    $reservedNames = @('Identity', 'Name', 'CmdletName', 'CmdletInput', 'Parameters', 'AdditionalHeaders', 'RefererPath', 'ClientPage', 'WebSession', 'RawResponse', 'PreserveJsonArray') +
+    $reservedNames = @('Identity', 'Name', 'CmdletName', 'CmdletInput', 'Parameters', 'AdditionalHeaders', 'ExcludeDefaultHeaders', 'UseExchangeAdmin', 'RefererPath', 'ClientPage', 'WebSession', 'RawResponse', 'PreserveJsonArray') +
         $localParameters + @($Command.Parameters.psbase.Keys) + @($Command.Parameters.psbase.Values.Aliases) +
         @($ParameterMap.psbase.Values) + @($BoundParameters.psbase.Keys) + $ReservedParameter
     $additionalParameters = $BoundParameters['AdditionalParameters'] ?? @{}
@@ -987,7 +987,7 @@ function Invoke-PurviewComplianceAdminChange {
                     -not ($mayMatchResourceId -and $matchesResourceId)) {
                     continue
                 }
-                if (($PolicyOwnedRule -or ($UseExchangeAdmin -and $ReadbackIdentitySource -eq 'Identity' -and $RefererPath -eq '/datalifecyclemanagement/exchange/journalrules')) -and $ReadbackIdentitySource -in 'Identity', 'RuleId') {
+                if (($PolicyOwnedRule -or ($UseExchangeAdmin -and 'RuleId' -in $ResourceIdProperty)) -and $ReadbackIdentitySource -in 'Identity', 'RuleId') {
                     $actualSourceIdentity = Get-PurviewComplianceIdentifier -Value $record.$ReadbackIdentitySource
                     if ($actualSourceIdentity -and -not [string]::Equals($actualSourceIdentity, $expectedIdentity, [StringComparison]::OrdinalIgnoreCase)) {
                         continue

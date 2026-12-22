@@ -32,7 +32,7 @@ function Remove-PurviewJournalRule {
 
     process {
         $identities = if ($PSCmdlet.ParameterSetName -eq 'ByInputObject') {
-            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -PreferAssignedGuid
+            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RuleId' -PreferAssignedGuid
         }
         else {
             Resolve-PurviewCompliancePipelineIdentity -Identity $Identity
@@ -42,13 +42,14 @@ function Remove-PurviewJournalRule {
             $parameters = @{ Identity = $target; Confirm = $false }
             if ($PSCmdlet.ShouldProcess($target, 'Remove Purview Exchange journal rule')) {
                 $change = @{
-                    CmdletName      = 'Remove-JournalRule'
-                    Parameters      = $parameters
-                    RefererPath     = '/datalifecyclemanagement/exchange/journalrules'
-                    ClientPage      = 'datalifecyclemanagementexchangejournalrules@datagovernance'
-                    UseExchangeAdmin = $true
-                    TenantId        = $TenantId
-                    ConnectionGuard = $connectionGuard
+                    CmdletName         = 'Remove-JournalRule'
+                    Parameters         = $parameters
+                    RefererPath        = '/datalifecyclemanagement/exchange/journalrules'
+                    ClientPage         = 'datalifecyclemanagementexchangejournalrules@datagovernance'
+                    UseExchangeAdmin   = $true
+                    ResourceIdProperty = @('RuleId')
+                    TenantId           = $TenantId
+                    ConnectionGuard    = $connectionGuard
                 }
                 Invoke-PurviewComplianceAdminChange @change
             }

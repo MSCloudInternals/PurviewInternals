@@ -56,6 +56,7 @@ function New-PurviewJournalRule {
                 RefererPath          = '/datalifecyclemanagement/exchange/journalrules'
                 ClientPage           = 'datalifecyclemanagementexchangejournalrules@datagovernance'
                 UseExchangeAdmin     = $true
+                ResourceIdProperty   = @('RuleId')
                 TenantId             = $TenantId
                 ConnectionGuard      = $connectionGuard
                 PassThru             = $PassThru
