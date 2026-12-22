@@ -243,7 +243,9 @@ function Get-PurviewComplianceCommandParameter {
 
         [hashtable]$ParameterMap = @{},
 
-        [string[]]$JsonParameter
+        [string[]]$JsonParameter,
+
+        [string[]]$ReservedParameter
     )
 
     $localParameters = @('AdditionalParameters', 'InputObject', 'TenantId', 'PassThru', 'WhatIf', 'Confirm') +
@@ -260,7 +262,7 @@ function Get-PurviewComplianceCommandParameter {
 
     $reservedNames = @('Identity', 'Name', 'CmdletName', 'CmdletInput', 'Parameters', 'AdditionalHeaders', 'RefererPath', 'ClientPage', 'WebSession', 'RawResponse', 'PreserveJsonArray') +
         $localParameters + @($Command.Parameters.psbase.Keys) + @($Command.Parameters.psbase.Values.Aliases) +
-        @($ParameterMap.psbase.Values) + @($BoundParameters.psbase.Keys)
+        @($ParameterMap.psbase.Values) + @($BoundParameters.psbase.Keys) + $ReservedParameter
     $additionalParameters = $BoundParameters['AdditionalParameters'] ?? @{}
     foreach ($entry in $additionalParameters.GetEnumerator()) {
         if ($entry.Key -isnot [string] -or [string]::IsNullOrWhiteSpace($entry.Key) -or $entry.Key -ne $entry.Key.Trim()) {
@@ -467,7 +469,9 @@ function Invoke-PurviewComplianceAdminChange {
         [string[]]$ResourceIdProperty,
 
         [ValidateRange(0, 1500)]
-        [int]$ReadbackRetryDelayMs = 1500
+        [int]$ReadbackRetryDelayMs = 1500,
+
+        [scriptblock]$Readback
     )
 
     $expectedPolicyIdentifier = Get-PurviewComplianceIdentifier -Value $ExpectedPolicy
@@ -593,12 +597,15 @@ function Invoke-PurviewComplianceAdminChange {
 
         try {
             if ($ReadbackGetter) {
-                $readback = & $ReadbackGetter -TenantId $TenantId -Raw -ErrorAction Stop
+                $readbackResponse = & $ReadbackGetter -TenantId $TenantId -Raw -ErrorAction Stop
+            }
+            elseif ($Readback) {
+                $readbackResponse = & $Readback $TenantId
             }
             else {
-                $readback = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $ReadbackCmdlet -Parameters $readbackParameters -PreserveJsonArray
+                $readbackResponse = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $ReadbackCmdlet -Parameters $readbackParameters -PreserveJsonArray
             }
-            $readbackRejected = Test-PurviewComplianceAdminError -Response $readback
+            $readbackRejected = Test-PurviewComplianceAdminError -Response $readbackResponse
         }
         catch {
             Remove-PurviewRequestErrorRecord -Record $_
@@ -614,7 +621,7 @@ function Invoke-PurviewComplianceAdminChange {
         }
 
         $verifiedRecords = @(
-            :candidate foreach ($record in (Get-PurviewComplianceAdminRecord -Response $readback)) {
+            :candidate foreach ($record in (Get-PurviewComplianceAdminRecord -Response $readbackResponse)) {
                 if ($RequireCanonicalName -and ($record.Name -isnot [string] -or
                         -not [string]::Equals($record.Name, $ReadbackIdentity, [StringComparison]::OrdinalIgnoreCase))) {
                     continue
