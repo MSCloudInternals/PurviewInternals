@@ -1,0 +1,61 @@
+function New-PurviewAppRetentionPolicy {
+    <#
+    .SYNOPSIS
+    Creates a Purview app retention policy.
+
+    .DESCRIPTION
+    Runs New-AppRetentionCompliancePolicy through the Purview Admin API. Use WhatIf to preview the operation.
+
+    .PARAMETER AdditionalParameters
+    Extra parameters for New-AppRetentionCompliancePolicy. Use the typed parameters for exposed fields.
+
+    .PARAMETER PassThru
+    Returns the uniquely verified record after the command. Readback attempts are bounded.
+    #>
+    [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]$Name,
+
+        [string]$Comment,
+
+        [Nullable[bool]]$Enabled,
+
+        [string[]]$Applications,
+
+        [hashtable]$AdditionalParameters,
+
+        [string]$TenantId,
+
+        [switch]$PassThru
+    )
+
+    process {
+        if ([string]::IsNullOrWhiteSpace($Name)) {
+            throw 'Specify a nonblank app retention policy name.'
+        }
+
+        $parameters = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters
+        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -TrackActiveTenant
+
+        if ($PSCmdlet.ShouldProcess($Name, 'Create Purview app retention policy')) {
+            $change = @{
+                CmdletName           = 'New-AppRetentionCompliancePolicy'
+                Parameters           = $parameters
+                RefererPath          = '/datalifecyclemanagement/microsoft365/retentionpolicies'
+                ClientPage           = 'datalifecyclemanagementretentionpolicies@mip'
+                TenantId             = $TenantId
+                ConnectionGuard      = $connectionGuard
+                PassThru             = $PassThru
+                ReadbackGetter       = 'Get-PurviewAppRetentionPolicy'
+                VerifyReadbackName   = $true
+                ReadbackIdentity     = $Name
+                ResourceIdProperty   = 'PolicyId'
+                RequireCanonicalName = $true
+            }
+            Invoke-PurviewComplianceAdminChange @change
+        }
+    }
+}

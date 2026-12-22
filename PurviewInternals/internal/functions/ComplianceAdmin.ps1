@@ -776,6 +776,9 @@ function Invoke-PurviewComplianceAdminChange {
             if ($ReadbackSearchAction) {
                 $readback = & $ReadbackGetter -SearchName $ReadbackSearchName -Action $ReadbackSearchAction -TenantId $TenantId -ErrorAction Stop
             }
+            elseif ($ReadbackGetter -and $RequirePolicyMatch -and $ExpectedPolicy) {
+                $readback = & $ReadbackGetter -Policy $ExpectedPolicy -TenantId $TenantId -ErrorAction Stop
+            }
             elseif ($ReadbackGetter) {
                 $readback = & $ReadbackGetter -TenantId $TenantId -Raw -ErrorAction Stop
             }

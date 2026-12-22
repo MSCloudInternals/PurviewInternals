@@ -49,6 +49,16 @@ Get-PurviewComplianceCase -Status 'Active'
 | `New-PurviewDlpKeywordDictionary` | `New-DlpKeywordDictionary` |
 | `Set-PurviewDlpKeywordDictionary` | `Set-DlpKeywordDictionary` |
 | `Remove-PurviewDlpKeywordDictionary` | `Remove-DlpKeywordDictionary` |
+| `New-PurviewAppRetentionPolicy` | `New-AppRetentionCompliancePolicy` |
+| `Set-PurviewAppRetentionPolicy` | `Set-AppRetentionCompliancePolicy` |
+| `Remove-PurviewAppRetentionPolicy` | `Remove-AppRetentionCompliancePolicy` |
+| `New-PurviewAppRetentionRule` | `New-AppRetentionComplianceRule` |
+| `Set-PurviewAppRetentionRule` | `Set-AppRetentionComplianceRule` |
+| `Remove-PurviewAppRetentionRule` | `Remove-AppRetentionComplianceRule` |
+| `New-PurviewHoldCompliancePolicy` | `New-HoldCompliancePolicy` |
+| `Set-PurviewHoldCompliancePolicy` | `Set-HoldCompliancePolicy` |
+| `Remove-PurviewHoldCompliancePolicy` | `Remove-HoldCompliancePolicy` |
+| `Update-PurviewEDiscoveryCaseAdmin` | `Update-eDiscoveryCaseAdmin` |
 
 Write commands support `-WhatIf` and `-Confirm`. To target an existing resource, supply an identity or pipe in the record from the corresponding getter. Case updates accept `-Description`, `-ExternalId`, or fields supplied through `-AdditionalParameters`. Search action creation requires `-SearchName` and `-Action` (`Preview`, `Export`, or `Purge`). Use `-PurgeType` with `-Action Purge`.
 
@@ -92,6 +102,20 @@ New-PurviewRoleGroup -Name 'Audit pilot' -Roles 'View-Only Audit Logs' -WhatIf
 Get-PurviewRoleGroupMember -Identity 'Audit pilot'
 Add-PurviewRoleGroupMember -Identity 'Audit pilot' -Member 'analyst@example.com' -WhatIf
 Update-PurviewRoleGroupMember -Identity 'Audit pilot' -Members @() -WhatIf
+```
+
+### App retention, hold policies, and eDiscovery administrators
+
+App retention rule creation requires the owning policy through `-Policy`. With `-PassThru`, creation verifies the rule name and policy ownership. App retention policy readback uses `Get-PurviewAppRetentionPolicy` and its existing Data Insights preview route.
+
+Policy and rule updates require at least one change. Use `-Identity` or pipe records from the corresponding getter to update or remove them. `-AdditionalParameters` accepts extra Admin API parameters. Typed fields and request controls are reserved.
+
+`Update-PurviewEDiscoveryCaseAdmin` replaces the tenant's entire administrator list with the users supplied through `-Users`. Supply at least one user and include every administrator you want to retain. `-PassThru` returns the administrator records after verifying the replacement list in up to three reads.
+
+```powershell
+New-PurviewAppRetentionRule -Name 'App pilot' -Policy 'Pilot policy' -RetentionDuration 365 -WhatIf
+Get-PurviewHoldCompliancePolicy -Identity 'Investigation A' | Set-PurviewHoldCompliancePolicy -ExchangeLocation investigator@example.com -WhatIf
+Update-PurviewEDiscoveryCaseAdmin -Users admin1@example.com, admin2@example.com -WhatIf
 ```
 
 ## Records Management file plan endpoints
