@@ -154,6 +154,25 @@ The local Purview MCP server exposes 24 curated tools for bounded reads. The ope
 
 See the [usage reference](docs/usage-reference.md#live-verified-portal-getters) for response shapes and filtering.
 
+### Additional portal proxy getters
+
+| Cmdlet | Purpose |
+| --- | --- |
+| `Get-PurviewRetentionEvent` | List retention events. |
+| `Get-PurviewCustomTag` | List custom tags. |
+| `Get-PurviewInsiderRiskTag` | List Insider Risk tags. |
+| `Get-PurviewProtectionCompliancePolicy` | List protection compliance policies. |
+| `Get-PurviewBillingAccount` | Read the Purview billing account. |
+| `Get-PurviewBillingConfiguration` | Read Purview billing configuration details. |
+| `Get-PurviewAIHubActionStatus` | Read AI Hub action status. |
+| `Get-PurviewTenantContext` | Read the Purview tenant context. |
+| `Get-PurviewRecommendedTask` | List recommended tasks. |
+| `Get-PurviewGetStartedTask` | List get-started tasks. |
+| `Get-PurviewInsiderRiskPolicyMetric` | List Insider Risk policy metrics. |
+| `Get-PurviewInsiderRiskIndicatorProfileCount` | List Insider Risk indicator profiles with counts. |
+
+See the [proxy GET endpoint reference](docs/purview-read-endpoints.md#portal-proxy-get-endpoints) for paths and output shapes.
+
 ### eDiscovery read cmdlets
 
 - `Get-PurviewEDiscoveryCase`

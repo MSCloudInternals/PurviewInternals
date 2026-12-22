@@ -256,7 +256,7 @@ function Resolve-PurviewDataInsightsResult {
     }
 
     if ($Response -is [array]) {
-        return $Response
+        return $Response | Where-Object { $null -ne $_ }
     }
 
     $properties = if ($Response -is [System.Collections.IDictionary]) {
@@ -273,17 +273,50 @@ function Resolve-PurviewDataInsightsResult {
 
     if ('ResultData' -in $properties) {
         if ($null -ne $Response.ResultData) {
-            return @($Response.ResultData)
+            return $Response.ResultData | Where-Object { $null -ne $_ }
         }
         return
     }
 
-    if ('value' -in $properties) {
-        if ($null -ne $Response.value) {
-            return @($Response.value)
-        }
-        return
+    Resolve-PurviewProxyCollection -Response $Response
+}
+
+function Resolve-PurviewProxyCollection {
+    param(
+        $Response,
+
+        [switch]$Raw
+    )
+
+    if ($Raw) {
+        return ,$Response
     }
 
-    return $Response
+    $records = $Response
+    if ($null -ne $Response -and $Response -isnot [System.Collections.IList]) {
+        $properties = if ($Response -is [System.Collections.IDictionary]) {
+            $Response.psbase.Keys
+        }
+        else {
+            $Response.PSObject.Properties.Name
+        }
+
+        if ('value' -in $properties) {
+            $value = $Response.value
+            $hasRecordIdentity = 'Id' -in $properties -or 'Identity' -in $properties -or
+                'Name' -in $properties -or 'DisplayName' -in $properties
+            # Some envelopes contain one object directly or use null for an empty collection.
+            if ($value -is [System.Collections.IList] -or (-not $hasRecordIdentity -and
+                    ($null -eq $value -or $value -is [System.Collections.IDictionary] -or
+                        $value.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]))) {
+                $records = $value
+            }
+        }
+    }
+
+    foreach ($record in $records) {
+        if ($null -ne $record) {
+            $record
+        }
+    }
 }

@@ -4676,6 +4676,116 @@
       "confidence": "high",
       "stable": true,
       "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetAIHubActionStatus",
+      "surface": "Proxy",
+      "family": "cpm",
+      "method": "GET",
+      "path": "/cpm/v1.0/Tenant/AIHubActionsStatus",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetBillingAccount",
+      "surface": "Proxy",
+      "family": "cbill",
+      "method": "GET",
+      "path": "/cbill/PurviewAccount",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetBillingConfiguration",
+      "surface": "Proxy",
+      "family": "cbill",
+      "method": "GET",
+      "path": "/cbill/PurviewAccount/billing-config-details",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetCustomTag",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/CustomTag",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetInsiderRiskPolicyMetrics",
+      "surface": "Proxy",
+      "family": "insiderrisk",
+      "method": "GET",
+      "path": "/insiderrisk/insiderrisk/api/v1.0/{EncodedTenantId}/PolicyMetrics",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetInsiderRiskTag",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/Find/InsiderRiskTag",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetProtectionCompliancePolicy",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/ProtectionCompliancePolicy",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetRecommendedTasks",
+      "surface": "Proxy",
+      "family": "purviewplatform",
+      "method": "GET",
+      "path": "/purviewplatform/api/v1/insight/RecommendedTasks",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetRetentionEvent",
+      "surface": "Proxy",
+      "family": "di",
+      "method": "GET",
+      "path": "/di/find/RetentionEvent",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetStartedTasks",
+      "surface": "Proxy",
+      "family": "purviewplatform",
+      "method": "GET",
+      "path": "/purviewplatform/api/v1/insight/GetStartedTasks",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetTenantContext",
+      "surface": "Proxy",
+      "family": "mtp",
+      "method": "GET",
+      "path": "/mtp/sccManagement/mgmt/TenantContext",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
     }
   ]
 }

@@ -71,3 +71,24 @@ Removal accepts a name or ID through `-Identity`, or records from the correspond
 New-PurviewFilePlanPropertySubCategory -Name 'Invoices' -ParentCategory 'Finance' -PassThru
 Get-PurviewFilePlanPropertyDepartment -Identity 'Finance' | Remove-PurviewFilePlanPropertyDepartment -WhatIf
 ```
+
+## Portal proxy GET endpoints
+
+These cmdlets use an active Purview portal connection. Each accepts `-TenantId` to override the connected tenant. The Insider Risk metrics and profile counts routes URL-encode the tenant in the path and send its original value in both tenant headers.
+
+| Cmdlet | GET path | Default output |
+| --- | --- | --- |
+| `Get-PurviewRetentionEvent` | `/apiproxy/di/find/RetentionEvent` | Streams `ResultData` records |
+| `Get-PurviewCustomTag` | `/apiproxy/di/find/CustomTag` | Streams `ResultData` records |
+| `Get-PurviewInsiderRiskTag` | `/apiproxy/di/Find/InsiderRiskTag` | Streams `ResultData` records |
+| `Get-PurviewProtectionCompliancePolicy` | `/apiproxy/di/find/ProtectionCompliancePolicy` | Streams `ResultData` records |
+| `Get-PurviewBillingAccount` | `/apiproxy/cbill/PurviewAccount` | Returns the payload and streams array items |
+| `Get-PurviewBillingConfiguration` | `/apiproxy/cbill/PurviewAccount/billing-config-details` | Returns the payload and streams array items |
+| `Get-PurviewAIHubActionStatus` | `/apiproxy/cpm/v1.0/Tenant/AIHubActionsStatus` | Returns the payload and streams array items |
+| `Get-PurviewTenantContext` | `/apiproxy/mtp/sccManagement/mgmt/TenantContext` | Returns the tenant context payload |
+| `Get-PurviewRecommendedTask` | `/apiproxy/purviewplatform/api/v1/insight/RecommendedTasks` | Streams `value` or top-level array items |
+| `Get-PurviewGetStartedTask` | `/apiproxy/purviewplatform/api/v1/insight/GetStartedTasks` | Streams `value` or top-level array items |
+| `Get-PurviewInsiderRiskPolicyMetric` | `/apiproxy/insiderrisk/insiderrisk/api/v1.0/{tenantId}/PolicyMetrics` | Streams `value` or top-level array items |
+| `Get-PurviewInsiderRiskIndicatorProfileCount` | `/apiproxy/insiderrisk/insiderrisk/api/v1.0/{tenantId}/IptIndicatorProfilesWithCounts` | Streams `value` or top-level array items |
+
+Use `-Raw` with any cmdlet in the table except `Get-PurviewTenantContext` to return the original response payload, including its envelope and empty or singleton arrays. Collection getters skip null items in their default output.
