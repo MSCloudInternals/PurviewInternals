@@ -9,7 +9,7 @@ function Get-PurviewDlpEmailTemplate {
 
     $headers = Get-PurviewPortalRequestHeader -TenantId $TenantId -RefererPath '/settings/application-settings/datalossprevention?settingid=EmailTemplates' -ClientPage 'settings_appview@scc-runtime' -ClientPackageVersion '1.1.722.14'
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewDlpEmailTemplate' -Headers $headers -TenantId $TenantId
-    $templates = @($response.ResultData)
+    $templates = @(${response}?.ResultData | Where-Object { $null -ne $_ })
 
     $output = foreach ($template in $templates) {
         $name = if ($template.PSObject.Properties.Name -contains 'Name') {

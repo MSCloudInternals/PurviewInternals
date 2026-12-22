@@ -10,7 +10,7 @@ function Get-PurviewJournalRule {
     $journalRuleResponse = Invoke-PurviewAdminApiCommand -CmdletName 'Get-JournalRule' -RefererPath '/datalifecyclemanagement/exchange/journalrules' -ClientPage 'datalifecyclemanagementexchangejournalrules@datagovernance' -TenantId $TenantId
     $transportConfigResponse = Invoke-PurviewAdminApiCommand -CmdletName 'Get-TransportConfig' -RefererPath '/datalifecyclemanagement/exchange/journalrules' -ClientPage 'datalifecyclemanagementexchangejournalrules@datagovernance' -TenantId $TenantId
 
-    $journalRules = @($journalRuleResponse.value)
+    $journalRules = @(${journalRuleResponse}?.value | Where-Object { $null -ne $_ })
     if (-not [string]::IsNullOrWhiteSpace($Name)) {
         $journalRules = @($journalRules | Where-Object { $_.Name -like $Name -or $_.Identity -like $Name })
     }

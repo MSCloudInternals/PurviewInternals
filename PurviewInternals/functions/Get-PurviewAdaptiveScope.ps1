@@ -65,7 +65,7 @@ function Get-PurviewAdaptiveScope {
 
     $headers = Get-PurviewPageHeader -Page 'AdaptiveScope' -TenantId $TenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewAdaptiveScope' -Headers $headers -TenantId $TenantId
-    $scopes = @($response.ResultData)
+    $scopes = @(${response}?.ResultData | Where-Object { $null -ne $_ })
 
     $output = foreach ($scope in $scopes) {
         $scopeName = & $resolveValue $scope @('Name')

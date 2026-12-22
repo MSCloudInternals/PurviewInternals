@@ -9,7 +9,7 @@ function Get-PurviewInformationBarrierSegment {
 
     $headers = Get-PurviewPageHeader -Page 'InformationBarrier' -TenantId $TenantId -RefererPath '/informationbarrier/segments'
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewInformationBarrierSegment' -Headers $headers -TenantId $TenantId
-    $segments = @($response.ResultData)
+    $segments = @(${response}?.ResultData | Where-Object { $null -ne $_ })
 
     $resolveValue = {
         param(
