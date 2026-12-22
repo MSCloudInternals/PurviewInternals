@@ -9,6 +9,9 @@ function Set-PurviewAppRetentionRule {
     .PARAMETER Identity
     The name or identifier of the app retention rule.
 
+    .PARAMETER Name
+    The canonical name of the resource.
+
     .PARAMETER InputObject
     A record or an unambiguous response envelope. Pipe individual records to process a collection.
 
@@ -22,9 +25,13 @@ function Set-PurviewAppRetentionRule {
     [OutputType([pscustomobject])]
     param(
         [Parameter(Mandatory, Position = 0, ValueFromPipeline, ParameterSetName = 'ByIdentity')]
-        [Alias('Name', 'Guid', 'ImmutableId', 'Id')]
+        [Alias('Guid', 'ImmutableId', 'Id')]
         [ValidateNotNullOrEmpty()]
         [string]$Identity,
+
+        [Parameter(Mandatory, ParameterSetName = 'ByName')]
+        [ValidateNotNullOrEmpty()]
+        [string]$Name,
 
         [Parameter(Mandatory, ValueFromPipeline, ParameterSetName = 'ByInputObject')]
         [object]$InputObject,
@@ -53,10 +60,11 @@ function Set-PurviewAppRetentionRule {
             Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RuleId' -PolicyOwnedRule -PreferAssignedGuid -IncludeSourceField
         }
         else {
-            Resolve-PurviewCompliancePipelineIdentity -Identity $Identity -IncludeSourceField
+            $directIdentity = if ($PSCmdlet.ParameterSetName -eq 'ByName') { $Name } else { $Identity }
+            Resolve-PurviewCompliancePipelineIdentity -Identity $directIdentity -IncludeSourceField
         }
 
-        $updates = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters -ReservedParameter 'Policy'
+        $updates = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters -ParameterMap @{ Name = 'Identity' } -ReservedParameter 'Policy'
         $updates.Remove('Identity')
         if ($updates.psbase.Count -eq 0) {
             throw 'Specify at least one update parameter.'
@@ -77,7 +85,8 @@ function Set-PurviewAppRetentionRule {
                     PassThru                  = $PassThru
                     ReadbackGetter            = 'Get-PurviewAppRetentionRule'
                     VerifyReadbackName        = $true
-                    ReadbackInputName         = $target.Name
+                    ReadbackInputName         = if ($PSCmdlet.ParameterSetName -eq 'ByName') { $Name } else { $target.Name }
+                    AllowReadbackById         = $PSCmdlet.ParameterSetName -eq 'ByIdentity'
                     ReadbackIdentity          = $targetIdentity
                     ResourceIdProperty        = 'RuleId'
                     ReadbackIdentitySource    = $target.SourceField

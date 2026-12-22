@@ -9,6 +9,9 @@ function Set-PurviewHoldCompliancePolicy {
     .PARAMETER Identity
     The name or identifier of the hold compliance policy.
 
+    .PARAMETER Name
+    The canonical name of the resource.
+
     .PARAMETER InputObject
     A record or an unambiguous response envelope. Pipe individual records to process a collection.
 
@@ -22,9 +25,13 @@ function Set-PurviewHoldCompliancePolicy {
     [OutputType([pscustomobject])]
     param(
         [Parameter(Mandatory, Position = 0, ValueFromPipeline, ParameterSetName = 'ByIdentity')]
-        [Alias('Name', 'Guid', 'ImmutableId', 'Id')]
+        [Alias('Guid', 'ImmutableId', 'Id')]
         [ValidateNotNullOrEmpty()]
         [string]$Identity,
+
+        [Parameter(Mandatory, ParameterSetName = 'ByName')]
+        [ValidateNotNullOrEmpty()]
+        [string]$Name,
 
         [Parameter(Mandatory, ValueFromPipeline, ParameterSetName = 'ByInputObject')]
         [object]$InputObject,
@@ -55,10 +62,11 @@ function Set-PurviewHoldCompliancePolicy {
             Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'PolicyId' -PreferAssignedGuid -IncludeSourceField
         }
         else {
-            Resolve-PurviewCompliancePipelineIdentity -Identity $Identity -IncludeSourceField
+            $directIdentity = if ($PSCmdlet.ParameterSetName -eq 'ByName') { $Name } else { $Identity }
+            Resolve-PurviewCompliancePipelineIdentity -Identity $directIdentity -IncludeSourceField
         }
 
-        $updates = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters
+        $updates = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters -ParameterMap @{ Name = 'Identity' }
         $updates.Remove('Identity')
         if ($updates.psbase.Count -eq 0) {
             throw 'Specify at least one update parameter.'
@@ -79,7 +87,8 @@ function Set-PurviewHoldCompliancePolicy {
                     PassThru               = $PassThru
                     ReadbackGetter         = 'Get-PurviewHoldCompliancePolicy'
                     VerifyReadbackName     = $true
-                    ReadbackInputName      = $target.Name
+                    ReadbackInputName      = if ($PSCmdlet.ParameterSetName -eq 'ByName') { $Name } else { $target.Name }
+                    AllowReadbackById      = $PSCmdlet.ParameterSetName -eq 'ByIdentity'
                     ReadbackIdentity       = $targetIdentity
                     ResourceIdProperty     = 'PolicyId'
                     ReadbackIdentitySource = $target.SourceField

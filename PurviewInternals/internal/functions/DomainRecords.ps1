@@ -243,7 +243,9 @@ function Resolve-PurviewDataInsightsResult {
 
         [switch]$Raw,
 
-        [string]$ResourceName
+        [string]$ResourceName,
+
+        [switch]$ValidateRecordEnvelope
     )
 
     if ($Raw) {
@@ -253,6 +255,25 @@ function Resolve-PurviewDataInsightsResult {
 
     if ($null -eq $Response) {
         return
+    }
+
+    if ($ValidateRecordEnvelope) {
+        $envelope = Get-PurviewComplianceEnvelopeInfo -Record $Response
+        $properties = if ($Response -is [System.Collections.IDictionary]) { $Response.psbase.Keys } else { $Response.PSObject.Properties.Name }
+        if (('value' -in $properties -and 'ResultData' -in $properties) -or
+            ($envelope.HasIdentity -and ($envelope.Fields.Count -or 'ResultData' -in $properties))) {
+            throw "Ambiguous Purview DataInsights response for '$ResourceName'."
+        }
+
+        $recordsToValidate = if ($envelope.Fields.Count) { ,$Response.($envelope.Fields[0]) } else { ,$Response }
+        foreach ($record in $recordsToValidate) {
+            if ($null -ne $record -and (
+                    ($record -isnot [System.Collections.IDictionary] -and
+                        $record.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) -or
+                    (Get-PurviewComplianceEnvelopeInfo -Record $record).Fields.Count)) {
+                throw "Invalid record collection in the Purview DataInsights response for '$ResourceName'."
+            }
+        }
     }
 
     if ($Response -is [array]) {

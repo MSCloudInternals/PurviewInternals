@@ -8,5 +8,5 @@ function Get-PurviewAppRetentionPolicy {
     )
 
     $response = Invoke-PurviewRegisteredRoute -Name 'GetAppRetentionPolicy' -TenantId $TenantId -AllowUnstable -PreserveJsonArray
-    Resolve-PurviewDataInsightsResult -Response $response -Raw:$Raw -ResourceName 'GetAppRetentionPolicy'
+    Resolve-PurviewDataInsightsResult -Response $response -Raw:$Raw -ResourceName 'GetAppRetentionPolicy' -ValidateRecordEnvelope
 }

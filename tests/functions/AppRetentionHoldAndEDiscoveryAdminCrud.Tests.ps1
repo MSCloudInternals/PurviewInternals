@@ -248,6 +248,104 @@ Describe 'App retention, hold policy, and eDiscovery administrator writes' {
         Should -Invoke $getter -ModuleName PurviewInternals -Exactly -Times 0
     }
 
+    It 'rejects <Shape> before a getter-to-policy-write pipeline can dispatch' -ForEach @(
+        @{ Shape = 'dual envelopes'; Reply = '{"value":[{"Name":"A","PolicyId":"a"}],"ResultData":[{"Name":"B","PolicyId":"b"}]}' }
+        @{ Shape = 'a policy ID on an envelope'; Reply = '{"PolicyId":"outer","ResultData":[{"Name":"Inner","PolicyId":"inner"}]}' }
+        @{ Shape = 'an encoded collection'; Reply = '{"ResultData":"[{\"Name\":\"A\",\"PolicyId\":\"a\"}]"}' }
+        @{ Shape = 'a nested envelope after a legitimate record'; Reply = '{"value":[{"Name":"A","PolicyId":"a"},{"ResultData":[{"Name":"B","PolicyId":"b"}]}]}' }
+    ) {
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $Reply }
+        } -ModuleName PurviewInternals -ParameterFilter { $Method -eq 'Get' }
+        { Get-PurviewAppRetentionPolicy | Set-PurviewAppRetentionPolicy -Comment 'Updated' -Confirm:$false } |
+            Should -Throw '*Purview DataInsights response*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter { $Method -eq 'Get' }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter { $Method -ne 'Get' }
+
+        { Get-PurviewAppRetentionPolicy | Remove-PurviewAppRetentionPolicy -Confirm:$false } |
+            Should -Throw '*Purview DataInsights response*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2 -ParameterFilter { $Method -eq 'Get' }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter { $Method -ne 'Get' }
+    }
+
+    It '<Command> dispatches distinct opaque IDs for records sharing a name and identity' -ForEach $targeted {
+        $updateArgs = if ($Verb -eq 'Set') { $Fields.Clone() } else { @{} }
+        @(
+            @{ Name = 'Pilot'; Identity = 'Pilot'; $IdField = 'opaque-23' }
+            @{ Name = 'Pilot'; Identity = 'Pilot'; $IdField = 'opaque-24' }
+        ) | & $Command @updateArgs -Confirm:$false
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+        foreach ($opaqueId in 'opaque-23', 'opaque-24') {
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+                $sent = (ConvertFrom-Json $Body).CmdletInput
+                $sent.CmdletName -eq $Backend -and $sent.Parameters.Identity -eq $opaqueId
+            }
+        }
+    }
+
+    It '<Command> confirms an opaque identity from the <Evidence> and keeps explicit Name canonical' -ForEach @(
+        foreach ($update in $updates) {
+            foreach ($evidence in 'acknowledgement and readback', 'readback only') {
+                $update + @{ Evidence = $evidence }
+            }
+        }
+    ) {
+        $resourceRecord = @{ Name = 'Pilot'; $IdField = 'opaque-23' }
+        $acknowledgement = if ($Evidence -eq 'readback only') { @{} } else { $resourceRecord }
+        $reply = ConvertTo-Json -InputObject @{ value = @($acknowledgement) } -Compress
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $reply }
+        } -ModuleName PurviewInternals
+        Mock "Get-Purview$Resource" { @{ value = @($resourceRecord) } } -ModuleName PurviewInternals
+
+        (& $Command @Fields -Identity 'opaque-23' -PassThru -Confirm:$false).Name | Should -Be 'Pilot'
+        { & $Command @Fields -Name 'opaque-23' -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
+    }
+
+    It 'rejects a readback that only matches the direct identity through DisplayName' {
+        Mock Get-PurviewAppRetentionRule {
+            @{ value = @(@{ Name = 'Other'; DisplayName = 'Pilot'; RuleId = 'opaque-23' }) }
+        } -ModuleName PurviewInternals
+        { Set-PurviewAppRetentionRule -Identity Pilot -Comment Updated -PassThru -Confirm:$false } |
+            Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Get-PurviewAppRetentionRule -ModuleName PurviewInternals -Exactly -Times 3
+    }
+
+    It 'requires readback to corroborate an opaque identity used to resolve a different rule name' {
+        $reply = '{"value":[{"Identity":"opaque-23","Name":"Pilot","Guid":"11111111-1111-1111-1111-111111111111"}]}'
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $reply }
+        } -ModuleName PurviewInternals
+        Mock Get-PurviewAppRetentionRule {
+            @{ Name = 'Pilot'; Identity = 'opaque-24'; Guid = '11111111-1111-1111-1111-111111111111' }
+        } -ModuleName PurviewInternals
+        { Set-PurviewAppRetentionRule -Identity 'opaque-23' -Comment Updated -PassThru -Confirm:$false } |
+            Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Get-PurviewAppRetentionRule -ModuleName PurviewInternals -Exactly -Times 3
+    }
+
+    It 'rejects contradictory policy <Category> in the <Stage>' -ForEach @(
+        foreach ($stage in 'write', 'readback') {
+            @{ Stage = $stage; Category = 'GUIDs'; Requested = 'Owner'; Contradiction = @{ PolicyGuid = '22222222-2222-2222-2222-222222222222' } }
+            @{ Stage = $stage; Category = 'names'; Requested = '11111111-1111-1111-1111-111111111111'; Contradiction = @{ PolicyName = 'Other' } }
+        }
+    ) {
+        $policyRecord = @{ Name = 'Pilot'; Policy = 'Owner'; PolicyId = '11111111-1111-1111-1111-111111111111' }
+        $writeRecord = $policyRecord.Clone()
+        $readRecord = $policyRecord.Clone()
+        if ($Stage -eq 'write') { $writeRecord += $Contradiction } else { $readRecord += $Contradiction }
+        $reply = ConvertTo-Json -InputObject @{ value = @($writeRecord) } -Compress
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $reply }
+        } -ModuleName PurviewInternals
+        Mock Get-PurviewAppRetentionRule { $readRecord } -ModuleName PurviewInternals
+
+        { New-PurviewAppRetentionRule -Name Pilot -Policy $Requested -PassThru -Confirm:$false } |
+            Should -Throw '*could not confirm a unique record*'
+        $reads = if ($Stage -eq 'write') { 0 } else { 3 }
+        Should -Invoke Get-PurviewAppRetentionRule -ModuleName PurviewInternals -Exactly -Times $reads
+    }
+
     It 'rejects wrong or conflicting ownership during app rule creation and pipeline updates' {
         Mock Get-PurviewAppRetentionRule {
             @{ value = @(@{ Name = 'Pilot'; RuleId = $assignedId; Policy = 'Owner'; PolicyName = 'Wrong' }) }
@@ -300,6 +398,38 @@ Describe 'App retention, hold policy, and eDiscovery administrator writes' {
             $TenantId -eq 'active-tenant'
         }
         Should -Invoke Start-Sleep -ModuleName PurviewInternals -Exactly -Times 2
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+    }
+
+    It 'rejects administrator readback with <Conflict>' -ForEach @(
+        @{
+            Conflict = 'a duplicated stable user ID'
+            Second = @{ Identity = 'bob@example.test'; UserId = '11111111-1111-1111-1111-111111111111' }
+        }
+        @{
+            Conflict = 'a stable ID repeated in a different field'
+            Second = @{ Identity = 'bob@example.test'; ExchangeObjectId = '11111111-1111-1111-1111-111111111111' }
+        }
+        @{
+            Conflict = 'a display name that contradicts principal evidence'
+            Second = @{ Identity = 'carol@example.test'; UserPrincipalName = 'carol@example.test'; Name = 'bob@example.test' }
+        }
+        @{
+            Conflict = 'a display name that contradicts the primary SMTP address'
+            Second = @{ PrimarySmtpAddress = 'carol@example.test'; Name = 'bob@example.test' }
+        }
+        @{
+            Conflict = 'an email identity that contradicts the returned principal addresses'
+            Second = @{ Identity = 'bob@example.test'; UserPrincipalName = 'carol@example.test' }
+        }
+    ) {
+        Mock Get-PurviewEDiscoveryCaseAdmin {
+            [pscustomobject]@{ Identity = 'alice@example.test'; UserId = '11111111-1111-1111-1111-111111111111' }
+            [pscustomobject]$Second
+        } -ModuleName PurviewInternals
+        { Update-PurviewEDiscoveryCaseAdmin -Users 'alice@example.test', 'bob@example.test' -PassThru -Confirm:$false } |
+            Should -Throw '*could not confirm the administrator list*'
+        Should -Invoke Get-PurviewEDiscoveryCaseAdmin -ModuleName PurviewInternals -Exactly -Times 3
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
     }
 }

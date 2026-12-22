@@ -81,11 +81,37 @@ function Update-PurviewEDiscoveryCaseAdmin {
                     continue
                 }
                 $remaining = [System.Collections.Generic.HashSet[string]]::new($expected, [StringComparer]::OrdinalIgnoreCase)
+                $seenIds = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
                 foreach ($record in $records) {
+                    $stableIds = @(
+                        Get-PurviewComplianceAssignedGuid -Value $record.Identity
+                        foreach ($field in 'UserId', 'AdminId', 'Guid', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id') {
+                            Get-PurviewComplianceIdentifier -Value $record.$field
+                        }
+                    )
+                    if ($seenIds.Overlaps([string[]]$stableIds)) {
+                        break
+                    }
+                    $seenIds.UnionWith([string[]]$stableIds)
+                    $identity = Get-PurviewComplianceIdentifier -Value $record.Identity
+                    $addresses = @(
+                        Get-PurviewComplianceIdentifier -Value $record.UserPrincipalName
+                        Get-PurviewComplianceIdentifier -Value $record.PrimarySmtpAddress
+                    )
+                    if ($identity -like '*@*' -and $addresses.Count -and
+                        -not (Test-PurviewComplianceIdentifierMatch -Target $identity -Values $addresses)) {
+                        break
+                    }
+                    $principals = @(
+                        $addresses
+                        if ($identity) { $identity }
+                        Get-PurviewComplianceIdentifier -Value $record.User
+                    )
+                    if (-not $principals.Count) {
+                        $principals = @(Get-PurviewComplianceIdentifier -Value $record.Name)
+                    }
                     $matchesForRecord = @(
-                        @($record.Identity, $record.Name, $record.User, $record.UserPrincipalName, $record.PrimarySmtpAddress,
-                            $record.Guid, $record.Id, $record.UserId, $record.AdminId) |
-                            ForEach-Object { Get-PurviewComplianceIdentifier -Value $_ } |
+                        ($principals + $stableIds) |
                             Where-Object { $expected.Contains($_) } |
                             Sort-Object -Unique
                     )
