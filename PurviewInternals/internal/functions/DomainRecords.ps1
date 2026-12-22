@@ -256,7 +256,7 @@ function Resolve-PurviewDataInsightsResult {
     }
 
     if ($Response -is [array]) {
-        return $Response
+        return $Response | Where-Object { $null -ne $_ }
     }
 
     $properties = if ($Response -is [System.Collections.IDictionary]) {
@@ -273,17 +273,40 @@ function Resolve-PurviewDataInsightsResult {
 
     if ('ResultData' -in $properties) {
         if ($null -ne $Response.ResultData) {
-            return @($Response.ResultData)
+            return $Response.ResultData | Where-Object { $null -ne $_ }
         }
         return
     }
 
     if ('value' -in $properties) {
         if ($null -ne $Response.value) {
-            return @($Response.value)
+            return $Response.value | Where-Object { $null -ne $_ }
         }
         return
     }
 
     return $Response
+}
+
+function Resolve-PurviewProxyCollection {
+    param(
+        $Response,
+
+        [switch]$Raw
+    )
+
+    if ($Raw) {
+        return ,$Response
+    }
+
+    $records = $Response
+    if ($null -ne $Response -and $Response -isnot [array] -and $Response.PSObject.Properties['value']) {
+        $records = $Response.value
+    }
+
+    foreach ($record in $records) {
+        if ($null -ne $record) {
+            $record
+        }
+    }
 }
