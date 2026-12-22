@@ -48,7 +48,7 @@ function Get-PurviewComplianceCase {
         return $response
     }
 
-    Get-PurviewComplianceAdminRecord -Response $response | Where-Object {
+    Get-PurviewComplianceAdminRecord -Response $response -ResourceIdProperty 'CaseId' | Where-Object {
         (-not $PSBoundParameters.ContainsKey('Identity') -or (Test-PurviewComplianceIdentifierMatch -StrictString -Target $Identity -Values @(
             $_.Identity, $_.Name, $_.DisplayName, $_.UnrestrictedName, $_.Guid, $_.ImmutableId, $_.ExchangeObjectId, $_.Id, $_.CaseId
         ))) -and

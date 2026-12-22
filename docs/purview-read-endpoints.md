@@ -32,12 +32,22 @@ Get-PurviewComplianceCase -Status 'Active'
 | `Start-PurviewComplianceSearch` | `Start-ComplianceSearch` |
 | `Stop-PurviewComplianceSearch` | `Stop-ComplianceSearch` |
 | `Remove-PurviewComplianceSearch` | `Remove-ComplianceSearch` |
+| `New-PurviewComplianceCase` | `New-ComplianceCase` |
+| `Set-PurviewComplianceCase` | `Set-ComplianceCase` |
+| `Close-PurviewComplianceCase` | `Close-ComplianceCase` |
+| `Remove-PurviewComplianceCase` | `Remove-ComplianceCase` |
+| `New-PurviewComplianceSearchAction` | `New-ComplianceSearchAction` |
+| `Remove-PurviewComplianceSearchAction` | `Remove-ComplianceSearchAction` |
 
-Write commands support `-WhatIf` and `-Confirm`. To target an existing policy or search, supply an identity or pipe in the record from the corresponding getter. Create, update, start, and stop commands accept `-PassThru` and return a uniquely verified record after up to three readback attempts. For start and stop, readback verifies the search identity and reports the state returned at the time of the read.
+Write commands support `-WhatIf` and `-Confirm`. To target an existing resource, supply an identity or pipe in the record from the corresponding getter. Case updates accept `-Description`, `-ExternalId`, or fields supplied through `-AdditionalParameters`. Search action creation requires `-SearchName` and `-Action` (`Preview`, `Export`, or `Purge`). Use `-PurgeType` with `-Action Purge`.
+
+Create, update, close, start, and stop commands accept `-PassThru` and return a uniquely verified record after up to three readback attempts. For close, start, and stop, readback verifies the resource identity and reports the state returned at the time of the read.
 
 ```powershell
 New-PurviewAuditLogRetentionPolicy -Name 'Audit pilot' -RetentionDuration OneYear -WhatIf
 Get-PurviewComplianceSearch -Identity 'Investigation A mail' | Start-PurviewComplianceSearch -WhatIf
+Get-PurviewComplianceCase -Identity 'Investigation A' | Close-PurviewComplianceCase -WhatIf
+New-PurviewComplianceSearchAction -SearchName 'Investigation A mail' -Action Preview -WhatIf
 ```
 
 ## Records Management file plan endpoints
