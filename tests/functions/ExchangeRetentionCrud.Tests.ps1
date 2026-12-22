@@ -332,6 +332,23 @@ Describe 'Exchange retention policy and tag CRUD' {
         }
     }
 
+    It '<Command> rejects an array-valued Name as opaque identity evidence' -ForEach $updates {
+        Mock Invoke-WebRequest {
+            @{
+                StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '{"value":[{"Name":["Other","opaque-23"],"ExchangeObjectId":"opaque-24"}]}'
+            }
+        } -ModuleName PurviewInternals
+
+        { & $Command @Fields -Identity 'opaque-23' -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 3 -ParameterFilter {
+            (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq "Get-$Remote"
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq $Backend
+        }
+    }
+
     It '<Command> verifies a GUID-shaped canonical Name with a distinct assigned GUID' -ForEach $updates {
         $canonicalName = '11111111-1111-1111-1111-111111111111'
         Mock Invoke-WebRequest {

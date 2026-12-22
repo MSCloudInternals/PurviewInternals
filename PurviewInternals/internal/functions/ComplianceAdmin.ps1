@@ -969,7 +969,7 @@ function Invoke-PurviewComplianceAdminChange {
                     continue
                 }
                 if ($requireExchangeTargetMatch -and
-                    -not (Test-PurviewComplianceIdentifierMatch -StrictString -Target $expectedIdentity -Values @($record.Name)) -and
+                    -not ($record.Name -is [string] -and [string]::Equals($record.Name, $expectedIdentity, [StringComparison]::OrdinalIgnoreCase)) -and
                     -not (Test-PurviewComplianceRecordIdentity -Record $record -Identity $expectedIdentity -StableFields $stableFields)) {
                     continue
                 }
