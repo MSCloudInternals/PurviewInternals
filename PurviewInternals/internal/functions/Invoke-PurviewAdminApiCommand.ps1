@@ -19,6 +19,8 @@ function Invoke-PurviewAdminApiCommand {
 
         [hashtable]$AdditionalHeaders,
 
+        [switch]$UseExchangeAdmin,
+
         [switch]$RawResponse,
 
         [switch]$PreserveJsonArray
@@ -87,7 +89,8 @@ function Invoke-PurviewAdminApiCommand {
         $dispatchStarted = $true
         # Admin uses the tenant in the URL and defaults x-tid to that tenant.
         # A session's tenantid default can point at a different tenant.
-        $response = Invoke-PurviewSessionWebRequest -Request $invokeParams -ExcludeDefaultHeaders 'tenantid'
+        $excludedDefaults = if ($UseExchangeAdmin) { @('tenantid', 'x-servicetype') } else { @('tenantid') }
+        $response = Invoke-PurviewSessionWebRequest -Request $invokeParams -ExcludeDefaultHeaders $excludedDefaults
         $noResponse = $null -eq $response
         $statusCode = $response.StatusCode
         if ($null -eq $response -or ($null -eq $statusCode -and -not $isRead) -or

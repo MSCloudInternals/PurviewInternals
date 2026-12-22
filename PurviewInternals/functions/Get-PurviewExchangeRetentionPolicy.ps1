@@ -19,6 +19,7 @@ function Get-PurviewExchangeRetentionPolicy {
         ClientPage        = 'datalifecyclemanagementexchangeretentionpolicies@datagovernance'
         TenantId          = $TenantId
         PreserveJsonArray = $true
+        UseExchangeAdmin  = $true
     }
     $response = Invoke-PurviewAdminApiCommand @request
     if (Test-PurviewComplianceAdminError -Response $response) {

@@ -45,6 +45,7 @@ Describe 'Exchange retention policy and tag CRUD' {
             }
             $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             $script:purviewPortalSession.Cookies.Add([Net.Cookie]::new('XSRF-TOKEN', 'fake%3Atoken', '/', 'purview.microsoft.com'))
+            $script:purviewPortalSession.Headers['X-ServiceType'] = 'Ucc'
             $script:purviewPortalConnection = [pscustomobject]@{ TenantId = 'active-tenant' }
             $script:purviewPortalHeaders = @{}
             $script:purviewDisconnectEpoch = [object]::new()
@@ -53,6 +54,9 @@ Describe 'Exchange retention policy and tag CRUD' {
         Mock Test-PurviewConnectionRefreshRequired { $false } -ModuleName PurviewInternals
         Mock Start-Sleep {} -ModuleName PurviewInternals
         Mock Invoke-WebRequest {
+            if ((ConvertFrom-Json $Body).CmdletInput.CmdletName -match '^(Get|New|Set|Remove)-RetentionPolicy(Tag)?$') {
+                $WebSession.Headers.psbase.Keys | Should -Not -Contain 'x-servicetype'
+            }
             @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"value":[]}' }
         } -ModuleName PurviewInternals
         $writeArgs = switch ($Verb) {
@@ -87,6 +91,9 @@ Describe 'Exchange retention policy and tag CRUD' {
 
         @(& $Command @writeArgs -TenantId 'target-tenant' -Confirm:$false).Count | Should -Be 0
 
+        InModuleScope PurviewInternals {
+            $script:purviewPortalSession.Headers['X-ServiceType'] | Should -BeExactly 'Ucc'
+        }
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
             $inputContract = (ConvertFrom-Json $Body -AsHashtable).CmdletInput
@@ -102,6 +109,18 @@ Describe 'Exchange retention policy and tag CRUD' {
             $Headers['x-tid'] -eq 'target-tenant' -and -not $Headers.ContainsKey('x-servicetype') -and
             $Headers['x-clientpkgversion'] -eq '1.1.722.14' -and $Headers['x-clientpage'] -eq "datalifecyclemanagementexchange${Route}@datagovernance" -and
             $Headers.Referer -eq "https://purview.microsoft.com/datalifecyclemanagement/exchange/$Route"
+        }
+    }
+
+    It 'continues to send the explicit Ucc service type on Ucc Admin requests' {
+        Get-PurviewSupervisoryReviewPolicy
+
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq 'Get-SupervisoryReviewPolicyV2' -and
+            $Headers['x-servicetype'] -ceq 'Ucc'
+        }
+        InModuleScope PurviewInternals {
+            $script:purviewPortalSession.Headers['X-ServiceType'] | Should -BeExactly 'Ucc'
         }
     }
 
@@ -264,6 +283,7 @@ Describe 'Exchange retention policy and tag CRUD' {
 
     It '<Command> uses its Exchange getter for verified readback' -ForEach $readbacks {
         Mock Invoke-WebRequest {
+            $WebSession.Headers.psbase.Keys | Should -Not -Contain 'x-servicetype'
             @{
                 StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }
                 Content = '{"value":[{"Name":"Pilot","ExchangeObjectId":"afacfaa2-31f5-425e-bc8e-f91e1bfde510"}]}'
@@ -283,6 +303,50 @@ Describe 'Exchange retention policy and tag CRUD' {
         }
     }
 
+    It '<Command> checks the requested opaque identity when the response has no Name' -ForEach @(
+        foreach ($update in $updates) {
+            $update + @{ ReturnedId = 'opaque-23'; MatchesTarget = $true }
+            $update + @{ ReturnedId = 'opaque-24'; MatchesTarget = $false }
+        }
+    ) {
+        Mock Invoke-WebRequest {
+            @{
+                StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }
+                Content = ConvertTo-Json -InputObject @{ value = @(@{ ExchangeObjectId = $ReturnedId }) } -Compress
+            }
+        } -ModuleName PurviewInternals
+
+        if ($MatchesTarget) {
+            (& $Command @Fields -Identity 'opaque-23' -PassThru -Confirm:$false).ExchangeObjectId | Should -BeExactly 'opaque-23'
+        }
+        else {
+            { & $Command @Fields -Identity 'opaque-23' -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
+        }
+        $expectedReads = if ($MatchesTarget) { 1 } else { 3 }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times $expectedReads -ParameterFilter {
+            (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq "Get-$Remote"
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $sent = (ConvertFrom-Json $Body).CmdletInput
+            $sent.CmdletName -eq $Backend -and $sent.Parameters.Identity -eq 'opaque-23'
+        }
+    }
+
+    It '<Command> verifies a GUID-shaped canonical Name with a distinct assigned GUID' -ForEach $updates {
+        $canonicalName = '11111111-1111-1111-1111-111111111111'
+        Mock Invoke-WebRequest {
+            @{
+                StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }
+                Content = ConvertTo-Json -InputObject @{ value = @(@{ Name = $canonicalName; ExchangeObjectId = $assignedId }) } -Compress
+            }
+        } -ModuleName PurviewInternals
+
+        $record = & $Command @Fields -Name $canonicalName -PassThru -Confirm:$false
+        $record.Name | Should -BeExactly $canonicalName
+        $record.ExchangeObjectId | Should -BeExactly $assignedId
+        { & $Command @Fields -Identity $canonicalName -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
+    }
+
     It '<Command> rejects a blank retention policy tag link' -ForEach $readbacks.Where({ $_.Resource -eq 'ExchangeRetentionPolicy' }) {
         $writeArgs.RetentionPolicyTagLinks = @('Valid tag', '  ')
         { & $Command @writeArgs -Confirm:$false } | Should -Throw '*tag links must be nonblank*'
@@ -294,6 +358,11 @@ Describe 'Exchange retention policy and tag CRUD' {
             $getter + @{ Shape = 'null value'; Reply = '{"value":null}'; Expected = 0 }
             $getter + @{ Shape = 'empty value'; Reply = '{"value":[]}'; Expected = 0 }
             $getter + @{ Shape = 'mixed value'; Reply = '{"value":[null,{"Name":"Pilot"},null]}'; Expected = 1 }
+            $getter + @{ Shape = 'native ResultData'; Reply = '{"ResultData":[null,{"Name":"Pilot"}]}'; Expected = 1 }
+            $getter + @{
+                Shape = 'encoded ResultData'; Expected = 1
+                Reply = ConvertTo-Json -InputObject @{ ResultData = '[null,{"Name":"Pilot"}]' } -Compress
+            }
         }
     ) {
         Mock Invoke-WebRequest {
@@ -317,6 +386,17 @@ Describe 'Exchange retention policy and tag CRUD' {
             }
             $operation + @{ Shape = 'identityless member'; Reply = '{"value":[{"Name":"A"},{"Keys":"shadow"}]}'; Pattern = '*without an identity*' }
             $operation + @{ Shape = 'scalar member'; Reply = '{"value":[{"Name":"A"},42]}'; Pattern = '*must contain individual records*' }
+            $operation + @{ Shape = 'nested native envelope'; Reply = '{"value":[{"Name":"A"},{"ResultData":[{"Name":"B"}]}]}'; Pattern = '*nested envelopes*' }
+            $operation + @{
+                Shape = 'nested encoded envelope'; Pattern = '*nested envelopes*'
+                Reply = ConvertTo-Json -InputObject @{ value = @(@{ Name = 'A' }, @{ ResultData = '[{"Name":"B"}]' }) } -Compress
+            }
+            $operation + @{ Shape = 'nested native array'; Reply = '{"value":[{"Name":"A"},[{"Name":"B"}]]}'; Pattern = '*nested collections*' }
+            $operation + @{
+                Shape = 'nested encoded array'; Pattern = '*nested collections*'
+                Reply = ConvertTo-Json -InputObject @{ ResultData = @(@{ Name = 'A' }, '[{"Name":"B"}]') } -Compress
+            }
+            $operation + @{ Shape = 'identity and null envelope'; Reply = '{"value":[{"Name":"A"},{"Name":"Outer","value":null}]}'; Pattern = '*Ambiguous*' }
             $operation + @{ Shape = 'nested API error'; Reply = '{"value":[{"Name":"A"},{"ErrorData":{"ErrorMessage":"private-marker"}}]}'; Pattern = '*Purview reported that Get-*failed*' }
         }
     ) {
