@@ -96,6 +96,8 @@ The local Purview MCP server exposes 24 curated tools for bounded reads. The ope
 | `Get-PurviewComplianceSearch`, `New-PurviewComplianceSearch`, `Set-PurviewComplianceSearch`, `Start-PurviewComplianceSearch`, `Stop-PurviewComplianceSearch`, `Remove-PurviewComplianceSearch` | List and manage compliance searches. |
 | `Get-PurviewComplianceSearchAction`, `New-PurviewComplianceSearchAction`, `Remove-PurviewComplianceSearchAction` | List, create, and remove preview, export, and purge actions for compliance searches. |
 | `Get-PurviewDlpSensitiveInformationTypeRulePackage` | List sensitive information type rule packages. |
+| `New-PurviewRoleGroup`, `Set-PurviewRoleGroup`, `Remove-PurviewRoleGroup` | Create, update, and remove Purview role groups. [Admin API endpoint reference](docs/purview-read-endpoints.md#purview-role-groups). |
+| `Get-PurviewRoleGroupMember`, `Add-PurviewRoleGroupMember`, `Remove-PurviewRoleGroupMember`, `Update-PurviewRoleGroupMember` | List, add, remove, and replace role group members. [Admin API endpoint reference](docs/purview-read-endpoints.md#purview-role-groups). |
 | `Get-PurviewComplianceCase`, `New-PurviewComplianceCase`, `Set-PurviewComplianceCase`, `Close-PurviewComplianceCase`, `Remove-PurviewComplianceCase` | List, create, update, close, and remove compliance cases. [Admin API endpoint reference](docs/purview-read-endpoints.md). |
 | `Get-PurviewDlpKeywordDictionary`, `New-PurviewDlpKeywordDictionary`, `Set-PurviewDlpKeywordDictionary`, `Remove-PurviewDlpKeywordDictionary` | Manage DLP keyword dictionaries using raw bytes or keyword strings. [Admin API endpoint reference](docs/purview-read-endpoints.md). |
 | `Get-PurviewAppRetentionRule` | List app retention rules. |
