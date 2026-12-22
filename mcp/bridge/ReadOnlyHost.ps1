@@ -1,0 +1,130 @@
+$WarningPreference = 'SilentlyContinue'
+$InformationPreference = 'SilentlyContinue'
+$ProgressPreference = 'SilentlyContinue'
+$ErrorActionPreference = 'Stop'
+[Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+
+. (Join-Path $PSScriptRoot 'Connection.ps1')
+. (Join-Path $PSScriptRoot 'Operations.ps1')
+
+function Test-BoundedInteger {
+    param($Value, [int]$Maximum)
+    return ($Value -is [int] -or $Value -is [long]) -and $Value -ge 1 -and $Value -le $Maximum
+}
+
+function Assert-ArgumentSet {
+    param([string]$Operation, [hashtable]$Arguments)
+
+    if ($Operation.StartsWith('get_', [StringComparison]::Ordinal)) {
+        if ($Arguments.psbase.Count -ne 0) { throw 'invalid_arguments' }
+        return
+    }
+    $allowed = @('pageSize')
+    if (-not (Test-BoundedInteger $Arguments.pageSize 50)) { throw 'invalid_arguments' }
+    if ($Operation -ceq 'search_activity_explorer') {
+        $allowed += 'days'
+        if (-not (Test-BoundedInteger $Arguments.days 30)) { throw 'invalid_arguments' }
+    } else {
+        $allowed += 'page'
+        if (-not (Test-BoundedInteger $Arguments.page 10)) { throw 'invalid_arguments' }
+    }
+    switch -CaseSensitive ($Operation) {
+        { $_ -cin @('list_retention_rules', 'list_dlp_rules') } {
+            $allowed += 'policy'
+            if ($Arguments.ContainsKey('policy') -and
+                ($Arguments.policy -isnot [string] -or $Arguments.policy.Length -notin 1..160)) { throw 'invalid_arguments' }
+        }
+        'list_sensitive_information_types' {
+            $allowed += 'nameContains'
+            if ($Arguments.ContainsKey('nameContains') -and
+                ($Arguments.nameContains -isnot [string] -or $Arguments.nameContains.Length -notin 1..100)) { throw 'invalid_arguments' }
+        }
+        'list_alert_policies' {
+            $allowed += @('severity', 'enabledOnly')
+            if ($Arguments.ContainsKey('severity') -and
+                ($Arguments.severity -isnot [string] -or $Arguments.severity -cnotin @('Informational', 'Low', 'Medium', 'High'))) {
+                throw 'invalid_arguments'
+            }
+            if ($Arguments.ContainsKey('enabledOnly') -and $Arguments.enabledOnly -isnot [bool]) { throw 'invalid_arguments' }
+        }
+    }
+    foreach ($key in $Arguments.psbase.Keys) {
+        if ($key -cnotin $allowed) { throw 'invalid_arguments' }
+    }
+}
+
+function Send-Response {
+    param([string]$Id, [bool]$Ok, $Data, [string]$ErrorCode)
+
+    $response = @{ id = $Id; ok = $Ok }
+    if ($Ok) { $response.data = $Data } else { $response.error = $ErrorCode }
+    $json = ConvertTo-Json -InputObject $response -Depth 5 -Compress
+    if ([Text.Encoding]::UTF8.GetByteCount($json + [Environment]::NewLine) -gt 256 * 1024) {
+        $json = ConvertTo-Json -InputObject @{ id = $Id; ok = $false; error = 'invalid_response' } -Compress
+    }
+    [Console]::Out.WriteLine($json)
+    [Console]::Out.Flush()
+}
+
+$module = $null
+$connected = $false
+$signInAttempted = $false
+$configurationInvalid = $false
+$jsonOptions = [System.Text.Json.JsonDocumentOptions]::new()
+$jsonOptions.AllowDuplicateProperties = $false
+$jsonOptions.MaxDepth = 8
+
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+    $id = ''
+    try {
+        if ($line.Length -gt 8192) { throw 'invalid_request' }
+        try {
+            $document = [System.Text.Json.JsonDocument]::Parse($line, $jsonOptions)
+            $document.Dispose()
+            $request = ConvertFrom-Json -InputObject $line -NoEnumerate -AsHashtable -DateKind String -Depth 8
+        } catch { throw 'invalid_request' }
+        if ($request -isnot [hashtable] -or $request.psbase.Count -ne 3 -or
+            @($request.psbase.Keys | Where-Object { $_ -cnotin @('id', 'operation', 'args') }).Count -ne 0 -or
+            $request.id -isnot [string] -or $request.id -cnotmatch '^[1-9][0-9]{0,15}\z' -or
+            $request.operation -isnot [string] -or $request.args -isnot [hashtable]) { throw 'invalid_request' }
+
+        $id = $request.id
+        if (-not $operations.ContainsKey($request.operation)) { throw 'operation_not_allowed' }
+        Assert-ArgumentSet -Operation $request.operation -Arguments $request.args
+        if ($configurationInvalid) { throw 'invalid_configuration' }
+        $initial = -not $signInAttempted
+        if ($initial) {
+            $signInAttempted = $true
+            if ([string]::IsNullOrEmpty($env:PURVIEW_MCP_AUTH)) { throw 'not_connected' }
+            if ($env:PURVIEW_MCP_AUTH -cnotin @('browser', 'software-passkey')) { throw 'invalid_configuration' }
+            try {
+                $module = Import-Module (Join-Path $PSScriptRoot '../../PurviewInternals/PurviewInternals.psd1') -PassThru -ErrorAction Stop
+                Connect-Operator
+                $connected = $true
+            } catch {
+                if ($_.Exception.Message -ceq 'invalid_configuration') { throw }
+                if ((Get-UpstreamErrorCode $_) -ceq 'access_denied') { throw 'access_denied' }
+                throw 'not_connected'
+            }
+        }
+        if (-not $connected) { throw 'not_connected' }
+        Assert-Operator -Initial:$initial
+        $data = Invoke-PortalRead -Operation $request.operation -Parameters $request.args
+        Send-Response -Id $id -Ok $true -Data $data
+    } catch {
+        $code = if ($_.Exception.Message -cin @('invalid_request', 'invalid_arguments', 'operation_not_allowed',
+                'invalid_configuration', 'not_connected', 'access_denied', 'not_found', 'invalid_response', 'upstream_failed')) {
+            $_.Exception.Message
+        } else { 'operation_failed' }
+        if ($code -ceq 'invalid_configuration') { $configurationInvalid = $true }
+        if ($code -cin @('not_connected', 'access_denied')) {
+            $connected = $false
+            if ($null -ne $module) {
+                try { Disconnect-PurviewPortal -ErrorAction Stop *> $null } catch { $null = $_ }
+                $module = $null
+            }
+        }
+        Send-Response -Id $id -Ok $false -ErrorCode $code
+    }
+}

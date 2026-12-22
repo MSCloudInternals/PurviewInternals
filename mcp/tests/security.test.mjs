@@ -1,0 +1,488 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { after, test } from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createServer } from "../dist/index.js";
+import { BridgeError, ReadOnlyBridge } from "../dist/bridge.js";
+import { operator, stageFixture, cases } from "./fixture.mjs";
+
+const root = mkdtempSync(join(tmpdir(), "purview-fixture-"));
+after(() => rmSync(root, { recursive: true, force: true }));
+stageFixture(root);
+const host = join(root, "mcp/bridge/ReadOnlyHost.ps1");
+const key = join(root, "synthetic.passkey");
+writeFileSync(key, "synthetic", { mode: 0o600 });
+const env = {
+    ...process.env, ...operator, PURVIEW_MCP_AUTH: "browser", PURVIEW_MCP_PASSKEY_FILE: "",
+};
+const [name, operation, page] = cases[0];
+const request = (id, op = operation, args = page) => ({ id: String(id), operation: op, args });
+const pwshArgs = ["-NoProfile", "-NonInteractive", "-File", host];
+const marker = label => join(root, label + ".marker");
+
+function runHost(requests, overrides = {}) {
+    const result = spawnSync("pwsh", pwshArgs, {
+        input: requests.map(item => typeof item === "string" ? item : JSON.stringify(item)).join("\n") + "\n",
+        encoding: "utf8",
+        env: { ...env, ...overrides },
+        timeout: 15_000,
+    });
+    assert.equal(result.status, 0);
+    assert.equal(result.stderr, "");
+    assert.doesNotMatch(result.stdout, /secret-cookie|fake-secret|private-argument/);
+    const lines = result.stdout.trim().split(/\r?\n/);
+    assert.equal(lines.length, requests.length);
+    return lines.map(line => {
+        assert.ok(Buffer.byteLength(line) + 1 <= 256 * 1024);
+        const reply = JSON.parse(line);
+        assert.deepEqual(Object.keys(reply).sort(), [reply.ok ? "data" : "error", "id", "ok"]);
+        return reply;
+    });
+}
+
+const staged = join(root, "mcp");
+for (const file of ["dist", "package.json"]) {
+    cpSync(new URL("../" + file, import.meta.url), join(staged, file), { recursive: true });
+}
+// Resolve the SDK from the real checkout while using the staged bridge/module.
+symlinkSync(fileURLToPath(new URL("../node_modules", import.meta.url)), join(staged, "node_modules"),
+    process.platform === "win32" ? "junction" : "dir");
+
+async function withStdio(overrides, fn) {
+    const client = new Client({ name: "offline-security", version: "1" });
+    const transport = new StdioClientTransport({
+        command: process.execPath,
+        args: [join(staged, "dist/index.js")],
+        env: { ...env, ...overrides },
+        stderr: "pipe",
+    });
+    try {
+        await client.connect(transport);
+        transport.stderr?.resume();
+        return await fn(client);
+    } finally { await client.close(); }
+}
+
+const call = (client, name, args) => client.callTool({ name, arguments: args });
+
+test("only child startup receives the authentication deadline", async (context) => {
+    const deadlines = [];
+    const originalSetTimeout = globalThis.setTimeout;
+    context.mock.method(globalThis, "setTimeout", (callback, delay, ...args) => {
+        deadlines.push(delay);
+        return originalSetTimeout(callback, delay, ...args);
+    });
+    const bridge = new ReadOnlyBridge({ PURVIEW_MCP_AUTH: "browser" });
+    const child = {
+        stdin: {
+            write(line, callback) {
+                const { id } = JSON.parse(line);
+                const pending = bridge.pending.get(id);
+                clearTimeout(pending.timer);
+                bridge.pending.delete(id);
+                pending.resolve({ id, ok: true, data: [] });
+                callback(null);
+            },
+        },
+        kill() { },
+    };
+    context.mock.method(bridge, "start", () => {
+        bridge.child = child;
+        return child;
+    });
+    try {
+        await bridge.invoke("list_sensitivity_labels", { page: 1, pageSize: 1 });
+        await bridge.invoke("list_sensitivity_labels", { page: 1, pageSize: 1 });
+        assert.equal(deadlines.length, 2);
+        assert.ok(deadlines[0] > 350_000 && deadlines[0] <= 360_000);
+        assert.ok(deadlines[1] > 50_000 && deadlines[1] <= 60_000);
+    } finally {
+        bridge.close();
+    }
+});
+
+test("cancelled browser sign-in kills its descendants and removes its private profile", { skip: process.platform !== "linux" }, async () => {
+    const harness = mkdtempSync(join(tmpdir(), "purview-mcp-cancel-test-"));
+    const browserPidFile = join(harness, "browser.pid");
+    const profilePathFile = join(harness, "profile.path");
+    const stub = join(harness, "pwsh");
+    writeFileSync(stub, `#!/bin/sh\nprintf '%s' "$TMPDIR" > "$TEST_PROFILE_PATH_FILE"\n${JSON.stringify(process.execPath)} -e 'setInterval(() => {}, 1000)' &\nprintf '%s' "$!" > "$TEST_BROWSER_PID_FILE"\nwait\n`);
+    chmodSync(stub, 0o700);
+    const bridge = new ReadOnlyBridge({ ...process.env, PURVIEW_MCP_AUTH: "browser", PATH: `${harness}${delimiter}${process.env.PATH}`, TEST_BROWSER_PID_FILE: browserPidFile, TEST_PROFILE_PATH_FILE: profilePathFile });
+    const cancel = new AbortController();
+    try {
+        const call = bridge.invoke("list_sensitivity_labels", { page: 1, pageSize: 1 }, cancel.signal);
+        for (let attempt = 0; attempt < 100 && (!existsSync(browserPidFile) || !existsSync(profilePathFile)); attempt++) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        assert.ok(existsSync(browserPidFile) && existsSync(profilePathFile), "browser did not start");
+        const browserPid = Number(readFileSync(browserPidFile, "utf8"));
+        const profilePath = readFileSync(profilePathFile, "utf8");
+        assert.ok(existsSync(profilePath));
+        cancel.abort();
+        await assert.rejects(call, (error) => error.code === "session_lost");
+        for (let attempt = 0; attempt < 100 && existsSync(profilePath); attempt++) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        assert.equal(existsSync(profilePath), false);
+        const processState = existsSync(`/proc/${browserPid}/stat`) ? readFileSync(`/proc/${browserPid}/stat`, "utf8").match(/\) ([A-Z]) /)?.[1] : undefined;
+        assert.ok(!processState || processState === "Z", "browser descendant was left running");
+    } finally {
+        bridge.close();
+        rmSync(harness, { recursive: true, force: true });
+    }
+});
+
+test("stdio shutdown waits for browser sign-in cleanup", { skip: process.platform !== "linux", timeout: 15_000 }, async () => {
+    const harness = mkdtempSync(join(tmpdir(), "purview-mcp-shutdown-test-"));
+    const browserPidFile = join(harness, "browser.pid");
+    const profilePathFile = join(harness, "profile.path");
+    const stub = join(harness, "pwsh");
+    writeFileSync(stub, `#!/bin/sh\nprintf '%s' "$TMPDIR" > "$TEST_PROFILE_PATH_FILE"\n${JSON.stringify(process.execPath)} -e 'setInterval(() => {}, 1000)' &\nprintf '%s' "$!" > "$TEST_BROWSER_PID_FILE"\nwait\n`);
+    chmodSync(stub, 0o700);
+    const entrypoint = fileURLToPath(new URL("../dist/index.js", import.meta.url));
+    const server = spawn(process.execPath, [entrypoint], {
+        env: { ...process.env, PURVIEW_MCP_AUTH: "browser", PATH: `${harness}${delimiter}${process.env.PATH}`, TEST_BROWSER_PID_FILE: browserPidFile, TEST_PROFILE_PATH_FILE: profilePathFile },
+        stdio: ["pipe", "pipe", "pipe"],
+    });
+    server.stderr.resume();
+    server.stdout.resume();
+    try {
+        server.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "shutdown-test", version: "1.0.0" } } }) + "\n");
+        server.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
+        server.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "purview_list_sensitivity_labels", arguments: { page: 1, pageSize: 1 } } }) + "\n");
+        for (let attempt = 0; attempt < 200 && (!existsSync(browserPidFile) || !existsSync(profilePathFile)); attempt++) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        assert.ok(existsSync(browserPidFile) && existsSync(profilePathFile), "sign-in did not start");
+        const browserPid = Number(readFileSync(browserPidFile, "utf8"));
+        const profilePath = readFileSync(profilePathFile, "utf8");
+        assert.ok(existsSync(profilePath));
+        const stopped = new Promise((resolve) => server.once("close", resolve));
+        server.kill("SIGTERM");
+        await stopped;
+        assert.equal(existsSync(profilePath), false, "server exited before private profile cleanup");
+        const processState = existsSync(`/proc/${browserPid}/stat`) ? readFileSync(`/proc/${browserPid}/stat`, "utf8").match(/\) ([A-Z]) /)?.[1] : undefined;
+        assert.ok(!processState || processState === "Z", "browser descendant was left running");
+    } finally {
+        if (server.exitCode === null) server.kill("SIGKILL");
+        rmSync(harness, { recursive: true, force: true });
+    }
+});
+
+test("closed bridge rejects both in-flight and queued calls", async () => {
+    const bridge = new ReadOnlyBridge({ ...process.env, PURVIEW_MCP_AUTH: "", PURVIEW_MCP_PASSKEY_FILE: "" });
+    const first = bridge.invoke("list_sensitivity_labels", { page: 1, pageSize: 1 });
+    const queued = bridge.invoke("list_sensitivity_labels", { page: 1, pageSize: 1 });
+    await new Promise((resolve) => setImmediate(resolve));
+    bridge.close();
+    await assert.rejects(first, (error) => error.code === "session_lost");
+    await assert.rejects(queued, (error) => error.code === "session_lost");
+    await assert.rejects(bridge.invoke("list_sensitivity_labels", { page: 1, pageSize: 1 }), (error) => error.code === "session_lost");
+});
+
+test("bridge bounds outstanding requests and skips cancelled queued work", async () => {
+    const env = { ...process.env, PURVIEW_MCP_AUTH: "", PURVIEW_MCP_PASSKEY_FILE: "" };
+    const bridge = new ReadOnlyBridge(env);
+    const calls = Array.from({ length: 8 }, () => bridge.invoke("list_sensitivity_labels", { page: 1, pageSize: 1 }));
+    await assert.rejects(bridge.invoke("list_sensitivity_labels", { page: 1, pageSize: 1 }), (error) => error.code === "server_busy");
+    bridge.close();
+    const results = await Promise.allSettled(calls);
+    assert.ok(results.every((result) => result.status === "rejected" && result.reason.code === "session_lost"));
+
+    const second = new ReadOnlyBridge(env);
+    const first = second.invoke("list_sensitivity_labels", { page: 1, pageSize: 1 });
+    const cancel = new AbortController();
+    const queued = second.invoke("list_sensitivity_labels", { page: 1, pageSize: 1 }, cancel.signal);
+    cancel.abort();
+    await assert.rejects(queued, (error) => error.code === "request_cancelled");
+    await assert.rejects(first, (error) => error.code === "not_connected");
+    second.close();
+});
+
+test("queued work expires during sign-in without dispatch or killing the active request", async context => {
+    const original = globalThis.setTimeout;
+    context.mock.method(globalThis, "setTimeout", (callback, delay, ...args) =>
+        original(callback, delay === 60_000 ? 30 : delay, ...args));
+    const bridge = new ReadOnlyBridge({ PURVIEW_MCP_AUTH: "browser" });
+    let writes = 0;
+    const child = { stdin: { write() { writes++; } }, kill() {} };
+    context.mock.method(bridge, "start", () => (bridge.child = child));
+    const first = bridge.invoke("list_sensitivity_labels", {});
+    try {
+        const start = Date.now();
+        await assert.rejects(bridge.invoke("list_alert_policies", {}), { code: "session_timed_out" });
+        assert.ok(Date.now() - start < 1000);
+        assert.equal(writes, 1);
+        assert.equal(bridge.pending.size, 1);
+        assert.equal(bridge.waiting.size, 0);
+    } finally {
+        await bridge.close();
+        await assert.rejects(first, { code: "session_lost" });
+    }
+});
+
+test("child output must be a single matching response with a known error shape", { skip: process.platform !== "linux" }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), "purview-protocol-"));
+    try {
+        writeFileSync(join(dir, "pwsh"), '#!/bin/sh\nread -r request\nprintf "%s\\n" "$REPLY_LINE"\nsleep 10\n', { mode: 0o700 });
+        for (const line of ["", "auth noise", '{"id":"99","ok":true,"data":[]}', '{"id":"1","ok":false,"error":"unknown"}',
+            '{"id":"1","ok":true,"data":[],"extra":1}', '{"id":"1","ok":false}', '{"id":"1","ok":true}']) {
+            const bridge = new ReadOnlyBridge({ PATH: dir + delimiter + process.env.PATH, REPLY_LINE: line });
+            try {
+                await assert.rejects(bridge.invoke("list_sensitivity_labels", {}), { code: "session_lost" });
+            } finally { await bridge.close(); }
+        }
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("PowerShell independently rejects invalid framing, operations and arguments", () => {
+    const inputs = [
+        ["{}", "invalid_request"],
+        ['{"id":"1","id":"2","operation":"get_audit_status","args":{}}', "invalid_request"],
+        ['{"id":"1","operation":"get_audit_status","args":{},"extra":true}', "invalid_request"],
+        ['{"ID":"1","operation":"get_audit_status","args":{}}', "invalid_request"],
+        [JSON.stringify(request(1)).padEnd(8193), "invalid_request"],
+        [request(1, ["get_audit_status"], {}), "invalid_request"],
+        [request(1, "LIST_SENSITIVITY_LABELS"), "operation_not_allowed"],
+        [request(1, "Connect-PurviewPortal", {}), "operation_not_allowed"],
+        [request(1, operation, { ...page, tenantId: "private-argument" }), "invalid_arguments"],
+        [request(1, operation, { Page: 1, pageSize: 1 }), "invalid_arguments"],
+        [request(1, operation, { page: 0, pageSize: 51 }), "invalid_arguments"],
+        [request(1, operation, { page: 1, pageSize: 1.5 }), "invalid_arguments"],
+        [request(1, "get_audit_status", { page: 1 }), "invalid_arguments"],
+        [request(1, "search_activity_explorer", { days: 31, pageSize: 1 }), "invalid_arguments"],
+        [request(1, "list_dlp_rules", { ...page, policy: "x".repeat(161) }), "invalid_arguments"],
+        [request(1, "list_retention_rules", { ...page, policy: [] }), "invalid_arguments"],
+        [request(1, "list_sensitive_information_types", { ...page, nameContains: "" }), "invalid_arguments"],
+        [request(1, "list_alert_policies", { ...page, enabledOnly: "false" }), "invalid_arguments"],
+        [request(1, "list_alert_policies", { ...page, severity: "high" }), "invalid_arguments"],
+    ];
+    const log = marker("bad-input");
+    const output = runHost(inputs.map(([input]) => input), { TEST_MARKER: log });
+    assert.deepEqual(output.map(result => result.error), inputs.map(([, error]) => error));
+    assert.equal(existsSync(log), false);
+});
+
+test("all 24 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
+    for (let pass = 0; pass < 2; pass++) {
+        await withStdio({}, async client => {
+            const { tools } = await client.listTools();
+            assert.deepEqual(tools.map(tool => tool.name).sort(), cases.map(([name]) => name).sort());
+            for (const tool of tools) {
+                assert.deepEqual(tool.annotations, { readOnlyHint: true, destructiveHint: false, openWorldHint: true });
+                assert.equal(tool.inputSchema.additionalProperties, false);
+                assert.equal(tool.outputSchema.additionalProperties, false);
+            }
+            for (const [name, operation, args] of cases) {
+                const invalid = await call(client, name, { ...args, "private-argument": "fake-secret" });
+                assert.deepEqual(invalid.content, [{ type: "text", text: "invalid_arguments" }], name);
+                const result = await call(client, name, args);
+                assert.ok(!result.isError, `${name} ${result.content[0].text}`);
+                assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+                assert.doesNotMatch(JSON.stringify(result), /secret-cookie|fake-secret|"Raw"|"Token"|"WaterMark"/);
+                const { items, limitReached } = result.structuredContent;
+                if (args.pageSize) {
+                    assert.equal(items.length, 1);
+                    assert.equal(limitReached, true);
+                }
+                if (operation === "list_sensitive_information_types") assert.equal(items[0].name, "Type [literal]");
+                if (operation === "list_alert_policies") assert.equal(items[0].name, "High");
+                if (operation.endsWith("_rules")) assert.equal(items[0].policy, "policy-id");
+                if (operation === "list_devices") assert.equal(items[0].name, "device-2");
+                if (operation === "list_sensitivity_labels") assert.equal(items[0].name.length, 500);
+                if (operation === "get_audit_status") assert.deepEqual(items, { enabled: false });
+                if (operation === "get_compliance_posture") {
+                    assert.deepEqual(items, { scorePercentage: 55.34, premiumRegulationCount: 3 });
+                }
+                if (operation === "get_tenant_posture") assert.deepEqual(items, {
+                    informationProtectionEnabled: true, sharePointAipEnabled: true, sharePointPdfLabelingEnabled: false,
+                    endpointDlpMachineCount: 42, endpointDlpLogCollectionEnabled: false, purviewForAiEnabled: true,
+                });
+            }
+        });
+    }
+});
+
+test("filters precede slicing and full pages, short pages and empty arrays retain their meaning", async () => {
+    await withStdio({}, async client => {
+        const second = await call(client, name, { page: 2, pageSize: 1 });
+        assert.equal(second.structuredContent.items[0].id, "second");
+        const empty = await call(client, name, { page: 10, pageSize: 1 });
+        assert.deepEqual(empty.structuredContent, { items: [], limitReached: false });
+        const short = await call(client, name, { page: 1, pageSize: 3 });
+        assert.equal(short.structuredContent.limitReached, false);
+        const activity = await call(client, "purview_search_activity_explorer", { days: 7, pageSize: 3 });
+        assert.equal(activity.structuredContent.limitReached, true);
+        const filter = await call(client, "purview_list_alert_policies", { ...page, enabledOnly: false, severity: "High" });
+        assert.equal(filter.structuredContent.items[0].enabled, false);
+    });
+});
+
+test("MCP rejects malformed bridge projections and hides unknown errors", async () => {
+    const results = [null, [{ id: "id", name: "label", priority: 0, Raw: "fake-secret" }],
+        [{ id: "id", name: "x".repeat(501), priority: 1 }], Array(2).fill({ id: "id", name: "label", priority: 1 }),
+        new BridgeError("fake-secret")];
+    const server = createServer({ invoke: async () => {
+        const result = results.shift();
+        if (result instanceof Error) throw result;
+        return result;
+    } });
+    const client = new Client({ name: "invalid-projection", version: "1" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    try {
+        await server.connect(serverTransport);
+        await client.connect(clientTransport);
+        for (const code of ["invalid_response", "invalid_response", "invalid_response", "invalid_response", "operation_failed"]) {
+            const reply = await call(client, name, page);
+            assert.ok(reply.isError);
+            assert.equal(reply.content[0].text, code);
+        }
+    } finally {
+        await client.close();
+        await server.close();
+    }
+});
+
+test("PowerShell caps serialized pages and can continue after a rejected projection", () => {
+    const [oversized, small] = runHost([
+        request(1, "list_dlp_policies", { page: 1, pageSize: 50 }),
+        request(2, "get_audit_status", {}),
+    ], { TEST_DATA: "host-overflow" });
+    assert.equal(oversized.error, "invalid_response");
+    assert.deepEqual(small.data, { enabled: false });
+    assert.equal(runHost([request(1)], { TEST_DATA: "malformed" })[0].error, "invalid_response");
+});
+
+test("stdio caps the complete frame including both projections", async () => {
+    await withStdio({ TEST_DATA: "frame-overflow" }, async client => {
+        const oversized = await call(client, "purview_list_dlp_policies", { page: 1, pageSize: 50 });
+        assert.equal(oversized.content[0].text, "invalid_response");
+        const small = await call(client, "purview_list_dlp_policies", page);
+        assert.ok(!small.isError);
+    });
+});
+
+test("401, 403 and wrapped transport denials disconnect and latch the session", () => {
+    for (const [status, code] of [["401", "not_connected"], ["403", "access_denied"], ["wrapped403", "access_denied"]]) {
+        const log = marker("denial-" + status);
+        const result = runHost([request(1), request(2)], { TEST_STATUS: status, TEST_MARKER: log });
+        assert.deepEqual(result.map(reply => reply.error), [code, "not_connected"]);
+        assert.deepEqual(readFileSync(log, "utf8").trim().split(/\r?\n/), ["connect", "verify", "read", "disconnect"]);
+    }
+});
+
+test("404 and authorization-like text preserve the verified session", () => {
+    for (const [status, code] of [["404", "not_found"], ["text", "upstream_failed"]]) {
+        const log = marker("non-denial-" + status);
+        assert.deepEqual(runHost([request(1), request(2)], { TEST_STATUS: status, TEST_MARKER: log }).map(reply => reply.error),
+            [code, code]);
+        assert.deepEqual(readFileSync(log, "utf8").trim().split(/\r?\n/), ["connect", "verify", "read", "read"]);
+    }
+});
+
+test("operator and tenant mismatches and unverified identity block reads", () => {
+    for (const change of ["operator", "tenant", "unverified-account", "unverified-tenant"]) {
+        const log = marker(change);
+        const replies = runHost([request(1), request(2)], { TEST_CHANGE: change, TEST_MARKER: log });
+        assert.deepEqual(replies.map(reply => reply.error), ["not_connected", "not_connected"]);
+        assert.deepEqual(readFileSync(log, "utf8").trim().split(/\r?\n/), ["connect", "verify", "disconnect"]);
+    }
+});
+
+test("session changes during a read discard its result and latch the session", () => {
+    const log = marker("changed-during-read");
+    const result = runHost([request(1), request(2)], { TEST_CHANGE: "during-read", TEST_MARKER: log });
+    assert.deepEqual(result.map(reply => reply.error), ["not_connected", "not_connected"]);
+    assert.deepEqual(readFileSync(log, "utf8").trim().split(/\r?\n/), ["connect", "verify", "read", "disconnect"]);
+});
+
+for (const change of ["refresh", "refresh-fails", "cookie"]) {
+    test(`session verification after ${change}`, { timeout: 15_000 }, async () => {
+        const log = marker(change);
+        const trigger = marker(change + "-trigger");
+        const child = spawn("pwsh", pwshArgs, {
+            env: { ...env, TEST_CHANGE: change, TEST_MARKER: log, TEST_CHANGE_FILE: trigger },
+        });
+        const closed = once(child, "close");
+        child.stderr.resume();
+        const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+        const send = async id => {
+            child.stdin.write(JSON.stringify(request(id)) + "\n");
+            return JSON.parse((await lines.next()).value);
+        };
+        try {
+            assert.ok((await send(1)).ok);
+            writeFileSync(trigger, "");
+            const second = await send(2);
+            if (change === "refresh-fails") {
+                assert.equal(second.error, "not_connected");
+                assert.equal((await send(3)).error, "not_connected");
+            } else assert.ok(second.ok);
+            const expected = ["connect", "verify", "read"];
+            if (change !== "cookie") expected.push("refresh");
+            expected.push(...(change === "refresh-fails" ? ["disconnect"] : ["verify", "read"]));
+            assert.deepEqual(readFileSync(log, "utf8").trim().split(/\r?\n/), expected);
+        } finally {
+            child.stdin.end();
+            child.kill();
+            await closed;
+        }
+    });
+}
+
+test("software passkey is opt-in and invalid configuration stays sanitized", () => {
+    assert.equal(runHost([request(1)], { PURVIEW_MCP_AUTH: "" })[0].error, "not_connected");
+    for (const overrides of [
+        { PURVIEW_MCP_AUTH: "invalid" }, { PURVIEW_MCP_TENANT_ID: operator.PURVIEW_MCP_TENANT_ID + "\n" },
+        { PURVIEW_MCP_OPERATOR: "operator @example.test" },
+        { PURVIEW_MCP_AUTH: "software-passkey", PURVIEW_MCP_PASSKEY_FILE: "relative.passkey" },
+        { PURVIEW_MCP_AUTH: "software-passkey", PURVIEW_MCP_PASSKEY_FILE: root },
+    ]) assert.equal(runHost([request(1)], overrides)[0].error, "invalid_configuration");
+    assert.ok(runHost([request(1)], { PURVIEW_MCP_AUTH: "software-passkey", PURVIEW_MCP_PASSKEY_FILE: key })[0].ok);
+});
+
+test("software passkey rejects group and other permissions", { skip: process.platform === "win32" }, () => {
+    const path = join(root, "public.passkey");
+    writeFileSync(path, "synthetic");
+    for (const mode of [0o640, 0o604]) {
+        chmodSync(path, mode);
+        const log = marker(String(mode));
+        const replies = runHost([request(1)], { PURVIEW_MCP_AUTH: "software-passkey", PURVIEW_MCP_PASSKEY_FILE: path, TEST_MARKER: log });
+        assert.equal(replies[0].error, "invalid_configuration");
+        assert.equal(existsSync(log), false);
+    }
+});
+
+test("stdio sanitizes JSON-RPC faults and even bounds error frames with oversized identifiers", { timeout: 15_000 }, async () => {
+    const child = spawn(process.execPath, [join(staged, "dist/index.js")], {
+        env: { ...env, PURVIEW_MCP_AUTH: "" },
+    });
+    const closed = once(child, "close");
+    child.stderr.resume();
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    const send = message => child.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
+    try {
+        send({ id: 1, method: "private-argument", params: {} });
+        const fault = JSON.parse((await lines.next()).value);
+        assert.deepEqual(fault.error, { code: -32601, message: "invalid_request" });
+
+        // Escaped output must fit the limit even when the input frame fits the SDK buffer.
+        const id = "a".repeat(32000);
+        send({ id, method: "tools/call", params: { name, arguments: { page: 1, pageSize: 0 } } });
+        const invalid = (await lines.next()).value;
+        assert.ok(Buffer.byteLength(invalid) + 1 <= 256 * 1024);
+        assert.equal(JSON.parse(invalid).result.content[0].text, "invalid_arguments");
+    } finally {
+        child.stdin.end();
+        await closed;
+    }
+});

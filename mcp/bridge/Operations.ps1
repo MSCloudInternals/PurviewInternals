@@ -1,0 +1,237 @@
+# All executable names and projected fields are fixed by this catalog.
+$operations = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
+@{
+    list_sensitivity_labels                = 'Get-PurviewSensitivityLabel'
+    list_sensitivity_label_policies        = 'Get-PurviewSensitivityLabelPolicy'
+    list_auto_sensitivity_label_policies   = 'Get-PurviewAutoSensitivityLabelPolicy'
+    list_retention_labels                  = 'Get-PurviewRetentionLabel'
+    list_retention_policies                = 'Get-PurviewRetentionPolicy'
+    list_retention_label_policies          = 'Get-PurviewRetentionLabelPolicy'
+    list_retention_rules                   = 'Get-PurviewRetentionRule'
+    list_dlp_policies                      = 'Get-PurviewDlpCompliancePolicy'
+    list_dlp_rules                         = 'Get-PurviewDlpComplianceRule'
+    list_sensitive_information_types        = 'Get-PurviewDlpSensitiveInformationType'
+    list_alert_policies                    = 'Get-PurviewAlertPolicy'
+    list_adaptive_scopes                   = 'Get-PurviewAdaptiveScope'
+    list_insider_risk_policies             = 'Get-PurviewInsiderRiskPolicy'
+    list_insider_risk_indicator_profiles   = 'Get-PurviewInsiderRiskIndicatorProfile'
+    list_information_barrier_policies      = 'Get-PurviewInformationBarrierPolicy'
+    list_information_barrier_segments      = 'Get-PurviewInformationBarrierSegment'
+    list_trainable_classifiers             = 'Get-PurviewTrainableClassifier'
+    list_communication_compliance_policies = 'Get-PurviewCommunicationCompliancePolicy'
+    list_ediscovery_cases                  = 'Get-PurviewEDiscoveryCase'
+    list_devices                          = 'Get-PurviewDevice'
+    search_activity_explorer               = 'Search-PurviewActivityExplorer'
+    get_audit_status                       = 'Get-PurviewAuditStatus'
+    get_compliance_posture                 = 'Get-PurviewComplianceManagerOverview'
+    get_tenant_posture                     = 'Get-PurviewInformationProtectionTenantInfo'
+}.GetEnumerator() | ForEach-Object { $operations.Add($_.Key, $_.Value) }
+
+function Limit-Text {
+    param($Value)
+    if ($Value -is [guid]) { $Value = $Value.ToString() }
+    if ($Value -isnot [string]) { return $null }
+    if ($Value.Length -le 500) { return $Value }
+    # Keep a UTF-16 surrogate pair intact when truncating.
+    $length = if ([char]::IsHighSurrogate($Value[499])) { 499 } else { 500 }
+    return $Value.Substring(0, $length)
+}
+
+function Limit-Count {
+    param($Value)
+    $number = 0L
+    if (($Value -is [string] -or $Value -is [int] -or $Value -is [long]) -and
+        [long]::TryParse([string]$Value, [ref]$number) -and $number -ge 0 -and $number -le 9007199254740991) {
+        return $number
+    }
+    return $null
+}
+
+function Limit-Flag {
+    param($Value)
+    if ($Value -is [bool]) { return $Value }
+    $flag = $false
+    if ($Value -is [string] -and [bool]::TryParse($Value, [ref]$flag)) { return $flag }
+    return $null
+}
+
+function Limit-Date {
+    param($Value)
+    if ($Value -is [datetime] -or $Value -is [datetimeoffset]) {
+        return $Value.ToUniversalTime().ToString('o', [cultureinfo]::InvariantCulture)
+    }
+    $date = [datetimeoffset]::MinValue
+    if ($Value -is [string] -and [datetimeoffset]::TryParse($Value, [cultureinfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$date)) {
+        return $date.ToUniversalTime().ToString('o', [cultureinfo]::InvariantCulture)
+    }
+    return $null
+}
+
+function ConvertTo-PortalSummary {
+    param([string]$Operation, $Record)
+
+    if ($Record -isnot [pscustomobject] -and $Record -isnot [Collections.IDictionary]) { throw 'invalid_response' }
+    if ($Operation -ceq 'search_activity_explorer') {
+        return @{
+            activity = Limit-Text $Record.Activity
+            happened = Limit-Date $Record.Happened
+            workload = Limit-Text $Record.Workload
+            platform = Limit-Text $Record.Platform
+        }
+    }
+
+    $item = @{
+        id   = Limit-Text ($Record.Id ?? $Record.Identity ?? $Record.Guid ?? $Record.ImmutableId ??
+            $Record.PolicyId ?? $Record.RuleId ?? $Record.ScopeId ?? $Record.SegmentId ?? $Record.SenseMachineId)
+        name = Limit-Text ($Record.DisplayName ?? $Record.Name)
+    }
+    if ($Operation -cmatch '_policies$|_rules$' -and $Operation -cne 'list_communication_compliance_policies') {
+        $item.mode = Limit-Text $Record.Mode
+        $item.enabled = Limit-Flag ($Record.Enabled ?? $Record.IsEnabled)
+        if ($null -eq $item.enabled -and $Record.Disabled -is [bool]) { $item.enabled = -not $Record.Disabled }
+    }
+    switch -CaseSensitive ($Operation) {
+        'list_sensitivity_labels' { $item.priority = Limit-Count $Record.Priority }
+        'list_retention_labels' { $item.retentionDays = Limit-Count ($Record.RetentionDuration ?? $Record.RetentionDays) }
+        { $_ -cin @('list_retention_rules', 'list_dlp_rules') } {
+            $item.policy = Limit-Text ($Record.PolicyName ?? $Record.Policy ?? $Record.PolicyId)
+        }
+        'list_sensitive_information_types' { $item.publisher = Limit-Text $Record.Publisher }
+        'list_alert_policies' {
+            $item.severity = Limit-Text $Record.Severity
+            $item.workload = Limit-Text $Record.Workload
+        }
+        'list_adaptive_scopes' { $item.locationType = Limit-Text $Record.LocationType }
+        { $_ -cin @('list_information_barrier_policies', 'list_information_barrier_segments', 'list_communication_compliance_policies') } {
+            $item.state = Limit-Text $Record.State
+        }
+        'list_trainable_classifiers' { $item.type = Limit-Text $Record.Type }
+        'list_ediscovery_cases' { $item.status = Limit-Text $Record.Status }
+        'list_devices' {
+            $item.osPlatform = Limit-Text $Record.OsPlatform
+            $item.healthStatus = Limit-Text $Record.HealthStatus
+            $item.lastSeen = Limit-Date $Record.LastSeen
+        }
+    }
+    if ($null -eq $item.id -and $null -eq $item.name) { throw 'invalid_response' }
+    return $item
+}
+
+function Invoke-ReadCommand {
+    param([string]$Command, [hashtable]$Options = @{})
+
+    # Capture nested transport failures even when a public getter wraps the error.
+    $readErrors = [Collections.Generic.List[object]]::new()
+    $failure = $null
+    try {
+        $result = @(& $module {
+                param($Name, $ReadOptions, $Errors)
+                try { & $Name @ReadOptions -ErrorAction Stop -ErrorVariable captured }
+                finally { foreach ($record in $captured) { $Errors.Add($record) } }
+            } $Command $Options $readErrors)
+    } catch { $failure = $_ }
+
+    foreach ($record in $readErrors) {
+        $code = Get-UpstreamErrorCode $record
+        if ($code -cin @('not_connected', 'access_denied')) { throw $code }
+    }
+    if ($null -ne $failure) { throw (Get-UpstreamErrorCode $failure) }
+    Assert-Operator -AfterRead
+    return $result
+}
+
+function Invoke-PortalRead {
+    param([string]$Operation, [hashtable]$Parameters)
+
+    $command = $operations[$Operation]
+    $arguments = @{}
+    $offset = 0
+    if ($Parameters.ContainsKey('policy')) { $arguments.Policy = $Parameters.policy }
+    if ($Operation -ceq 'list_alert_policies' -and $Parameters.enabledOnly) { $arguments.EnabledOnly = $true }
+    if ($Operation -ceq 'list_devices') {
+        $arguments.PageIndex = $Parameters.page
+        $arguments.PageSize = $Parameters.pageSize
+        $arguments.MaxPages = 1
+    } elseif ($Operation -ceq 'search_activity_explorer') {
+        $arguments.EndTime = [datetime]::UtcNow
+        $arguments.StartTime = $arguments.EndTime.AddDays(-$Parameters.days)
+        $arguments.PageSize = $Parameters.pageSize
+        $arguments.AsPage = $true
+    } elseif ($Operation.StartsWith('list_', [StringComparison]::Ordinal)) {
+        $offset = ($Parameters.page - 1) * $Parameters.pageSize
+    }
+
+    $records = @(Invoke-ReadCommand $command $arguments)
+    switch -CaseSensitive ($Operation) {
+        'get_compliance_posture' {
+            $premium = @(Invoke-ReadCommand 'Get-PurviewComplianceManagerPremiumRegulationSummary')
+        }
+        'get_tenant_posture' {
+            $sharePoint = Invoke-ReadCommand 'Get-PurviewSharePointAipSetting'
+            $machines = Invoke-ReadCommand 'Get-PurviewEndpointDlpMachineCount'
+            $logs = Invoke-ReadCommand 'Get-PurviewEndpointDlpLogCollectionSetting'
+            $ai = Invoke-ReadCommand 'Get-PurviewForAISetting'
+        }
+    }
+
+    switch -CaseSensitive ($Operation) {
+        'get_audit_status' {
+            if ($records.Count -ne 1 -or $records[0] -isnot [bool]) { throw 'invalid_response' }
+            return @{ enabled = $records[0] }
+        }
+        'get_compliance_posture' {
+            if ($records.Count -ne 1) { throw 'invalid_response' }
+            $score = $records[0].OverallScore.aggregatedScorePercentage
+            if ($score -isnot [ValueType] -or $score -is [bool] -or $score -lt 0 -or $score -gt 100 -or
+                -not [double]::IsFinite($score -as [double])) { $score = $null }
+            $premiumCount = if ($premium.Count -eq 1) { Limit-Count ($premium[0].PSObject.Properties['count'].Value) }
+            if ($premium.Count -eq 0) { $premiumCount = 0 }
+            elseif ($premium.Count -eq 1 -and $premium[0].value -is [array]) { $premiumCount = $premium[0].value.Count }
+            elseif ($null -eq $premiumCount -and $premium[0].title -is [string]) { $premiumCount = $premium.Count }
+            return @{ scorePercentage = $score; premiumRegulationCount = $premiumCount }
+        }
+        'get_tenant_posture' {
+            if ($records.Count -ne 1) { throw 'invalid_response' }
+            return @{
+                informationProtectionEnabled    = Limit-Flag ($records[0].IsEnabled ?? $records[0].Enabled)
+                sharePointAipEnabled            = Limit-Flag $sharePoint.EnableAipIntegration
+                sharePointPdfLabelingEnabled     = Limit-Flag $sharePoint.EnableSensitivityLabelForPdf
+                endpointDlpMachineCount          = Limit-Count ($machines.PSObject.Properties['count'].Value ?? $machines.Value ?? $machines)
+                endpointDlpLogCollectionEnabled = Limit-Flag ($logs.Enabled ?? $logs.IsEnabled ?? $logs.Value ?? $logs)
+                purviewForAiEnabled              = Limit-Flag $ai.Enabled
+            }
+        }
+        'search_activity_explorer' {
+            if ($records.Count -ne 1 -or $records[0].Records -isnot [array] -or
+                $records[0].Records.Count -gt $Parameters.pageSize -or $records[0].HasMorePages -isnot [bool]) {
+                throw 'invalid_response'
+            }
+            $result = $records[0]
+            return @{
+                items = @($result.Records | ForEach-Object { ConvertTo-PortalSummary $Operation $_ })
+                limitReached = $result.HasMorePages -or $result.Records.Count -eq $Parameters.pageSize
+            }
+        }
+        'list_devices' {
+            if ($records.Count -gt $Parameters.pageSize) { throw 'invalid_response' }
+        }
+        'list_sensitive_information_types' {
+            if ($Parameters.ContainsKey('nameContains')) {
+                $records = @($records | Where-Object {
+                    $name = $_.DisplayName ?? $_.Name
+                    $name -is [string] -and $name.Contains($Parameters.nameContains, [StringComparison]::OrdinalIgnoreCase)
+                })
+            }
+        }
+        'list_alert_policies' {
+            if ($Parameters.ContainsKey('severity')) {
+                $records = @($records | Where-Object { $_.Severity -ieq $Parameters.severity })
+            }
+        }
+    }
+
+    return ,@(for ($index = $offset; $index -lt [Math]::Min($records.Count, $offset + $Parameters.pageSize); $index++) {
+        ConvertTo-PortalSummary $Operation $records[$index]
+    })
+}

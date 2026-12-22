@@ -1,0 +1,86 @@
+# Read-only PurviewInternals MCP server (1.0.0-rc.1)
+
+This optional local stdio server gives one operator bounded, read-only access to Microsoft Purview. It uses a dedicated PowerShell process and a single tenant session. Run it from a trusted checkout alongside the sibling `PurviewInternals` module.
+
+## Available tools
+
+| Tool | Scope |
+| --- | --- |
+| `purview_list_sensitivity_labels` | Sensitivity labels and their priorities |
+| `purview_list_sensitivity_label_policies` | Sensitivity label policy summaries |
+| `purview_list_auto_sensitivity_label_policies` | Auto-sensitivity label policy summaries |
+| `purview_list_retention_labels` | Retention labels and duration in days |
+| `purview_list_retention_policies` | Retention policy summaries |
+| `purview_list_retention_label_policies` | Retention label policy summaries |
+| `purview_list_retention_rules` | Retention rules with an optional exact `policy` name or ID |
+| `purview_list_dlp_policies` | DLP compliance policy summaries |
+| `purview_list_dlp_rules` | DLP compliance rules with an optional exact `policy` name or ID |
+| `purview_list_sensitive_information_types` | Sensitive information types with an optional literal `nameContains` filter |
+| `purview_list_alert_policies` | Alert policies with optional `severity` and `enabledOnly` filters |
+| `purview_list_adaptive_scopes` | Adaptive scope names, IDs and location types |
+| `purview_list_insider_risk_policies` | Insider risk policy summaries |
+| `purview_list_insider_risk_indicator_profiles` | Insider risk indicator profile names and IDs |
+| `purview_list_information_barrier_policies` | Information barrier policy summaries |
+| `purview_list_information_barrier_segments` | Information barrier segment names, IDs and states |
+| `purview_list_trainable_classifiers` | Trainable classifier names, IDs and types |
+| `purview_list_communication_compliance_policies` | Communication compliance policy names, IDs and states |
+| `purview_list_ediscovery_cases` | eDiscovery case names, IDs and statuses |
+| `purview_list_devices` | One native endpoint device page with platform, health and last seen time |
+| `purview_search_activity_explorer` | First Activity Explorer page with activity, time, workload and platform |
+| `purview_get_audit_status` | Tenant audit enabled status |
+| `purview_get_compliance_posture` | Compliance Manager score and premium regulation count |
+| `purview_get_tenant_posture` | Information protection, SharePoint, Endpoint DLP and Purview for AI settings |
+
+List tools require integer `page` (1–10) and `pageSize` (1–50). Collection getters use the service's current order and apply filters before slicing. Device reads send the requested page directly to the service. Activity Explorer requires integer `days` (1–30) and `pageSize` (1–50). Each posture or status tool takes `{}`.
+
+Supply `policy` as 1–160 characters or `nameContains` as 1–100 characters. The name match is case-insensitive and literal. Alert severity accepts `Informational`, `Low`, `Medium` or `High`. Set `enabledOnly` to `true` to restrict results to enabled policies. Omit unused filters.
+
+Tools return the same payload in `structuredContent` and JSON text. List and Activity Explorer payloads have an `items` array and `limitReached`. A full page sets `limitReached` to true. Activity Explorer also sets it when the source reports another page. Status and posture tools return an `items` object. A null field means the source omitted the value or returned an unsupported shape.
+
+## Local setup
+
+Use PowerShell 7.6 or later and Node 24.24.0 or later in the 24.x line, or Node 26.x. Build in place.
+
+```sh
+npm ci --ignore-scripts --prefix mcp
+npm test --prefix mcp
+npm audit --prefix mcp --omit=dev --audit-level=moderate
+npm run test:installed --prefix mcp
+```
+
+The installed smoke builds in a temporary checkout, reinstalls production dependencies, and checks stdio using the real checkout layout and a synthetic sibling module. All offline tests use unsigned startup or synthetic authentication.
+
+Use a trusted local MCP client and one dedicated operator with the least privileges needed. Configure the expected tenant and operator outside the checkout.
+
+```json
+{
+  "mcpServers": {
+    "purviewinternals-readonly": {
+      "command": "node",
+      "args": ["/absolute/path/to/PurviewInternals/mcp/dist/index.js"],
+      "env": {
+        "PURVIEW_MCP_AUTH": "software-passkey",
+        "PURVIEW_MCP_TENANT_ID": "<expected tenant UUID>",
+        "PURVIEW_MCP_OPERATOR": "<expected operator UPN>",
+        "PURVIEW_MCP_PASSKEY_FILE": "/absolute/path/to/private.passkey"
+      }
+    }
+  }
+}
+```
+
+Keep the passkey in a private file. On Linux and macOS the bridge rejects group or other permissions. On Windows, restrict the ACL to the operator and required system access. To sign in interactively, set `PURVIEW_MCP_AUTH=browser` and omit the passkey path. The first valid read launches a private browser. With `PURVIEW_MCP_AUTH` unset, the client can list all tools and reads return `not_connected`.
+
+## Security and operation
+
+The PowerShell host independently validates the request, authenticates the configured operator, checks session freshness, and requires verified account and resource tenant. It repeats identity verification when refresh or sign-in cookie changes invalidate it. A failed refresh, mismatched identity, or session change during a read blocks the result. HTTP 401 returns `not_connected`. HTTP 403 returns `access_denied`. Both disconnect and require a server restart.
+
+One persistent PowerShell child serializes up to eight outstanding requests. The first authenticated call gets up to 360 seconds including sign-in. Later calls get 60 seconds including queue time. Queued cancellation removes that request. Active cancellation, timeout, or malformed child output ends the session. On supported shutdown paths the bridge terminates the child process tree and removes its temporary browser directory.
+
+Each tool advertises strict schemas and read-only annotations. The server exposes a fixed set of read cmdlets. Its projections omit raw responses, browser state, authentication material and Activity Explorer continuation tokens. Treat portal-supplied text as untrusted evidence. Keep client approvals enabled for sensitive reads and consider where the client sends or retains MCP data.
+
+Display strings are capped at 500 characters. The PowerShell response line and complete JSON-RPC output frame each have a 256 KiB cap including the newline. Request a smaller page if a response exceeds the cap.
+
+## Live qualification
+
+With approved ShareMyLabs access, configure the expected tenant UUID, operator UPN and private passkey path as above. Set `PURVIEW_MCP_AUTH=software-passkey` and run `npm run test:live --prefix mcp`. The smoke uses one operator session and reports tool names, sanitized statuses and counts. Workload availability and role assignments determine which reads succeed.

@@ -1,0 +1,43 @@
+import { cpSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+export const operator = {
+    PURVIEW_MCP_TENANT_ID: "11111111-1111-1111-1111-111111111111",
+    PURVIEW_MCP_OPERATOR: "operator@example.test",
+};
+
+export function stageFixture(root) {
+    const module = join(root, "PurviewInternals");
+    mkdirSync(module, { recursive: true });
+    cpSync(new URL("./fixtures/FakePurview.psm1", import.meta.url), join(module, "FakePurview.psm1"));
+    writeFileSync(join(module, "PurviewInternals.psd1"), "@{RootModule='FakePurview.psm1';ModuleVersion='1.0.0'}");
+    cpSync(new URL("../bridge", import.meta.url), join(root, "mcp/bridge"), { recursive: true });
+}
+
+const page = { page: 1, pageSize: 1 };
+export const cases = [
+    ["list_sensitivity_labels", page],
+    ["list_sensitivity_label_policies", page],
+    ["list_auto_sensitivity_label_policies", page],
+    ["list_retention_labels", page],
+    ["list_retention_policies", page],
+    ["list_retention_label_policies", page],
+    ["list_retention_rules", { ...page, policy: "policy-id" }],
+    ["list_dlp_policies", page],
+    ["list_dlp_rules", { ...page, policy: "policy-id" }],
+    ["list_sensitive_information_types", { ...page, nameContains: "[literal]" }],
+    ["list_alert_policies", { ...page, severity: "High", enabledOnly: true }],
+    ["list_adaptive_scopes", page],
+    ["list_insider_risk_policies", page],
+    ["list_insider_risk_indicator_profiles", page],
+    ["list_information_barrier_policies", page],
+    ["list_information_barrier_segments", page],
+    ["list_trainable_classifiers", page],
+    ["list_communication_compliance_policies", page],
+    ["list_ediscovery_cases", page],
+    ["list_devices", { page: 2, pageSize: 1 }],
+    ["search_activity_explorer", { days: 7, pageSize: 1 }],
+    ["get_audit_status", {}],
+    ["get_compliance_posture", {}],
+    ["get_tenant_posture", {}],
+].map(([operation, args]) => [`purview_${operation}`, operation, args]);
