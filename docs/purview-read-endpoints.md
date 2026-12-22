@@ -61,6 +61,11 @@ Get-PurviewComplianceCase -Status 'Active'
 | `New-PurviewSupervisoryReviewRule` | `New-SupervisoryReviewRule` |
 | `Set-PurviewSupervisoryReviewRule` | `Set-SupervisoryReviewRule` |
 | `Remove-PurviewSupervisoryReviewRule` | `Remove-SupervisoryReviewRule` |
+| `New-PurviewJournalRule` | `New-JournalRule` |
+| `Set-PurviewJournalRule` | `Set-JournalRule` |
+| `Enable-PurviewJournalRule` | `Enable-JournalRule` |
+| `Disable-PurviewJournalRule` | `Disable-JournalRule` |
+| `Remove-PurviewJournalRule` | `Remove-JournalRule` |
 | `New-PurviewHoldCompliancePolicy` | `New-HoldCompliancePolicy` |
 | `Set-PurviewHoldCompliancePolicy` | `Set-HoldCompliancePolicy` |
 | `Remove-PurviewHoldCompliancePolicy` | `Remove-HoldCompliancePolicy` |
@@ -75,6 +80,17 @@ New-PurviewAuditLogRetentionPolicy -Name 'Audit pilot' -RetentionDuration OneYea
 Get-PurviewComplianceSearch -Identity 'Investigation A mail' | Start-PurviewComplianceSearch -WhatIf
 Get-PurviewComplianceCase -Identity 'Investigation A' | Close-PurviewComplianceCase -WhatIf
 New-PurviewComplianceSearchAction -SearchName 'Investigation A mail' -Action Preview -WhatIf
+```
+
+### Exchange journal rules
+
+`Get-PurviewJournalRule` returns rule records in `.JournalRules` along with transport configuration. Pipe those records into the update, enable, disable, or remove cmdlet. Set, Enable, and Disable accept `-Name` to target a canonical name. Use `-Identity` to supply a name or assigned identifier such as a `RuleId`. Set requires at least one update.
+
+New, Set, Enable, and Disable support `-PassThru` for up to three readback attempts. Readback verifies the rule identity and returns the configuration Exchange reports at the time of the read.
+
+```powershell
+New-PurviewJournalRule -Name 'Journal pilot' -JournalEmailAddress 'archive@example.com' -Scope Internal -Enabled $false -WhatIf
+(Get-PurviewJournalRule -Name 'Journal pilot').JournalRules | Enable-PurviewJournalRule -WhatIf
 ```
 
 ### DLP keyword dictionaries

@@ -19,7 +19,7 @@ function Assert-PurviewConnectionNotDisconnected {
     elseif (($PSBoundParameters.ContainsKey('ConnectionRevision') -and
             -not [object]::ReferenceEquals($ConnectionRevision, $script:purviewConnectionRevision)) -or
         ($PSBoundParameters.ContainsKey('ConnectionTenantId') -and
-            -not [string]::Equals($ConnectionTenantId, [string](Resolve-PurviewSessionTenantId), [StringComparison]::OrdinalIgnoreCase))) {
+            -not [string]::Equals(($ConnectionTenantId ?? ''), ((Resolve-PurviewSessionTenantId) ?? ''), [StringComparison]::OrdinalIgnoreCase))) {
         $errorId = 'PurviewPortalConnectionChanged'
         $message = 'The active Purview portal connection changed during the operation.'
         if (-not $AfterDispatch) {
