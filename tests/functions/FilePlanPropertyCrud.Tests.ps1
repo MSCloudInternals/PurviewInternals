@@ -367,6 +367,55 @@ Describe 'File plan property CRUD' {
         }
     }
 
+    It '<Command> refuses dual envelopes in getter responses before dispatch' -ForEach $inputCommands {
+        $getter = $Command -replace '^Remove-', 'Get-'
+        $readBackend = $Backend -replace '^Remove-', 'Get-'
+        $first = @(@{ Name = 'First'; Guid = '11111111-1111-1111-1111-111111111111' })
+        $second = @(@{ Name = 'Second'; Guid = '22222222-2222-2222-2222-222222222222' })
+        $firstJson = ConvertTo-Json -InputObject $first -Compress
+        $secondJson = ConvertTo-Json -InputObject $second -Compress
+        foreach ($envelope in @(
+            @{ value = $first; ResultData = $second }
+            @{ Value = $firstJson; resultData = $secondJson }
+            @{ Value = $first; resultData = $secondJson }
+            @{ value = $firstJson; ResultData = $second }
+        )) {
+            $responseJson = ConvertTo-Json -InputObject $envelope -Depth 7
+            Mock Invoke-WebRequest {
+                @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $responseJson }
+            } -ModuleName PurviewInternals -ParameterFilter {
+                (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $readBackend
+            }
+            { & $getter | & $Command -Confirm:$false } | Should -Throw '*Multiple response envelopes*'
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $Backend
+        }
+    }
+
+    It '<Command> rejects a getter envelope paired with any supported identity property' -ForEach $inputCommands {
+        $getter = $Command -replace '^Remove-', 'Get-'
+        $readBackend = $Backend -replace '^Remove-', 'Get-'
+        $identityFields = 'ExchangeObjectId', 'ImmutableId', 'ImmutableIdentity', 'Guid', 'Identity', 'Id', 'Name', 'DisplayName'
+        foreach ($field in $identityFields) {
+            $responseJson = ConvertTo-Json -Depth 7 -InputObject @{
+                $field = '11111111-1111-1111-1111-111111111111'
+                ResultData = '[{"Name":"Inner","Guid":"22222222-2222-2222-2222-222222222222"}]'
+            }
+            Mock Invoke-WebRequest {
+                @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $responseJson }
+            } -ModuleName PurviewInternals -ParameterFilter {
+                (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $readBackend
+            }
+            { & $getter | & $Command -Confirm:$false } | Should -Throw '*Ambiguous compliance response*'
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times $identityFields.Count
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $Backend
+        }
+    }
+
     It '<Command> consumes normalized envelopes with bracketed scalar record fields without parse errors' -ForEach $inputCommands {
         $getter = $Command -replace '^Remove-', 'Get-'
         $readBackend = $Backend -replace '^Remove-', 'Get-'

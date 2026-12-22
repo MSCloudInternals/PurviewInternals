@@ -49,7 +49,7 @@ function New-PurviewFilePlanPropertyCitation {
         }
 
         $parameters = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters -ReservedParameter 'CitationJurisdiction', 'ParentCategory'
-        $connectionGuard = Get-PurviewComplianceConnectionGuard
+        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -TrackActiveTenant
         if ($PSCmdlet.ShouldProcess($Name, 'Create Purview file plan citation')) {
             $change = @{
                 CmdletName           = 'New-FilePlanPropertyCitation'
@@ -61,11 +61,7 @@ function New-PurviewFilePlanPropertyCitation {
                 PassThru             = $PassThru
                 ReadbackIdentity     = $Name
                 RequireCanonicalName = $true
-                Readback             = {
-                    param([string]$ReadbackTenantId)
-
-                    Get-PurviewFilePlanPropertyCitation -TenantId $ReadbackTenantId -Raw
-                }
+                ReadbackGetter       = 'Get-PurviewFilePlanPropertyCitation'
             }
             Invoke-PurviewComplianceAdminChange @change
         }

@@ -101,6 +101,27 @@ function ConvertTo-PurviewComplianceInputDictionary {
     return $properties
 }
 
+function Get-PurviewComplianceStableIdentityField {
+    param([string[]]$ResourceIdProperty)
+
+    return @('Identity', 'Guid') + $ResourceIdProperty + @('ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id')
+}
+
+function Get-PurviewComplianceEnvelopeInfo {
+    param(
+        [object]$Record,
+        [string[]]$StableIdentityField = @(Get-PurviewComplianceStableIdentityField)
+    )
+
+    $properties = if ($Record -is [System.Collections.IDictionary]) { $Record.psbase.Keys } else { $Record.PSObject.Properties.Name }
+    $identityFields = $StableIdentityField + @('ScopeId', 'SegmentId', 'PolicyId', 'RuleId', 'PolicyGuid', 'Name', 'DisplayName')
+    $hasIdentity = $identityFields.Where({ $_ -in $properties }, 'First').Count -gt 0
+    $envelopeFields = @($properties).Where({
+        $_ -in 'value', 'ResultData' -and (Test-PurviewComplianceEnvelopeValue -Value $Record.$_ -HasIdentity:$hasIdentity)
+    })
+    return @{ HasIdentity = $hasIdentity; Fields = $envelopeFields }
+}
+
 function Resolve-PurviewCompliancePipelineIdentity {
     [CmdletBinding(DefaultParameterSetName = 'Identity')]
     [OutputType([string], [pscustomobject])]
@@ -140,32 +161,23 @@ function Resolve-PurviewCompliancePipelineIdentity {
         throw 'Supply a single compliance record or response envelope. Pipe records individually to process a collection.'
     }
 
-    $stableFields = @('Identity', 'Guid') + $ResourceIdProperty + @('ImmutableId', 'ExchangeObjectId', 'Id')
+    $stableFields = @(Get-PurviewComplianceStableIdentityField -ResourceIdProperty $ResourceIdProperty)
     $identityOrder = $stableFields + @('Name', 'DisplayName')
     $assignedGuidFields = $stableFields + @('ScopeId', 'SegmentId', 'PolicyId', 'RuleId')
-    $identityFields = $assignedGuidFields + @('Name', 'DisplayName')
     if ($PolicyOwnedRule) {
-        $identityFields = $identityFields + 'PolicyGuid'
         $assignedGuidFields = $stableFields
     }
-    $properties = if ($InputObject -is [System.Collections.IDictionary]) {
+    if ($InputObject -is [System.Collections.IDictionary]) {
         $InputObject = ConvertTo-PurviewComplianceInputDictionary -Record $InputObject
-        $InputObject.psbase.Keys
     }
-    else {
-        $InputObject.PSObject.Properties.Name
-    }
-    $hasIdentity = [bool]$identityFields.Where({ $_ -in $properties }, 'First').Count
-    $envelopeFields = @('ResultData', 'value').Where({
-        $_ -in $properties -and (Test-PurviewComplianceEnvelopeValue -Value $InputObject.$_ -HasIdentity:$hasIdentity)
-    })
-    if ($envelopeFields.Count -gt 1 -or ($envelopeFields.Count -and $hasIdentity)) {
+    $envelope = Get-PurviewComplianceEnvelopeInfo -Record $InputObject -StableIdentityField $stableFields
+    if ($envelope.Fields.Count -gt 1 -or ($envelope.Fields.Count -and $envelope.HasIdentity)) {
         throw 'Ambiguous compliance input. Supply a record or an envelope containing records.'
     }
 
     $records = @($InputObject)
-    if ($envelopeFields.Count) {
-        $collection = $InputObject.($envelopeFields[0])
+    if ($envelope.Fields.Count) {
+        $collection = $InputObject.($envelope.Fields[0])
         if ($collection -is [string]) {
             try {
                 $collection = ConvertFrom-Json -InputObject $collection -AsHashtable -NoEnumerate -Depth 100 -ErrorAction Stop
@@ -186,7 +198,7 @@ function Resolve-PurviewCompliancePipelineIdentity {
             ($record -is [System.Collections.IEnumerable] -and $record -isnot [System.Collections.IDictionary])) {
             throw 'A compliance response envelope must contain individual records.'
         }
-        if ($envelopeFields.Count -and $record -is [System.Collections.IDictionary]) {
+        if ($envelope.Fields.Count -and $record -is [System.Collections.IDictionary]) {
             $record = ConvertTo-PurviewComplianceInputDictionary -Record $record
         }
 
@@ -315,28 +327,23 @@ function Get-PurviewComplianceAdminRecord {
                 continue
             }
 
-            $properties = if ($payload -is [System.Collections.IDictionary]) { $payload.psbase.Keys } else { $payload.PSObject.Properties.Name }
-            $hasIdentity = @('Identity', 'Name', 'Guid', 'ImmutableId', 'Id', 'DisplayName').Where({
-                $_ -in $properties
-            }, 'First').Count -gt 0
-            $envelopeFields = @($properties).Where({
-                $_ -in 'value', 'ResultData' -and (Test-PurviewComplianceEnvelopeValue -Value $payload.$_ -HasIdentity:$hasIdentity)
-            })
-            if ($hasIdentity -and $envelopeFields.Count) {
-                foreach ($field in $envelopeFields) {
-                    $nested = $payload.$field
-                    # A write acknowledgement can carry its assigned identity and an empty result list.
-                    if (-not ($IncludeEnvelope -and $nested -is [System.Collections.IList] -and $nested.Count -eq 0)) {
-                        throw 'Ambiguous compliance response. A record also contains a response envelope.'
-                    }
+            $envelope = Get-PurviewComplianceEnvelopeInfo -Record $payload
+            if ($envelope.Fields.Count -gt 1) {
+                throw 'Ambiguous compliance response. Multiple response envelopes are present.'
+            }
+            if ($envelope.HasIdentity -and $envelope.Fields.Count) {
+                $nested = $payload.($envelope.Fields[0])
+                # A write acknowledgement can carry its assigned identity and an empty result list.
+                if (-not ($IncludeEnvelope -and $nested -is [System.Collections.IList] -and $nested.Count -eq 0)) {
+                    throw 'Ambiguous compliance response. A record also contains a response envelope.'
                 }
             }
-            if (($IncludeEnvelope -or $envelopeFields.Count -eq 0) -and
+            if (($IncludeEnvelope -or $envelope.Fields.Count -eq 0) -and
                 ($payload -is [System.Collections.IDictionary] -or
                     $payload.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject])) {
                 $payload
             }
-            foreach ($field in $envelopeFields) {
+            foreach ($field in $envelope.Fields) {
                 Get-PurviewComplianceAdminRecord -Response $payload.$field -IncludeEnvelope:$IncludeEnvelope
             }
         }
@@ -398,12 +405,8 @@ function Test-PurviewComplianceAdminError {
             (Get-PurviewAdminApiErrorMessage -Response $errorFields)) {
             return $true
         }
-        $hasIdentity = $null -ne ($payload.Identity ?? $payload.Name ?? $payload.Guid ?? $payload.ImmutableId ??
-            $payload.Id ?? $payload.DisplayName)
-        foreach ($field in 'ResultData', 'value') {
-            $nested = $payload.$field
-            if ((Test-PurviewComplianceEnvelopeValue -Value $nested -HasIdentity:$hasIdentity) -and
-                (Test-PurviewComplianceAdminError -Response $nested -JsonDepth $JsonDepth)) {
+        foreach ($field in (Get-PurviewComplianceEnvelopeInfo -Record $payload).Fields) {
+            if (Test-PurviewComplianceAdminError -Response $payload.$field -JsonDepth $JsonDepth) {
                 return $true
             }
         }
@@ -562,8 +565,6 @@ function Invoke-PurviewComplianceAdminChange {
         [ValidateRange(0, 1500)]
         [int]$ReadbackRetryDelayMs = 1500,
 
-        [scriptblock]$Readback,
-
         [string]$ExpectedFilePlanParent
     )
 
@@ -705,15 +706,12 @@ function Invoke-PurviewComplianceAdminChange {
 
         try {
             if ($ReadbackGetter) {
-                $readbackResponse = & $ReadbackGetter -TenantId $TenantId -Raw -ErrorAction Stop
-            }
-            elseif ($Readback) {
-                $readbackResponse = & $Readback $TenantId
+                $readback = & $ReadbackGetter -TenantId $TenantId -Raw -ErrorAction Stop
             }
             else {
-                $readbackResponse = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $ReadbackCmdlet -Parameters $readbackParameters -PreserveJsonArray
+                $readback = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $ReadbackCmdlet -Parameters $readbackParameters -PreserveJsonArray
             }
-            $readbackRejected = Test-PurviewComplianceAdminError -Response $readbackResponse
+            $readbackRejected = Test-PurviewComplianceAdminError -Response $readback
         }
         catch {
             Remove-PurviewRequestErrorRecord -Record $_
@@ -729,7 +727,7 @@ function Invoke-PurviewComplianceAdminChange {
         }
 
         $verifiedRecords = @(
-            :candidate foreach ($record in (Get-PurviewComplianceAdminRecord -Response $readbackResponse)) {
+            :candidate foreach ($record in (Get-PurviewComplianceAdminRecord -Response $readback)) {
                 if ($RequireCanonicalName -and ($record.Name -isnot [string] -or
                         -not [string]::Equals($record.Name, $ReadbackIdentity, [StringComparison]::OrdinalIgnoreCase))) {
                     continue

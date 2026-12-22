@@ -1,4 +1,6 @@
-# Purview Admin API endpoints for audit retention and compliance search
+# Purview Admin API endpoints
+
+## Purview Admin API endpoints for audit retention and compliance search
 
 These commands use an active Purview portal connection. They send Admin API POST requests to `/apiproxy/admin/Beta/{TenantId}/InvokeCommand` with service type `Ucc` and client package version `1.1.722.14`. Use `-TenantId` to select a tenant explicitly.
 
@@ -18,7 +20,7 @@ Get-PurviewComplianceSearchAction -SearchName 'Investigation A mail'
 Get-PurviewComplianceCase -Status 'Active'
 ```
 
-## Related write commands
+### Related write commands
 
 | Cmdlet | Admin command |
 | --- | --- |
@@ -38,7 +40,7 @@ New-PurviewAuditLogRetentionPolicy -Name 'Audit pilot' -RetentionDuration OneYea
 Get-PurviewComplianceSearch -Identity 'Investigation A mail' | Start-PurviewComplianceSearch -WhatIf
 ```
 
-# Records Management file plan endpoints
+## Records Management file plan endpoints
 
 File plan commands use the Purview Admin API with the Data Lifecycle Management labels client page and the Ucc service type.
 

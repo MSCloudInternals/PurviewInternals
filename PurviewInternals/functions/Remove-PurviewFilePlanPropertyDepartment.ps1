@@ -32,7 +32,7 @@ function Remove-PurviewFilePlanPropertyDepartment {
     )
 
     begin {
-        $connectionGuard = Get-PurviewComplianceConnectionGuard
+        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -TrackActiveTenant
     }
 
     process {

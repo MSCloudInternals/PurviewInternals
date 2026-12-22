@@ -44,7 +44,7 @@ function New-PurviewFilePlanPropertyDepartment {
         }
 
         $parameters = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters -ReservedParameter 'CitationJurisdiction', 'ParentCategory'
-        $connectionGuard = Get-PurviewComplianceConnectionGuard
+        $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -TrackActiveTenant
         if ($PSCmdlet.ShouldProcess($Name, 'Create Purview file plan department')) {
             $change = @{
                 CmdletName           = 'New-FilePlanPropertyDepartment'
@@ -56,11 +56,7 @@ function New-PurviewFilePlanPropertyDepartment {
                 PassThru             = $PassThru
                 ReadbackIdentity     = $Name
                 RequireCanonicalName = $true
-                Readback             = {
-                    param([string]$ReadbackTenantId)
-
-                    Get-PurviewFilePlanPropertyDepartment -TenantId $ReadbackTenantId -Raw
-                }
+                ReadbackGetter       = 'Get-PurviewFilePlanPropertyDepartment'
             }
             Invoke-PurviewComplianceAdminChange @change
         }
