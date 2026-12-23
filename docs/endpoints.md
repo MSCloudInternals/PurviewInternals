@@ -21,9 +21,15 @@ These commands POST to `/apiproxy/admin/Beta/{tenantId}/InvokeCommand` with `x-s
 | --- | --- | --- | --- | --- |
 | `Get-PurviewCaseHoldRule` | `Get-CaseHoldRule` | `/ediscovery` | `eDiscovery` | `Identity`, `Name`, `Policy` |
 | `Get-PurviewDeviceTenantPolicy` | `Get-DeviceTenantPolicy` | `/informationprotection` | `InformationProtection` | `Identity`, `Name` |
+| `New-PurviewDeviceTenantPolicy` | `New-DeviceTenantPolicy` | `/informationprotection` | `InformationProtection` | |
+| `Set-PurviewDeviceTenantPolicy` | `Set-DeviceTenantPolicy` | `/informationprotection` | `InformationProtection` | |
+| `Remove-PurviewDeviceTenantPolicy` | `Remove-DeviceTenantPolicy` | `/informationprotection` | `InformationProtection` | |
 | `Get-PurviewDeviceConfigurationPolicy` | `Get-DeviceConfigurationPolicy` | `/informationprotection` | `InformationProtection` | `Identity`, `Name` |
+| `New-PurviewDeviceConfigurationPolicy` | `New-DeviceConfigurationPolicy` | `/informationprotection` | `InformationProtection` | |
+| `Set-PurviewDeviceConfigurationPolicy` | `Set-DeviceConfigurationPolicy` | `/informationprotection` | `InformationProtection` | |
+| `Remove-PurviewDeviceConfigurationPolicy` | `Remove-DeviceConfigurationPolicy` | `/informationprotection` | `InformationProtection` | |
 
-The case hold rule getter recognizes `RuleId` as an identity and matches `Policy` against the policy name and identifier fields. Each route returned HTTP 200 during ShareMyLabs verification.
+The case hold rule getter recognizes `RuleId` as an identity and matches `Policy` against the policy name and identifier fields. These getters returned HTTP 200 during ShareMyLabs verification.
 
 | Case hold cmdlet | Admin command | Referer path | Client page |
 | --- | --- | --- | --- |
@@ -33,6 +39,8 @@ The case hold rule getter recognizes `RuleId` as an identity and matches `Policy
 
 Create a rule with `-Name` and `-Policy`. Create and update support `-ContentMatchQuery`, `-Disabled`, and `-AdditionalParameters`. Update and remove accept `-Identity`, `-Name`, or records piped from `Get-PurviewCaseHoldRule`. All three mutators support `-WhatIf` and `-Confirm`. With `-PassThru`, create and update use up to three reads to verify a unique rule and check its parent policy against available ownership information.
 
+Device policy creation takes `-Name`. Both policy types support `-Comment` and `-AdditionalParameters` on creation and update, and configuration policies also support `-Enabled`. Updates and removals take `-Identity`, `-Name`, or records piped from the corresponding getter. The mutators verify the write acknowledgement and support `-WhatIf` and `-Confirm`. With `-PassThru`, create and update make up to three reads through the corresponding getter to verify a unique result.
+
 ## Exchange Admin API
 
 These commands use the same Admin API URL and include `x-clientpkgversion`. Exchange requests omit `x-servicetype`, including headers inherited from the session.
@@ -40,6 +48,8 @@ These commands use the same Admin API URL and include `x-clientpkgversion`. Exch
 | Cmdlet | Admin command | Referer path | Client page | Local filters |
 | --- | --- | --- | --- | --- |
 | `Get-PurviewManagementRoleAssignment` | `Get-ManagementRoleAssignment` | `/permissions` | `Permissions` | `Identity`, `Name`, `Role`, `RoleAssignee` |
+| `New-PurviewManagementRoleAssignment` | `New-ManagementRoleAssignment` | `/permissions` | `Permissions` | |
+| `Remove-PurviewManagementRoleAssignment` | `Remove-ManagementRoleAssignment` | `/permissions` | `Permissions` | |
 | `Get-PurviewRoleAssignmentPolicy` | `Get-RoleAssignmentPolicy` | `/permissions` | `Permissions` | `Identity`, `Name` |
 | `Get-PurviewTransportRule` | `Get-TransportRule` | `/mailflow/rules` | `MailFlowRules` | `Identity`, `Name`, `State`, `Mode` |
 | `Get-PurviewOrganizationConfig` | `Get-OrganizationConfig` | `/settings` | `Settings` | |
@@ -50,6 +60,8 @@ These commands use the same Admin API URL and include `x-clientpkgversion`. Exch
 | `Set-PurviewTransportJournalingConfig` | `Set-TransportConfig` | `/datagovernance/journaling` | `Journaling` | |
 
 ShareMyLabs returned 218 management role assignments and one role assignment policy during route verification. The role assignee filter matches `RoleAssignee` or `RoleAssigneeName`.
+
+Create a management role assignment with `-Role` and exactly one assignee. Specify it with `-User`, `-SecurityGroup`, `-Policy`, or a supported assignee key in `-AdditionalParameters`. Supply `-Name` to choose the assignment name. An assignment created with a server-generated name requires an assigned identifier in the write acknowledgement. Removal takes `-Identity`, `-Name`, or records piped from `Get-PurviewManagementRoleAssignment`. Both mutators verify the write acknowledgement and support `-WhatIf` and `-Confirm`. Creation with `-PassThru` makes up to three reads through the getter to verify a unique assignment.
 
 The setter sends the supplied fields in `CmdletInput.Parameters`. Supply `-JournalingReportNdrTo`, `-VoicemailJournalingEnabled`, or a nonempty `-AdditionalParameters` hashtable. The setter supports `-WhatIf` and `-Confirm`. With `-PassThru`, it uses up to three `Get-TransportConfig` reads to confirm a unique configuration record. It verifies the supplied journaling settings, compares identity fields returned by both the write and the readback, and checks the active connection throughout the operation.
 

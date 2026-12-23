@@ -16,11 +16,11 @@ function Get-PurviewManagementRoleAssignment {
     )
 
     $filters = [ordered]@{
-        Identity = @('Identity', 'Name', 'DisplayName', 'Guid', 'ImmutableId', 'Id')
+        Identity = @('Identity', 'Name', 'DisplayName', 'Guid', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id')
         Name = @('Name')
         Role = @('Role')
         RoleAssignee = @('RoleAssignee', 'RoleAssigneeName')
     }
     Invoke-PurviewComplianceAdminRead -CmdletName 'Get-ManagementRoleAssignment' -RefererPath '/permissions' -ClientPage 'Permissions' `
-        -TenantId $TenantId -Raw:$Raw -BoundParameters $PSBoundParameters -FilterProperties $filters -ValidateRecordCollection -ExcludeServiceTypeHeader -ScalarFilters
+        -TenantId $TenantId -Raw:$Raw -BoundParameters $PSBoundParameters -FilterProperties $filters -ValidateRecordCollection -ValidateRecordIdentity -ExcludeServiceTypeHeader -ScalarFilters
 }
