@@ -35,6 +35,13 @@ function Assert-ArgumentSet {
             if ($Arguments.ContainsKey('policy') -and
                 ($Arguments.policy -isnot [string] -or $Arguments.policy.Length -notin 1..160)) { throw 'invalid_arguments' }
         }
+        'list_transport_rules' {
+            $allowed += @('state', 'mode')
+            foreach ($key in @('state', 'mode')) {
+                if ($Arguments.ContainsKey($key) -and
+                    ($Arguments[$key] -isnot [string] -or $Arguments[$key].Length -notin 1..64)) { throw 'invalid_arguments' }
+            }
+        }
         'list_compliance_manager_assessments' {
             $allowed += @('regulationName', 'groupName')
             foreach ($key in @('regulationName', 'groupName')) {

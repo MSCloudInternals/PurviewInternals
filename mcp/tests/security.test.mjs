@@ -272,7 +272,7 @@ test("PowerShell independently rejects invalid framing, operations and arguments
     assert.equal(existsSync(log), false);
 });
 
-test("all 50 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
+test("all 55 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
     for (let pass = 0; pass < 2; pass++) {
         await withStdio({}, async client => {
             const { tools } = await client.listTools();
@@ -1052,5 +1052,100 @@ test("case hold rules normalize structured and blank candidates before falling b
         }]);
         const partial = await call(client, "purview_list_case_hold_rules", { ...page, policy: "policy-id" });
         assert.equal(partial.structuredContent.items[0].disabled, true);
+    });
+});
+
+test("mail flow and device lists preserve bounded scalars and fall back to Id and ImmutableId", async () => {
+    const expected = {
+        list_transport_rules: [
+            { id: "transport-id", name: null, state: "Disabled", mode: "Enforce", priority: null, description: null },
+            { id: "transport-immutable-id", name: null, state: "Enabled", mode: "Audit", priority: null, description: null },
+            { id: "transport-rule", name: "Mail flow rule", state: "Enabled", mode: "Enforce", priority: 2,
+                description: "d".repeat(500) },
+        ],
+        list_accepted_domains: [
+            { id: "accepted-id", name: "Accepted domain", domainName: "example.test", domainType: "Authoritative", default: true },
+            { id: "accepted-immutable-id", name: null, domainName: null, domainType: null, default: null },
+        ],
+        list_remote_domains: [
+            { id: "remote-id", name: "Remote domain", domainName: "remote.example.test",
+                autoForwardEnabled: false, autoReplyEnabled: true },
+            { id: "remote-immutable-id", name: null, domainName: null, autoForwardEnabled: null, autoReplyEnabled: null },
+        ],
+        list_device_tenant_policies: [
+            { id: "device-id", name: "Device policy", enabled: false, mode: "Enable", comment: "Managed devices" },
+            { id: "device-immutable-id", name: null, enabled: null, mode: null, comment: null },
+        ],
+    };
+    await withStdio({}, async client => {
+        for (const [op, items] of Object.entries(expected)) {
+            const reply = await call(client, `purview_${op}`, { ...page, pageSize: items.length });
+            assert.deepEqual(reply.structuredContent, { items, limitReached: true });
+        }
+    });
+    await withStdio({ TEST_DATA: "empty" }, async client => {
+        const reply = await call(client, "purview_list_device_tenant_policies", page);
+        assert.deepEqual(reply.structuredContent, { items: [], limitReached: false });
+    });
+});
+
+test("organization config rejects decoded scalars and bounds the fields of valid objects", async () => {
+    for (const value of ["garbage", 123, false, null]) {
+        await withStdio({ TEST_ORGANIZATION_CONFIG_JSON: JSON.stringify(value) }, async client => {
+            const reply = await call(client, "purview_get_organization_config", {});
+            assert.equal(reply.isError, true);
+            assert.deepEqual(reply.content, [{ type: "text", text: "invalid_response" }]);
+            assert.equal(reply.structuredContent, undefined);
+        });
+    }
+    const record = {
+        Name: ["fake-secret"], DisplayName: "😀".repeat(251), AuditDisabled: [false],
+        OAuth2ClientProfileEnabled: { Value: true }, MailTipsAllTipsEnabled: false,
+        DefaultPublicFolderAgeLimit: ["30.00:00:00"], InternalList: ["fake-secret"],
+    };
+    await withStdio({ TEST_ORGANIZATION_CONFIG_JSON: JSON.stringify(record) }, async client => {
+        const reply = await call(client, "purview_get_organization_config", {});
+        assert.deepEqual(reply.structuredContent, {
+            items: {
+                name: null, displayName: "😀".repeat(250), auditDisabled: null, oauth2ClientProfileEnabled: null,
+                mailTipsAllTipsEnabled: false, defaultPublicFolderAgeLimit: null,
+            },
+        });
+    });
+});
+
+test("transport rule filters match the PowerShell UTF-16 bounds and apply before pagination", async () => {
+    const op = "list_transport_rules";
+    const boundary = "😀".repeat(32);
+    const valid = [
+        [{ ...page, state: "x", mode: "x" }, "minimum"],
+        [{ ...page, state: boundary }, "boundary"],
+        [{ ...page, mode: boundary }, "boundary"],
+        [{ ...page, state: "enabled", mode: "enforce" }, "transport-rule"],
+        [{ ...page, page: 2, state: "Enabled" }, "transport-rule"],
+    ];
+    const invalid = ["state", "mode"].flatMap(filter =>
+        ["", "a".repeat(65), boundary + "a", ["x"], null, 1].map(value => ({ ...page, [filter]: value })));
+    invalid.push({ ...page, State: "x" }, { ...page, Mode: "x" });
+    const inputs = [...valid.map(([args]) => args), ...invalid];
+    const hostReplies = runHost(inputs.map((args, index) => request(index + 1, op, args)));
+    for (const [index, [, id]] of valid.entries()) {
+        assert.equal(hostReplies[index].data[0].id, id);
+    }
+    assert.deepEqual(hostReplies.slice(valid.length).map(reply => reply.error), invalid.map(() => "invalid_arguments"));
+
+    await withStdio({}, async client => {
+        for (const [args, id] of valid) {
+            const reply = await call(client, `purview_${op}`, args);
+            assert.equal(reply.structuredContent.items[0].id, id);
+            if (id === "boundary") assert.deepEqual(reply.structuredContent.items[0], {
+                id, name: null, state: boundary, mode: boundary, priority: null, description: null,
+            });
+        }
+        for (const args of invalid) {
+            const reply = await call(client, `purview_${op}`, args);
+            assert.equal(reply.isError, true);
+            assert.deepEqual(reply.content, [{ type: "text", text: "invalid_arguments" }]);
+        }
     });
 });

@@ -65,6 +65,18 @@ export const outputs = {
     })),
     list_role_assignment_policies: page(z.strictObject({ ...named, isDefault: flag, description: text, assignedRoleCount: count })),
     list_case_hold_rules: page(z.strictObject({ ...named, policy: text, disabled: flag, enabled: flag })),
+    list_transport_rules: page(z.strictObject({
+        ...named, state: text, mode: text, priority: z.number().nullable(), description: text,
+    })),
+    list_accepted_domains: page(z.strictObject({ ...named, domainName: text, domainType: text, default: flag })),
+    list_remote_domains: page(z.strictObject({
+        ...named, domainName: text, autoForwardEnabled: flag, autoReplyEnabled: flag,
+    })),
+    list_device_tenant_policies: page(z.strictObject({ ...policy, comment: text })),
+    get_organization_config: summary({
+        name: text, displayName: text, auditDisabled: flag, oauth2ClientProfileEnabled: flag,
+        mailTipsAllTipsEnabled: flag, defaultPublicFolderAgeLimit: text,
+    }),
     list_devices: page(z.strictObject({ ...named, osPlatform: text, healthStatus: text, lastSeen: text })),
     search_activity_explorer: page(z.strictObject({ activity: text, happened: text, workload: text, platform: text })),
     get_admin_audit_log_config: summary({
