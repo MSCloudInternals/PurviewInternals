@@ -4,7 +4,7 @@ This optional local stdio server gives one operator bounded, read-only access to
 
 ## Available tools
 
-The server exposes 50 read-only tools.
+The server exposes 55 read-only tools.
 
 | Tool | Scope |
 | --- | --- |
@@ -51,6 +51,11 @@ The server exposes 50 read-only tools.
 | `purview_list_management_role_assignments` | Role, assignee type, assignment method and enabled state with an optional exact `role` filter |
 | `purview_list_role_assignment_policies` | Role assignment policy names, IDs, default flags, descriptions and assigned role counts |
 | `purview_list_case_hold_rules` | Case hold rule names, rule IDs, policy references and enabled and disabled flags with an optional exact `policy` filter |
+| `purview_list_transport_rules` | Exchange transport rule names, IDs, states, modes, priorities and descriptions with optional exact `state` and `mode` filters |
+| `purview_list_accepted_domains` | Exchange accepted domain names, IDs, domain names, types and default flags |
+| `purview_list_remote_domains` | Exchange remote domain names, IDs, domain names and auto-forward and auto-reply flags |
+| `purview_list_device_tenant_policies` | Device tenant policy names, IDs, enabled flags, modes and comments |
+| `purview_get_organization_config` | Exchange organization names, audit, OAuth and MailTips flags, and default public folder age limit |
 | `purview_list_devices` | One native endpoint device page with platform, health and last seen time |
 | `purview_search_activity_explorer` | First Activity Explorer page with activity, time, workload and platform |
 | `purview_get_admin_audit_log_config` | Unified and admin audit log settings, retention age limit and log level |
@@ -66,6 +71,8 @@ Supply `policy` as 1–160 UTF-16 code units or `nameContains` as 1–100 charac
 Compliance searches accept `case` as 1–160 characters. Compliance search actions accept `searchName` as 1–160 characters and `action` as one of `Preview`, `Export` or `Purge`. These values filter existing action records. Compliance cases accept `status` as 1–64 characters.
 
 Compliance Manager accepts `regulationName`, `groupName` and `serviceName` as 1–160 UTF-16 code units and `actionStatus` as 1–64 UTF-16 code units. Management role assignments accept `role` as 1–160 UTF-16 code units. Each Compliance Manager read filters the first upstream window of up to 500 assessments or 1,000 improvement actions before applying MCP pagination. Improvement action summaries omit assignees. Management role assignment summaries omit assignees and assignment names and IDs.
+
+Transport rules accept optional exact `state` and `mode` filters of 1–64 UTF-16 code units each. The getter applies these filters before MCP pagination.
 
 Tools return the same payload in `structuredContent` and JSON text. List and Activity Explorer payloads have an `items` array and `limitReached`. A full page sets `limitReached` to true. Activity Explorer also sets it when the source reports another page. Context, status and posture tools return an `items` object. A null field means the source omitted the value or returned an unsupported shape. Exchange retention policies count linked tags, and role assignment policies count assigned roles. Both counts include non-null collection entries, return zero for an empty collection or explicit null, and return null for an absent field or unsupported shape.
 

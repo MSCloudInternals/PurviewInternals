@@ -46,6 +46,11 @@ $operations = [Collections.Generic.Dictionary[string, string]]::new([StringCompa
     list_case_hold_rules                   = 'Get-PurviewCaseHoldRule'
     list_devices                          = 'Get-PurviewDevice'
     search_activity_explorer               = 'Search-PurviewActivityExplorer'
+    list_transport_rules                  = 'Get-PurviewTransportRule'
+    list_accepted_domains                 = 'Get-PurviewAcceptedDomain'
+    list_remote_domains                   = 'Get-PurviewRemoteDomain'
+    list_device_tenant_policies           = 'Get-PurviewDeviceTenantPolicy'
+    get_organization_config               = 'Get-PurviewOrganizationConfig'
     get_admin_audit_log_config             = 'Get-PurviewAdminAuditLogConfig'
     get_audit_status                       = 'Get-PurviewAuditStatus'
     get_compliance_posture                 = 'Get-PurviewComplianceManagerOverview'
@@ -284,6 +289,47 @@ function ConvertTo-PortalSummary {
         }
     }
 
+    $summary = switch -CaseSensitive ($Operation) {
+        'list_transport_rules' {
+            @{
+                id = Select-BoundedText (,$Record.RuleId)
+                state = Limit-Text $Record.State
+                mode = Limit-Text $Record.Mode
+                priority = Limit-Number $Record.Priority
+                description = Select-BoundedText @($Record.Description, $Record.Comments)
+            }
+        }
+        'list_accepted_domains' {
+            @{
+                domainName = Limit-Text $Record.DomainName
+                domainType = Limit-Text $Record.DomainType
+                default = Limit-Flag $Record.Default
+            }
+        }
+        'list_remote_domains' {
+            @{
+                domainName = Limit-Text $Record.DomainName
+                autoForwardEnabled = Limit-Flag $Record.AutoForwardEnabled
+                autoReplyEnabled = Limit-Flag $Record.AutoReplyEnabled
+            }
+        }
+        'list_device_tenant_policies' {
+            @{
+                id = Select-BoundedText @($Record.PolicyId, $Record.PolicyGuid)
+                enabled = (Limit-Flag $Record.Enabled) ?? (Limit-Flag $Record.IsEnabled)
+                mode = Limit-Text $Record.Mode
+                comment = Select-BoundedText @($Record.Comment, $Record.Description)
+            }
+        }
+    }
+    if ($null -ne $summary) {
+        $summary.id ??= Select-BoundedText @($Record.Guid, $Record.ExchangeObjectId, $Record.ImmutableIdentity,
+            $Record.Identity, $Record.Id, $Record.ImmutableId)
+        $summary.name = Select-BoundedText @($Record.Name, $Record.DisplayName, $Record.UnrestrictedName)
+        if ($null -eq $summary.id -and $null -eq $summary.name) { throw 'invalid_response' }
+        return $summary
+    }
+
     $item = @{ name = Select-BoundedText @($Record.DisplayName, $Record.Name) }
     if ($Operation -ceq 'list_supervisory_review_rules') {
         $item.id = Select-BoundedText @($Record.RuleId, $Record.Guid, $Record.ExchangeObjectId,
@@ -458,7 +504,7 @@ function Invoke-PortalRead {
     if ($Parameters.ContainsKey('searchName')) { $arguments.SearchName = $Parameters.searchName }
     if ($Parameters.ContainsKey('action')) { $arguments.Action = $Parameters.action }
     if ($Parameters.ContainsKey('roleType')) { $arguments.RoleType = $Parameters.roleType }
-    foreach ($filter in @('regulationName', 'groupName', 'serviceName', 'actionStatus', 'role')) {
+    foreach ($filter in @('regulationName', 'groupName', 'serviceName', 'actionStatus', 'role', 'state', 'mode')) {
         if ($Parameters.ContainsKey($filter)) { $arguments[$filter] = $Parameters[$filter] }
     }
     # Both getters filter the upstream window before local MCP pagination.
@@ -494,7 +540,7 @@ function Invoke-PortalRead {
     }
 
     switch -CaseSensitive ($Operation) {
-        { $_ -cin @('get_tenant_context', 'get_admin_audit_log_config') } {
+        { $_ -cin @('get_tenant_context', 'get_admin_audit_log_config', 'get_organization_config') } {
             if ($records.Count -ne 1) { throw 'invalid_response' }
             $record = $records[0]
             if (-not ($record -is [Collections.IDictionary] -or ($null -ne $record -and
@@ -505,6 +551,16 @@ function Invoke-PortalRead {
                     adminAuditLogEnabled = Limit-Flag $record.AdminAuditLogEnabled
                     adminAuditLogAgeLimit = Limit-Text $record.AdminAuditLogAgeLimit
                     logLevel = Limit-Text $record.LogLevel
+                }
+            }
+            if ($Operation -ceq 'get_organization_config') {
+                return @{
+                    name = Limit-Text $record.Name
+                    displayName = Limit-Text $record.DisplayName
+                    auditDisabled = Limit-Flag $record.AuditDisabled
+                    oauth2ClientProfileEnabled = Limit-Flag $record.OAuth2ClientProfileEnabled
+                    mailTipsAllTipsEnabled = Limit-Flag $record.MailTipsAllTipsEnabled
+                    defaultPublicFolderAgeLimit = Limit-Text $record.DefaultPublicFolderAgeLimit
                 }
             }
             return @{

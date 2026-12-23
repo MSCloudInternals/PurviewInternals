@@ -12,6 +12,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer } from "../dist/index.js";
 import { BridgeError, ReadOnlyBridge } from "../dist/bridge.js";
+import { outputs } from "../dist/outputs.js";
 import { operator, stageFixture, cases } from "./fixture.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "purview-fixture-"));
@@ -272,7 +273,7 @@ test("PowerShell independently rejects invalid framing, operations and arguments
     assert.equal(existsSync(log), false);
 });
 
-test("all 50 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
+test("all 55 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
     for (let pass = 0; pass < 2; pass++) {
         await withStdio({}, async client => {
             const { tools } = await client.listTools();
@@ -775,6 +776,40 @@ test("Exchange Admin getters sanitize wrapped HTTP failures, including the journ
     }
 });
 
+test("Wave 15B getters map wrapped HTTP errors and preserve the session only after 404", () => {
+    const operations = ["list_transport_rules", "get_organization_config", "list_accepted_domains",
+        "list_remote_domains", "list_device_tenant_policies"];
+    for (const operation of operations) {
+        const args = operation.startsWith("get_") ? {} : page;
+        for (const [status, code] of [["401", "not_connected"], ["403", "access_denied"], ["404", "not_found"]]) {
+            const label = `${operation} HTTP ${status}`;
+            const log = marker(`${operation}-admin${status}`);
+            const [first, second] = runHost([request(1, operation, args), request(2, operation, args)], {
+                TEST_STATUS: `admin${status}`, TEST_STATUS_ONCE: "1", TEST_MARKER: log,
+            });
+            assert.deepEqual(first, { id: "1", ok: false, error: code }, label);
+            if (status === "404") {
+                assert.equal(second.ok, true, label);
+            } else {
+                assert.deepEqual(second, { id: "2", ok: false, error: "not_connected" }, label);
+            }
+            assert.deepEqual(readFileSync(log, "utf8").trim().split(/\r?\n/),
+                ["connect", "verify", "read", status === "404" ? "read" : "disconnect"], label);
+        }
+    }
+});
+
+test("shared output text caps strings at 500 UTF-16 code units", () => {
+    const boundary = "😀".repeat(250);
+    const schema = outputs.list_transport_rules;
+    const payload = description => ({
+        items: [{ id: "rule", name: null, state: null, mode: null, priority: null, description }],
+        limitReached: false,
+    });
+    assert.equal(schema.safeParse(payload(boundary)).success, true);
+    assert.equal(schema.safeParse(payload(boundary + "x")).success, false);
+});
+
 test("filters precede slicing and full pages, short pages and empty arrays retain their meaning", async () => {
     await withStdio({}, async client => {
         const second = await call(client, name, { page: 2, pageSize: 1 });
@@ -1052,5 +1087,100 @@ test("case hold rules normalize structured and blank candidates before falling b
         }]);
         const partial = await call(client, "purview_list_case_hold_rules", { ...page, policy: "policy-id" });
         assert.equal(partial.structuredContent.items[0].disabled, true);
+    });
+});
+
+test("mail flow and device lists preserve bounded scalars and fall back to Id and ImmutableId", async () => {
+    const expected = {
+        list_transport_rules: [
+            { id: "transport-id", name: null, state: "Disabled", mode: "Enforce", priority: null, description: null },
+            { id: "transport-immutable-id", name: null, state: "Enabled", mode: "Audit", priority: null, description: null },
+            { id: "transport-rule", name: "Mail flow rule", state: "Enabled", mode: "Enforce", priority: 2,
+                description: "d".repeat(500) },
+        ],
+        list_accepted_domains: [
+            { id: "accepted-id", name: "Accepted domain", domainName: "example.test", domainType: "Authoritative", default: true },
+            { id: "accepted-immutable-id", name: null, domainName: null, domainType: null, default: null },
+        ],
+        list_remote_domains: [
+            { id: "remote-id", name: "Remote domain", domainName: "remote.example.test",
+                autoForwardEnabled: false, autoReplyEnabled: true },
+            { id: "remote-immutable-id", name: null, domainName: null, autoForwardEnabled: null, autoReplyEnabled: null },
+        ],
+        list_device_tenant_policies: [
+            { id: "device-id", name: "Device policy", enabled: false, mode: "Enable", comment: "Managed devices" },
+            { id: "device-immutable-id", name: null, enabled: null, mode: null, comment: null },
+        ],
+    };
+    await withStdio({}, async client => {
+        for (const [op, items] of Object.entries(expected)) {
+            const reply = await call(client, `purview_${op}`, { ...page, pageSize: items.length });
+            assert.deepEqual(reply.structuredContent, { items, limitReached: true });
+        }
+    });
+    await withStdio({ TEST_DATA: "empty" }, async client => {
+        const reply = await call(client, "purview_list_device_tenant_policies", page);
+        assert.deepEqual(reply.structuredContent, { items: [], limitReached: false });
+    });
+});
+
+test("organization config rejects decoded scalars and bounds the fields of valid objects", async () => {
+    for (const value of ["garbage", 123, false, null]) {
+        await withStdio({ TEST_ORGANIZATION_CONFIG_JSON: JSON.stringify(value) }, async client => {
+            const reply = await call(client, "purview_get_organization_config", {});
+            assert.equal(reply.isError, true);
+            assert.deepEqual(reply.content, [{ type: "text", text: "invalid_response" }]);
+            assert.equal(reply.structuredContent, undefined);
+        });
+    }
+    const record = {
+        Name: ["fake-secret"], DisplayName: "😀".repeat(251), AuditDisabled: [false],
+        OAuth2ClientProfileEnabled: { Value: true }, MailTipsAllTipsEnabled: false,
+        DefaultPublicFolderAgeLimit: ["30.00:00:00"], InternalList: ["fake-secret"],
+    };
+    await withStdio({ TEST_ORGANIZATION_CONFIG_JSON: JSON.stringify(record) }, async client => {
+        const reply = await call(client, "purview_get_organization_config", {});
+        assert.deepEqual(reply.structuredContent, {
+            items: {
+                name: null, displayName: "😀".repeat(250), auditDisabled: null, oauth2ClientProfileEnabled: null,
+                mailTipsAllTipsEnabled: false, defaultPublicFolderAgeLimit: null,
+            },
+        });
+    });
+});
+
+test("transport rule filters match the PowerShell UTF-16 bounds and apply before pagination", async () => {
+    const op = "list_transport_rules";
+    const boundary = "😀".repeat(32);
+    const valid = [
+        [{ ...page, state: "x", mode: "x" }, "minimum"],
+        [{ ...page, state: boundary }, "boundary"],
+        [{ ...page, mode: boundary }, "boundary"],
+        [{ ...page, state: "enabled", mode: "enforce" }, "transport-rule"],
+        [{ ...page, page: 2, state: "Enabled" }, "transport-rule"],
+    ];
+    const invalid = ["state", "mode"].flatMap(filter =>
+        ["", "a".repeat(65), boundary + "a", ["x"], null, 1].map(value => ({ ...page, [filter]: value })));
+    invalid.push({ ...page, State: "x" }, { ...page, Mode: "x" });
+    const inputs = [...valid.map(([args]) => args), ...invalid];
+    const hostReplies = runHost(inputs.map((args, index) => request(index + 1, op, args)));
+    for (const [index, [, id]] of valid.entries()) {
+        assert.equal(hostReplies[index].data[0].id, id);
+    }
+    assert.deepEqual(hostReplies.slice(valid.length).map(reply => reply.error), invalid.map(() => "invalid_arguments"));
+
+    await withStdio({}, async client => {
+        for (const [args, id] of valid) {
+            const reply = await call(client, `purview_${op}`, args);
+            assert.equal(reply.structuredContent.items[0].id, id);
+            if (id === "boundary") assert.deepEqual(reply.structuredContent.items[0], {
+                id, name: null, state: boundary, mode: boundary, priority: null, description: null,
+            });
+        }
+        for (const args of invalid) {
+            const reply = await call(client, `purview_${op}`, args);
+            assert.equal(reply.isError, true);
+            assert.deepEqual(reply.content, [{ type: "text", text: "invalid_arguments" }]);
+        }
     });
 });

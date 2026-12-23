@@ -83,7 +83,7 @@ function Invoke-FakeRead ($AdminGetter) {
     Write-Marker 'read'
     $script:reads++
     if ($env:TEST_CHANGE -eq 'during-read') { $script:verified = $false }
-    if ($env:TEST_STATUS) {
+    if ($env:TEST_STATUS -and (-not $env:TEST_STATUS_ONCE -or $script:reads -eq 1)) {
         if ($AdminGetter -and $env:TEST_STATUS -match '^admin(401|403|404)$') {
             try { throw "Purview admin InvokeCommand request failed for ${AdminGetter}. HTTP $($Matches[1])." }
             catch { throw 'fake-secret' }
@@ -597,6 +597,70 @@ function Get-PurviewCaseHoldRule {
             Policy = @{ Value = 'fake-secret' }; PolicyName = ''; PolicyId = $null; PolicyGuid = 'structured-fallback'
             Enabled = @{ Value = $true }; IsEnabled = 'false'; Disabled = @($false); IsDisabled = 'true'
         }
+    }
+}
+
+function Get-PurviewTransportRule {
+    [CmdletBinding()]
+    param([string]$State, [string]$Mode)
+    Invoke-FakeRead 'Get-TransportRule'
+    $boundary = [char]::ConvertFromUtf32(0x1F600) * 32
+    @(
+        @{ Id = 'transport-id'; State = 'Disabled'; Mode = 'Enforce' }
+        @{ ImmutableId = 'transport-immutable-id'; State = 'Enabled'; Mode = 'Audit'; Priority = @('2') }
+        @{ RuleId = 'transport-rule'; Name = @('fake-secret'); DisplayName = 'Mail flow rule'
+            State = 'Enabled'; Mode = 'Enforce'; Priority = 2; Description = @('fake-secret'); Comments = 'd' * 530 }
+        @{ RuleId = @('fake-secret'); Name = @('fake-secret'); State = $boundary; Mode = $boundary
+            Id = 'boundary'; Description = @('fake-secret') }
+        @{ Id = 'minimum'; State = 'x'; Mode = 'x' }
+    ) | Where-Object {
+        (-not $PSBoundParameters.ContainsKey('State') -or $_.State -ieq $State) -and
+        (-not $PSBoundParameters.ContainsKey('Mode') -or $_.Mode -ieq $Mode)
+    }
+}
+
+function Get-PurviewAcceptedDomain {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead 'Get-AcceptedDomain'
+    @{ Guid = @('fake-secret'); Id = 'accepted-id'; Name = 'Accepted domain'; DomainName = 'example.test'
+        DomainType = 'Authoritative'; Default = 'true' }
+    @{ ImmutableId = 'accepted-immutable-id'; Name = @('fake-secret'); DomainName = @('fake-secret')
+        DomainType = @('fake-secret'); Default = @($false) }
+}
+
+function Get-PurviewRemoteDomain {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead 'Get-RemoteDomain'
+    @{ Id = 'remote-id'; Name = 'Remote domain'; DomainName = 'remote.example.test'
+        AutoForwardEnabled = $false; AutoReplyEnabled = $true }
+    @{ ImmutableId = 'remote-immutable-id'; Name = @('fake-secret'); DomainName = @('fake-secret')
+        AutoForwardEnabled = @($true); AutoReplyEnabled = @($true) }
+}
+
+function Get-PurviewDeviceTenantPolicy {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead 'Get-DeviceTenantPolicy'
+    if ($env:TEST_DATA -eq 'empty') { return }
+    @{ PolicyId = @('fake-secret'); Id = 'device-id'; DisplayName = 'Device policy'
+        Enabled = @($true); IsEnabled = 'false'; Mode = 'Enable'; Comment = @('fake-secret'); Description = 'Managed devices' }
+    @{ PolicyGuid = @('fake-secret'); ImmutableId = 'device-immutable-id'; Name = @('fake-secret')
+        Mode = @('fake-secret'); Comment = @('fake-secret') }
+}
+
+function Get-PurviewOrganizationConfig {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead 'Get-OrganizationConfig'
+    if ($env:TEST_ORGANIZATION_CONFIG_JSON) {
+        return ($env:TEST_ORGANIZATION_CONFIG_JSON | ConvertFrom-Json -Depth 50)
+    }
+    [pscustomobject]@{
+        Name = 'Example'; DisplayName = 'Example Organization'; AuditDisabled = $false
+        OAuth2ClientProfileEnabled = $true; MailTipsAllTipsEnabled = 'true'; DefaultPublicFolderAgeLimit = '30.00:00:00'
+        OrganizationId = @{ InternalList = @('fake-secret') }
     }
 }
 

@@ -46,7 +46,7 @@ async function smoke(root, synthetic) {
         await call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke", version: "1" } });
         send({ method: "notifications/initialized" });
         const { tools } = await call("tools/list", {});
-        assert.equal(tools.length, 50);
+        assert.equal(tools.length, 55);
         assert.deepEqual(tools.map(t => t.name).sort(), cases.map(([name]) => name).sort());
         assert.ok(tools.every(t => t.annotations.readOnlyHint && t.annotations.openWorldHint &&
             t.inputSchema.additionalProperties === false && t.outputSchema.properties.items));
@@ -68,12 +68,20 @@ async function smoke(root, synthetic) {
                     if (operation === "list_management_role_assignments") assert.equal(items[0].role, "Audit");
                     if (operation === "list_role_assignment_policies") assert.equal(items[0].assignedRoleCount, 2);
                     if (operation === "list_case_hold_rules") assert.equal(items[0].policy, "policy-id");
+                    if (operation === "list_transport_rules") assert.equal(items[0].id, "transport-rule");
+                    if (operation === "list_accepted_domains") assert.equal(items[0].domainName, "example.test");
+                    if (operation === "list_remote_domains") assert.equal(items[0].autoForwardEnabled, false);
+                    if (operation === "list_device_tenant_policies") assert.equal(items[0].enabled, false);
                     if (operation === "list_entra_roles") assert.equal(items[0].isAssigned, true);
                 } else {
                     assert.ok(items && !Array.isArray(items));
                     if (operation === "get_admin_audit_log_config") assert.deepEqual(items, {
                         unifiedAuditLogIngestionEnabled: true, adminAuditLogEnabled: false,
                         adminAuditLogAgeLimit: "90.00:00:00", logLevel: "None",
+                    });
+                    if (operation === "get_organization_config") assert.deepEqual(items, {
+                        name: "Example", displayName: "Example Organization", auditDisabled: false,
+                        oauth2ClientProfileEnabled: true, mailTipsAllTipsEnabled: true, defaultPublicFolderAgeLimit: "30.00:00:00",
                     });
                     if (operation === "get_tenant_context") assert.deepEqual(items, {
                         environmentName: "Production", orgId: operator.PURVIEW_MCP_TENANT_ID, geoRegion: "NAM", dataCenter: "dc",
