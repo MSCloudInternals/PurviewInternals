@@ -30,6 +30,12 @@ export const outputs = {
     list_app_retention_rules: page(rule),
     list_hold_compliance_policies: page(z.strictObject(policy)),
     list_supervisory_review_policies: page(z.strictObject(policy)),
+    list_supervisory_review_rules: page(rule.extend({ state: text })),
+    list_retention_events: page(z.strictObject({ ...named, eventType: text, eventStatus: text, created: text })),
+    list_file_plan_departments: page(z.strictObject({ ...named, description: text })),
+    list_entra_roles: page(z.strictObject({
+        id: text, displayName: text, templateId: text, isAssigned: flag, memberCount: count, description: text,
+    })),
     list_role_groups: page(z.strictObject({ ...named, isBuiltIn: flag, isEnabled: flag, roleCount: count })),
     list_dlp_keyword_dictionaries: page(z.strictObject({ ...named, description: text })),
     list_dlp_policies: page(z.strictObject(policy)),
@@ -50,6 +56,9 @@ export const outputs = {
     list_compliance_cases: page(z.strictObject({ ...named, status: text, caseType: text, createdTime: text })),
     list_devices: page(z.strictObject({ ...named, osPlatform: text, healthStatus: text, lastSeen: text })),
     search_activity_explorer: page(z.strictObject({ activity: text, happened: text, workload: text, platform: text })),
+    get_admin_audit_log_config: summary({
+        unifiedAuditLogIngestionEnabled: flag, adminAuditLogEnabled: flag, adminAuditLogAgeLimit: text, logLevel: text,
+    }),
     get_audit_status: summary({ enabled: z.boolean() }),
     get_compliance_posture: summary({
         scorePercentage: z.number().min(0).max(100).nullable(),

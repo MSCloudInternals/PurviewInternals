@@ -214,6 +214,60 @@ function Get-PurviewSupervisoryReviewPolicy {
     Get-FakePolicySummary 'Supervisory review'
 }
 
+function Get-PurviewSupervisoryReviewRule {
+    [CmdletBinding()]
+    param([string]$Policy)
+    Invoke-FakeRead 'Get-SupervisoryReviewRule'
+    Get-FakeRule -Policy $Policy
+}
+
+function Get-PurviewRetentionEvent {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead
+    [pscustomobject]@{
+        id = 'event-1'; displayName = 'Contract expired'; eventType = 'Contract'
+        eventStatus = 'Completed'; createdDateTime = '2026-12-01T12:00:00Z'; AssetIds = @('fake-secret')
+    }
+}
+
+function Get-PurviewFilePlanPropertyDepartment {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead 'Get-FilePlanPropertyDepartment'
+    [pscustomobject]@{ Name = 'Finance'; ExchangeObjectId = 'department-1'; Description = 'd' * 530; Raw = 'fake-secret' }
+}
+
+function Get-PurviewEntraRole {
+    [CmdletBinding()]
+    param([switch]$AssignedOnly)
+    Invoke-FakeRead
+    if (-not $AssignedOnly) {
+        [pscustomobject]@{
+            DisplayName = 'Unassigned role'; Id = $null; TemplateId = 'template-0'; IsAssigned = $false; MemberCount = 0
+        }
+    }
+    [pscustomobject]@{
+        DisplayName = 'Audit reader'; Id = 'role-1'; TemplateId = 'template-1'
+        IsAssigned = $true; MemberCount = 1; Description = 'Reads audit data'
+        Members = @(@{ UserId = 'private-user-id'; UserName = 'private-member@example.test' })
+        MemberNames = @('private-member@example.test'); Raw = @{ Users = @('fake-secret') }
+    }
+}
+
+function Get-PurviewAdminAuditLogConfig {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead
+    if ($env:TEST_ADMIN_AUDIT_LOG_CONFIG_JSON) {
+        return ($env:TEST_ADMIN_AUDIT_LOG_CONFIG_JSON | ConvertFrom-Json -Depth 50)
+    }
+    [pscustomobject]@{
+        UnifiedAuditLogIngestionEnabled = $true; AdminAuditLogEnabled = $false
+        AdminAuditLogAgeLimit = '90.00:00:00'; LogLevel = 'None'; AdminAuditLogCmdlets = @('fake-secret')
+    }
+}
+
 function Get-PurviewRoleGroup {
     [CmdletBinding()]
     param()
