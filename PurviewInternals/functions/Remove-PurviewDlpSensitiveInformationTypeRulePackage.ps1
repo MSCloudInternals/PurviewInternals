@@ -40,7 +40,7 @@ function Remove-PurviewDlpSensitiveInformationTypeRulePackage {
 
     process {
         $identities = if ($PSCmdlet.ParameterSetName -eq 'ByInputObject') {
-            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RulePackageId', 'RuleCollectionName' -PreferAssignedGuid `
+            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RulePackageId' -PreferAssignedGuid `
                 -ValidateRecordIdentity -IncludeSourceField -AllowScalarResultData
         }
         else {
@@ -60,9 +60,10 @@ function Remove-PurviewDlpSensitiveInformationTypeRulePackage {
                     ConnectionGuard                = $connectionGuard
                     RequireCanonicalName           = $PSCmdlet.ParameterSetName -eq 'ByName'
                     ReadbackIdentity               = $target.Identity
+                    ReadbackIdentitySource         = $target.SourceField
                     ReadbackInputName              = if ($PSCmdlet.ParameterSetName -ne 'ByIdentity') { $target.Name }
                     ReadbackAssignedGuids          = $target.AssignedGuids
-                    ResourceIdProperty             = 'RulePackageId', 'RuleCollectionName'
+                    ResourceIdProperty             = 'RulePackageId'
                     RequireVerifiedAcknowledgement = $true
                 }
                 Invoke-PurviewComplianceAdminChange @change

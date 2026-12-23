@@ -49,7 +49,7 @@ function Set-PurviewDlpSensitiveInformationTypeRulePackage {
                 PassThru                       = $PassThru
                 ReadbackGetter                 = 'Get-PurviewDlpSensitiveInformationTypeRulePackage'
                 ReadbackIdentityFromAcknowledgement = $true
-                ResourceIdProperty             = 'RulePackageId', 'RuleCollectionName'
+                ResourceIdProperty             = 'RulePackageId'
                 RequireVerifiedAcknowledgement = $true
             }
             Invoke-PurviewComplianceAdminChange @change

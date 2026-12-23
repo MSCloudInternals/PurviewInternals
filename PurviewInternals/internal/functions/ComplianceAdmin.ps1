@@ -142,7 +142,6 @@ function Get-PurviewComplianceStableIdentityField {
 function Get-PurviewComplianceAssignedRuleIdentifier {
     param([object]$Record, [string[]]$StableFields)
 
-    $isRulePackage = 'RuleCollectionName' -in $StableFields
     $assigned = @{}
     foreach ($field in $StableFields) {
         $value = $Record.$field
@@ -153,7 +152,7 @@ function Get-PurviewComplianceAssignedRuleIdentifier {
         if (-not $identifier) {
             throw 'A compliance rule contains an invalid assigned identifier.'
         }
-        if ($field -ne 'Identity' -or $isRulePackage -or (Get-PurviewComplianceAssignedGuid -Value $value)) {
+        if ($field -ne 'Identity' -or (Get-PurviewComplianceAssignedGuid -Value $value)) {
             $assigned[$field] = $identifier
         }
     }
@@ -227,7 +226,7 @@ function Get-PurviewComplianceRecordOwnershipField {
 }
 
 function Get-PurviewComplianceRecordDisplayField {
-    return @('Name', 'DisplayName', 'UnrestrictedName')
+    return @('Name', 'DisplayName', 'UnrestrictedName', 'RuleCollectionName')
 }
 
 function Assert-PurviewComplianceRecordDisplayField {
@@ -382,10 +381,10 @@ function Resolve-PurviewCompliancePipelineIdentity {
             Get-PurviewComplianceAssignedRuleIdentifier -Record $record -StableFields $stableFields
         }
         $candidateFields = $identityOrder
-        if ('RuleCollectionName' -in $ResourceIdProperty) {
+        if ('RulePackageId' -in $ResourceIdProperty) {
             # Exchange returns the custom package identity as an opaque DN.
             $candidateFields = 'RulePackageId', 'Guid', 'ExchangeObjectId', 'ImmutableIdentity', 'ImmutableId', 'Id',
-                'Identity', 'RuleCollectionName', 'Name', 'DisplayName'
+                'Identity', 'RuleCollectionName', 'Name', 'DisplayName', 'UnrestrictedName'
         }
         elseif ($PreferAssignedGuid -or $ResourceIdProperty) {
             $guidField = $stableFields.Where({
@@ -420,7 +419,7 @@ function Resolve-PurviewCompliancePipelineIdentity {
             if ($usesFallback -and $seenDisplayIdentities.Contains($resolved.Identity)) {
                 throw 'Ambiguous compliance response. A fallback identity matches another record.'
             }
-            foreach ($field in 'Identity', 'Name', 'DisplayName', 'UnrestrictedName') {
+            foreach ($field in (@('Identity') + @(Get-PurviewComplianceRecordDisplayField))) {
                 if ($ruleIdentifiers.ContainsKey($field)) {
                     continue
                 }
@@ -1010,7 +1009,7 @@ function Invoke-PurviewComplianceAdminRead {
     $requireUniqueTarget = $explicitGuid -or ($ValidateRecordIdentity -and ('Identity' -in $activeFilters -or 'Name' -in $activeFilters))
     $assignedFilterFields = @(
         if ($explicitGuid) {
-            $displayFields = @(Get-PurviewComplianceRecordDisplayField) + 'RuleCollectionName'
+            $displayFields = Get-PurviewComplianceRecordDisplayField
             @($FilterProperties['Identity']).Where({ $_ -notin $displayFields })
         }
     )
@@ -1125,6 +1124,7 @@ function Test-PurviewComplianceChangeTarget {
         [object]$Record,
         [string[]]$StableFields,
         [string]$ExpectedIdentity,
+        [string]$ExpectedFallbackField,
         [string]$ExpectedName,
         [hashtable]$ExpectedIdentifiers,
         [switch]$RequireCanonicalName,
@@ -1132,7 +1132,7 @@ function Test-PurviewComplianceChangeTarget {
     )
 
     $assigned = Get-PurviewComplianceAssignedRuleIdentifier -Record $Record -StableFields $StableFields
-    $isRulePackage = 'RuleCollectionName' -in $StableFields
+    $isRulePackage = 'RulePackageId' -in $StableFields
     $actualName = if ($Record.Name -is [string] -and -not [string]::IsNullOrWhiteSpace($Record.Name)) { $Record.Name }
     $allowsEmptyName = $isRulePackage -and $Record.Name -is [string] -and $Record.Name.Length -eq 0
     if (($null -ne $Record.Name -and -not $actualName -and -not $allowsEmptyName) -or
@@ -1140,9 +1140,8 @@ function Test-PurviewComplianceChangeTarget {
         ($RequireCanonicalName -and $ExpectedName -ne $actualName)) {
         return $false
     }
-    $assignedIdFields = @($assigned.psbase.Keys).Where({ $_ -ne 'RuleCollectionName' })
     if (-not $RequireCanonicalName -and (Get-PurviewComplianceAssignedGuid -Value $ExpectedIdentity) -and
-        -not $assignedIdFields.Where({ $assigned[$_] -eq $ExpectedIdentity }, 'First').Count) {
+        $ExpectedIdentity -notin $assigned.psbase.Values) {
         return $false
     }
     foreach ($field in $ExpectedIdentifiers.psbase.Keys) {
@@ -1151,22 +1150,7 @@ function Test-PurviewComplianceChangeTarget {
         }
     }
     if ($ExpectedIdentifiers.psbase.Count) {
-        $actualIdentifiers = $assigned.psbase.Values
-        $expectedValues = $ExpectedIdentifiers.psbase.Values
-        if ($isRulePackage) {
-            $expectedPackageIds = @(
-                foreach ($field in $ExpectedIdentifiers.psbase.Keys) {
-                    if ($field -ne 'RuleCollectionName') { $ExpectedIdentifiers[$field] }
-                }
-            )
-            if (-not $expectedPackageIds.Count) {
-                return ($assigned.ContainsKey('RuleCollectionName') -and $assigned.RuleCollectionName -eq $ExpectedIdentifiers.RuleCollectionName)
-            }
-            # A collection name alone cannot confirm an assigned package identifier.
-            $expectedValues = $expectedPackageIds
-            $actualIdentifiers = @(foreach ($field in $assignedIdFields) { $assigned[$field] })
-        }
-        return (@($actualIdentifiers).Where({ $_ -in $expectedValues }, 'First').Count -gt 0 -or
+        return (@($assigned.psbase.Values).Where({ $_ -in $ExpectedIdentifiers.psbase.Values }, 'First').Count -gt 0 -or
             ($AllowNameOnly -and -not $assigned.psbase.Count -and $ExpectedName -and $actualName -eq $ExpectedName))
     }
     if ($RequireCanonicalName) {
@@ -1176,8 +1160,12 @@ function Test-PurviewComplianceChangeTarget {
         # An assignment with a server-generated name needs an assigned identifier.
         return $assigned.psbase.Count -gt 0
     }
+    if ($ExpectedFallbackField) {
+        return ($ExpectedIdentity -eq (Get-PurviewComplianceIdentifier -Value $Record.$ExpectedFallbackField))
+    }
 
     return ($ExpectedIdentity -in $assigned.psbase.Values -or
+        ($isRulePackage -and $ExpectedIdentity -eq (Get-PurviewComplianceIdentifier -Value $Record.RuleCollectionName)) -or
         (Test-PurviewComplianceRuleDisplayIdentity -Record $Record -Identity $ExpectedIdentity -HasAssignedIdentity:($assigned.psbase.Count -gt 0)))
 }
 
@@ -1370,6 +1358,8 @@ function Invoke-PurviewComplianceAdminChange {
         $target = @{
             StableFields         = $stableFields
             ExpectedIdentity     = $expectedIdentity
+            ExpectedFallbackField = if ('RulePackageId' -in $ResourceIdProperty -and $ReadbackIdentitySource -in 'Identity', 'RuleCollectionName' -and
+                -not $ReadbackAssignedGuids.psbase.Count) { $ReadbackIdentitySource }
             ExpectedName         = if ($RequireCanonicalName) { $ReadbackIdentity } else { $ReadbackInputName }
             ExpectedIdentifiers  = $ReadbackAssignedGuids.Clone()
             RequireCanonicalName = $RequireCanonicalName
@@ -1382,8 +1372,17 @@ function Invoke-PurviewComplianceAdminChange {
             $record = $acknowledgement[0]
             $assigned = Get-PurviewComplianceAssignedRuleIdentifier -Record $record -StableFields $stableFields
             if (-not $assigned.psbase.Count) {
-                # FileData selects the package. A name-only acknowledgement must identify it for readback.
-                $target.ExpectedIdentity = Get-PurviewComplianceIdentifier -Value $record.Name
+                # Match a fallback on its original field when FileData returns no assigned identifier.
+                foreach ($field in 'Identity', 'RuleCollectionName', 'Name') {
+                    $identifier = Get-PurviewComplianceIdentifier -Value $record.$field
+                    if ($identifier) {
+                        $target.ExpectedIdentity = $identifier
+                        if ($field -ne 'Name') {
+                            $target.ExpectedFallbackField = $field
+                        }
+                        break
+                    }
+                }
             }
         }
         if ($acknowledgement.Count -ne 1 -or

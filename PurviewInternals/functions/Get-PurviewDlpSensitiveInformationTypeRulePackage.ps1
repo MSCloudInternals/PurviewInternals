@@ -29,7 +29,7 @@ function Get-PurviewDlpSensitiveInformationTypeRulePackage {
         TenantId        = $TenantId
         Raw             = $Raw
         BoundParameters = $PSBoundParameters
-        ResourceIdentityProperties = @('RulePackageId', 'RuleCollectionName')
+        ResourceIdentityProperties = @('RulePackageId')
         ValidateRecordCollection = $true
         ValidateRecordIdentity = $true
         SkipNullRecord = $true

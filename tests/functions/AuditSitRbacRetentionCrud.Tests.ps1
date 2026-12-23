@@ -469,6 +469,50 @@ Describe 'Wave 16A audit, SIT rule package, role assignment policy, and retentio
         }
     }
 
+    It 'rejects duplicate package names when a record falls back to <Field> in either order' -ForEach @(
+        @{ Field = 'Identity'; Fallback = @{ Name = 'North'; Identity = 'North' } }
+        @{ Field = 'RuleCollectionName'; Fallback = @{ Identity = $null; Name = ''; RuleCollectionName = 'North' } }
+    ) {
+        $records = @(@{ Name = 'North'; ExchangeObjectId = 'opaque-71' }, $Fallback)
+        for ($order = 0; $order -lt 2; $order++) {
+            $envelope = @{ value = $records }
+            $fixture.DefaultRead = ConvertTo-Json -InputObject $envelope -Compress
+            { Get-PurviewDlpSensitiveInformationTypeRulePackage | Remove-PurviewDlpSensitiveInformationTypeRulePackage -Confirm:$false } |
+                Should -Throw '*fallback identity matches another record*'
+            { Remove-PurviewDlpSensitiveInformationTypeRulePackage -InputObject $envelope -Confirm:$false } |
+                Should -Throw '*fallback identity matches another record*'
+            [array]::Reverse($records)
+        }
+        $fixture.Requests.Count | Should -Be 2
+        @($fixture.Requests.Where({ $_.Command -notlike 'Get-*' })).Count | Should -Be 0
+    }
+
+    It '<Verb> PassThru rejects an unrelated assigned identifier despite matching display aliases' -ForEach @(
+        @{ Verb = 'New' }
+        @{ Verb = 'Set' }
+    ) {
+        $command = "$Verb-PurviewDlpSensitiveInformationTypeRulePackage"
+        $fixture.WriteReply = '{"Name":"North","Identity":"North","RulePackageId":"opaque-71"}'
+        $fixture.DefaultRead = '{"Name":"North","Identity":"North","ExchangeObjectId":"unrelated-package"}'
+        { & $command -FileData ([byte[]]@(1)) -PassThru } | Should -Throw '*PassThru could not confirm a unique record*'
+        $fixture.Requests.Count | Should -Be 4
+        @($fixture.Requests.Where({ $_.Command -like 'Get-*' })).Count | Should -Be 3
+    }
+
+    It 'selects the assigned GUID when a different package uses that GUID as its collection name' {
+        $guid = '73e87f2e-9045-48aa-980f-1f1bc62d149b'
+        $owner = @{ Name = ''; RuleCollectionName = 'North'; Guid = $guid }
+        $decoy = @{ Name = ''; RuleCollectionName = $guid; Guid = '1e610fa2-9727-48d6-9aa7-80af049b9828' }
+        $fixture.DefaultRead = ConvertTo-Json -InputObject @{ value = @($decoy, $owner) } -Compress
+        $fixture.WriteReply = ConvertTo-Json -InputObject $owner -Compress
+        $selected = @(Get-PurviewDlpSensitiveInformationTypeRulePackage -Identity $guid)
+        $selected | Should -HaveCount 1
+        $selected[0].RuleCollectionName | Should -BeExactly 'North'
+        $selected | Remove-PurviewDlpSensitiveInformationTypeRulePackage -Confirm:$false
+        $fixture.Requests.Count | Should -Be 2
+        $fixture.Requests[1].Parameters.Identity | Should -BeExactly $guid
+    }
+
     It 'reads a large numeric rule package promptly and still checks mixed collections for nested errors' {
         $record = @{
             Name = 'Pilot'
