@@ -28,6 +28,11 @@ These commands POST to `/apiproxy/admin/Beta/{tenantId}/InvokeCommand` with `x-s
 | `New-PurviewDeviceConfigurationPolicy` | `New-DeviceConfigurationPolicy` | `/informationprotection` | `InformationProtection` | |
 | `Set-PurviewDeviceConfigurationPolicy` | `Set-DeviceConfigurationPolicy` | `/informationprotection` | `InformationProtection` | |
 | `Remove-PurviewDeviceConfigurationPolicy` | `Remove-DeviceConfigurationPolicy` | `/informationprotection` | `InformationProtection` | |
+| `New-PurviewDlpSensitiveInformationTypeRulePackage` | `New-DlpSensitiveInformationTypeRulePackage` | `/dataclassification/classifiers` | `Classifiers` | |
+| `Set-PurviewDlpSensitiveInformationTypeRulePackage` | `Set-DlpSensitiveInformationTypeRulePackage` | `/dataclassification/classifiers` | `Classifiers` | |
+| `Remove-PurviewDlpSensitiveInformationTypeRulePackage` | `Remove-DlpSensitiveInformationTypeRulePackage` | `/dataclassification/classifiers` | `Classifiers` | |
+| `New-PurviewRetentionEvent` | `New-ComplianceRetentionEvent` | `/recordsmanagement/events` | `RecordsManagement` | |
+| `Remove-PurviewRetentionEvent` | `Remove-ComplianceRetentionEvent` | `/recordsmanagement/events` | `RecordsManagement` | |
 
 The case hold rule getter recognizes `RuleId` as an identity and matches `Policy` against the policy name and identifier fields. These getters returned HTTP 200 during ShareMyLabs verification.
 
@@ -41,6 +46,10 @@ Create a rule with `-Name` and `-Policy`. Create and update support `-ContentMat
 
 Device policy creation takes `-Name`. Both policy types support `-Comment` and `-AdditionalParameters` on creation and update, and configuration policies also support `-Enabled`. Updates and removals take `-Identity`, `-Name`, or records piped from the corresponding getter. The mutators verify the write acknowledgement and support `-WhatIf` and `-Confirm`. With `-PassThru`, create and update make up to three reads through the corresponding getter to verify a unique result.
 
+Supply rule package bytes with `-FileData` on create and update. The request sends the bytes as base64. The update identifies the package using the file contents. Create and update with `-PassThru` verify the package through the existing sensitive information types getter.
+
+Create a retention event with `-Name` and `-EventType`, and optionally supply `-EventDateTime` and `-AssetIdQuery`. With `-PassThru`, creation verifies the event through the Data Insights retention event getter. Both removal cmdlets accept `-Identity`, `-Name`, or a record piped from the corresponding getter.
+
 ## Exchange Admin API
 
 These commands use the same Admin API URL and include `x-clientpkgversion`. Exchange requests omit `x-servicetype`, including headers inherited from the session.
@@ -51,6 +60,9 @@ These commands use the same Admin API URL and include `x-clientpkgversion`. Exch
 | `New-PurviewManagementRoleAssignment` | `New-ManagementRoleAssignment` | `/permissions` | `Permissions` | |
 | `Remove-PurviewManagementRoleAssignment` | `Remove-ManagementRoleAssignment` | `/permissions` | `Permissions` | |
 | `Get-PurviewRoleAssignmentPolicy` | `Get-RoleAssignmentPolicy` | `/permissions` | `Permissions` | `Identity`, `Name` |
+| `New-PurviewRoleAssignmentPolicy` | `New-RoleAssignmentPolicy` | `/permissions` | `Permissions` | |
+| `Set-PurviewRoleAssignmentPolicy` | `Set-RoleAssignmentPolicy` | `/permissions` | `Permissions` | |
+| `Remove-PurviewRoleAssignmentPolicy` | `Remove-RoleAssignmentPolicy` | `/permissions` | `Permissions` | |
 | `Get-PurviewTransportRule` | `Get-TransportRule` | `/mailflow/rules` | `MailFlowRules` | `Identity`, `Name`, `State`, `Mode` |
 | `Get-PurviewOrganizationConfig` | `Get-OrganizationConfig` | `/settings` | `Settings` | |
 | `Get-PurviewAcceptedDomain` | `Get-AcceptedDomain` | `/mailflow/accepteddomains` | `AcceptedDomains` | `Identity`, `Name`, `DomainName` |
@@ -58,11 +70,16 @@ These commands use the same Admin API URL and include `x-clientpkgversion`. Exch
 | `Get-PurviewInboundConnector` | `Get-InboundConnector` | `/mailflow/connectors` | `Connectors` | `Identity`, `Name` |
 | `Get-PurviewOutboundConnector` | `Get-OutboundConnector` | `/mailflow/connectors` | `Connectors` | `Identity`, `Name` |
 | `Set-PurviewTransportJournalingConfig` | `Set-TransportConfig` | `/datagovernance/journaling` | `Journaling` | |
+| `Set-PurviewAdminAuditLogConfig` | `Set-AdminAuditLogConfig` | `/audit` | `Audit` | |
 
 ShareMyLabs returned 218 management role assignments and one role assignment policy during route verification. The role assignee filter matches `RoleAssignee` or `RoleAssigneeName`.
 
 Create a management role assignment with `-Role` and exactly one assignee. Specify it with `-User`, `-SecurityGroup`, `-Policy`, or a supported assignee key in `-AdditionalParameters`. Supply `-Name` to choose the assignment name. An assignment created with a server-generated name requires an assigned identifier in the write acknowledgement. Removal takes `-Identity`, `-Name`, or records piped from `Get-PurviewManagementRoleAssignment`. Both mutators verify the write acknowledgement and support `-WhatIf` and `-Confirm`. Creation with `-PassThru` makes up to three reads through the getter to verify a unique assignment.
 
 The setter sends the supplied fields in `CmdletInput.Parameters`. Supply `-JournalingReportNdrTo`, `-VoicemailJournalingEnabled`, or a nonempty `-AdditionalParameters` hashtable. The setter supports `-WhatIf` and `-Confirm`. With `-PassThru`, it uses up to three `Get-TransportConfig` reads to confirm a unique configuration record. It verifies the supplied journaling settings, compares identity fields returned by both the write and the readback, and checks the active connection throughout the operation.
+
+The role assignment policy mutators create policies with `-Name` and optional `-Description`, `-Roles`, and `-IsDefault`. Update accepts `-Description` and `-IsDefault`. Update and remove take `-Identity`, `-Name`, or a record from the policy getter. Create and update accept `-AdditionalParameters` and can verify the result through the policy getter with `-PassThru`.
+
+Set audit logging with `-UnifiedAuditLogIngestionEnabled`, `-AdminAuditLogEnabled`, `-AdminAuditLogAgeLimit`, or `-AdditionalParameters`. With `-PassThru`, the setter uses the Exchange `Get-AdminAuditLogConfig` command at `/audit` to confirm the supplied typed settings. The audit, rule package, role assignment policy, and retention event mutators support `-WhatIf` and `-Confirm`, verify write acknowledgements, and make at most three verification reads when `-PassThru` is specified.
 
 All getters combine supplied filters using exact, case-insensitive string comparisons. Use `-Raw` on its own to preserve the response shape, including an empty or single-item JSON array.

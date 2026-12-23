@@ -1,0 +1,316 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification = 'Pester consumes discovery variables as test data.')]
+param()
+
+Describe 'Wave 16A audit, SIT rule package, role assignment policy, and retention event writes' {
+    BeforeDiscovery {
+        $audit = @{ Resource = 'AdminAuditLogConfig'; Backend = 'AdminAuditLogConfig'; Path = '/audit'; Page = 'Audit'; Exchange = $true }
+        $sit = @{ Resource = 'DlpSensitiveInformationTypeRulePackage'; Backend = 'DlpSensitiveInformationTypeRulePackage'; Path = '/dataclassification/classifiers'; Page = 'Classifiers' }
+        $role = @{ Resource = 'RoleAssignmentPolicy'; Backend = 'RoleAssignmentPolicy'; Path = '/permissions'; Page = 'Permissions'; Exchange = $true }
+        $eventRoute = @{ Resource = 'RetentionEvent'; Backend = 'ComplianceRetentionEvent'; Path = '/recordsmanagement/events'; Page = 'RecordsManagement' }
+        $auditSettings = @{ UnifiedAuditLogIngestionEnabled = $false; AdminAuditLogEnabled = $true; AdminAuditLogAgeLimit = '30.00:00:00' }
+        $fileArguments = @{ FileData = [byte[]](0, 1, 255) }
+        $writes = @(
+            ($audit + @{ Verb = 'Set'; Arguments = $auditSettings; ReadCommand = 'Get-AdminAuditLogConfig' })
+            ($sit + @{ Verb = 'New'; Arguments = $fileArguments; ReadCommand = 'Get-DlpSensitiveInformationTypeRulePackage' })
+            ($sit + @{ Verb = 'Set'; Arguments = $fileArguments; ReadCommand = 'Get-DlpSensitiveInformationTypeRulePackage' })
+            ($sit + @{ Verb = 'Remove'; Arguments = @{ Name = 'Pilot' }; PipelineArguments = @{} })
+            ($role + @{ Verb = 'New'; Arguments = @{ Name = 'Pilot'; Description = 'Created'; Roles = [string[]]@('Reader'); IsDefault = $false }; ReadCommand = 'Get-RoleAssignmentPolicy' })
+            ($role + @{ Verb = 'Set'; Arguments = @{ Name = 'Pilot'; IsDefault = $false }; PipelineArguments = @{ IsDefault = $false }; ReadCommand = 'Get-RoleAssignmentPolicy' })
+            ($role + @{ Verb = 'Remove'; Arguments = @{ Name = 'Pilot' }; PipelineArguments = @{} })
+            ($eventRoute + @{ Verb = 'New'; Arguments = @{ Name = 'Pilot'; EventType = 'Departure'; EventDateTime = [datetime]'2026-12-23T12:00:00Z'; AssetIdQuery = 'asset-1' }; ReadCommand = 'Get-RetentionEvent' })
+            ($eventRoute + @{ Verb = 'Remove'; Arguments = @{ Name = 'Pilot' }; PipelineArguments = @{} })
+        )
+        $pipelineWrites = @($writes.Where({ $_.ContainsKey('PipelineArguments') }))
+        $returningWrites = @($writes.Where({ $_.ContainsKey('ReadCommand') }))
+        $fileWrites = @($writes.Where({ $_.Arguments.ContainsKey('FileData') }))
+    }
+
+    BeforeEach {
+        $fixture = @{
+            WriteReply = '{"value":[{"Name":"Pilot","ExchangeObjectId":"assigned-1"}]}'
+            ReadReplies = [System.Collections.Generic.Queue[string]]::new()
+            DefaultRead = '[]'
+            DriftCommand = ''
+            Connection = [pscustomobject]@{ TenantId = 'active-tenant' }
+            Requests = [System.Collections.Generic.List[object]]::new()
+        }
+        InModuleScope PurviewInternals -Parameters @{ Connection = $fixture.Connection } {
+            $script:wave16aConnection = @{
+                Session = $script:purviewPortalSession
+                Connection = $script:purviewPortalConnection
+                Headers = $script:purviewPortalHeaders
+            }
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $script:purviewPortalSession.Headers['X-ServiceType'] = 'inherited-session'
+            $script:purviewPortalSession.Cookies.Add([Net.Cookie]::new('XSRF-TOKEN', 'fixture-token', '/', 'purview.microsoft.com'))
+            $script:purviewPortalConnection = $Connection
+            $script:purviewPortalHeaders = @{ 'X-ServiceType' = 'inherited-portal' }
+        }
+        Mock Test-PurviewConnectionRefreshRequired { $false } -ModuleName PurviewInternals
+        Mock Start-Sleep {} -ModuleName PurviewInternals
+        Mock Invoke-WebRequest {
+            $inputCommand = if ($Method -eq 'GET' -and $Uri.AbsolutePath -eq '/apiproxy/di/find/RetentionEvent') {
+                @{ CmdletName = 'Get-RetentionEvent' }
+            }
+            else {
+                ($Body | ConvertFrom-Json -AsHashtable).CmdletInput
+            }
+            $fixture.Requests.Add(@{
+                    Command = $inputCommand.CmdletName
+                    Parameters = $inputCommand.Parameters
+                    Uri = $Uri
+                    Method = $Method
+                    Page = $Headers['x-clientpage']
+                    Referer = $Headers.Referer
+                    ServiceType = $Headers['x-servicetype']
+                    SessionServiceType = $WebSession.Headers['x-servicetype']
+                })
+            if ($inputCommand.CmdletName -eq $fixture.DriftCommand) {
+                $fixture.Connection.TenantId = 'changed-tenant'
+            }
+            $content = if ($inputCommand.CmdletName -notlike 'Get-*') { $fixture.WriteReply }
+            elseif ($fixture.ReadReplies.Count) { $fixture.ReadReplies.Dequeue() }
+            else { $fixture.DefaultRead }
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $content }
+        } -ModuleName PurviewInternals
+    }
+
+    AfterEach {
+        InModuleScope PurviewInternals {
+            $script:purviewPortalSession.Dispose()
+            $script:purviewPortalSession = $script:wave16aConnection.Session
+            $script:purviewPortalConnection = $script:wave16aConnection.Connection
+            $script:purviewPortalHeaders = $script:wave16aConnection.Headers
+            Remove-Variable wave16aConnection -Scope Script
+        }
+    }
+
+    It '<Verb>-<Resource> honors WhatIf and sends the correct route and typed parameters' -ForEach $writes {
+        $command = "$Verb-Purview$Resource"
+        $expectedImpact = if ($Verb -eq 'Remove') { 'High' } else { 'Medium' }
+        (Get-Command $command).ScriptBlock.Attributes.ConfirmImpact | Should -Be $expectedImpact
+        if ($Resource -eq 'AdminAuditLogConfig') {
+            $fixture.WriteReply = ConvertTo-Json -InputObject $Arguments -Compress
+        }
+        & $command @Arguments -WhatIf
+        $fixture.Requests.Count | Should -Be 0
+
+        @(& $command @Arguments -TenantId 'selected-tenant' -Confirm:$false).Count | Should -Be 0
+        $fixture.Requests.Count | Should -Be 1
+        $request = $fixture.Requests[0]
+        $request.Command | Should -BeExactly "$Verb-$Backend"
+        $request.Method | Should -BeExactly 'Post'
+        $request.Uri.AbsolutePath | Should -BeExactly '/apiproxy/admin/Beta/selected-tenant/InvokeCommand'
+        $request.Page | Should -BeExactly $Page
+        $request.Referer | Should -BeExactly "https://purview.microsoft.com$Path"
+        if ($Exchange) {
+            $request.ServiceType | Should -BeNullOrEmpty
+            $request.SessionServiceType | Should -BeNullOrEmpty
+        }
+        else {
+            $request.ServiceType | Should -BeExactly 'Ucc'
+        }
+        foreach ($key in $Arguments.Keys) {
+            switch ($key) {
+                'FileData' { $request.Parameters.FileData | Should -BeExactly 'AAH/' }
+                'Name' {
+                    $targetField = if ($Verb -eq 'New') { 'Name' } else { 'Identity' }
+                    $request.Parameters[$targetField] | Should -BeExactly 'Pilot'
+                }
+                'Roles' {
+                    $request.Parameters.Roles.GetType().IsArray | Should -BeTrue
+                    $request.Parameters.Roles[0] | Should -BeExactly 'Reader'
+                }
+                'EventDateTime' {
+                    ([datetime]$request.Parameters.EventDateTime).ToUniversalTime() | Should -Be ($Arguments.EventDateTime.ToUniversalTime())
+                }
+                default { $request.Parameters[$key] | Should -Be $Arguments[$key] }
+            }
+        }
+    }
+
+    It 'rejects empty updates and reserved or duplicate names before the write' {
+        { Set-PurviewAdminAuditLogConfig -AdditionalParameters @{} } | Should -Throw '*at least one update parameter*'
+        { Set-PurviewRoleAssignmentPolicy -Name Pilot } | Should -Throw '*at least one update parameter*'
+        { Set-PurviewAdminAuditLogConfig -AdminAuditLogEnabled $false -AdditionalParameters @{ adminauditlogenabled = $true } } |
+            Should -Throw '*duplicate or reserved*'
+        { Set-PurviewAdminAuditLogConfig -AdditionalParameters @{ ExcludeServiceTypeHeader = $false } } | Should -Throw '*duplicate or reserved*'
+        { New-PurviewRoleAssignmentPolicy -Name Pilot -AdditionalParameters @{ ExchangeObjectId = 'other' } } |
+            Should -Throw '*duplicate or reserved*'
+        { New-PurviewRetentionEvent -Name Pilot -EventType Departure -AdditionalParameters @{ RetentionEventId = 'other' } } |
+            Should -Throw '*duplicate or reserved*'
+        $fixture.Requests.Count | Should -Be 0
+    }
+
+    It '<Verb>-<Resource> rejects empty file data before dispatch' -ForEach $fileWrites {
+        $command = "$Verb-Purview$Resource"
+        { & $command -FileData ([byte[]]@()) } | Should -Throw '*FileData must contain a rule package*'
+        { & $command @Arguments -AdditionalParameters @{ filedata = 'overriding-bytes' } } | Should -Throw '*duplicate or reserved*'
+        $fixture.Requests.Count | Should -Be 0
+    }
+
+    It '<Verb>-<Resource> detects active tenant drift even with an explicit tenant' -ForEach $writes {
+        $command = "$Verb-Purview$Resource"
+        $fixture.DriftCommand = "$Verb-$Backend"
+        { & $command @Arguments -TenantId 'selected-tenant' -Confirm:$false } | Should -Throw '*connection*changed*'
+        $fixture.Requests.Count | Should -Be 1
+    }
+
+    It '<Verb>-<Resource> verifies the write acknowledgement even without PassThru' -ForEach $writes {
+        $command = "$Verb-Purview$Resource"
+        foreach ($reply in @(
+                '{"Name":"Pilot","Guid":["other"]}'
+                '{"Name":"Pilot","Guid":{"Value":"other"}}'
+                '{"Policy":"outer","value":[{"Name":"Pilot","ExchangeObjectId":"assigned-1"}]}'
+                '{"ResultData":[{"Name":"Pilot","error":{"innererror":{"message":"fixture-private"}}}]}'
+                '[]'
+            )) {
+            $fixture.WriteReply = $reply
+            $caught = { & $command @Arguments -Confirm:$false } | Should -Throw -PassThru
+            $caught.ToString() | Should -Not -Match 'fixture-private'
+        }
+        $fixture.Requests.Count | Should -Be 5
+    }
+
+    It '<Verb>-<Resource> waits for a unique readback and verifies it by the third attempt' -ForEach $returningWrites {
+        $command = "$Verb-Purview$Resource"
+        $record = if ($Resource -eq 'AdminAuditLogConfig') {
+            $Arguments + @{ Identity = 'AuditConfig' }
+        }
+        else {
+            @{ Name = 'Pilot'; ExchangeObjectId = 'assigned-1' }
+        }
+        $fixture.WriteReply = ConvertTo-Json -InputObject @{ value = @($record) } -Compress
+        $fixture.ReadReplies.Enqueue('[]')
+        $fixture.ReadReplies.Enqueue('{"ResultData":[]}')
+        $fixture.ReadReplies.Enqueue((ConvertTo-Json -InputObject @{ ResultData = @($record) } -Compress))
+        $result = & $command @Arguments -PassThru -TenantId 'selected-tenant' -Confirm:$false
+        if ($Resource -eq 'AdminAuditLogConfig') {
+            $result.UnifiedAuditLogIngestionEnabled | Should -BeFalse
+            $result.AdminAuditLogEnabled | Should -BeTrue
+            $result.AdminAuditLogAgeLimit | Should -BeExactly '30.00:00:00'
+        }
+        else {
+            $result.ExchangeObjectId | Should -BeExactly 'assigned-1'
+        }
+        $fixture.Requests.Count | Should -Be 4
+        foreach ($request in $fixture.Requests[1..3]) {
+            $request.Command | Should -BeExactly $ReadCommand
+            if ($Exchange) {
+                $request.ServiceType | Should -BeNullOrEmpty
+                $request.SessionServiceType | Should -BeNullOrEmpty
+            }
+        }
+    }
+
+    It '<Verb>-<Resource> bounds missing readbacks to three attempts' -ForEach $returningWrites {
+        $command = "$Verb-Purview$Resource"
+        if ($Resource -eq 'AdminAuditLogConfig') {
+            $fixture.WriteReply = ConvertTo-Json -InputObject $Arguments -Compress
+        }
+        { & $command @Arguments -PassThru -Confirm:$false } | Should -Throw '*PassThru could not confirm*'
+        $fixture.Requests.Count | Should -Be 4
+    }
+
+    It '<Verb>-<Resource> stops on malformed readback and redacts server error data' -ForEach $returningWrites {
+        $command = "$Verb-Purview$Resource"
+        $record = if ($Resource -eq 'AdminAuditLogConfig') {
+            $fixture.WriteReply = ConvertTo-Json -InputObject $Arguments -Compress
+            $Arguments.Clone()
+        }
+        else {
+            @{ Name = 'Pilot'; ExchangeObjectId = 'assigned-1' }
+        }
+        $record.ErrorData = @{ ErrorMessage = 'fixture-private' }
+        $fixture.DefaultRead = ConvertTo-Json -InputObject @{ ResultData = @($record) } -Depth 5 -Compress
+        $caught = { & $command @Arguments -PassThru -Confirm:$false } | Should -Throw -PassThru
+        $caught.ToString() | Should -Match 'PassThru could not confirm'
+        $caught.ToString() | Should -Not -Match 'fixture-private'
+        $fixture.Requests.Count | Should -Be 2
+    }
+
+    It 'verifies audit readback shape, typed values, and identities' -ForEach @(
+        @{ Reply = '{"Identity":"AuditConfig"}' }
+        @{ Reply = '{"Identity":"AuditConfig","AdminAuditLogEnabled":"false"}' }
+        @{ Reply = '{"Identity":"AuditConfig","AdminAuditLogEnabled":true}' }
+        @{ Reply = '{"Identity":"OtherConfig","AdminAuditLogEnabled":false}' }
+        @{ Reply = '{"Identity":["AuditConfig"],"AdminAuditLogEnabled":false}' }
+        @{ Reply = '{"Identity":"OtherConfig","ResultData":[{"Identity":"AuditConfig","AdminAuditLogEnabled":false}]}' }
+        @{ Reply = '{"value":[{"Identity":"AuditConfig","AdminAuditLogEnabled":false},{"Identity":"AuditConfig","AdminAuditLogEnabled":false}]}' }
+    ) {
+        $fixture.WriteReply = '{"Identity":"AuditConfig","AdminAuditLogEnabled":false}'
+        $fixture.DefaultRead = $Reply
+        { Set-PurviewAdminAuditLogConfig -AdminAuditLogEnabled $false -PassThru } | Should -Throw '*PassThru could not confirm*'
+        $fixture.Requests.Count | Should -Be 2
+    }
+
+    It '<Verb>-<Resource> prefers an opaque assigned identifier from Get or a native envelope' -ForEach $pipelineWrites {
+        $getter = "Get-Purview$Resource"
+        $command = "$Verb-Purview$Resource"
+        $reply = '{"ResultData":[{"Name":"Pilot","Identity":"display-id","ExchangeObjectId":"assigned-1"}]}'
+        $fixture.DefaultRead = $reply
+        & $getter | & $command @PipelineArguments -Confirm:$false
+        & $command -InputObject (ConvertFrom-Json -InputObject $reply -AsHashtable) @PipelineArguments -Confirm:$false
+        $writesOnly = @($fixture.Requests.Where({ $_.Command -notlike 'Get-*' }))
+        $writesOnly.Count | Should -Be 2
+        $writesOnly[0].Parameters.Identity | Should -BeExactly 'assigned-1'
+        $writesOnly[1].Parameters.Identity | Should -BeExactly 'assigned-1'
+    }
+
+    It '<Verb>-<Resource> sends zero writes for malformed or ambiguous getter collections and native envelopes' -ForEach $pipelineWrites {
+        $getter = "Get-Purview$Resource"
+        $command = "$Verb-Purview$Resource"
+        foreach ($reply in @(
+                '{"value":[{"Name":"Pilot","ExchangeObjectId":"assigned-1"},{"Name":"Other","Guid":["bad"]}]}'
+                '{"value":[{"Name":"Pilot","ExchangeObjectId":"assigned-1"},{"Name":"Other","Guid":{"Value":"bad"}}]}'
+                '{"value":[{"Name":"Pilot","ExchangeObjectId":"assigned-1"},{"Name":"Other","Guid":"assigned-1"}]}'
+                '{"Role":"outer","ResultData":[{"Name":"Pilot","ExchangeObjectId":"assigned-1"}]}'
+                '{"value":[{"Name":"Pilot"},{"Name":"Other","ErrorData":{"ErrorMessage":"fixture-private"}}]}'
+            )) {
+            $fixture.DefaultRead = $reply
+            $caught = { & $getter | & $command @PipelineArguments -Confirm:$false } | Should -Throw -PassThru
+            $caught.ToString() | Should -Not -Match 'fixture-private'
+            $caught = { & $command -InputObject (ConvertFrom-Json -InputObject $reply -AsHashtable) @PipelineArguments -Confirm:$false } |
+                Should -Throw -PassThru
+            $caught.ToString() | Should -Not -Match 'fixture-private'
+        }
+        @($fixture.Requests.Where({ $_.Command -notlike 'Get-*' })).Count | Should -Be 0
+    }
+
+    It '<Verb>-<Resource> requires the explicit GUID in the assigned identifiers' -ForEach $pipelineWrites {
+        $command = "$Verb-Purview$Resource"
+        $target = '73e87f2e-9045-48aa-980f-1f1bc62d149b'
+        $fixture.WriteReply = '{"Name":"' + $target + '","Guid":"1e610fa2-9727-48d6-9aa7-80af049b9828"}'
+        { & $command -Identity $target @PipelineArguments -Confirm:$false } | Should -Throw '*acknowledgement did not match*'
+        if ($Verb -eq 'Set') {
+            { & $command -Identity $target @PipelineArguments -PassThru -Confirm:$false } | Should -Throw '*acknowledgement did not match*'
+            $fixture.Requests.Count | Should -Be 2
+        }
+        $fixture.WriteReply = '{"Name":"Pilot","ExchangeObjectId":"' + $target + '"}'
+        & $command -Identity $target @PipelineArguments -Confirm:$false
+        $fixture.Requests[-1].Parameters.Identity | Should -BeExactly $target
+    }
+
+    It 'accepts a name-only acknowledgement for a package imported by file' {
+        $fixture.WriteReply = '{"Name":"Pilot"}'
+        $fixture.DefaultRead = '{"value":[{"Name":"Pilot","RulePackageId":"package-1"}]}'
+        (New-PurviewDlpSensitiveInformationTypeRulePackage -FileData ([byte[]]@(1)) -PassThru).RulePackageId |
+            Should -BeExactly 'package-1'
+    }
+
+    It 'rejects a readback that puts the requested GUID only in the policy name' {
+        $target = '73e87f2e-9045-48aa-980f-1f1bc62d149b'
+        $fixture.WriteReply = '{"Guid":"' + $target + '"}'
+        $fixture.DefaultRead = '{"Name":"' + $target + '","Guid":"1e610fa2-9727-48d6-9aa7-80af049b9828"}'
+        { Set-PurviewRoleAssignmentPolicy -Identity $target -IsDefault $false -PassThru } |
+            Should -Throw '*PassThru could not confirm*'
+        $fixture.Requests.Count | Should -Be 4
+    }
+
+    It 'detects drift during a readback with an explicit tenant' {
+        $fixture.DriftCommand = 'Get-RoleAssignmentPolicy'
+        $fixture.DefaultRead = '{"value":[{"Name":"Pilot","ExchangeObjectId":"assigned-1"}]}'
+        { New-PurviewRoleAssignmentPolicy -Name Pilot -TenantId 'selected-tenant' -PassThru } | Should -Throw '*connection*changed*'
+        $fixture.Requests.Count | Should -Be 2
+    }
+}
