@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-const text = z.string().max(500).nullable();
+// Match PowerShell's UTF-16 length check while keeping the advertised maxLength.
+const text = z.string().max(500).refine((value) => value.length <= 500).nullable();
 const flag = z.boolean().nullable();
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable();
 const named = { id: text, name: text };

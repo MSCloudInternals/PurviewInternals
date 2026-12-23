@@ -12,6 +12,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer } from "../dist/index.js";
 import { BridgeError, ReadOnlyBridge } from "../dist/bridge.js";
+import { outputs } from "../dist/outputs.js";
 import { operator, stageFixture, cases } from "./fixture.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "purview-fixture-"));
@@ -773,6 +774,40 @@ test("Exchange Admin getters sanitize wrapped HTTP failures, including the journ
                 `${operation} ${data} HTTP ${status}`);
         }
     }
+});
+
+test("Wave 15B getters map wrapped HTTP errors and preserve the session only after 404", () => {
+    const operations = ["list_transport_rules", "get_organization_config", "list_accepted_domains",
+        "list_remote_domains", "list_device_tenant_policies"];
+    for (const operation of operations) {
+        const args = operation.startsWith("get_") ? {} : page;
+        for (const [status, code] of [["401", "not_connected"], ["403", "access_denied"], ["404", "not_found"]]) {
+            const label = `${operation} HTTP ${status}`;
+            const log = marker(`${operation}-admin${status}`);
+            const [first, second] = runHost([request(1, operation, args), request(2, operation, args)], {
+                TEST_STATUS: `admin${status}`, TEST_STATUS_ONCE: "1", TEST_MARKER: log,
+            });
+            assert.deepEqual(first, { id: "1", ok: false, error: code }, label);
+            if (status === "404") {
+                assert.equal(second.ok, true, label);
+            } else {
+                assert.deepEqual(second, { id: "2", ok: false, error: "not_connected" }, label);
+            }
+            assert.deepEqual(readFileSync(log, "utf8").trim().split(/\r?\n/),
+                ["connect", "verify", "read", status === "404" ? "read" : "disconnect"], label);
+        }
+    }
+});
+
+test("shared output text caps strings at 500 UTF-16 code units", () => {
+    const boundary = "😀".repeat(250);
+    const schema = outputs.list_transport_rules;
+    const payload = description => ({
+        items: [{ id: "rule", name: null, state: null, mode: null, priority: null, description }],
+        limitReached: false,
+    });
+    assert.equal(schema.safeParse(payload(boundary)).success, true);
+    assert.equal(schema.safeParse(payload(boundary + "x")).success, false);
 });
 
 test("filters precede slicing and full pages, short pages and empty arrays retain their meaning", async () => {
