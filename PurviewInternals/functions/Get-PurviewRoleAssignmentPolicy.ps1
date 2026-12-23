@@ -12,9 +12,10 @@ function Get-PurviewRoleAssignmentPolicy {
     )
 
     $filters = [ordered]@{
-        Identity = @('Identity', 'Name', 'DisplayName', 'Guid', 'ImmutableId', 'Id')
+        Identity = @('Identity', 'Name', 'DisplayName', 'Guid', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id')
         Name = @('Name')
     }
     Invoke-PurviewComplianceAdminRead -CmdletName 'Get-RoleAssignmentPolicy' -RefererPath '/permissions' -ClientPage 'Permissions' `
-        -TenantId $TenantId -Raw:$Raw -BoundParameters $PSBoundParameters -FilterProperties $filters -ValidateRecordCollection -ExcludeServiceTypeHeader
+        -TenantId $TenantId -Raw:$Raw -BoundParameters $PSBoundParameters -FilterProperties $filters -ValidateRecordCollection `
+        -ValidateRecordIdentity -ExcludeServiceTypeHeader
 }

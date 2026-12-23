@@ -7,7 +7,7 @@ function Get-PurviewComplianceIdentifier {
     }
 
     $text = [string]$Value
-    if ([string]::IsNullOrWhiteSpace($text)) {
+    if ([string]::IsNullOrWhiteSpace($text) -or $text -match '\p{Cc}') {
         return
     }
 
@@ -221,11 +221,12 @@ function Get-PurviewComplianceEnvelopeInfo {
 
 function Get-PurviewComplianceRecordOwnershipField {
     return @('Policy', 'PolicyId', 'PolicyGuid', 'PolicyName', 'Role', 'RoleAssignee', 'RoleAssigneeName',
-        'RoleAssigneeType', 'User', 'SecurityGroup', 'App', 'Computer', 'CustomRecipientWriteScope')
+        'RoleAssigneeType', 'User', 'SecurityGroup', 'App', 'Computer', 'CustomRecipientWriteScope',
+        'Roles', 'Publisher', 'EventType')
 }
 
 function Get-PurviewComplianceRecordDisplayField {
-    return @('Name', 'DisplayName', 'UnrestrictedName')
+    return @('Name', 'DisplayName', 'UnrestrictedName', 'RuleCollectionName')
 }
 
 function Assert-PurviewComplianceRecordDisplayField {
@@ -260,7 +261,9 @@ function Resolve-PurviewCompliancePipelineIdentity {
 
         [switch]$IncludeSourceField,
 
-        [switch]$ValidateRecordIdentity
+        [switch]$ValidateRecordIdentity,
+
+        [switch]$AllowScalarResultData
     )
 
     if ($PSCmdlet.ParameterSetName -eq 'Identity') {
@@ -313,8 +316,10 @@ function Resolve-PurviewCompliancePipelineIdentity {
         Get-PurviewComplianceEnvelopeInfo -Record $InputObject -StableIdentityField $envelopeIdentityFields
     }
     $properties = if ($InputObject -is [System.Collections.IDictionary]) { $InputObject.psbase.Keys } else { $InputObject.PSObject.Properties.Name }
-    if ($envelope.Fields.Count -gt 1 -or ($envelope.HasIdentity -and ($envelope.Fields.Count -or ($validateIdentifiers -and 'ResultData' -in $properties))) -or
-        (($ValidatePolicyOwnership -or $validateIdentifiers) -and 'value' -in $properties -and 'ResultData' -in $properties)) {
+    $hasResultData = 'ResultData' -in $properties -and -not (
+        $AllowScalarResultData -and $envelope.HasIdentity -and -not $envelope.Fields.Count -and $InputObject.ResultData -is [string])
+    if ($envelope.Fields.Count -gt 1 -or ($envelope.HasIdentity -and ($envelope.Fields.Count -or ($validateIdentifiers -and $hasResultData))) -or
+        (($ValidatePolicyOwnership -or $validateIdentifiers) -and 'value' -in $properties -and $hasResultData)) {
         throw 'Ambiguous compliance input. Supply a record or an envelope containing records.'
     }
 
@@ -336,6 +341,10 @@ function Resolve-PurviewCompliancePipelineIdentity {
     $seenIdentifiers = if ($validateIdentifiers) {
         ,([System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase))
     }
+    if ($validateIdentifiers) {
+        $seenDisplayIdentities = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $seenFallbackIdentities = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    }
     $targets = foreach ($record in $records) {
         if ($null -eq $record -or
             ($record -is [System.Collections.IEnumerable] -and $record -isnot [System.Collections.IDictionary])) {
@@ -354,7 +363,7 @@ function Resolve-PurviewCompliancePipelineIdentity {
         }
         if ($ValidatePolicyOwnership -or $validateIdentifiers) {
             $recordProperties = if ($record -is [System.Collections.IDictionary]) { $record.psbase.Keys } else { $record.PSObject.Properties.Name }
-            if ('ResultData' -in $recordProperties) {
+            if ('ResultData' -in $recordProperties -and -not ($AllowScalarResultData -and $record.ResultData -is [string])) {
                 throw 'Invalid compliance response envelope.'
             }
         }
@@ -372,7 +381,12 @@ function Resolve-PurviewCompliancePipelineIdentity {
             Get-PurviewComplianceAssignedRuleIdentifier -Record $record -StableFields $stableFields
         }
         $candidateFields = $identityOrder
-        if ($PreferAssignedGuid -or $ResourceIdProperty) {
+        if ('RulePackageId' -in $ResourceIdProperty) {
+            # Exchange returns the custom package identity as an opaque DN.
+            $candidateFields = 'RulePackageId', 'Guid', 'ExchangeObjectId', 'ImmutableIdentity', 'ImmutableId', 'Id',
+                'Identity', 'RuleCollectionName', 'Name', 'DisplayName', 'UnrestrictedName'
+        }
+        elseif ($PreferAssignedGuid -or $ResourceIdProperty) {
             $guidField = $stableFields.Where({
                 Get-PurviewComplianceAssignedGuid -Value $record.$_
             }, 'First')
@@ -400,6 +414,25 @@ function Resolve-PurviewCompliancePipelineIdentity {
                 if (-not $seenIdentifiers.Add($identifier)) {
                     throw 'Ambiguous compliance response. Multiple records have the same rule identity.'
                 }
+            }
+            $usesFallback = -not $ruleIdentifiers.ContainsKey($resolved.SourceField)
+            if ($usesFallback -and $seenDisplayIdentities.Contains($resolved.Identity)) {
+                throw 'Ambiguous compliance response. A fallback identity matches another record.'
+            }
+            foreach ($field in (@('Identity') + @(Get-PurviewComplianceRecordDisplayField))) {
+                if ($ruleIdentifiers.ContainsKey($field)) {
+                    continue
+                }
+                $displayIdentity = Get-PurviewComplianceIdentifier -Value $record.$field
+                if ($displayIdentity -and $seenFallbackIdentities.Contains($displayIdentity)) {
+                    throw 'Ambiguous compliance response. A fallback identity matches another record.'
+                }
+                if ($displayIdentity) {
+                    $null = $seenDisplayIdentities.Add($displayIdentity)
+                }
+            }
+            if ($usesFallback) {
+                $null = $seenFallbackIdentities.Add($resolved.Identity)
             }
         }
         if ($IncludeSourceField) {
@@ -458,7 +491,9 @@ function Get-PurviewComplianceCommandParameter {
 
         [string[]]$ReservedParameter,
 
-        [string[]]$AllowAdditionalParameter
+        [string[]]$AllowAdditionalParameter,
+
+        [hashtable]$ParameterValue = @{}
     )
 
     $localParameters = @('AdditionalParameters', 'InputObject', 'TenantId', 'PassThru', 'WhatIf', 'Confirm') +
@@ -470,7 +505,13 @@ function Get-PurviewComplianceCommandParameter {
             continue
         }
         $commandKey = $ParameterMap[$key] ?? $key
-        $parameters[$commandKey] = $BoundParameters[$key]
+        $parameters[$commandKey] = if ($ParameterValue.ContainsKey($key)) {
+            $ParameterValue[$key]
+        }
+        else {
+            # Preserve arrays, including empty arrays and single-element role lists.
+            ,$BoundParameters[$key]
+        }
     }
 
     $reservedNames = @('Identity', 'Name', 'CmdletName', 'CmdletInput', 'Parameters', 'AdditionalHeaders', 'ExcludeDefaultHeaders', 'UseExchangeAdmin', 'RefererPath', 'ClientPage', 'WebSession', 'RawResponse', 'PreserveJsonArray') +
@@ -600,10 +641,13 @@ function Get-PurviewComplianceAdminRecord {
 }
 
 function Test-PurviewComplianceAdminErrorData {
-    param([object]$Value)
+    param([object]$Value, [int]$Depth = 0)
 
     if ($null -eq $Value) {
         return $false
+    }
+    if ($Depth -ge 100) {
+        return $true
     }
     if ($Value -is [System.Collections.IDictionary]) {
         $members = $Value.psbase.Values
@@ -619,7 +663,7 @@ function Test-PurviewComplianceAdminErrorData {
     }
 
     foreach ($member in $members) {
-        if (Test-PurviewComplianceAdminErrorData -Value $member) {
+        if (Test-PurviewComplianceAdminErrorData -Value $member -Depth ($Depth + 1)) {
             return $true
         }
     }
@@ -627,18 +671,30 @@ function Test-PurviewComplianceAdminErrorData {
 }
 
 function Test-PurviewComplianceAdminError {
-    param([object]$Response, [int]$JsonDepth = 0)
+    param([object]$Response, [int]$JsonDepth = 0, [int]$Depth = 0, [switch]$ErrorDetail)
 
+    if ($Depth -ge 100) {
+        return $true
+    }
+    if ($Response -is [array] -and $Response.GetType().GetElementType().IsPrimitive) {
+        return $false
+    }
     foreach ($payload in $Response) {
-        if (Test-PurviewComplianceEnvelopeJson -Value $payload) {
-            # Fail closed when the payload exceeds the encoded JSON depth limit.
-            if ($JsonDepth -ge 4 -or (Test-PurviewComplianceAdminError -Response (ConvertFrom-PurviewComplianceEnvelopeJson -Value $payload) -JsonDepth ($JsonDepth + 1))) {
-                return $true
+        # JSON arrays can contain large numbers of boxed primitives.
+        if ($null -eq $payload -or $payload -is [ValueType]) {
+            continue
+        }
+        if ($payload -is [string]) {
+            if (Test-PurviewComplianceEnvelopeJson -Value $payload) {
+                # Fail closed when the payload exceeds the encoded JSON depth limit.
+                if ($JsonDepth -ge 4 -or (Test-PurviewComplianceAdminError -Response (ConvertFrom-PurviewComplianceEnvelopeJson -Value $payload) -JsonDepth ($JsonDepth + 1) -Depth ($Depth + 1))) {
+                    return $true
+                }
             }
             continue
         }
         if ($payload -is [System.Collections.IList]) {
-            if (Test-PurviewComplianceAdminError -Response $payload -JsonDepth $JsonDepth) {
+            if (Test-PurviewComplianceAdminError -Response $payload -JsonDepth $JsonDepth -Depth ($Depth + 1) -ErrorDetail:$ErrorDetail) {
                 return $true
             }
             continue
@@ -654,13 +710,28 @@ function Test-PurviewComplianceAdminError {
             ResultStatus = $payload.ResultStatus
         }
         if ($payload.ResultStatus -in 'Failed', 'Failure', 'Error' -or
-            (Test-PurviewComplianceAdminErrorData -Value $payload.error) -or
-            (Test-PurviewComplianceAdminErrorData -Value $payload.ErrorData) -or
             (Get-PurviewAdminApiErrorMessage -Response $errorFields)) {
             return $true
         }
-        foreach ($field in (Get-PurviewComplianceEnvelopeInfo -Record $payload).Fields) {
-            if (Test-PurviewComplianceAdminError -Response $payload.$field -JsonDepth $JsonDepth) {
+        $fields = if ($payload -is [System.Collections.IDictionary]) { $payload.psbase.Keys } else { $payload.PSObject.Properties.Name }
+        foreach ($field in $fields) {
+            if ($field -isnot [string]) {
+                continue
+            }
+            $value = $payload.$field
+            if ($field -in 'error', 'innererror', 'ErrorData', 'Errors' -or ($ErrorDetail -and $field -in 'message', 'code')) {
+                if (Test-PurviewComplianceAdminErrorData -Value $value) {
+                    return $true
+                }
+                continue
+            }
+            if ($Depth -lt 99 -and $value -is [array] -and $value.GetType().GetElementType().IsPrimitive) {
+                continue
+            }
+            if (($value -is [System.Collections.IList] -or $value -is [System.Collections.IDictionary] -or
+                    $value.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject] -or
+                    ($field -in 'value', 'ResultData' -and $value -is [string])) -and
+                (Test-PurviewComplianceAdminError -Response $value -JsonDepth $JsonDepth -Depth ($Depth + 1) -ErrorDetail:($field -eq 'details'))) {
                 return $true
             }
         }
@@ -672,7 +743,7 @@ function Get-PurviewComplianceAssignedGuid {
     param([object]$Value)
 
     $identifier = [guid]::Empty
-    if (($Value -is [guid] -or $Value -is [string]) -and
+    if (($Value -is [guid] -or ($Value -is [string] -and $Value -notmatch '\p{Cc}')) -and
         [guid]::TryParse([string]$Value, [ref]$identifier) -and $identifier -ne [guid]::Empty) {
         return $identifier.ToString()
     }
@@ -856,7 +927,13 @@ function Invoke-PurviewComplianceAdminRead {
 
         [switch]$ValidateRecordIdentity,
 
-        [switch]$ValidateRuleIdentity
+        [switch]$ValidateRuleIdentity,
+
+        [switch]$SkipNullRecord,
+
+        [switch]$AllowScalarResultData,
+
+        [switch]$AllowNestedResultData
     )
 
     $activeFilters = @($FilterProperties.Keys | Where-Object { $BoundParameters.ContainsKey($_) })
@@ -899,7 +976,8 @@ function Invoke-PurviewComplianceAdminRead {
             @('Policy', 'PolicyId', 'PolicyGuid', 'PolicyName')
         }
         $records = @(Resolve-PurviewRecordCollection -Response $response -RecordProperties $RecordProperties `
-                -AdditionalEnvelopeIdentityProperties $envelopeIdentityProperties)
+                -AdditionalEnvelopeIdentityProperties $envelopeIdentityProperties -SkipNullRecord:$SkipNullRecord `
+                -AllowScalarResultData:$AllowScalarResultData -AllowNestedResultData:$AllowNestedResultData)
     }
     elseif (-not $Raw) {
         $records = @(Get-PurviewComplianceAdminRecord -Response $response -ResourceIdProperty $ResourceIdentityProperties)
@@ -914,7 +992,8 @@ function Invoke-PurviewComplianceAdminRead {
     }
     if (($ValidateRuleIdentity -or $ValidateRecordIdentity) -and $records.Count) {
         $null = Resolve-PurviewCompliancePipelineIdentity -InputObject $records -ResourceIdProperty $ResourceIdentityProperties `
-            -PreferAssignedGuid -ValidateRuleIdentity:$ValidateRuleIdentity -ValidatePolicyOwnership:$ValidateRuleIdentity -ValidateRecordIdentity:$ValidateRecordIdentity
+            -PreferAssignedGuid -ValidateRuleIdentity:$ValidateRuleIdentity -ValidatePolicyOwnership:$ValidateRuleIdentity `
+            -ValidateRecordIdentity:$ValidateRecordIdentity -AllowScalarResultData:$AllowScalarResultData
     }
 
     if ($Raw) {
@@ -924,10 +1003,28 @@ function Invoke-PurviewComplianceAdminRead {
         return $response
     }
 
-    $requireUniqueTarget = $ValidateRecordIdentity -and ('Identity' -in $activeFilters -or 'Name' -in $activeFilters)
+    $explicitGuid = if ('Identity' -in $activeFilters) {
+        Get-PurviewComplianceAssignedGuid -Value $BoundParameters['Identity']
+    }
+    $requireUniqueTarget = $explicitGuid -or ($ValidateRecordIdentity -and ('Identity' -in $activeFilters -or 'Name' -in $activeFilters))
+    $assignedFilterFields = @(
+        if ($explicitGuid) {
+            $displayFields = Get-PurviewComplianceRecordDisplayField
+            @($FilterProperties['Identity']).Where({ $_ -notin $displayFields })
+        }
+    )
     $targetMatches = [System.Collections.Generic.List[object]]::new()
     :recordLoop foreach ($record in $records) {
         foreach ($filter in $activeFilters) {
+            if ($filter -eq 'Identity' -and $explicitGuid) {
+                $matchingField = $assignedFilterFields.Where({
+                    (Get-PurviewComplianceAssignedGuid -Value $record.$_) -eq $explicitGuid
+                }, 'First')
+                if (-not $matchingField.Count) {
+                    continue recordLoop
+                }
+                continue
+            }
             $values = foreach ($property in $FilterProperties[$filter]) {
                 $value = $record.$property
                 if (-not $ScalarFilters -or $value -is [string]) {
@@ -989,11 +1086,45 @@ function Test-PurviewTransportConfigReadback {
     return $true
 }
 
+function Test-PurviewAuditConfigRecord {
+    param(
+        [object]$Record,
+        [hashtable]$Parameters,
+        [hashtable]$WriteIdentifiers = @{},
+        [switch]$Acknowledgement
+    )
+
+    $hasAuditSetting = $false
+    foreach ($field in 'UnifiedAuditLogIngestionEnabled', 'AdminAuditLogEnabled', 'AdminAuditLogAgeLimit') {
+        $actual = $Record.$field
+        if ($null -eq $actual) {
+            if (-not $Acknowledgement -and $Parameters.ContainsKey($field)) {
+                return $false
+            }
+            continue
+        }
+        $hasAuditSetting = $true
+        $expectedType = if ($field -eq 'AdminAuditLogAgeLimit') { [string] } else { [bool] }
+        if ($actual -isnot $expectedType -or ($Parameters.ContainsKey($field) -and $actual -ne $Parameters[$field])) {
+            return $false
+        }
+    }
+
+    foreach ($field in $WriteIdentifiers.Keys) {
+        if ($null -ne $Record.$field -and
+            (Get-PurviewComplianceIdentifier -Value $Record.$field) -ne $WriteIdentifiers[$field]) {
+            return $false
+        }
+    }
+    return $hasAuditSetting
+}
+
 function Test-PurviewComplianceChangeTarget {
     param(
         [object]$Record,
         [string[]]$StableFields,
         [string]$ExpectedIdentity,
+        [string]$ExpectedFallbackField,
         [string]$ExpectedName,
         [hashtable]$ExpectedIdentifiers,
         [switch]$RequireCanonicalName,
@@ -1001,8 +1132,10 @@ function Test-PurviewComplianceChangeTarget {
     )
 
     $assigned = Get-PurviewComplianceAssignedRuleIdentifier -Record $Record -StableFields $StableFields
+    $isRulePackage = 'RulePackageId' -in $StableFields
     $actualName = if ($Record.Name -is [string] -and -not [string]::IsNullOrWhiteSpace($Record.Name)) { $Record.Name }
-    if (($null -ne $Record.Name -and -not $actualName) -or
+    $allowsEmptyName = $isRulePackage -and $Record.Name -is [string] -and $Record.Name.Length -eq 0
+    if (($null -ne $Record.Name -and -not $actualName -and -not $allowsEmptyName) -or
         ($ExpectedName -and $actualName -and $ExpectedName -ne $actualName) -or
         ($RequireCanonicalName -and $ExpectedName -ne $actualName)) {
         return $false
@@ -1027,8 +1160,12 @@ function Test-PurviewComplianceChangeTarget {
         # An assignment with a server-generated name needs an assigned identifier.
         return $assigned.psbase.Count -gt 0
     }
+    if ($ExpectedFallbackField) {
+        return ($ExpectedIdentity -eq (Get-PurviewComplianceIdentifier -Value $Record.$ExpectedFallbackField))
+    }
 
     return ($ExpectedIdentity -in $assigned.psbase.Values -or
+        ($isRulePackage -and $ExpectedIdentity -eq (Get-PurviewComplianceIdentifier -Value $Record.RuleCollectionName)) -or
         (Test-PurviewComplianceRuleDisplayIdentity -Record $Record -Identity $ExpectedIdentity -HasAssignedIdentity:($assigned.psbase.Count -gt 0)))
 }
 
@@ -1086,7 +1223,11 @@ function Invoke-PurviewComplianceAdminChange {
 
         [switch]$ReadbackTransportConfig,
 
+        [switch]$ReadbackAuditConfig,
+
         [object]$ReadbackGetter,
+
+        [switch]$ReadbackIdentityFromAcknowledgement,
 
         [string]$ReadbackIdentity,
 
@@ -1152,7 +1293,8 @@ function Invoke-PurviewComplianceAdminChange {
 
     Assert-PurviewConnectionNotDisconnected @ConnectionGuard
     try {
-        $response = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $CmdletName -Parameters $Parameters -PreserveJsonArray:$RequireVerifiedAcknowledgement
+        $response = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $CmdletName -Parameters $Parameters `
+            -PreserveJsonArray:($RequireVerifiedAcknowledgement -or $ReadbackAuditConfig)
     }
     catch {
         Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
@@ -1163,7 +1305,7 @@ function Invoke-PurviewComplianceAdminChange {
     if (Test-PurviewComplianceAdminError -Response $response) {
         throw "Purview reported that $CmdletName failed."
     }
-    if (-not ($PassThru -or $ValidateWriteAcknowledgement -or $RequireVerifiedAcknowledgement)) {
+    if (-not ($PassThru -or $ValidateWriteAcknowledgement -or $RequireVerifiedAcknowledgement -or $ReadbackAuditConfig)) {
         if ($UseExchangeAdmin -or ('PolicyId' -in $ResourceIdProperty -and 'PolicyGuid' -in $ResourceIdProperty)) {
             $null = Get-PurviewComplianceAdminRecord -Response $response -IncludeEnvelope -ResourceIdProperty $ResourceIdProperty
         }
@@ -1188,12 +1330,36 @@ function Invoke-PurviewComplianceAdminChange {
     $expectedIdentity = Get-PurviewComplianceIdentifier -Value $ReadbackIdentity
     $mayMatchResourceId = $AllowReadbackById
     $requireResourceIdMatch = $false
+    if ($ReadbackAuditConfig) {
+        $auditFields = @('UnifiedAuditLogIngestionEnabled', 'AdminAuditLogEnabled', 'AdminAuditLogAgeLimit')
+        $auditIdentityFields = $stableFields + @(Get-PurviewComplianceRecordDisplayField)
+        $auditEnvelopeFields = $auditIdentityFields + @(Get-PurviewComplianceRecordOwnershipField)
+        $auditRecords = @(Resolve-PurviewRecordCollection -Response $response -RecordProperties $auditFields -AdditionalEnvelopeIdentityProperties $auditEnvelopeFields)
+        if ($auditRecords.Count -ne 1 -or -not (Test-PurviewAuditConfigRecord -Record $auditRecords[0] -Parameters $Parameters -Acknowledgement)) {
+            throw "$CmdletName completed, but the write acknowledgement did not confirm the audit log configuration."
+        }
+        $auditIdentifiers = @{}
+        foreach ($field in $auditIdentityFields) {
+            if ($null -ne $auditRecords[0].$field) {
+                $identifier = Get-PurviewComplianceIdentifier -Value $auditRecords[0].$field
+                if (-not $identifier) {
+                    throw 'The audit log configuration contains an invalid identity.'
+                }
+                $auditIdentifiers[$field] = $identifier
+            }
+        }
+        if (-not $PassThru) {
+            return
+        }
+    }
     $verifiedTarget = if ($RequireVerifiedAcknowledgement) {
         $recordFields = $stableFields + @(Get-PurviewComplianceRecordDisplayField)
         $ownershipFields = @(Get-PurviewComplianceRecordOwnershipField)
         $target = @{
             StableFields         = $stableFields
             ExpectedIdentity     = $expectedIdentity
+            ExpectedFallbackField = if ('RulePackageId' -in $ResourceIdProperty -and $ReadbackIdentitySource -in 'Identity', 'RuleCollectionName' -and
+                -not $ReadbackAssignedGuids.psbase.Count) { $ReadbackIdentitySource }
             ExpectedName         = if ($RequireCanonicalName) { $ReadbackIdentity } else { $ReadbackInputName }
             ExpectedIdentifiers  = $ReadbackAssignedGuids.Clone()
             RequireCanonicalName = $RequireCanonicalName
@@ -1201,6 +1367,23 @@ function Invoke-PurviewComplianceAdminChange {
         $acknowledgement = @(Resolve-PurviewRecordCollection -Response $response -RecordProperties $recordFields -AdditionalEnvelopeIdentityProperties $ownershipFields)
         foreach ($record in $acknowledgement) {
             Assert-PurviewComplianceRecordDisplayField -Record $record
+        }
+        if ($ReadbackIdentityFromAcknowledgement -and $acknowledgement.Count -eq 1) {
+            $record = $acknowledgement[0]
+            $assigned = Get-PurviewComplianceAssignedRuleIdentifier -Record $record -StableFields $stableFields
+            if (-not $assigned.psbase.Count) {
+                # Match a fallback on its original field when FileData returns no assigned identifier.
+                foreach ($field in 'Identity', 'RuleCollectionName', 'Name') {
+                    $identifier = Get-PurviewComplianceIdentifier -Value $record.$field
+                    if ($identifier) {
+                        $target.ExpectedIdentity = $identifier
+                        if ($field -ne 'Name') {
+                            $target.ExpectedFallbackField = $field
+                        }
+                        break
+                    }
+                }
+            }
         }
         if ($acknowledgement.Count -ne 1 -or
             -not (Test-PurviewComplianceChangeTarget -Record $acknowledgement[0] @target -AllowNameOnly) -or
@@ -1219,7 +1402,7 @@ function Invoke-PurviewComplianceAdminChange {
         }
         $target
     }
-    $writeRecords = if (-not $RequireVerifiedAcknowledgement) {
+    $writeRecords = if (-not ($RequireVerifiedAcknowledgement -or $ReadbackAuditConfig)) {
         @(Get-PurviewComplianceAdminRecord -Response $response -IncludeEnvelope -ResourceIdProperty $ResourceIdProperty)
     }
     $verifyRuleTarget = $ValidateWriteAcknowledgement -and -not $isCreate -and -not $RequireCanonicalName
@@ -1384,7 +1567,7 @@ function Invoke-PurviewComplianceAdminChange {
             elseif ($ReadbackGetter) {
                 $readback = & $ReadbackGetter -TenantId $TenantId -Raw:(-not $RequireVerifiedAcknowledgement) -ErrorAction Stop
             }
-            elseif ($ReadbackTransportConfig) {
+            elseif ($ReadbackTransportConfig -or $ReadbackAuditConfig) {
                 $readback = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $ReadbackCmdlet -PreserveJsonArray
             }
             else {
@@ -1396,6 +1579,9 @@ function Invoke-PurviewComplianceAdminChange {
                     Resolve-PurviewRecordCollection -Response $readback -RecordProperties $transportConfigProperties `
                         -AdditionalEnvelopeIdentityProperties $comparisonFields
                 )
+            }
+            if ($ReadbackAuditConfig -and -not $readbackRejected) {
+                $auditRecords = @(Resolve-PurviewRecordCollection -Response $readback -RecordProperties $auditFields -AdditionalEnvelopeIdentityProperties $auditEnvelopeFields)
             }
         }
         catch {
@@ -1420,6 +1606,22 @@ function Invoke-PurviewComplianceAdminChange {
                 throw $readbackFailure
             }
             return $transportRecords[0]
+        }
+
+        if ($ReadbackAuditConfig) {
+            if ($auditRecords.Count -eq 0) {
+                continue
+            }
+            if ($auditRecords.Count -ne 1 -or
+                -not (Test-PurviewAuditConfigRecord -Record $auditRecords[0] -Parameters $Parameters -WriteIdentifiers $auditIdentifiers)) {
+                throw $readbackFailure
+            }
+            foreach ($field in $auditIdentityFields) {
+                if ($null -ne $auditRecords[0].$field -and -not (Get-PurviewComplianceIdentifier -Value $auditRecords[0].$field)) {
+                    throw $readbackFailure
+                }
+            }
+            return $auditRecords[0]
         }
 
         $readbackRecords = if ($RequireVerifiedAcknowledgement) {

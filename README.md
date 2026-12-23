@@ -93,9 +93,13 @@ The local Purview MCP server exposes curated read-only tools for bounded reads. 
 | `Get-PurviewConnection` | Inspect the connection or verify the active account and resource tenant. |
 | `Disconnect-PurviewPortal` | Clear the active module connection and cached tokens. |
 | `Get-PurviewAuditLogRetentionPolicy`, `New-PurviewAuditLogRetentionPolicy`, `Set-PurviewAuditLogRetentionPolicy`, `Remove-PurviewAuditLogRetentionPolicy` | List and manage unified audit log retention policies. |
+| `Set-PurviewAdminAuditLogConfig` | Update unified audit ingestion and administrator audit logging. |
 | `Get-PurviewComplianceSearch`, `New-PurviewComplianceSearch`, `Set-PurviewComplianceSearch`, `Start-PurviewComplianceSearch`, `Stop-PurviewComplianceSearch`, `Remove-PurviewComplianceSearch` | List and manage compliance searches. |
 | `Get-PurviewComplianceSearchAction`, `New-PurviewComplianceSearchAction`, `Remove-PurviewComplianceSearchAction` | List, create, and remove preview, export, and purge actions for compliance searches. |
 | `Get-PurviewDlpSensitiveInformationTypeRulePackage` | List sensitive information type rule packages. |
+| `New-PurviewDlpSensitiveInformationTypeRulePackage` | Import a sensitive information type rule package from file bytes. |
+| `Set-PurviewDlpSensitiveInformationTypeRulePackage` | Update a sensitive information type rule package from file bytes. |
+| `Remove-PurviewDlpSensitiveInformationTypeRulePackage` | Remove a sensitive information type rule package. |
 | `New-PurviewRoleGroup`, `Set-PurviewRoleGroup`, `Remove-PurviewRoleGroup` | Create, update, and remove Purview role groups. [Admin API endpoint reference](docs/purview-read-endpoints.md#purview-role-groups). |
 | `Get-PurviewRoleGroupMember`, `Add-PurviewRoleGroupMember`, `Remove-PurviewRoleGroupMember`, `Update-PurviewRoleGroupMember` | List, add, remove, and replace role group members. [Admin API endpoint reference](docs/purview-read-endpoints.md#purview-role-groups). |
 | `Get-PurviewComplianceCase`, `New-PurviewComplianceCase`, `Set-PurviewComplianceCase`, `Close-PurviewComplianceCase`, `Remove-PurviewComplianceCase` | List, create, update, close, and remove compliance cases. [Admin API endpoint reference](docs/purview-read-endpoints.md). |
@@ -104,6 +108,7 @@ The local Purview MCP server exposes curated read-only tools for bounded reads. 
 | `Get-PurviewExchangeRetentionTag`, `New-PurviewExchangeRetentionTag`, `Set-PurviewExchangeRetentionTag`, `Remove-PurviewExchangeRetentionTag` | List and manage Exchange mailbox retention tags. |
 | `Get-PurviewAppRetentionPolicy`, `New-PurviewAppRetentionPolicy`, `Set-PurviewAppRetentionPolicy`, `Remove-PurviewAppRetentionPolicy` | List and manage app retention policies. |
 | `Get-PurviewAppRetentionRule`, `New-PurviewAppRetentionRule`, `Set-PurviewAppRetentionRule`, `Remove-PurviewAppRetentionRule` | List and manage rules for app retention policies. |
+| `New-PurviewRetentionEvent`, `Remove-PurviewRetentionEvent` | Create and remove records management retention events. |
 | `Get-PurviewHoldCompliancePolicy`, `New-PurviewHoldCompliancePolicy`, `Set-PurviewHoldCompliancePolicy`, `Remove-PurviewHoldCompliancePolicy` | List and manage hold compliance policies. |
 | `Get-PurviewSupervisoryReviewPolicy`, `New-PurviewSupervisoryReviewPolicy`, `Set-PurviewSupervisoryReviewPolicy`, `Remove-PurviewSupervisoryReviewPolicy` | List and manage supervisory review policies. |
 | `Get-PurviewSupervisoryReviewRule`, `New-PurviewSupervisoryReviewRule`, `Set-PurviewSupervisoryReviewRule`, `Remove-PurviewSupervisoryReviewRule` | List and manage supervisory review rules. |
@@ -160,6 +165,9 @@ The local Purview MCP server exposes curated read-only tools for bounded reads. 
 | `Get-PurviewDeviceConfigurationPolicy`, `New-PurviewDeviceConfigurationPolicy`, `Set-PurviewDeviceConfigurationPolicy`, `Remove-PurviewDeviceConfigurationPolicy` | List and manage device configuration policies. |
 | `Get-PurviewManagementRoleAssignment`, `New-PurviewManagementRoleAssignment`, `Remove-PurviewManagementRoleAssignment` | List and manage Exchange management role assignments. |
 | `Get-PurviewRoleAssignmentPolicy` | List Exchange role assignment policies or filter by identity or name. |
+| `New-PurviewRoleAssignmentPolicy` | Create an Exchange role assignment policy. |
+| `Set-PurviewRoleAssignmentPolicy` | Update an Exchange role assignment policy. |
+| `Remove-PurviewRoleAssignmentPolicy` | Remove an Exchange role assignment policy. |
 | `Get-PurviewTransportRule` | List Exchange transport rules or filter by identity, name, state, or mode. |
 | `Get-PurviewOrganizationConfig` | Read Exchange organization settings. |
 | `Get-PurviewAcceptedDomain`, `Get-PurviewRemoteDomain` | List accepted and remote domains or filter by identity, name, or domain name. |

@@ -209,8 +209,23 @@ Describe 'Audit retention and compliance search Admin commands' {
             $decoy.Marker = 'partial match'
             $records += $decoy
         }
-        $reply = ConvertTo-Json -InputObject @{ ResultData = @{ value = $records } } -Depth 5 -Compress
+        $isRulePackage = $Command -eq 'Get-PurviewDlpSensitiveInformationTypeRulePackage'
+        $reply = if ($isRulePackage) {
+            # Rule package collections must have unique identifiers before local filtering.
+            $decoy.Id = '03'
+            $decoy.Name = '02'
+            $otherPublisherMatch = @{ Name = 'Other'; Id = '04'; Publisher = $exact.Publisher }
+            ConvertTo-Json -InputObject @{ ResultData = @{ value = @($null, $exact, $decoy, $otherPublisherMatch) } } -Depth 5 -Compress
+        }
+        else {
+            ConvertTo-Json -InputObject @{ ResultData = @{ value = $records } } -Depth 5 -Compress
+        }
         @(& $Command @filterArguments).Marker | Should -Be @('match')
+        if ($isRulePackage) {
+            $reply = ConvertTo-Json -InputObject @($numeric) -Compress
+            @(& $Command -Identity '2').Count | Should -Be 0
+            $reply = ConvertTo-Json -InputObject @($stringTwo) -Compress
+        }
         @(& $Command -Identity '2').Marker | Should -Be @('string-two')
         @(& $Command -Identity 'pil').Count | Should -Be 0
         foreach ($filter in $Filters.Keys) {
