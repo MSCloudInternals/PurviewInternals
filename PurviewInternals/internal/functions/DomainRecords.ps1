@@ -355,7 +355,9 @@ function Resolve-PurviewRecordCollection {
 
         [switch]$SkipNullRecord,
 
-        [switch]$AllowScalarResultData
+        [switch]$AllowScalarResultData,
+
+        [switch]$AllowNestedResultData
     )
 
     if ($null -eq $Response) {
@@ -369,10 +371,12 @@ function Resolve-PurviewRecordCollection {
     # Identity fields can make an envelope ambiguous without making an object a valid record.
     $envelopeIdentityProperties = $RecordProperties + $AdditionalEnvelopeIdentityProperties
     $records = $Response
-    if ($Response -isnot [System.Collections.IList]) {
-        $envelope = Get-PurviewComplianceEnvelopeInfo -Record $Response -StableIdentityField $envelopeIdentityProperties
-        $properties = if ($Response -is [System.Collections.IDictionary]) { $Response.psbase.Keys } else { $Response.PSObject.Properties.Name }
-        $hasResultData = 'ResultData' -in $properties -and -not ($AllowScalarResultData -and $Response.ResultData -is [string] -and 'ResultData' -notin $envelope.Fields)
+    for ($level = 0; $null -ne $records -and $records -isnot [System.Collections.IList]; $level++) {
+        $envelope = Get-PurviewComplianceEnvelopeInfo -Record $records -StableIdentityField $envelopeIdentityProperties
+        $properties = if ($records -is [System.Collections.IDictionary]) { $records.psbase.Keys } else { $records.PSObject.Properties.Name }
+        $hasResultData = 'ResultData' -in $properties -and -not (
+            $AllowScalarResultData -and -not $envelope.Fields.Count -and $records.ResultData -is [string] -and
+            $RecordProperties.Where({ $_ -in $properties }, 'First').Count)
         if (('value' -in $properties -and $hasResultData) -or
             ($envelope.HasIdentity -and ($envelope.Fields.Count -or $hasResultData))) {
             throw 'Ambiguous Purview record collection response.'
@@ -380,15 +384,24 @@ function Resolve-PurviewRecordCollection {
         if ($hasResultData -and -not $envelope.Fields.Count) {
             throw 'Invalid Purview record collection envelope.'
         }
-        if ($envelope.Fields.Count) {
-            $records = $Response.($envelope.Fields[0])
-            if ($records -is [string]) {
-                $records = ConvertFrom-PurviewComplianceEnvelopeJson -Value $records -PreserveJsonDateStrings:$PreserveJsonDateStrings
-            }
-            if ($null -eq $records) {
-                return
-            }
+        if (-not $envelope.Fields.Count) {
+            break
         }
+        $field = $envelope.Fields[0]
+        if ($level -gt 0 -and $field -ne 'value') {
+            throw 'Invalid Purview record collection envelope.'
+        }
+        $records = $records.$field
+        if ($records -is [string]) {
+            $records = ConvertFrom-PurviewComplianceEnvelopeJson -Value $records -PreserveJsonDateStrings:$PreserveJsonDateStrings
+        }
+        # Some rule package responses wrap the collection in ResultData.value.
+        if (-not ($AllowNestedResultData -and $level -eq 0 -and $field -eq 'ResultData')) {
+            break
+        }
+    }
+    if ($null -eq $records) {
+        return
     }
 
     # Buffer validation so an invalid member cannot follow already emitted records.

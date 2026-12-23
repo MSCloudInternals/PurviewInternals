@@ -213,7 +213,9 @@ Describe 'Audit retention and compliance search Admin commands' {
         $reply = if ($isRulePackage) {
             # Rule package collections must have unique identifiers before local filtering.
             $decoy.Id = '03'
-            ConvertTo-Json -InputObject @{ ResultData = @($null, $exact, $decoy) } -Depth 5 -Compress
+            $decoy.Name = '02'
+            $otherPublisherMatch = @{ Name = 'Other'; Id = '04'; Publisher = $exact.Publisher }
+            ConvertTo-Json -InputObject @{ ResultData = @{ value = @($null, $exact, $decoy, $otherPublisherMatch) } } -Depth 5 -Compress
         }
         else {
             ConvertTo-Json -InputObject @{ ResultData = @{ value = $records } } -Depth 5 -Compress

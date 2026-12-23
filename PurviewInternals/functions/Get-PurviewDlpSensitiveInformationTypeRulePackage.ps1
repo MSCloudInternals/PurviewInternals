@@ -34,6 +34,7 @@ function Get-PurviewDlpSensitiveInformationTypeRulePackage {
         ValidateRecordIdentity = $true
         SkipNullRecord = $true
         AllowScalarResultData = $true
+        AllowNestedResultData = $true
         FilterProperties = [ordered]@{
             Identity  = 'Identity', 'Name', 'DisplayName', 'UnrestrictedName', 'Guid', 'ImmutableId', 'ExchangeObjectId', 'Id', 'RulePackageId'
             Publisher = 'Publisher'

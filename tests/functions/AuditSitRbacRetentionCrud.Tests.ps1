@@ -21,6 +21,7 @@ Describe 'Wave 16A audit, SIT rule package, role assignment policy, and retentio
             ($eventRoute + @{ Verb = 'Remove'; Arguments = @{ Name = 'Pilot' }; PipelineArguments = @{} })
         )
         $pipelineWrites = @($writes.Where({ $_.ContainsKey('PipelineArguments') }))
+        $filterablePipelineWrites = @($pipelineWrites.Where({ $_.Resource -ne 'RetentionEvent' }))
         $returningWrites = @($writes.Where({ $_.ContainsKey('ReadCommand') }))
         $fileWrites = @($writes.Where({ $_.Arguments.ContainsKey('FileData') }))
     }
@@ -289,6 +290,113 @@ Describe 'Wave 16A audit, SIT rule package, role assignment policy, and retentio
         $fixture.WriteReply = '{"Name":"Pilot","ExchangeObjectId":"' + $target + '"}'
         & $command -Identity $target @PipelineArguments -Confirm:$false
         $fixture.Requests[-1].Parameters.Identity | Should -BeExactly $target
+    }
+
+    It '<Verb>-<Resource> pipelines only records whose assigned identifiers match the GUID filter' -ForEach $filterablePipelineWrites {
+        $getter = "Get-Purview$Resource"
+        $command = "$Verb-Purview$Resource"
+        $target = '73e87f2e-9045-48aa-980f-1f1bc62d149b'
+        $decoy = @{ Name = $target; DisplayName = $target; Guid = '1e610fa2-9727-48d6-9aa7-80af049b9828' }
+        $fixture.DefaultRead = ConvertTo-Json -InputObject @{ value = @($decoy) } -Compress
+        & $getter -Identity $target | & $command @PipelineArguments -Confirm:$false
+        $fixture.Requests.Count | Should -Be 1
+        $fixture.Requests[0].Command | Should -BeExactly "Get-$Backend"
+
+        $match = @{ Name = 'North'; ExchangeObjectId = $target }
+        $fixture.DefaultRead = ConvertTo-Json -InputObject @{ value = @($decoy, $match) } -Compress
+        $fixture.WriteReply = ConvertTo-Json -InputObject $match -Compress
+        & $getter -Identity "{$target}" | & $command @PipelineArguments -Confirm:$false
+        $fixture.Requests.Count | Should -Be 3
+        $fixture.Requests[-1].Command | Should -BeExactly "$Verb-$Backend"
+        $fixture.Requests[-1].Parameters.Identity | Should -BeExactly $target
+    }
+
+    It '<Verb>-<Resource> rejects a fallback Name shared with an assigned record in either order' -ForEach $pipelineWrites {
+        $getter = "Get-Purview$Resource"
+        $command = "$Verb-Purview$Resource"
+        $records = @(@{ Name = 'North'; ExchangeObjectId = 'opaque-71' }, @{ Name = 'north' })
+        for ($order = 0; $order -lt 2; $order++) {
+            $envelope = @{ value = $records }
+            $fixture.DefaultRead = ConvertTo-Json -InputObject $envelope -Compress
+            { & $getter | & $command @PipelineArguments -Confirm:$false } | Should -Throw '*fallback identity matches another record*'
+            { & $command -InputObject $envelope @PipelineArguments -Confirm:$false } | Should -Throw '*fallback identity matches another record*'
+            { & $command -InputObject $records @PipelineArguments -Confirm:$false } | Should -Throw '*fallback identity matches another record*'
+            [array]::Reverse($records)
+        }
+        $fixture.Requests.Count | Should -Be 2
+        @($fixture.Requests.Where({ $_.Command -notlike 'Get-*' })).Count | Should -Be 0
+    }
+
+    It '<Verb>-<Resource> rejects identifiers containing control characters before any write' -ForEach $pipelineWrites {
+        $getter = "Get-Purview$Resource"
+        $command = "$Verb-Purview$Resource"
+        foreach ($character in [char]0, [char]31, [char]127) {
+            $badId = "opaque${character}71"
+            $records = @(@{ Name = 'North'; ExchangeObjectId = 'opaque-71' }, @{ Name = 'South'; ExchangeObjectId = $badId })
+            $fixture.DefaultRead = ConvertTo-Json -InputObject @{ value = $records } -Compress
+            { & $getter | & $command @PipelineArguments -Confirm:$false } | Should -Throw '*invalid assigned identifier*'
+            { & $command -InputObject @{ value = $records } @PipelineArguments -Confirm:$false } | Should -Throw '*invalid assigned identifier*'
+            { & $command -Identity $badId @PipelineArguments -Confirm:$false } | Should -Throw '*Supply a name or an assigned identity*'
+        }
+        $fixture.Requests.Count | Should -Be 3
+        @($fixture.Requests.Where({ $_.Command -notlike 'Get-*' })).Count | Should -Be 0
+    }
+
+    It 'rejects a hidden <Location> error before getter output or readback and redacts the marker' -ForEach @(
+        @{ Location = 'error.innererror'; Payload = '{"Details":{"error":{"innererror":{"message":"fixture-private"}}}}' }
+        @{ Location = 'Errors array'; Payload = '{"Metadata":{"Errors":[{"ErrorMessage":"fixture-private"}]}}' }
+        @{ Location = 'details array'; Payload = '{"Metadata":{"details":[{"message":"fixture-private"}]}}' }
+    ) {
+        $badRecord = ConvertFrom-Json -InputObject $Payload -AsHashtable
+        $badRecord.Name = 'South'
+        $badRecord.RulePackageId = 'opaque-72'
+        $records = @(@{ Name = 'North'; RulePackageId = 'opaque-71' }, $badRecord)
+        $fixture.DefaultRead = ConvertTo-Json -InputObject @{ ResultData = @{ value = $records } } -Depth 10 -Compress
+        $caught = { Get-PurviewDlpSensitiveInformationTypeRulePackage | Remove-PurviewDlpSensitiveInformationTypeRulePackage -Confirm:$false } |
+            Should -Throw -PassThru
+        ($caught | Out-String) | Should -Not -Match 'fixture-private'
+        $caught = { Get-PurviewDlpSensitiveInformationTypeRulePackage -Raw } | Should -Throw -PassThru
+        ($caught | Out-String) | Should -Not -Match 'fixture-private'
+        $caught = { Remove-PurviewDlpSensitiveInformationTypeRulePackage -InputObject @{ value = $records } -Confirm:$false } |
+            Should -Throw -PassThru
+        ($caught | Out-String) | Should -Not -Match 'fixture-private'
+        $fixture.Requests.Count | Should -Be 2
+        @($fixture.Requests.Where({ $_.Command -notlike 'Get-*' })).Count | Should -Be 0
+
+        $fixture.WriteReply = '{"Identity":"AuditConfig","AdminAuditLogEnabled":false}'
+        $auditRecord = (ConvertFrom-Json -InputObject $fixture.WriteReply -AsHashtable) + (ConvertFrom-Json -InputObject $Payload -AsHashtable)
+        $fixture.DefaultRead = ConvertTo-Json -InputObject @{ value = @($auditRecord) } -Depth 10 -Compress
+        $caught = { Set-PurviewAdminAuditLogConfig -AdminAuditLogEnabled $false -PassThru } |
+            Should -Throw '*PassThru could not confirm*' -PassThru
+        ($caught | Out-String) | Should -Not -Match 'fixture-private'
+        $fixture.Requests.Count | Should -Be 4
+        $fixture.Requests[-1].Command | Should -BeExactly 'Get-AdminAuditLogConfig'
+    }
+
+    It 'preserves nested rule package envelopes and empty error placeholders for normal, Raw, and PassThru reads' {
+        $fixture.DefaultRead = '{"ResultData":{"value":[{"Name":"Pilot","RulePackageId":"opaque-71","Metadata":{"error":null,"Errors":[],"innererror":{},"details":[{"message":"","code":null}]}}]}}'
+        (Get-PurviewDlpSensitiveInformationTypeRulePackage -Identity 'opaque-71').Name | Should -BeExactly 'Pilot'
+        $raw = Get-PurviewDlpSensitiveInformationTypeRulePackage -Raw
+        (ConvertTo-Json -InputObject $raw -Depth 10 -Compress) | Should -BeExactly $fixture.DefaultRead
+        $fixture.WriteReply = '{"Name":"Pilot","RulePackageId":"opaque-71"}'
+        (New-PurviewDlpSensitiveInformationTypeRulePackage -FileData ([byte[]]@(1)) -PassThru).RulePackageId | Should -BeExactly 'opaque-71'
+        $fixture.Requests.Count | Should -Be 4
+    }
+
+    It 'rejects a scalar ResultData competing with <Shape> value in getter and native envelopes' -ForEach @(
+        @{ Shape = 'an array'; Reply = '{"value":[{"Name":"North","RulePackageId":"opaque-71"}],"ResultData":"fixture-private"}' }
+        @{ Shape = 'an encoded array'; Reply = '{"value":"[{\"Name\":\"North\",\"RulePackageId\":\"opaque-71\"}]","ResultData":"fixture-private"}' }
+        @{ Shape = 'a scalar without a record'; Reply = '{"value":42,"ResultData":"fixture-private"}' }
+    ) {
+        $fixture.DefaultRead = $Reply
+        $caught = { Get-PurviewDlpSensitiveInformationTypeRulePackage | Remove-PurviewDlpSensitiveInformationTypeRulePackage -Confirm:$false } |
+            Should -Throw '*Ambiguous*' -PassThru
+        ($caught | Out-String) | Should -Not -Match 'fixture-private'
+        { Get-PurviewDlpSensitiveInformationTypeRulePackage -Raw } | Should -Throw '*Ambiguous*'
+        $record = ConvertFrom-Json -InputObject $Reply -AsHashtable
+        { Remove-PurviewDlpSensitiveInformationTypeRulePackage -InputObject $record -Confirm:$false } | Should -Throw '*Ambiguous*'
+        $fixture.Requests.Count | Should -Be 2
+        @($fixture.Requests.Where({ $_.Command -notlike 'Get-*' })).Count | Should -Be 0
     }
 
     It 'accepts a name-only acknowledgement for a package imported by file' {
