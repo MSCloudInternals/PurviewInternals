@@ -247,6 +247,143 @@ Describe 'Wave 14A mail-flow compliance and case hold rules' {
         @($fixture.Requests.Where({ $_.Command -ne 'Get-CaseHoldRule' })).Count | Should -Be 0
     }
 
+    It '<Verb> rejects shared assigned identifiers before filtering or dispatch' -ForEach $pipelineWrites {
+        $command = "$Verb-PurviewCaseHoldRule"
+        foreach ($field in 'RuleId', 'ExchangeObjectId', 'ImmutableIdentity', 'ImmutableId', 'Id', 'Guid', 'Identity') {
+            $shared = if ($field -in 'Guid', 'Identity') { '11111111-1111-1111-1111-111111111111' } else { 'shared-id' }
+            $first = @{ RuleId = 'r1'; Name = 'Alpha'; Policy = 'Owner' }
+            $first[$field] = $shared
+            $second = @{ RuleId = 'r2'; Name = 'Beta'; Policy = 'Other' }
+            $second[$field] = $shared.ToUpperInvariant()
+            if ($field -notin 'Guid', 'Identity') {
+                $second.Guid = '22222222-2222-2222-2222-222222222222'
+            }
+            $collection = @($first, $second)
+            $fixture.DefaultRead = ConvertTo-Json -InputObject $collection -Compress
+            { Get-PurviewCaseHoldRule -Policy Owner | & $command @Arguments -Confirm:$false } | Should -Throw '*same rule identity*'
+            { & $command @Arguments -InputObject @{ value = $collection } -Confirm:$false } | Should -Throw '*same rule identity*'
+            { & $command @Arguments -InputObject $collection -Confirm:$false } | Should -Throw '*same rule identity*'
+        }
+        @($fixture.Requests.Where({ $_.Command -ne 'Get-CaseHoldRule' })).Count | Should -Be 0
+    }
+
+    It '<Verb> rejects malformed assigned identifiers before any pipeline write' -ForEach $pipelineWrites {
+        $command = "$Verb-PurviewCaseHoldRule"
+        foreach ($field in 'RuleId', 'Guid', 'ExchangeObjectId', 'ImmutableIdentity', 'ImmutableId', 'Id') {
+            foreach ($bad in @(@('r2', 'r3'), @{ id = 'r2' }, $false)) {
+                $malformed = @{ Name = 'Beta'; Policy = 'Owner'; $field = $bad }
+                $collection = @(@{ Name = 'Alpha'; RuleId = 'r1'; Policy = 'Owner' }, $malformed)
+                $fixture.DefaultRead = ConvertTo-Json -InputObject @{ value = $collection } -Depth 6 -Compress
+                { Get-PurviewCaseHoldRule | & $command @Arguments -Confirm:$false } | Should -Throw '*invalid assigned identifier*'
+                { & $command @Arguments -InputObject $malformed -Confirm:$false } | Should -Throw '*invalid assigned identifier*'
+                { & $command @Arguments -InputObject @{ ResultData = $collection } -Confirm:$false } | Should -Throw '*invalid assigned identifier*'
+            }
+        }
+        @($fixture.Requests.Where({ $_.Command -ne 'Get-CaseHoldRule' })).Count | Should -Be 0
+    }
+
+    It '<Verb> prefers opaque ExchangeObjectId and Guid over a friendly Identity' -ForEach $pipelineWrites {
+        $command = "$Verb-PurviewCaseHoldRule"
+        foreach ($field in 'ExchangeObjectId', 'Guid') {
+            $record = @{ Name = 'Alpha'; Identity = 'Friendly'; $field = 'opaque-7' }
+            $fixture.DefaultRead = ConvertTo-Json -InputObject @($record) -Compress
+            & $command @Arguments -InputObject $record -Confirm:$false
+            Get-PurviewCaseHoldRule | & $command @Arguments -Confirm:$false
+        }
+        $writeRequests = @($fixture.Requests.Where({ $_.Command -eq "$Verb-CaseHoldRule" }))
+        $writeRequests.Count | Should -Be 4
+        $writeRequests.Parameters.Identity | Should -Be @('opaque-7', 'opaque-7', 'opaque-7', 'opaque-7')
+    }
+
+    It '<Verb> accepts several distinct native records with repeated aliases inside one record' -ForEach $pipelineWrites {
+        $command = "$Verb-PurviewCaseHoldRule"
+        $collection = @(
+            @{ Name = 'Alpha'; RuleId = 'r1'; ExchangeObjectId = 'R1'; Policy = 'Owner' }
+            @{ Name = 'Beta'; RuleId = 'r2'; Policy = 'Owner' }
+        )
+        & $command @Arguments -InputObject $collection -Confirm:$false
+        $fixture.Requests.Parameters.Identity | Should -Be @('r1', 'r2')
+    }
+
+    It '<Verb> rejects outer ownership and error metadata before dispatch' -ForEach $pipelineWrites {
+        $command = "$Verb-PurviewCaseHoldRule"
+        foreach ($field in 'value', 'ResultData') {
+            $envelope = @{ $field = @(@{ Policy = 'Owner'; RuleId = 'r1' }) }
+            foreach ($policyField in 'Policy', 'PolicyId', 'PolicyGuid', 'PolicyName') {
+                $invalid = $envelope + @{ $policyField = 'Other' }
+                { & $command @Arguments -InputObject $invalid -Confirm:$false } | Should -Throw '*Ambiguous*'
+                $fixture.DefaultRead = ConvertTo-Json -InputObject $invalid -Depth 6 -Compress
+                { Get-PurviewCaseHoldRule | & $command @Arguments -Confirm:$false } | Should -Throw '*Ambiguous*'
+            }
+            foreach ($errorData in @(
+                    @{ message = 'fixture-private' }
+                    @{ innererror = @{ message = 'fixture-private' } }
+                    @{ details = @(@{ message = 'fixture-private' }) }
+                )) {
+                $invalid = $envelope + @{ error = $errorData }
+                $failure = { & $command @Arguments -InputObject $invalid -Confirm:$false } | Should -Throw -PassThru
+                $failure.Exception.Message | Should -Match 'contains an error response'
+                $failure.Exception.Message | Should -Not -Match 'fixture-private'
+            }
+        }
+        @($fixture.Requests.Where({ $_.Command -ne 'Get-CaseHoldRule' })).Count | Should -Be 0
+    }
+
+    It '<Verb> rejects malformed assigned identifiers in write acknowledgements' -ForEach $writes {
+        $command = "$Verb-PurviewCaseHoldRule"
+        foreach ($field in 'RuleId', 'Guid', 'ExchangeObjectId', 'ImmutableIdentity', 'ImmutableId', 'Id') {
+            foreach ($bad in @(@('r2', 'r3'), @{ id = 'r2' }, $false)) {
+                $fixture.WriteReply = ConvertTo-Json -InputObject @{ Name = 'Pilot'; Policy = 'Owner'; $field = $bad } -Depth 5 -Compress
+                { & $command @Arguments -Confirm:$false } | Should -Throw '*invalid assigned identifier*'
+                if ($Verb -ne 'Remove') {
+                    { & $command @Arguments -Confirm:$false -PassThru } | Should -Throw '*invalid assigned identifier*'
+                }
+            }
+        }
+        @($fixture.Requests.Where({ $_.Command -eq 'Get-CaseHoldRule' })).Count | Should -Be 0
+    }
+
+    It '<Verb> rejects contradictory opaque and GUID acknowledgements for a direct identity' -ForEach $pipelineWrites {
+        $command = "$Verb-PurviewCaseHoldRule"
+        foreach ($target in @(
+                @{ Identity = 'r1'; Reply = '{"RuleId":"r2"}' }
+                @{ Identity = 'r1'; Reply = '{"RuleId":"r2","Identity":"r1"}' }
+                @{ Identity = '11111111-1111-1111-1111-111111111111'; Reply = '{"Identity":"22222222-2222-2222-2222-222222222222"}' }
+                @{ Identity = '11111111-1111-1111-1111-111111111111'; Reply = '{"Guid":"22222222-2222-2222-2222-222222222222"}' }
+            )) {
+            $fixture.WriteReply = $target.Reply
+            $fixture.DefaultRead = "[$($target.Reply)]"
+            { & $command @Arguments -Identity $target.Identity -Confirm:$false } | Should -Throw '*write acknowledgement*'
+            if ($Verb -eq 'Set') {
+                { & $command @Arguments -Identity $target.Identity -PassThru } | Should -Throw '*could not confirm a unique record*'
+            }
+        }
+        @($fixture.Requests.Where({ $_.Command -eq 'Get-CaseHoldRule' })).Count | Should -Be 0
+    }
+
+    It 'keeps the assigned target mandatory across Set acknowledgements and readback' {
+        $fixture.WriteReply = '{"Name":"Alpha","RuleId":"r1","ExchangeObjectId":"opaque-7"}'
+        $fixture.ReadReplies.Enqueue('[{"Name":"Alpha","RuleId":"r2","ExchangeObjectId":"opaque-7"}]')
+        $fixture.ReadReplies.Enqueue('[{"Name":"r1","ExchangeObjectId":"opaque-7"}]')
+        $fixture.ReadReplies.Enqueue('[{"Name":"Alpha","RuleId":"r1","ExchangeObjectId":"opaque-7"}]')
+        (Set-PurviewCaseHoldRule -Identity r1 -Disabled $true -PassThru).RuleId | Should -BeExactly 'r1'
+        $fixture.Requests.Count | Should -Be 4
+    }
+
+    It 'supports Set by canonical name through Identity when assigned identifiers are returned' {
+        $fixture.WriteReply = '{"Name":"Alpha","RuleId":"r1"}'
+        $fixture.DefaultRead = '[{"Name":"Alpha","RuleId":"r1"}]'
+        (Set-PurviewCaseHoldRule -Identity Alpha -Disabled $true -PassThru).RuleId | Should -BeExactly 'r1'
+        $fixture.Requests.Count | Should -Be 2
+    }
+
+    It 'rejects a malformed New or Set readback record before returning a name match' {
+        $fixture.DefaultRead = '[{"Name":"Pilot","Policy":"Owner","RuleId":["r2","r3"]}]'
+        { New-PurviewCaseHoldRule -Name Pilot -Policy Owner -PassThru } | Should -Throw '*could not confirm a unique record*'
+        { Set-PurviewCaseHoldRule -Name Pilot -Disabled $true -PassThru } | Should -Throw '*could not confirm a unique record*'
+        $fixture.Requests.Count | Should -Be 4
+    }
+
     It '<Verb> detects active tenant drift after dispatch with a tenant override' -ForEach $writes {
         $command = "$Verb-PurviewCaseHoldRule"
         $fixture.DriftCommand = "$Verb-CaseHoldRule"

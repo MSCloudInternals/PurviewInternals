@@ -20,5 +20,5 @@ function Get-PurviewCaseHoldRule {
     }
     Invoke-PurviewComplianceAdminRead -CmdletName 'Get-CaseHoldRule' -RefererPath '/ediscovery' -ClientPage 'eDiscovery' `
         -TenantId $TenantId -Raw:$Raw -BoundParameters $PSBoundParameters -FilterProperties $filters -ValidateRecordCollection `
-        -ResourceIdentityProperties @('RuleId') -ValidateRuleOwnership -RequireRecordIdentity -ScalarFilters
+        -ResourceIdentityProperties @('RuleId') -ValidateRuleIdentity -ScalarFilters
 }

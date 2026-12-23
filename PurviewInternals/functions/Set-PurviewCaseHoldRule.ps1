@@ -13,7 +13,8 @@ function Set-PurviewCaseHoldRule {
     The canonical name of the resource.
 
     .PARAMETER InputObject
-    A record or an unambiguous response envelope. Pipe individual records to process a collection.
+    A record, a native collection of records, or an unambiguous response envelope.
+    You can also pipe individual records.
 
     .PARAMETER AdditionalParameters
     Extra parameters for Set-CaseHoldRule. Use the typed parameters for exposed fields.
@@ -53,7 +54,7 @@ function Set-PurviewCaseHoldRule {
 
     process {
         $identities = if ($PSCmdlet.ParameterSetName -eq 'ByInputObject') {
-            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RuleId' -PolicyOwnedRule -ValidatePolicyOwnership -PreferAssignedGuid -RejectEncodedEnvelope -IncludeSourceField
+            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RuleId' -PolicyOwnedRule -ValidatePolicyOwnership -PreferAssignedGuid -ValidateRuleIdentity -IncludeSourceField
         }
         else {
             $directIdentity = if ($PSCmdlet.ParameterSetName -eq 'ByName') { $Name } else { $Identity }
