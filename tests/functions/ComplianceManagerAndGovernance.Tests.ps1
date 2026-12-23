@@ -68,6 +68,31 @@ Describe 'Wave 13A Compliance Manager and governance cmdlets' {
             @{ Shape = 'late ResultData'; ErrorJson = '{"ResultData":[' + $valid + ',' + $errorJson + ']}' }
             @{ Shape = 'encoded ResultData'; ErrorJson = ConvertTo-Json -Compress -InputObject @{ ResultData = "[$valid,$errorJson]" } }
         }
+        $transportEnvelopeTests = foreach ($identityField in 'Identity', 'Id', 'Guid', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Name') {
+            foreach ($shape in 'value', 'ResultData', 'encoded ResultData') {
+                foreach ($nestedIdentity in 'absent', 'matches write') {
+                    $writeRecord = @{ $identityField = 'alpha' }
+                    $configuration = @{ VoicemailJournalingEnabled = $false }
+                    if ($nestedIdentity -eq 'matches write') {
+                        $configuration[$identityField] = $writeRecord[$identityField]
+                    }
+                    $envelope = @{ $identityField = 'fixture-private-beta' }
+                    if ($shape -eq 'encoded ResultData') {
+                        $envelope.ResultData = ConvertTo-Json -InputObject @($configuration) -Compress
+                    }
+                    else {
+                        $envelope[$shape] = @($configuration)
+                    }
+                    @{
+                        IdentityField = $identityField
+                        Shape = $shape
+                        NestedIdentity = $nestedIdentity
+                        WriteJson = ConvertTo-Json -InputObject $writeRecord -Compress
+                        ReadJson = ConvertTo-Json -InputObject $envelope -Compress
+                    }
+                }
+            }
+        }
         $unrecognizedTests = foreach ($command in $allGetters) {
             $valid = if ($command -like '*ImprovementAction') { '{"title":"Pilot"}' } else { '{"Name":"Pilot"}' }
             foreach ($bad in '{"value":"fixture-private"}', '{"unexpected":"fixture-private"}') {
@@ -419,6 +444,31 @@ Describe 'Wave 13A Compliance Manager and governance cmdlets' {
         }
         { Set-PurviewTransportJournalingConfig -VoicemailJournalingEnabled $false -JournalingReportNdrTo 'ndr@example.test' -PassThru -Confirm:$false } |
             Should -Throw 'Set-TransportConfig completed, but PassThru could not confirm a unique record.'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly
+    }
+
+    It 'rejects outer <IdentityField> in <Shape> when nested identity <NestedIdentity>' -ForEach $transportEnvelopeTests {
+        $fixture.Response = $ReadJson
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $WriteJson }
+        } -ModuleName PurviewInternals -ParameterFilter {
+            ($Body | ConvertFrom-Json).CmdletInput.CmdletName -eq 'Set-TransportConfig'
+        }
+
+        $emitted = [System.Collections.Generic.List[object]]::new()
+        {
+            Set-PurviewTransportJournalingConfig -VoicemailJournalingEnabled $false -PassThru -Confirm:$false |
+                ForEach-Object { $emitted.Add($_) }
+        } | Should -Throw 'Set-TransportConfig completed, but PassThru could not confirm a unique record.'
+        $emitted.Count | Should -Be 0
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly
+    }
+
+    It 'rejects an identity-only readback for an AdditionalParameters-only update' {
+        $fixture.Response = '{"Identity":"alpha"}'
+        {
+            Set-PurviewTransportJournalingConfig -AdditionalParameters @{ Example = 5 } -PassThru -Confirm:$false
+        } | Should -Throw 'Set-TransportConfig completed, but PassThru could not confirm a unique record.'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly
     }
 

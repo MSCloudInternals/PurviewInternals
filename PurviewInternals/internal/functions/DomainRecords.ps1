@@ -349,6 +349,8 @@ function Resolve-PurviewRecordCollection {
         [Parameter(Mandatory)]
         [string[]]$RecordProperties,
 
+        [string[]]$AdditionalEnvelopeIdentityProperties = @(),
+
         [switch]$PreserveJsonDateStrings
     )
 
@@ -360,9 +362,11 @@ function Resolve-PurviewRecordCollection {
         throw 'Purview reported a record collection error.'
     }
 
+    # Identity fields can make an envelope ambiguous without making an object a valid record.
+    $envelopeIdentityProperties = $RecordProperties + $AdditionalEnvelopeIdentityProperties
     $records = $Response
     if ($Response -isnot [System.Collections.IList]) {
-        $envelope = Get-PurviewComplianceEnvelopeInfo -Record $Response -StableIdentityField $RecordProperties
+        $envelope = Get-PurviewComplianceEnvelopeInfo -Record $Response -StableIdentityField $envelopeIdentityProperties
         $properties = if ($Response -is [System.Collections.IDictionary]) { $Response.psbase.Keys } else { $Response.PSObject.Properties.Name }
         if (('value' -in $properties -and 'ResultData' -in $properties) -or
             ($envelope.HasIdentity -and ($envelope.Fields.Count -or 'ResultData' -in $properties))) {
@@ -386,7 +390,7 @@ function Resolve-PurviewRecordCollection {
     foreach ($record in $records) {
         if (($record -isnot [System.Collections.IDictionary] -and
                 $record.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) -or
-            (Get-PurviewComplianceEnvelopeInfo -Record $record -StableIdentityField $RecordProperties).Fields.Count) {
+            (Get-PurviewComplianceEnvelopeInfo -Record $record -StableIdentityField $envelopeIdentityProperties).Fields.Count) {
             throw 'Invalid record in the Purview collection response.'
         }
         $properties = if ($record -is [System.Collections.IDictionary]) { $record.psbase.Keys } else { $record.PSObject.Properties.Name }

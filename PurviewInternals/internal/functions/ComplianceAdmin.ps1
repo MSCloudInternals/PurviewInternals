@@ -1092,7 +1092,10 @@ function Invoke-PurviewComplianceAdminChange {
             }
             $readbackRejected = Test-PurviewComplianceAdminError -Response $readback
             if ($ReadbackTransportConfig -and -not $readbackRejected) {
-                $transportRecords = @(Resolve-PurviewRecordCollection -Response $readback -RecordProperties $transportConfigProperties)
+                $transportRecords = @(
+                    Resolve-PurviewRecordCollection -Response $readback -RecordProperties $transportConfigProperties `
+                        -AdditionalEnvelopeIdentityProperties $comparisonFields
+                )
             }
         }
         catch {
