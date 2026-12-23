@@ -52,7 +52,7 @@ function Set-PurviewDeviceTenantPolicy {
 
     process {
         $identities = if ($PSCmdlet.ParameterSetName -eq 'ByInputObject') {
-            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -PreferAssignedGuid -ValidateRuleIdentity -IncludeSourceField
+            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -PreferAssignedGuid -ValidateRecordIdentity -IncludeSourceField
         }
         else {
             $directIdentity = if ($PSCmdlet.ParameterSetName -eq 'ByName') { $Name } else { $Identity }

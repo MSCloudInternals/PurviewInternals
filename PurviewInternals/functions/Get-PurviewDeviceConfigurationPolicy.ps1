@@ -16,5 +16,5 @@ function Get-PurviewDeviceConfigurationPolicy {
         Name = @('Name')
     }
     Invoke-PurviewComplianceAdminRead -CmdletName 'Get-DeviceConfigurationPolicy' -RefererPath '/informationprotection' -ClientPage 'InformationProtection' `
-        -TenantId $TenantId -Raw:$Raw -BoundParameters $PSBoundParameters -FilterProperties $filters -ValidateRecordCollection -ValidateRecordIdentity
+        -TenantId $TenantId -Raw:$Raw -BoundParameters $PSBoundParameters -FilterProperties $filters -ValidateRecordCollection -ValidateRecordIdentity -ScalarFilters
 }

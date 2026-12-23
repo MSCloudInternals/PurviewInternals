@@ -15,6 +15,13 @@ Describe 'Wave 15A device policies and management role assignments' {
         )
         $pipelineWrites = @($writes.Where({ $_.Verb -ne 'New' }))
         $returningWrites = @($writes.Where({ $_.Verb -ne 'Remove' }))
+        $devicePipelineWrites = @($pipelineWrites.Where({ $_.Resource -like 'Device*' }))
+        $unnamedReturningWrites = @($writes.Where({ $_.Verb -eq 'Set' -or ($_.Verb -eq 'New' -and $_.Resource -eq 'ManagementRoleAssignment') }))
+        $typedAssignees = @(
+            @{ AssigneeField = 'User'; Assignee = 'user@example.com' }
+            @{ AssigneeField = 'SecurityGroup'; Assignee = 'Readers Team' }
+            @{ AssigneeField = 'Policy'; Assignee = 'Reader Policy' }
+        )
     }
 
     BeforeEach {
@@ -266,5 +273,183 @@ Describe 'Wave 15A device policies and management role assignments' {
             { & $command @arguments @option -InputObject $inputRecord -Confirm:$false } | Should -Throw '*write acknowledgement*'
         }
         @($fixture.Requests.Where({ $_.Command -like 'Get-*' })).Count | Should -Be 0
+    }
+    It 'checks every form of <AssigneeField> evidence in write acknowledgements and readback' -ForEach $typedAssignees {
+        $arguments = @{ Name = 'Pilot'; Role = 'Reader'; $AssigneeField = $Assignee }
+        $valid = @{ Name = 'Pilot'; Guid = 'assigned-1'; Role = 'Reader'; RoleAssignee = $Assignee; RoleAssigneeName = $Assignee }
+        $valid[$AssigneeField] = $Assignee
+        $validReply = ConvertTo-Json -InputObject $valid -Compress
+        foreach ($field in 'RoleAssignee', 'RoleAssigneeName', $AssigneeField) {
+            foreach ($wrong in 'fixture-private', @($Assignee)) {
+                $contradictory = $valid.Clone()
+                $contradictory[$field] = $wrong
+                $badReply = ConvertTo-Json -InputObject $contradictory -Compress -Depth 5
+                $fixture.WriteReply = $badReply
+                foreach ($passThru in $false, $true) {
+                    $fixture.Requests.Clear()
+                    $failure = { New-PurviewManagementRoleAssignment @arguments -PassThru:$passThru } | Should -Throw '*write acknowledgement*' -PassThru
+                    $failure.Exception.Message | Should -Not -Match 'fixture-private'
+                    $fixture.Requests.Count | Should -Be 1
+                    $fixture.Requests[0].Command | Should -BeExactly 'New-ManagementRoleAssignment'
+                }
+
+                $fixture.Requests.Clear()
+                $fixture.WriteReply = $validReply
+                $fixture.DefaultRead = $badReply
+                { New-PurviewManagementRoleAssignment @arguments -PassThru } | Should -Throw '*could not confirm a unique record*'
+                @($fixture.Requests.Where({ $_.Command -eq 'New-ManagementRoleAssignment' })).Count | Should -Be 1
+                @($fixture.Requests.Where({ $_.Command -eq 'Get-ManagementRoleAssignment' })).Count | Should -Be 3
+            }
+        }
+
+        $fixture.Requests.Clear()
+        $fixture.DefaultRead = $validReply
+        (New-PurviewManagementRoleAssignment @arguments -PassThru).RoleAssigneeName | Should -BeExactly $Assignee
+        $fixture.Requests.Count | Should -Be 2
+    }
+
+    It 'rejects multiple assignee selections before dispatch' {
+        foreach ($arguments in @(
+                @{ User = 'alice'; SecurityGroup = 'team' }
+                @{ User = 'alice'; Policy = 'policy' }
+                @{ SecurityGroup = 'team'; Policy = 'policy' }
+                @{ User = 'alice'; AdditionalParameters = @{ SecurityGroup = 'team' } }
+                @{ Policy = 'policy'; AdditionalParameters = @{ RoleAssignee = 'alice' } }
+                @{ AdditionalParameters = @{ User = 'alice'; App = 'application' } }
+            )) {
+            { New-PurviewManagementRoleAssignment -Role Reader @arguments } | Should -Throw '*exactly one valid assignee*'
+        }
+        $fixture.Requests.Count | Should -Be 0
+    }
+
+    It '<Verb>-<Resource> requires assigned evidence for an explicit GUID target' -ForEach $pipelineWrites {
+        $command = "$Verb-Purview$Resource"
+        $arguments = $Arguments.Clone()
+        $arguments.Remove('Name')
+        $identity = '8e25653c-1234-4234-9234-123456789abc'
+        $otherGuid = 'ce6060d8-1234-4234-9234-123456789abc'
+        $passThruOptions = if ($Verb -eq 'Set') { $false, $true } else { $false }
+        foreach ($record in @(@{ Name = $identity; Guid = $otherGuid }, @{ Name = $identity })) {
+            $fixture.WriteReply = ConvertTo-Json -InputObject $record -Compress
+            foreach ($passThru in $passThruOptions) {
+                $fixture.Requests.Clear()
+                $options = if ($passThru) { @{ PassThru = $true } } else { @{} }
+                { & $command @arguments @options -Identity $identity -Confirm:$false } | Should -Throw '*write acknowledgement*'
+                $fixture.Requests.Count | Should -Be 1
+                $fixture.Requests[0].Parameters.Identity | Should -BeExactly $identity
+            }
+        }
+
+        $fixture.Requests.Clear()
+        $fixture.WriteReply = ConvertTo-Json -InputObject @{ Guid = $identity; ExchangeObjectId = 'assigned-1' } -Compress
+        & $command @arguments -Identity $identity -Confirm:$false
+        $fixture.Requests.Count | Should -Be 1
+
+        if ($Verb -eq 'Set') {
+            $fixture.Requests.Clear()
+            $fixture.DefaultRead = ConvertTo-Json -InputObject @{ Name = $identity; ExchangeObjectId = 'assigned-1' } -Compress
+            { & $command @arguments -Identity $identity -PassThru } | Should -Throw '*could not confirm a unique record*'
+            @($fixture.Requests.Where({ $_.Command -eq "Set-$Resource" })).Count | Should -Be 1
+            @($fixture.Requests.Where({ $_.Command -eq "Get-$Resource" })).Count | Should -Be 3
+
+            $fixture.Requests.Clear()
+            $fixture.DefaultRead = $fixture.WriteReply
+            (& $command @arguments -Identity $identity -PassThru).Guid | Should -BeExactly $identity
+            $fixture.Requests.Count | Should -Be 2
+        }
+    }
+
+    It '<Verb>-<Resource> emits no records when a display identity has a malformed value' -ForEach $devicePipelineWrites {
+        $getter = "Get-Purview$Resource"
+        $command = "$Verb-Purview$Resource"
+        $arguments = $Arguments.Clone()
+        $arguments.Remove('Name')
+        foreach ($field in 'Name', 'DisplayName', 'UnrestrictedName') {
+            $filter = if ($field -eq 'Name') { @{ Name = 'North' } } else { @{ Identity = 'North' } }
+            foreach ($wrong in @('North', 'South'), @{ Value = 'North' }) {
+                $fixture.Requests.Clear()
+                $valid = @{ Name = 'North'; ExchangeObjectId = 'assigned-1' }
+                $malformed = @{ Name = 'South'; ExchangeObjectId = 'assigned-2' }
+                $malformed[$field] = $wrong
+                $fixture.DefaultRead = ConvertTo-Json -InputObject @{ value = @($valid, $malformed) } -Compress -Depth 5
+                $emitted = [System.Collections.Generic.List[object]]::new()
+                { & $getter @filter | ForEach-Object { $emitted.Add($_); $_ } | & $command @arguments -Confirm:$false } | Should -Throw '*invalid name or display identity*'
+                $emitted.Count | Should -Be 0
+                { & $command @arguments -InputObject @($valid, $malformed) -Confirm:$false } | Should -Throw '*invalid name or display identity*'
+                $fixture.Requests.Count | Should -Be 1
+                $fixture.Requests[0].Command | Should -BeExactly "Get-$Resource"
+            }
+        }
+    }
+
+    It '<Verb>-<Resource> rejects outer ownership in native input and getter responses' -ForEach $pipelineWrites {
+        $getter = "Get-Purview$Resource"
+        $command = "$Verb-Purview$Resource"
+        $arguments = $Arguments.Clone()
+        $arguments.Remove('Name')
+        $ownerFields = if ($Resource -eq 'ManagementRoleAssignment') { 'User', 'SecurityGroup', 'Role', 'RoleAssignee' } else { 'Policy', 'PolicyName' }
+        foreach ($field in $ownerFields) {
+            foreach ($envelopeField in 'value', 'ResultData') {
+                $fixture.Requests.Clear()
+                $response = @{ $field = 'outside'; $envelopeField = @(@{ Name = 'Pilot'; ExchangeObjectId = 'assigned-1' }) }
+                { & $command @arguments -InputObject $response -Confirm:$false } | Should -Throw '*Ambiguous*'
+                $fixture.Requests.Count | Should -Be 0
+
+                $fixture.DefaultRead = ConvertTo-Json -InputObject $response -Compress -Depth 5
+                { & $getter -Name Pilot | & $command @arguments -Confirm:$false } | Should -Throw '*Ambiguous*'
+                { & $getter -Raw } | Should -Throw '*Ambiguous*'
+                $fixture.Requests.Count | Should -Be 2
+                @($fixture.Requests.Where({ $_.Command -eq "Get-$Resource" })).Count | Should -Be 2
+            }
+        }
+    }
+
+    It '<Verb>-<Resource> rejects outer ownership in write acknowledgements and readback' -ForEach $writes {
+        $command = "$Verb-Purview$Resource"
+        $ownerFields = if ($Resource -eq 'ManagementRoleAssignment') { 'User', 'Role', 'RoleAssignee' } else { 'Policy', 'PolicyName' }
+        $passThruOptions = if ($Verb -eq 'Remove') { $false } else { $false, $true }
+        $valid = @{ Name = 'Pilot'; ExchangeObjectId = 'assigned-1' }
+        $validReply = ConvertTo-Json -InputObject @{ value = @($valid) } -Compress -Depth 5
+        foreach ($field in $ownerFields) {
+            $ownedEnvelope = @{ $field = 'outside'; ResultData = @($valid) }
+            $ownedReply = ConvertTo-Json -InputObject $ownedEnvelope -Compress -Depth 5
+            $fixture.WriteReply = $ownedReply
+            foreach ($passThru in $passThruOptions) {
+                $fixture.Requests.Clear()
+                $options = if ($passThru) { @{ PassThru = $true } } else { @{} }
+                { & $command @Arguments @options -Confirm:$false } | Should -Throw '*Ambiguous*'
+                $fixture.Requests.Count | Should -Be 1
+                $fixture.Requests[0].Command | Should -BeExactly "$Verb-$Resource"
+            }
+
+            if ($Verb -ne 'Remove') {
+                $fixture.Requests.Clear()
+                $fixture.WriteReply = $validReply
+                $fixture.DefaultRead = $ownedReply
+                { & $command @Arguments -PassThru } | Should -Throw '*could not confirm a unique record*'
+                $fixture.Requests.Count | Should -Be 2
+                $fixture.Requests[0].Command | Should -BeExactly "$Verb-$Resource"
+                $fixture.Requests[1].Command | Should -BeExactly "Get-$Resource"
+            }
+        }
+    }
+
+    It '<Verb>-<Resource> retains the acknowledged canonical name when Name was omitted' -ForEach $unnamedReturningWrites {
+        $command = "$Verb-Purview$Resource"
+        $arguments = $Arguments.Clone()
+        $arguments.Remove('Name')
+        if ($Verb -eq 'Set') {
+            $arguments.Identity = 'assigned-1'
+        }
+        $fixture.WriteReply = '{"Name":"North","ExchangeObjectId":"assigned-1"}'
+        $fixture.DefaultRead = '{"Name":"South","ExchangeObjectId":"assigned-1"}'
+        { & $command @arguments -PassThru } | Should -Throw '*could not confirm a unique record*'
+        @($fixture.Requests.Where({ $_.Command -eq "$Verb-$Resource" })).Count | Should -Be 1
+        @($fixture.Requests.Where({ $_.Command -eq "Get-$Resource" })).Count | Should -Be 3
+
+        $fixture.Requests.Clear()
+        $fixture.DefaultRead = $fixture.WriteReply
+        (& $command @arguments -PassThru).Name | Should -BeExactly 'North'
+        $fixture.Requests.Count | Should -Be 2
     }
 }

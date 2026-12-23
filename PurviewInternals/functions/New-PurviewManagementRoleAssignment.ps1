@@ -43,11 +43,19 @@ function New-PurviewManagementRoleAssignment {
         }
 
         $assigneeFields = @('User', 'SecurityGroup', 'Policy', 'App', 'RoleAssignee')
-        $parameters = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters -AllowAdditionalParameter @('User', 'SecurityGroup', 'Policy')
+        $parameters = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters -ReservedParameter 'RoleAssigneeName' -AllowAdditionalParameter @('User', 'SecurityGroup', 'Policy')
         $assignees = @($assigneeFields.Where({ $parameters.ContainsKey($_) }))
-        if (-not $assignees.Count -or $assignees.Where({ -not (Get-PurviewComplianceIdentifier -Value $parameters[$_]) }, 'First').Count) {
-            throw 'Specify a valid assignee using User, SecurityGroup, Policy, or an assignee key in AdditionalParameters.'
+        if ($assignees.Count -ne 1 -or -not (Get-PurviewComplianceIdentifier -Value $parameters[$assignees[0]])) {
+            throw 'Specify exactly one valid assignee using User, SecurityGroup, Policy, or an assignee key in AdditionalParameters.'
         }
+
+        $assigneeParameter = $assignees[0]
+        $expectedAssignment = @{
+            Role             = $Role
+            RoleAssignee     = $parameters[$assigneeParameter]
+            RoleAssigneeName = $parameters[$assigneeParameter]
+        }
+        $expectedAssignment[$assigneeParameter] = $parameters[$assigneeParameter]
         $targetName = if ($Name) { $Name } else { $Role }
 
         $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -TrackActiveTenant
@@ -64,7 +72,7 @@ function New-PurviewManagementRoleAssignment {
                 PassThru                       = $PassThru
                 ReadbackGetter                 = 'Get-PurviewManagementRoleAssignment'
                 ReadbackIdentity               = $Name
-                AcknowledgementProperties      = @('Role') + $assignees
+                ExpectedAssignmentProperties   = $expectedAssignment
                 RequireCanonicalName           = [bool]$Name
                 RequireVerifiedAcknowledgement = $true
             }
