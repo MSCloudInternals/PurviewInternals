@@ -21,8 +21,9 @@ function Get-PurviewComplianceManagerAssessment {
         throw '-Raw cannot be combined with -Name or -RegulationName or -GroupName.'
     }
 
-    $response = Invoke-PurviewProxyRequest -Method POST -Path '/apiproxy/cpm/v1.0/Assessments/List' -Body @{ pageSize = $PageSize } -TenantId $TenantId -PreserveJsonArray -ValidateJsonMemberNames
-    $records = @(Resolve-PurviewRecordCollection -Response $response)
+    $response = Invoke-PurviewProxyRequest -Method POST -Path '/apiproxy/cpm/v1.0/Assessments/List' -Body @{ pageSize = $PageSize } -TenantId $TenantId -PreserveJsonArray -ValidateJsonMemberNames -PreserveJsonDateStrings
+    $recordProperties = @('Name', 'GroupName', 'GroupId', 'ProductId', 'ProductName', 'RegulationId', 'RegulationName', 'TemplateId')
+    $records = @(Resolve-PurviewRecordCollection -Response $response -RecordProperties $recordProperties -PreserveJsonDateStrings)
     if ($Raw) {
         return ,$response
     }

@@ -37,6 +37,6 @@ These commands use the same Admin API URL and include `x-clientpkgversion`. Exch
 
 ShareMyLabs returned 218 management role assignments and one role assignment policy during route verification. The role assignee filter matches `RoleAssignee` or `RoleAssigneeName`.
 
-The setter sends the supplied fields in `CmdletInput.Parameters`. Supply `-JournalingReportNdrTo`, `-VoicemailJournalingEnabled`, or a nonempty `-AdditionalParameters` hashtable. The setter supports `-WhatIf` and `-Confirm`. With `-PassThru`, it uses up to three `Get-TransportConfig` reads to return a unique configuration record and checks the active connection throughout the operation.
+The setter sends the supplied fields in `CmdletInput.Parameters`. Supply `-JournalingReportNdrTo`, `-VoicemailJournalingEnabled`, or a nonempty `-AdditionalParameters` hashtable. The setter supports `-WhatIf` and `-Confirm`. With `-PassThru`, it uses up to three `Get-TransportConfig` reads to confirm a unique configuration record. It verifies the supplied journaling settings, compares identity fields returned by both the write and the readback, and checks the active connection throughout the operation.
 
 All getters combine supplied filters using exact, case-insensitive string comparisons. Use `-Raw` on its own to preserve the response shape, including an empty or single-item JSON array.

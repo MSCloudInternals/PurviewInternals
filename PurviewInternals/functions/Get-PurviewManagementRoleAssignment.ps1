@@ -22,5 +22,5 @@ function Get-PurviewManagementRoleAssignment {
         RoleAssignee = @('RoleAssignee', 'RoleAssigneeName')
     }
     Invoke-PurviewComplianceAdminRead -CmdletName 'Get-ManagementRoleAssignment' -RefererPath '/permissions' -ClientPage 'Permissions' `
-        -TenantId $TenantId -Raw:$Raw -BoundParameters $PSBoundParameters -FilterProperties $filters -ValidateRecordCollection -ExcludeServiceTypeHeader
+        -TenantId $TenantId -Raw:$Raw -BoundParameters $PSBoundParameters -FilterProperties $filters -ValidateRecordCollection -ExcludeServiceTypeHeader -ScalarFilters
 }

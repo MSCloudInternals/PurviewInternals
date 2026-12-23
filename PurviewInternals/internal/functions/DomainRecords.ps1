@@ -346,7 +346,10 @@ function Resolve-PurviewRecordCollection {
     param(
         [object]$Response,
 
-        [string[]]$ResourceIdentityProperties
+        [Parameter(Mandatory)]
+        [string[]]$RecordProperties,
+
+        [switch]$PreserveJsonDateStrings
     )
 
     if ($null -eq $Response) {
@@ -357,10 +360,9 @@ function Resolve-PurviewRecordCollection {
         throw 'Purview reported a record collection error.'
     }
 
-    $stableFields = @(Get-PurviewComplianceStableIdentityField -ResourceIdProperty $ResourceIdentityProperties)
     $records = $Response
     if ($Response -isnot [System.Collections.IList]) {
-        $envelope = Get-PurviewComplianceEnvelopeInfo -Record $Response -StableIdentityField $stableFields
+        $envelope = Get-PurviewComplianceEnvelopeInfo -Record $Response -StableIdentityField $RecordProperties
         $properties = if ($Response -is [System.Collections.IDictionary]) { $Response.psbase.Keys } else { $Response.PSObject.Properties.Name }
         if (('value' -in $properties -and 'ResultData' -in $properties) -or
             ($envelope.HasIdentity -and ($envelope.Fields.Count -or 'ResultData' -in $properties))) {
@@ -372,7 +374,7 @@ function Resolve-PurviewRecordCollection {
         if ($envelope.Fields.Count) {
             $records = $Response.($envelope.Fields[0])
             if ($records -is [string]) {
-                $records = ConvertFrom-PurviewComplianceEnvelopeJson -Value $records
+                $records = ConvertFrom-PurviewComplianceEnvelopeJson -Value $records -PreserveJsonDateStrings:$PreserveJsonDateStrings
             }
             if ($null -eq $records) {
                 return
@@ -384,11 +386,11 @@ function Resolve-PurviewRecordCollection {
     foreach ($record in $records) {
         if (($record -isnot [System.Collections.IDictionary] -and
                 $record.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) -or
-            (Get-PurviewComplianceEnvelopeInfo -Record $record -StableIdentityField $stableFields).Fields.Count) {
+            (Get-PurviewComplianceEnvelopeInfo -Record $record -StableIdentityField $RecordProperties).Fields.Count) {
             throw 'Invalid record in the Purview collection response.'
         }
         $properties = if ($record -is [System.Collections.IDictionary]) { $record.psbase.Keys } else { $record.PSObject.Properties.Name }
-        if (-not $properties -or 'ResultData' -in $properties) {
+        if ('ResultData' -in $properties -or -not $RecordProperties.Where({ $_ -in $properties }, 'First').Count) {
             throw 'Invalid record in the Purview collection response.'
         }
     }

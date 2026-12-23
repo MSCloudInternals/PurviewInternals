@@ -45,7 +45,35 @@ Describe 'Wave 13A Compliance Manager and governance cmdlets' {
         $allGetters = @($proxyGetters.Command) + @($adminGetters.Backend -replace '^Get-', 'Get-Purview')
         $rawTests = foreach ($command in $allGetters) {
             @{ Command = $command; RawJson = '[]'; ExpectedCount = 0 }
-            @{ Command = $command; RawJson = '[{"Name":"Pilot"}]'; ExpectedCount = 1 }
+            $oneRecord = if ($command -like '*ImprovementAction') { '[{"title":"Pilot"}]' } else { '[{"Name":"Pilot"}]' }
+            @{ Command = $command; RawJson = $oneRecord; ExpectedCount = 1 }
+        }
+        $nestedErrors = @(
+            '{"error":{"innererror":{"message":"fixture-private"}}}'
+            '{"error":{"details":[{"code":"bad","message":"fixture-private"}]}}'
+        )
+        $nestedGetterTests = foreach ($command in $allGetters) {
+            $valid = if ($command -like '*ImprovementAction') { '{"title":"Pilot"}' } else { '{"Name":"Pilot"}' }
+            foreach ($errorJson in $nestedErrors) {
+                @{ Command = $command; Shape = 'direct'; ErrorJson = $errorJson }
+                @{ Command = $command; Shape = 'late value'; ErrorJson = '{"value":[' + $valid + ',' + $errorJson + ']}' }
+                @{ Command = $command; Shape = 'late ResultData'; ErrorJson = '{"ResultData":[' + $valid + ',' + $errorJson + ']}' }
+                @{ Command = $command; Shape = 'encoded ResultData'; ErrorJson = ConvertTo-Json -Compress -InputObject @{ ResultData = "[$valid,$errorJson]" } }
+            }
+        }
+        $nestedSetterTests = foreach ($errorJson in $nestedErrors) {
+            $valid = '{"VoicemailJournalingEnabled":false}'
+            @{ Shape = 'direct'; ErrorJson = $errorJson }
+            @{ Shape = 'late value'; ErrorJson = '{"value":[' + $valid + ',' + $errorJson + ']}' }
+            @{ Shape = 'late ResultData'; ErrorJson = '{"ResultData":[' + $valid + ',' + $errorJson + ']}' }
+            @{ Shape = 'encoded ResultData'; ErrorJson = ConvertTo-Json -Compress -InputObject @{ ResultData = "[$valid,$errorJson]" } }
+        }
+        $unrecognizedTests = foreach ($command in $allGetters) {
+            $valid = if ($command -like '*ImprovementAction') { '{"title":"Pilot"}' } else { '{"Name":"Pilot"}' }
+            foreach ($bad in '{"value":"fixture-private"}', '{"unexpected":"fixture-private"}') {
+                @{ Command = $command; Shape = 'direct'; InvalidJson = $bad }
+                @{ Command = $command; Shape = 'late'; InvalidJson = '{"value":[' + $valid + ',' + $bad + ']}' }
+            }
         }
         $invalidTests = foreach ($command in @($allGetters[0], $allGetters[-1])) {
             foreach ($json in @(
@@ -194,6 +222,77 @@ Describe 'Wave 13A Compliance Manager and governance cmdlets' {
         }
     }
 
+    It '<Command> rejects nested errors in <Shape> responses in both output modes' -ForEach $nestedGetterTests {
+        $fixture.Response = $ErrorJson
+        $expected = if ($Command -like 'Get-PurviewComplianceManager*') {
+            'Purview reported a record collection error.'
+        }
+        else {
+            "Purview reported that $($Command -replace '^Get-Purview', 'Get-') failed."
+        }
+        foreach ($raw in $false, $true) {
+            $emitted = [System.Collections.Generic.List[object]]::new()
+            { & $Command -Raw:$raw | ForEach-Object { $emitted.Add($_) } } | Should -Throw $expected
+            $emitted.Count | Should -Be 0
+        }
+    }
+
+    It 'ignores empty nested error placeholders' {
+        $fixture.Response = '{"value":[{"Name":"Pilot","error":{"innererror":{"message":""},"details":[{"code":"","message":null}]},"ErrorData":{"ErrorMessage":""}}]}'
+        (Get-PurviewComplianceManagerAssessment).Name | Should -Be 'Pilot'
+        (Get-PurviewRoleAssignmentPolicy).Name | Should -Be 'Pilot'
+    }
+
+    It '<Command> rejects unrecognized <Shape> records in both output modes' -ForEach $unrecognizedTests {
+        $fixture.Response = $InvalidJson
+        foreach ($raw in $false, $true) {
+            $emitted = [System.Collections.Generic.List[object]]::new()
+            { & $Command -Raw:$raw | ForEach-Object { $emitted.Add($_) } } | Should -Throw 'Invalid record in the Purview collection response.'
+            $emitted.Count | Should -Be 0
+        }
+    }
+
+    It 'preserves improvement actions with a null scalar value, including in Raw arrays' -ForEach @(
+        @{ Json = '{"title":"Pilot","value":null}'; IsArray = $false }
+        @{ Json = '[{"title":"Pilot","value":null}]'; IsArray = $true }
+    ) {
+        $fixture.Response = $Json
+        foreach ($options in @{}, @{ Title = 'pilot' }) {
+            $records = @(Get-PurviewComplianceManagerImprovementAction @options)
+            $records.Count | Should -Be 1
+            $records[0].title | Should -Be 'Pilot'
+            $records[0].PSObject.Properties['value'] | Should -Not -BeNullOrEmpty
+            $records[0].value | Should -BeNullOrEmpty
+        }
+        $raw = Get-PurviewComplianceManagerImprovementAction -Raw
+        ($raw -is [array]) | Should -Be $IsArray
+        $raw.title | Should -Be 'Pilot'
+    }
+
+    It '<Command> matches date-shaped strings without normalizing them' -ForEach @(
+        @{ Command = 'Get-PurviewComplianceManagerAssessment'; Field = 'Name' }
+        @{ Command = 'Get-PurviewComplianceManagerImprovementAction'; Field = 'Title' }
+    ) {
+        $dateString = '2025-10-12T12:00:00Z'
+        $otherDateString = '2025-10-12T12:00:00+00:00'
+        $records = @(@{ $Field = $dateString }, @{ $Field = $otherDateString })
+        $fixture.Response = ConvertTo-Json -InputObject $records -Compress
+        $filter = @{ $Field = $dateString }
+        $result = @(& $Command @filter)
+        $result.Count | Should -Be 1
+        $result[0].$Field | Should -BeExactly $dateString
+        $fixture.Response = ConvertTo-Json -Compress -InputObject @{ ResultData = $fixture.Response }
+        $result = @(& $Command @filter)
+        $result.Count | Should -Be 1
+        $result[0].$Field | Should -BeExactly $dateString
+    }
+
+    It 'matches only scalar string roles and assignees' {
+        $fixture.Response = '[{"Name":"ArrayRole","Role":["a"],"RoleAssignee":"b"},{"Name":"ArrayAssignee","Role":"A","RoleAssigneeName":["b"]},{"Name":"Scalar","Role":"A","RoleAssigneeName":"B"}]'
+        @(Get-PurviewManagementRoleAssignment -Role a).Name | Should -Be @('ArrayAssignee', 'Scalar')
+        @(Get-PurviewManagementRoleAssignment -Role a -RoleAssignee b).Name | Should -Be @('Scalar')
+    }
+
     It 'rejects conflicting case-hold policy ownership even on filtered-out records' {
         $fixture.Response = '[{"Name":"Pilot","PolicyName":"Clean"},{"Name":"Other","PolicyName":"First","Policy":"Second"}]'
         { Get-PurviewCaseHoldRule -Name Pilot } | Should -Throw '*Conflicting compliance rule policy ownership*'
@@ -273,9 +372,9 @@ Describe 'Wave 13A Compliance Manager and governance cmdlets' {
     }
 
     It 'redacts ambiguous and failed readbacks without retrying' -ForEach @(
-        @{ ReadJson = '{"value":[{"Name":"one"},{"Name":"fixture-private"}]}' }
+        @{ ReadJson = '{"value":[{"Name":"one","VoicemailJournalingEnabled":true},{"Name":"fixture-private","VoicemailJournalingEnabled":true}]}' }
         @{ ReadJson = '{"error":{"message":"fixture-private"}}' }
-        @{ ReadJson = '{"value":[{"Name":"one"},"fixture-private"]}' }
+        @{ ReadJson = '{"value":[{"VoicemailJournalingEnabled":true},"fixture-private"]}' }
     ) {
         $fixture.Response = $ReadJson
         Mock Invoke-WebRequest { @{ StatusCode = 204; Headers = @{} } } -ModuleName PurviewInternals -ParameterFilter {
@@ -283,6 +382,56 @@ Describe 'Wave 13A Compliance Manager and governance cmdlets' {
         }
         { Set-PurviewTransportJournalingConfig -VoicemailJournalingEnabled $true -PassThru -Confirm:$false } |
             Should -Throw 'Set-TransportConfig completed, but PassThru could not confirm a unique record.'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly
+    }
+
+    It 'rejects nested errors in <Shape> write acknowledgements before readback' -ForEach $nestedSetterTests {
+        $fixture.Response = $ErrorJson
+        { Set-PurviewTransportJournalingConfig -VoicemailJournalingEnabled $false -PassThru -Confirm:$false } |
+            Should -Throw 'Purview reported that Set-TransportConfig failed.'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly
+    }
+
+    It 'rejects nested errors in <Shape> readbacks with a redacted failure' -ForEach $nestedSetterTests {
+        $fixture.Response = $ErrorJson
+        Mock Invoke-WebRequest { @{ StatusCode = 204; Headers = @{} } } -ModuleName PurviewInternals -ParameterFilter {
+            ($Body | ConvertFrom-Json).CmdletInput.CmdletName -eq 'Set-TransportConfig'
+        }
+        { Set-PurviewTransportJournalingConfig -VoicemailJournalingEnabled $false -PassThru -Confirm:$false } |
+            Should -Throw 'Set-TransportConfig completed, but PassThru could not confirm a unique record.'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly
+    }
+
+    It 'rejects a <Case> readback without retrying' -ForEach @(
+        @{ Case = 'status-only'; ReadJson = '{"ResultStatus":"Success"}' }
+        @{ Case = 'unrelated'; ReadJson = '{"foo":"fixture-private"}' }
+        @{ Case = 'contradictory boolean'; ReadJson = '{"VoicemailJournalingEnabled":true,"JournalingReportNdrTo":"ndr@example.test"}' }
+        @{ Case = 'non-boolean array'; ReadJson = '{"VoicemailJournalingEnabled":["no"],"JournalingReportNdrTo":"ndr@example.test"}' }
+        @{ Case = 'non-boolean string'; ReadJson = '{"VoicemailJournalingEnabled":"false","JournalingReportNdrTo":"ndr@example.test"}' }
+        @{ Case = 'contradictory address'; ReadJson = '{"VoicemailJournalingEnabled":false,"JournalingReportNdrTo":"other@example.test"}' }
+        @{ Case = 'non-string address'; ReadJson = '{"VoicemailJournalingEnabled":false,"JournalingReportNdrTo":["ndr@example.test"]}' }
+        @{ Case = 'missing setting'; ReadJson = '{"VoicemailJournalingEnabled":false}' }
+        @{ Case = 'conflicting identity'; ReadJson = '{"Identity":"b","VoicemailJournalingEnabled":false,"JournalingReportNdrTo":"ndr@example.test"}' }
+    ) {
+        $fixture.Response = $ReadJson
+        Mock Invoke-WebRequest { @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"value":[{"Identity":"a"}]}' } } -ModuleName PurviewInternals -ParameterFilter {
+            ($Body | ConvertFrom-Json).CmdletInput.CmdletName -eq 'Set-TransportConfig'
+        }
+        { Set-PurviewTransportJournalingConfig -VoicemailJournalingEnabled $false -JournalingReportNdrTo 'ndr@example.test' -PassThru -Confirm:$false } |
+            Should -Throw 'Set-TransportConfig completed, but PassThru could not confirm a unique record.'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly
+    }
+
+    It 'returns matching typed settings and identity from readback' {
+        $fixture.Response = '{"Identity":"A","VoicemailJournalingEnabled":false,"JournalingReportNdrTo":"NDR@Example.test"}'
+        Mock Invoke-WebRequest { @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"Identity":"a"}' } } -ModuleName PurviewInternals -ParameterFilter {
+            ($Body | ConvertFrom-Json).CmdletInput.CmdletName -eq 'Set-TransportConfig'
+        }
+
+        $result = Set-PurviewTransportJournalingConfig -VoicemailJournalingEnabled $false -JournalingReportNdrTo 'ndr@example.test' -PassThru -Confirm:$false
+        $result.Identity | Should -BeExactly 'A'
+        $result.VoicemailJournalingEnabled | Should -BeFalse
+        $result.JournalingReportNdrTo | Should -BeExactly 'NDR@Example.test'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly
     }
 

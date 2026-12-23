@@ -13,7 +13,7 @@ function Set-PurviewTransportJournalingConfig {
     Extra parameters for Set-TransportConfig. Use the typed parameters for exposed fields.
 
     .PARAMETER PassThru
-    Returns the unique configuration record from Get-TransportConfig after the update.
+    Returns the unique configuration record from Get-TransportConfig after verifying the supplied journaling settings.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]
@@ -37,16 +37,16 @@ function Set-PurviewTransportJournalingConfig {
 
     if ($PSCmdlet.ShouldProcess('Exchange transport configuration', 'Update journaling settings')) {
         $change = @{
-            CmdletName         = 'Set-TransportConfig'
-            Parameters         = $parameters
-            RefererPath        = '/datagovernance/journaling'
-            ClientPage         = 'Journaling'
-            UseExchangeAdmin   = $true
-            TenantId           = $TenantId
-            ConnectionGuard    = $connectionGuard
-            PassThru           = $PassThru
-            ReadbackCmdlet     = 'Get-TransportConfig'
-            ReadbackSingleton  = $true
+            CmdletName              = 'Set-TransportConfig'
+            Parameters              = $parameters
+            RefererPath             = '/datagovernance/journaling'
+            ClientPage              = 'Journaling'
+            UseExchangeAdmin        = $true
+            TenantId                = $TenantId
+            ConnectionGuard         = $connectionGuard
+            PassThru                = $PassThru
+            ReadbackCmdlet          = 'Get-TransportConfig'
+            ReadbackTransportConfig = $true
         }
         Invoke-PurviewComplianceAdminChange @change
     }

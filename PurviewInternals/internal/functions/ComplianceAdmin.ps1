@@ -95,7 +95,7 @@ function Test-PurviewComplianceEnvelopeValue {
 }
 
 function ConvertFrom-PurviewComplianceEnvelopeJson {
-    param([string]$Value, [switch]$AsHashtable)
+    param([string]$Value, [switch]$AsHashtable, [switch]$PreserveJsonDateStrings)
 
     $initialErrorCount = $global:Error.Count
     $oldestError = if ($initialErrorCount -gt 0) { $global:Error[$initialErrorCount - 1] }
@@ -108,7 +108,8 @@ function ConvertFrom-PurviewComplianceEnvelopeJson {
         finally {
             $document.Dispose()
         }
-        $decoded = ConvertFrom-Json -InputObject $Value -AsHashtable:$AsHashtable -NoEnumerate -Depth 100 -ErrorAction Stop
+        $dateKind = if ($PreserveJsonDateStrings) { 'String' } else { 'Default' }
+        $decoded = ConvertFrom-Json -InputObject $Value -AsHashtable:$AsHashtable -NoEnumerate -Depth 100 -DateKind $dateKind -ErrorAction Stop
         return ,$decoded
     }
     catch {
@@ -492,22 +493,28 @@ function Get-PurviewComplianceAdminRecord {
 function Test-PurviewComplianceAdminErrorData {
     param([object]$Value)
 
-    if ($Value -is [System.Collections.IDictionary]) {
-        $Value = [pscustomobject]$Value
-    }
-    if ($Value.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]) {
-        foreach ($property in $Value.PSObject.Properties) {
-            if ($null -ne $property.Value -and
-                ($property.Value -isnot [string] -or -not [string]::IsNullOrWhiteSpace($property.Value))) {
-                return $true
-            }
-        }
+    if ($null -eq $Value) {
         return $false
     }
-    if ($Value -is [System.Collections.ICollection]) {
-        return $Value.psbase.Count -gt 0
+    if ($Value -is [System.Collections.IDictionary]) {
+        $members = $Value.psbase.Values
     }
-    return -not [string]::IsNullOrWhiteSpace([string]$Value)
+    elseif ($Value.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]) {
+        $members = @(foreach ($property in $Value.PSObject.Properties) { ,$property.Value })
+    }
+    elseif ($Value -is [System.Collections.IList]) {
+        $members = $Value
+    }
+    else {
+        return -not [string]::IsNullOrWhiteSpace([string]$Value)
+    }
+
+    foreach ($member in $members) {
+        if (Test-PurviewComplianceAdminErrorData -Value $member) {
+            return $true
+        }
+    }
+    return $false
 }
 
 function Test-PurviewComplianceAdminError {
@@ -533,13 +540,12 @@ function Test-PurviewComplianceAdminError {
         }
         # Check each object independently so empty ErrorData templates can be ignored.
         $errorFields = [pscustomobject]@{
-            error        = $payload.error
             ErrorMessage = $payload.ErrorMessage
             Message      = if ($null -ne $payload.ResultStatus) { $payload.Message }
             ResultStatus = $payload.ResultStatus
         }
         if ($payload.ResultStatus -in 'Failed', 'Failure', 'Error' -or
-            ($payload.error -is [string] -and -not [string]::IsNullOrWhiteSpace($payload.error)) -or
+            (Test-PurviewComplianceAdminErrorData -Value $payload.error) -or
             (Test-PurviewComplianceAdminErrorData -Value $payload.ErrorData) -or
             (Get-PurviewAdminApiErrorMessage -Response $errorFields)) {
             return $true
@@ -725,7 +731,9 @@ function Invoke-PurviewComplianceAdminRead {
 
         [switch]$ExcludeServiceTypeHeader,
 
-        [switch]$ValidateRecordCollection
+        [switch]$ValidateRecordCollection,
+
+        [switch]$ScalarFilters
     )
 
     $activeFilters = @($FilterProperties.Keys | Where-Object { $BoundParameters.ContainsKey($_) })
@@ -755,7 +763,11 @@ function Invoke-PurviewComplianceAdminRead {
         throw "Purview reported that $CmdletName failed."
     }
     if ($ValidateRecordCollection) {
-        $records = @(Resolve-PurviewRecordCollection -Response $response -ResourceIdentityProperties $ResourceIdentityProperties)
+        $recordProperties = @(
+            $FilterProperties.Values | ForEach-Object { $_ }
+            Get-PurviewComplianceStableIdentityField -ResourceIdProperty $ResourceIdentityProperties
+        )
+        $records = @(Resolve-PurviewRecordCollection -Response $response -RecordProperties $recordProperties)
     }
     elseif (-not $Raw) {
         $records = @(Get-PurviewComplianceAdminRecord -Response $response -ResourceIdProperty $ResourceIdentityProperties)
@@ -779,7 +791,10 @@ function Invoke-PurviewComplianceAdminRead {
     :recordLoop foreach ($record in $records) {
         foreach ($filter in $activeFilters) {
             $values = foreach ($property in $FilterProperties[$filter]) {
-                ,$record.$property
+                $value = $record.$property
+                if (-not $ScalarFilters -or $value -is [string]) {
+                    ,$value
+                }
             }
             # File Plan identity filters historically accepted value-type fields.
             $strictString = $filter -ne 'Identity' -or -not $AllowValueTypeIdentity
@@ -789,6 +804,42 @@ function Invoke-PurviewComplianceAdminRead {
         }
         $record
     }
+}
+
+function Test-PurviewTransportConfigReadback {
+    param(
+        [object]$Record,
+
+        [hashtable]$Parameters,
+
+        [hashtable]$WriteIdentifiers
+    )
+
+    $voicemail = $Record.VoicemailJournalingEnabled
+    $ndrTo = $Record.JournalingReportNdrTo
+    if (($null -eq $voicemail -and $null -eq $ndrTo) -or
+        ($null -ne $voicemail -and $voicemail -isnot [bool]) -or
+        ($null -ne $ndrTo -and $ndrTo -isnot [string])) {
+        return $false
+    }
+    if ($Parameters.ContainsKey('VoicemailJournalingEnabled') -and
+        ($voicemail -isnot [bool] -or $voicemail -ne $Parameters.VoicemailJournalingEnabled)) {
+        return $false
+    }
+    if ($Parameters.ContainsKey('JournalingReportNdrTo') -and ($ndrTo -isnot [string] -or
+            -not [string]::Equals($ndrTo, $Parameters.JournalingReportNdrTo, [StringComparison]::OrdinalIgnoreCase))) {
+        return $false
+    }
+    foreach ($field in $WriteIdentifiers.Keys) {
+        if ($null -eq $Record.$field) {
+            continue
+        }
+        $actual = Get-PurviewComplianceIdentifier -Value $Record.$field
+        if (-not [string]::Equals($actual, $WriteIdentifiers[$field], [StringComparison]::OrdinalIgnoreCase)) {
+            return $false
+        }
+    }
+    return $true
 }
 
 function Invoke-PurviewComplianceAdminChange {
@@ -811,7 +862,7 @@ function Invoke-PurviewComplianceAdminChange {
 
         [string]$ReadbackCmdlet,
 
-        [switch]$ReadbackSingleton,
+        [switch]$ReadbackTransportConfig,
 
         [object]$ReadbackGetter,
 
@@ -896,6 +947,10 @@ function Invoke-PurviewComplianceAdminChange {
     $stableFields = @(Get-PurviewComplianceStableIdentityField -ResourceIdProperty $ResourceIdProperty)
     $hasPolicyAliases = 'PolicyId' -in $ResourceIdProperty -and 'PolicyGuid' -in $ResourceIdProperty
     $comparisonFields = $stableFields
+    if ($ReadbackTransportConfig) {
+        $comparisonFields += 'Name'
+        $transportConfigProperties = @('JournalingReportNdrTo', 'VoicemailJournalingEnabled')
+    }
     if ($hasPolicyAliases) {
         $comparisonFields = $stableFields.Where({ $_ -ne 'PolicyGuid' })
     }
@@ -943,7 +998,7 @@ function Invoke-PurviewComplianceAdminChange {
     foreach ($field in $comparisonFields) {
         $identifiers = @(
             foreach ($record in $writeRecords) {
-                if ($field -eq 'Identity' -and -not $ReadbackSearchAction) {
+                if ($field -eq 'Identity' -and -not $ReadbackSearchAction -and -not $ReadbackTransportConfig) {
                     Get-PurviewComplianceAssignedGuid -Value $record.$field
                 }
                 elseif ($hasPolicyAliases -and $field -eq 'PolicyId') {
@@ -1029,15 +1084,15 @@ function Invoke-PurviewComplianceAdminChange {
             elseif ($ReadbackGetter) {
                 $readback = & $ReadbackGetter -TenantId $TenantId -Raw -ErrorAction Stop
             }
-            elseif ($ReadbackSingleton) {
+            elseif ($ReadbackTransportConfig) {
                 $readback = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $ReadbackCmdlet -PreserveJsonArray
             }
             else {
                 $readback = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $ReadbackCmdlet -Parameters $readbackParameters -PreserveJsonArray
             }
             $readbackRejected = Test-PurviewComplianceAdminError -Response $readback
-            if ($ReadbackSingleton -and -not $readbackRejected) {
-                $singletonRecords = @(Resolve-PurviewRecordCollection -Response $readback)
+            if ($ReadbackTransportConfig -and -not $readbackRejected) {
+                $transportRecords = @(Resolve-PurviewRecordCollection -Response $readback -RecordProperties $transportConfigProperties)
             }
         }
         catch {
@@ -1053,14 +1108,15 @@ function Invoke-PurviewComplianceAdminChange {
             throw $readbackFailure
         }
 
-        if ($ReadbackSingleton) {
-            if ($singletonRecords.Count -gt 1) {
+        if ($ReadbackTransportConfig) {
+            if ($transportRecords.Count -eq 0) {
+                continue
+            }
+            if ($transportRecords.Count -ne 1 -or
+                -not (Test-PurviewTransportConfigReadback -Record $transportRecords[0] -Parameters $Parameters -WriteIdentifiers $writeIdentifiers)) {
                 throw $readbackFailure
             }
-            if ($singletonRecords.Count -eq 1) {
-                return $singletonRecords[0]
-            }
-            continue
+            return $transportRecords[0]
         }
 
         $verifiedRecords = @(

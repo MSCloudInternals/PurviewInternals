@@ -21,8 +21,9 @@ function Get-PurviewComplianceManagerImprovementAction {
         throw '-Raw cannot be combined with -Title or -ServiceName or -ActionStatus.'
     }
 
-    $response = Invoke-PurviewProxyRequest -Method POST -Path '/apiproxy/cpm/v1.0/ImprovementActions/List' -Body @{ pageSize = $PageSize } -TenantId $TenantId -PreserveJsonArray -ValidateJsonMemberNames
-    $records = @(Resolve-PurviewRecordCollection -Response $response)
+    $response = Invoke-PurviewProxyRequest -Method POST -Path '/apiproxy/cpm/v1.0/ImprovementActions/List' -Body @{ pageSize = $PageSize } -TenantId $TenantId -PreserveJsonArray -ValidateJsonMemberNames -PreserveJsonDateStrings
+    $recordProperties = @('Id', 'Title', 'ServiceId', 'ServiceName', 'Score', 'MaxScore', 'ActionStatus', 'AssignedTo')
+    $records = @(Resolve-PurviewRecordCollection -Response $response -RecordProperties $recordProperties -PreserveJsonDateStrings)
     if ($Raw) {
         return ,$response
     }
