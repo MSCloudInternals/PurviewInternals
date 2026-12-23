@@ -140,7 +140,10 @@ function ConvertTo-PortalSummary {
             $item.tagCount = $null
             if (($Record -is [Collections.IDictionary] -and $Record.Contains('RetentionPolicyTagLinks')) -or
                 $null -ne $Record.PSObject.Properties['RetentionPolicyTagLinks']) {
-                $item.tagCount = Limit-Count (@($Record.RetentionPolicyTagLinks | Where-Object { $null -ne $_ }).Count)
+                $links = $Record.RetentionPolicyTagLinks
+                if ($null -eq $links -or $links -is [Collections.IList]) {
+                    $item.tagCount = Limit-Count (@($links | Where-Object { $null -ne $_ }).Count)
+                }
             }
         }
         'list_exchange_retention_tags' {
@@ -217,7 +220,7 @@ function ConvertTo-PortalSummary {
     if ($Operation -cin @('list_audit_log_retention_policies', 'list_compliance_searches',
             'list_compliance_search_actions', 'list_compliance_cases', 'list_app_retention_policies',
             'list_hold_compliance_policies', 'list_supervisory_review_policies', 'list_role_groups',
-            'list_dlp_keyword_dictionaries')) {
+            'list_dlp_keyword_dictionaries', 'list_management_roles')) {
         $item.name ??= Select-BoundedText @($Record.UnrestrictedName)
     }
     if ($null -eq $item.id -and $null -eq $item.name) { throw 'invalid_response' }
@@ -354,6 +357,21 @@ function Invoke-PortalRead {
             if (-not $hasRulesProperty) { throw 'invalid_response' }
             $rules = $record.JournalRules
             if ($null -ne $rules -and $rules -isnot [array]) { throw 'invalid_response' }
+
+            # The getter can normalize a scalar upstream response to an empty rules array.
+            $raw = $record.PSObject.Properties['Raw'].Value
+            if ($record -is [Collections.IDictionary]) { $raw = $record['Raw'] }
+            $rawRules = $null
+            if ($raw -is [Collections.IDictionary]) {
+                $rawRules = $raw['JournalRules']
+            } elseif ($null -ne $raw) {
+                $rawRules = $raw.PSObject.Properties['JournalRules'].Value
+            }
+            if ($null -ne $rawRules -and $rawRules -isnot [Collections.IList] -and
+                $rawRules -isnot [Collections.IDictionary] -and
+                $rawRules.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) {
+                throw 'invalid_response'
+            }
             $records = $rules ?? @()
         }
         'list_devices' {

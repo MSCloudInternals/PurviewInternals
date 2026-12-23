@@ -365,6 +365,9 @@ function Get-PurviewExchangeRetentionPolicy {
     }
     @{ Name = 'Unrelated IDs'; ScopeId = 'scope-id'; RuleId = 'rule-id'; RetentionPolicyTagLinks = $null }
     [pscustomobject]@{ Name = 'Missing tag links'; PolicyId = ''; ExchangeObjectId = 'exchange-id' }
+    [pscustomobject]@{ Name = 'Boolean tag links'; RetentionPolicyTagLinks = $false }
+    [pscustomobject]@{ Name = 'Numeric tag links'; RetentionPolicyTagLinks = 123 }
+    [pscustomobject]@{ Name = 'String tag links'; RetentionPolicyTagLinks = '' }
 }
 
 function Get-PurviewExchangeRetentionTag {
@@ -413,6 +416,8 @@ function Get-PurviewManagementRole {
         [pscustomobject]@{
             Name = 'Audit role'; RoleId = ' '; ImmutableIdentity = 'audit-role-id'; RoleType = 'Audit'
         }
+        [pscustomobject]@{ RoleId = 'r1'; UnrestrictedName = 'Audit reviewer' }
+        [pscustomobject]@{ UnrestrictedName = 'Other reviewer' }
     ) | Where-Object { -not $RoleType -or $_.RoleType -ceq $RoleType }
 }
 

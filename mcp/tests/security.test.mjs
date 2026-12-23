@@ -425,13 +425,16 @@ test("roleType accepts 160 UTF-16 code units and rejects 162 before the read", a
 
 test("Exchange retention projections count tag links and use resource-specific identifiers", async () => {
     await withStdio({}, async client => {
-        const policies = await call(client, "purview_list_exchange_retention_policies", { ...page, pageSize: 5 });
+        const policies = await call(client, "purview_list_exchange_retention_policies", { ...page, pageSize: 10 });
         assert.deepEqual(policies.structuredContent, {
             items: [
                 { name: "Exchange policy", id: "policy-id", isDefault: true, tagCount: 2 },
                 { name: "GUID policy", id: "33333333-3333-3333-3333-333333333333", isDefault: false, tagCount: 0 },
                 { name: "Unrelated IDs", id: null, isDefault: null, tagCount: 0 },
                 { name: "Missing tag links", id: "exchange-id", isDefault: null, tagCount: null },
+                { name: "Boolean tag links", id: null, isDefault: null, tagCount: null },
+                { name: "Numeric tag links", id: null, isDefault: null, tagCount: null },
+                { name: "String tag links", id: null, isDefault: null, tagCount: null },
             ],
             limitReached: false,
         });
@@ -473,6 +476,14 @@ test("journal rules require one wrapper with an array or null JournalRules prope
     for (const JournalRules of [null, []]) assert.deepEqual(read({ JournalRules }).data, []);
 });
 
+test("journal rules reject scalar raw responses even when the normalized rules array is empty", () => {
+    const read = rawRules => runHost([request(1, "list_journal_rules")], {
+        TEST_JOURNAL_JSON: JSON.stringify({ JournalRules: [], Raw: { JournalRules: rawRules } }),
+    })[0];
+    for (const value of [123, "scalar", false]) assert.equal(read(value).error, "invalid_response");
+    for (const value of [[], { value: [] }, null]) assert.deepEqual(read(value).data, []);
+});
+
 test("management roles forward the role type and truncate descriptions without splitting surrogate pairs", async () => {
     await withStdio({}, async client => {
         const filtered = await call(client, "purview_list_management_roles", { ...page, pageSize: 5, roleType: "Audit" });
@@ -483,6 +494,19 @@ test("management roles forward the role type and truncate descriptions without s
         const unfiltered = await call(client, "purview_list_management_roles", page);
         assert.deepEqual(unfiltered.structuredContent, {
             items: [{ name: "Review role", id: "role-id", roleType: "Review", description: "d".repeat(499) }],
+            limitReached: true,
+        });
+    });
+});
+
+test("management roles fall back to UnrestrictedName with or without a role ID", async () => {
+    await withStdio({}, async client => {
+        const result = await call(client, "purview_list_management_roles", { page: 2, pageSize: 2 });
+        assert.deepEqual(result.structuredContent, {
+            items: [
+                { name: "Audit reviewer", id: "r1", roleType: null, description: null },
+                { name: "Other reviewer", id: null, roleType: null, description: null },
+            ],
             limitReached: true,
         });
     });
