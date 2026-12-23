@@ -273,7 +273,7 @@ test("PowerShell independently rejects invalid framing, operations and arguments
     assert.equal(existsSync(log), false);
 });
 
-test("all 55 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
+test("all 60 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
     for (let pass = 0; pass < 2; pass++) {
         await withStdio({}, async client => {
             const { tools } = await client.listTools();
@@ -368,7 +368,9 @@ test("both validation layers reject invalid arguments for the new tools before s
         ["list_compliance_cases", { ...page, case: "Requested case" }],
         ["list_audit_log_retention_policies", { ...page, raw: true }],
         ["list_audit_log_retention_policies", { page: 11, pageSize: 1 }]);
-    for (const operation of ["list_dlp_keyword_dictionaries", "list_app_retention_policies", "list_app_retention_rules",
+    invalid.push(["get_insider_risk_tenant_status", page], ["get_communication_compliance_service_settings", page]);
+    for (const operation of ["list_compliance_manager_regulation_templates", "list_dlp_edm_schemas",
+        "list_ediscovery_role_mappings", "list_dlp_keyword_dictionaries", "list_app_retention_policies", "list_app_retention_rules",
         "list_hold_compliance_policies", "list_supervisory_review_policies", "list_role_groups",
         "list_exchange_retention_policies", "list_exchange_retention_tags", "list_journal_rules", "list_management_roles",
         "list_supervisory_review_rules", "list_retention_events", "list_file_plan_departments", "list_entra_roles",
@@ -797,6 +799,91 @@ test("Wave 15B getters map wrapped HTTP errors and preserve the session only aft
                 ["connect", "verify", "read", status === "404" ? "read" : "disconnect"], label);
         }
     }
+});
+
+const wave16Lists = ["list_compliance_manager_regulation_templates", "list_dlp_edm_schemas", "list_ediscovery_role_mappings"];
+const wave16Status = ["get_insider_risk_tenant_status", "get_communication_compliance_service_settings"];
+
+for (const operation of [...wave16Lists, ...wave16Status]) {
+    test(`${operation} maps proxy HTTP failures and preserves the session only after 404`, () => {
+        const args = wave16Lists.includes(operation) ? page : {};
+        for (const [status, code] of [["401", "not_connected"], ["403", "access_denied"], ["404", "not_found"]]) {
+            const log = marker(`${operation}-proxy${status}`);
+            const [first, second] = runHost([request(1, operation, args), request(2, operation, args)], {
+                TEST_STATUS: `proxy${status}`, TEST_STATUS_ONCE: "1", TEST_MARKER: log,
+            });
+            assert.deepEqual(first, { id: "1", ok: false, error: code }, status);
+            if (status === "404") {
+                assert.equal(second.ok, true, status);
+            } else {
+                assert.deepEqual(second, { id: "2", ok: false, error: "not_connected" }, status);
+            }
+            assert.deepEqual(readFileSync(log, "utf8").trim().split(/\r?\n/),
+                ["connect", "verify", "read", status === "404" ? "read" : "disconnect"], status);
+        }
+    });
+}
+
+test("new collection tools project wire metadata and preserve pagination and identifier fallbacks", async () => {
+    const firstItems = [
+        { id: "template-1", name: "Regulation template", category: "Privacy", certification: "Example", isPremium: false },
+        { id: "schema-1", name: "Example schema", description: "d".repeat(500), dataStoreName: "directory",
+            created: "2026-12-01T12:00:00.0000000+00:00", modified: "2026-12-02T12:00:00.0000000+00:00" },
+        { id: "role-1", displayName: "Case Management", roleName: "CaseManagement", roleType: "RBACRole", roleGroupCount: 1 },
+    ];
+    const secondItems = [
+        { id: "template-2", name: "Second template", category: null, certification: null, isPremium: null },
+        { id: "schema-2", name: null, description: null, dataStoreName: null, created: null,
+            modified: "2026-12-03T12:00:00.0000000+00:00" },
+        { id: "role-2", displayName: null, roleName: null, roleType: null, roleGroupCount: null },
+    ];
+    await withStdio({}, async client => {
+        for (const [index, operation] of wave16Lists.entries()) {
+            const name = `purview_${operation}`;
+            for (const [pageNumber, item] of [[1, firstItems[index]], [2, secondItems[index]]]) {
+                const reply = await call(client, name, { page: pageNumber, pageSize: 1 });
+                assert.deepEqual(reply.structuredContent, { items: [item], limitReached: true }, name);
+            }
+            const empty = await call(client, name, { page: 10, pageSize: 50 });
+            assert.deepEqual(empty.structuredContent, { items: [], limitReached: false }, name);
+        }
+    });
+});
+
+test("new status tools reject array fields before module casts can hide them", async () => {
+    const raw = {
+        Id: ["fake-secret"], IsMaintenanceMode: [false], ShouldRedirectToCcs: [true],
+        isComplianceOnboarded: [true], isMdatpOnboarded: [false], complianceAlertsSharing: [false],
+        supportedMachinesCount: [14], totalMachinesCount: [125],
+    };
+    const env = { TEST_STATUS_RECORD_JSON: JSON.stringify({
+        Id: "cast-id", IsMaintenanceMode: true, ShouldRedirectToCcs: true,
+        IsComplianceOnboarded: true, IsMdatpOnboarded: true, IsComplianceAlertsSharing: true,
+        SupportedMachineCount: 14, TotalMachineCount: 125, Raw: raw,
+    }) };
+    await withStdio(env, async client => {
+        for (const operation of wave16Status) {
+            const result = await call(client, `purview_${operation}`, {});
+            const fields = Object.keys(outputs[operation].shape.items.shape);
+            assert.deepEqual(result.structuredContent, { items: Object.fromEntries(fields.map(key => [key, null])) });
+        }
+    });
+});
+
+test("new status tools reject scalar responses and scalars wrapped by the module", async () => {
+    for (const value of ["fake-secret", false, 42, null, { Raw: "fake-secret" }, { Raw: false }, { Raw: 42 }, { Raw: null }]) {
+        const responses = runHost(wave16Status.map((operation, index) => request(index + 1, operation, {})), {
+            TEST_STATUS_RECORD_JSON: JSON.stringify(value),
+        });
+        assert.deepEqual(responses.map(reply => reply.error), ["invalid_response", "invalid_response"]);
+    }
+    await withStdio({ TEST_STATUS_RECORD_JSON: "42" }, async client => {
+        for (const operation of wave16Status) {
+            const result = await call(client, `purview_${operation}`, {});
+            assert.equal(result.isError, true);
+            assert.deepEqual(result.content, [{ type: "text", text: "invalid_response" }]);
+        }
+    });
 });
 
 test("shared output text caps strings at 500 UTF-16 code units", () => {

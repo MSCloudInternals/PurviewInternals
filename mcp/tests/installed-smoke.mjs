@@ -46,7 +46,7 @@ async function smoke(root, synthetic) {
         await call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke", version: "1" } });
         send({ method: "notifications/initialized" });
         const { tools } = await call("tools/list", {});
-        assert.equal(tools.length, 55);
+        assert.equal(tools.length, 60);
         assert.deepEqual(tools.map(t => t.name).sort(), cases.map(([name]) => name).sort());
         assert.ok(tools.every(t => t.annotations.readOnlyHint && t.annotations.openWorldHint &&
             t.inputSchema.additionalProperties === false && t.outputSchema.properties.items));
@@ -82,6 +82,13 @@ async function smoke(root, synthetic) {
                     if (operation === "get_organization_config") assert.deepEqual(items, {
                         name: "Example", displayName: "Example Organization", auditDisabled: false,
                         oauth2ClientProfileEnabled: true, mailTipsAllTipsEnabled: true, defaultPublicFolderAgeLimit: "30.00:00:00",
+                    });
+                    if (operation === "get_insider_risk_tenant_status") assert.deepEqual(items, {
+                        isComplianceOnboarded: true, isMdatpOnboarded: false, complianceAlertsSharing: true,
+                        supportedMachinesCount: 14, totalMachinesCount: 125,
+                    });
+                    if (operation === "get_communication_compliance_service_settings") assert.deepEqual(items, {
+                        id: "service-settings", isMaintenanceMode: false, shouldRedirectToCcs: true,
                     });
                     if (operation === "get_tenant_context") assert.deepEqual(items, {
                         environmentName: "Production", orgId: operator.PURVIEW_MCP_TENANT_ID, geoRegion: "NAM", dataCenter: "dc",
@@ -144,7 +151,7 @@ try {
     for (const file of ["src", "bridge", "package.json", "package-lock.json", "tsconfig.json"]) {
         cpSync(new URL("../" + file, import.meta.url), join(cwd, file), { recursive: true });
     }
-    cpSync(new URL("../../PurviewInternals", import.meta.url), join(checkout, "PurviewInternals"), { recursive: true });
+    stageFixture(checkout);
     npm("ci", "--ignore-scripts", "--no-audit");
     npm("run", "build");
     npm("ci", "--omit=dev", "--ignore-scripts", "--no-audit");

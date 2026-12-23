@@ -45,6 +45,11 @@ $operations = [Collections.Generic.Dictionary[string, string]]::new([StringCompa
     list_role_assignment_policies          = 'Get-PurviewRoleAssignmentPolicy'
     list_case_hold_rules                   = 'Get-PurviewCaseHoldRule'
     list_devices                          = 'Get-PurviewDevice'
+    list_compliance_manager_regulation_templates        = 'Get-PurviewComplianceManagerRegulationTemplate'
+    list_dlp_edm_schemas                                = 'Get-PurviewDlpEdmSchema'
+    list_ediscovery_role_mappings                       = 'Get-PurviewEDiscoveryRoleMapping'
+    get_insider_risk_tenant_status                      = 'Get-PurviewInsiderRiskTenantStatus'
+    get_communication_compliance_service_settings       = 'Get-PurviewCommunicationComplianceServiceSetting'
     search_activity_explorer               = 'Search-PurviewActivityExplorer'
     list_transport_rules                  = 'Get-PurviewTransportRule'
     list_accepted_domains                 = 'Get-PurviewAcceptedDomain'
@@ -219,6 +224,66 @@ function ConvertTo-PortalSummary {
     }
 
     switch -CaseSensitive ($Operation) {
+        'list_compliance_manager_regulation_templates' {
+            $id = Select-BoundedText @($Record.Id, $Record.TemplateId, $Record.RegulationTemplateId, $Record.ImmutableId)
+            $name = Select-BoundedText @($Record.Name, $Record.Title)
+            if ($null -eq $id -and $null -eq $name) { throw 'invalid_response' }
+            return @{
+                id = $id
+                name = $name
+                category = Select-BoundedText (,$Record.Category)
+                certification = Select-BoundedText (,$Record.Certification)
+                isPremium = Limit-Flag $Record.IsPremium
+            }
+        }
+        'list_dlp_edm_schemas' {
+            $id = Select-BoundedText @($Record.Id, $Record.SchemaId, $Record.ImmutableId)
+            $name = Select-BoundedText @($Record.Name, $Record.DisplayName, $Record.DataStoreName)
+            if ($null -eq $id -and $null -eq $name) { throw 'invalid_response' }
+            return @{
+                id = $id
+                name = $name
+                description = Select-BoundedText (,$Record.Description)
+                dataStoreName = Select-BoundedText (,$Record.DataStoreName)
+                created = (Limit-Date $Record.Created) ?? (Limit-Date $Record.CreatedDateTime)
+                modified = (Limit-Date $Record.Modified) ?? (Limit-Date $Record.LastModifiedDateTime)
+            }
+        }
+        'list_ediscovery_role_mappings' {
+            $id = Select-BoundedText @($Record.RoleId, $Record.Id, $Record.ImmutableId)
+            $displayName = Select-BoundedText (,$Record.DisplayName)
+            $roleName = Select-BoundedText (,$Record.RoleName)
+            if ($null -eq $id -and $null -eq $displayName -and $null -eq $roleName) { throw 'invalid_response' }
+            return @{
+                id = $id
+                displayName = $displayName
+                roleName = $roleName
+                roleType = Select-BoundedText (,$Record.RoleType)
+                roleGroupCount = Limit-Count $Record.RoleGroupCount
+            }
+        }
+        { $_ -cin @('get_insider_risk_tenant_status', 'get_communication_compliance_service_settings') } {
+            # The module casts wire values. Validate and project Raw when the getter retains it.
+            $wire = $Record
+            if (($Record -is [Collections.IDictionary] -and $Record.psbase.Contains('Raw')) -or
+                $null -ne $Record.PSObject.Properties['Raw']) { $wire = $Record.Raw }
+            if ($wire -isnot [Collections.IDictionary] -and
+                $wire.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) { throw 'invalid_response' }
+            if ($Operation -ceq 'get_insider_risk_tenant_status') {
+                return @{
+                    isComplianceOnboarded = Limit-Flag $wire.IsComplianceOnboarded
+                    isMdatpOnboarded = Limit-Flag $wire.IsMdatpOnboarded
+                    complianceAlertsSharing = (Limit-Flag $wire.ComplianceAlertsSharing) ?? (Limit-Flag $wire.IsComplianceAlertsSharing)
+                    supportedMachinesCount = (Limit-Count $wire.SupportedMachinesCount) ?? (Limit-Count $wire.SupportedMachineCount)
+                    totalMachinesCount = (Limit-Count $wire.TotalMachinesCount) ?? (Limit-Count $wire.TotalMachineCount)
+                }
+            }
+            return @{
+                id = Select-BoundedText @($wire.Id, $wire.ImmutableId)
+                isMaintenanceMode = Limit-Flag $wire.IsMaintenanceMode
+                shouldRedirectToCcs = Limit-Flag $wire.ShouldRedirectToCcs
+            }
+        }
         'list_compliance_manager_assessments' {
             # Keep a single field as one candidate even when its value is an array.
             $name = Select-BoundedText (,$Record.Name)
@@ -569,6 +634,10 @@ function Invoke-PortalRead {
                 geoRegion       = Limit-Text $record.GeoRegion
                 dataCenter      = Limit-Text $record.DataCenter
             }
+        }
+        { $_ -cin @('get_insider_risk_tenant_status', 'get_communication_compliance_service_settings') } {
+            if ($records.Count -ne 1) { throw 'invalid_response' }
+            return (ConvertTo-PortalSummary $Operation $records[0])
         }
         'get_audit_status' {
             if ($records.Count -ne 1 -or $records[0] -isnot [bool]) { throw 'invalid_response' }

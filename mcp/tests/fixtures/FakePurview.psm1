@@ -88,6 +88,10 @@ function Invoke-FakeRead ($AdminGetter) {
             try { throw "Purview admin InvokeCommand request failed for ${AdminGetter}. HTTP $($Matches[1])." }
             catch { throw 'fake-secret' }
         }
+        if ($env:TEST_STATUS -match '^proxy(401|403|404)$') {
+            try { throw "Purview apiproxy request failed for GET. HTTP $($Matches[1])." }
+            catch { throw 'fake-secret' }
+        }
         if ($env:TEST_STATUS -eq 'wrapped403') {
             try { throw 'Purview apiproxy request failed for GET. HTTP 403.' } catch { throw 'eDiscovery failed' }
         }
@@ -661,6 +665,65 @@ function Get-PurviewOrganizationConfig {
         Name = 'Example'; DisplayName = 'Example Organization'; AuditDisabled = $false
         OAuth2ClientProfileEnabled = $true; MailTipsAllTipsEnabled = 'true'; DefaultPublicFolderAgeLimit = '30.00:00:00'
         OrganizationId = @{ InternalList = @('fake-secret') }
+    }
+}
+
+function Get-PurviewComplianceManagerRegulationTemplate {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead
+    @{ Id = 'template-1'; Title = 'Regulation template'; Category = 'Privacy'; Certification = 'Example'
+        IsPremium = $false; Raw = 'fake-secret' }
+    @{ Id = @('fake-secret'); ImmutableId = 'template-2'; Name = @('fake-secret'); Title = 'Second template'
+        Category = @('fake-secret'); Certification = @('fake-secret'); IsPremium = @($true) }
+}
+
+function Get-PurviewDlpEdmSchema {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead
+    if ($env:TEST_DATA -eq 'empty') { return }
+    @{ Id = 'schema-1'; Name = 'Example schema'; Description = 'd' * 530; DataStoreName = 'directory'
+        Created = '2026-12-01T12:00:00Z'; Modified = '2026-12-02T12:00:00Z'; SchemaXml = 'fake-secret' }
+    @{ Id = @('fake-secret'); ImmutableId = 'schema-2'; Name = @('fake-secret'); Description = @('fake-secret')
+        DataStoreName = @('fake-secret'); Created = @('2026-12-01'); LastModifiedDateTime = '2026-12-03T12:00:00Z' }
+}
+
+function Get-PurviewEDiscoveryRoleMapping {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead
+    @{ DisplayName = 'Case Management'; RoleType = 'RBACRole'; RoleName = 'CaseManagement'; RoleId = 'role-1'
+        RoleGroupCount = 1; RoleGroupNames = @('fake-secret'); RoleGroups = @(@{ Members = @('fake-secret') }) }
+    @{ RoleId = @('fake-secret'); Id = 'role-2'; DisplayName = @('fake-secret'); RoleName = @('fake-secret')
+        RoleType = @('fake-secret'); RoleGroupCount = @(1) }
+}
+
+function Get-PurviewInsiderRiskTenantStatus {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead
+    if ($env:TEST_STATUS_RECORD_JSON) {
+        return (ConvertFrom-Json -InputObject $env:TEST_STATUS_RECORD_JSON -NoEnumerate -AsHashtable)
+    }
+    [pscustomobject]@{
+        TenantId = 'fake-secret'; IsComplianceOnboarded = $true; IsMdatpOnboarded = $false
+        IsComplianceAlertsSharing = $true; SupportedMachineCount = 14; TotalMachineCount = 125
+        Raw = [pscustomobject]@{ isComplianceOnboarded = $true; isMdatpOnboarded = $false
+            complianceAlertsSharing = $true; supportedMachinesCount = 14; totalMachinesCount = 125 }
+    }
+}
+
+function Get-PurviewCommunicationComplianceServiceSetting {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead
+    if ($env:TEST_STATUS_RECORD_JSON) {
+        return (ConvertFrom-Json -InputObject $env:TEST_STATUS_RECORD_JSON -NoEnumerate -AsHashtable)
+    }
+    [pscustomobject]@{
+        Id = 'service-settings'; IsMaintenanceMode = $false; ShouldRedirectToCcs = $true
+        Raw = [pscustomobject]@{ Id = 'service-settings'; IsMaintenanceMode = $false; ShouldRedirectToCcs = $true }
     }
 }
 

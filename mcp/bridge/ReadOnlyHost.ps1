@@ -16,6 +16,7 @@ function Test-BoundedInteger {
 function Assert-ArgumentSet {
     param([string]$Operation, [hashtable]$Arguments)
 
+    # Status and settings reads accept only an empty argument object.
     if ($Operation.StartsWith('get_', [StringComparison]::Ordinal)) {
         if ($Arguments.psbase.Count -ne 0) { throw 'invalid_arguments' }
         return

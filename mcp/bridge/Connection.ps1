@@ -63,9 +63,14 @@ function Get-UpstreamErrorCode {
         if ($exception -is [System.Net.Http.HttpRequestException]) {
             $statusCode = $exception.StatusCode ?? $statusCode
         }
-        # These module transports replace HTTP exceptions with fixed diagnostic messages.
+        # The RegulationTemplates, DlpEdmSchema, getEDiscoveryRolesMapping, irm/tenant/status
+        # and Supervision/ServiceSettings routes all report the same path-free proxy GET failure.
+        if ($null -eq $statusCode -and $exception.Message -cmatch '\APurview apiproxy request failed for (?:GET|POST)\. HTTP (401|403|404)\.\z') {
+            $statusCode = [int]$Matches[1]
+        }
+        # Exchange Admin transport includes the backend cmdlet name.
         if ($null -eq $statusCode -and $exception.Message -cmatch
-            '\APurview (?:apiproxy request failed for (?:GET|POST)|admin InvokeCommand request failed for Get-(?:RetentionComplianceRule|UnifiedAuditLogRetentionPolicy|ComplianceSearch(?:Action)?|ComplianceCase|AutoSensitivityLabelRule|DlpKeywordDictionary|AppRetentionComplianceRule|HoldCompliancePolicy|SupervisoryReview(?:PolicyV2|Rule)|FilePlanPropertyDepartment|RetentionPolicy(?:Tag)?|JournalRule|TransportConfig|ManagementRole|TransportRule|OrganizationConfig|AcceptedDomain|RemoteDomain|DeviceTenantPolicy))\. HTTP (401|403|404)\.\z') {
+            '\APurview admin InvokeCommand request failed for Get-(?:RetentionComplianceRule|UnifiedAuditLogRetentionPolicy|ComplianceSearch(?:Action)?|ComplianceCase|AutoSensitivityLabelRule|DlpKeywordDictionary|AppRetentionComplianceRule|HoldCompliancePolicy|SupervisoryReview(?:PolicyV2|Rule)|FilePlanPropertyDepartment|RetentionPolicy(?:Tag)?|JournalRule|TransportConfig|ManagementRole|TransportRule|OrganizationConfig|AcceptedDomain|RemoteDomain|DeviceTenantPolicy)\. HTTP (401|403|404)\.\z') {
             $statusCode = [int]$Matches[1]
         }
         switch ($statusCode -as [int]) {
