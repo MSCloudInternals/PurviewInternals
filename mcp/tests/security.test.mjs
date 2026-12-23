@@ -886,6 +886,62 @@ test("new status tools reject scalar responses and scalars wrapped by the module
     });
 });
 
+test("Insider Risk projects malformed counts and singular fallbacks through the real getter", () => {
+    const samples = [
+        [{ supportedMachinesCount: [14], totalMachinesCount: "invalid" }, [null, null]],
+        [{ supportedMachinesCount: 2147483648, totalMachinesCount: "9007199254740992" }, [2147483648, null]],
+        [{ supportedMachinesCount: [14], supportedMachineCount: "15", totalMachinesCount: "invalid",
+            totalMachineCount: 125 }, [15, 125]],
+        [{ supportedMachineCount: 0, totalMachineCount: 42 }, [0, 42]],
+        [{ supportedMachinesCount: 1.5, totalMachinesCount: true }, [null, null]],
+    ];
+    for (const [wire, [supported, total]] of samples) {
+        const [reply] = runHost([request(1, "get_insider_risk_tenant_status", {})], {
+            TEST_ROUTE_RESPONSE_JSON: JSON.stringify({ ...wire, isComplianceOnboarded: true }),
+        });
+        assert.deepEqual(reply.data, {
+            isComplianceOnboarded: true, isMdatpOnboarded: null, complianceAlertsSharing: null,
+            supportedMachinesCount: supported, totalMachinesCount: total,
+        });
+    }
+});
+
+test("eDiscovery counts only role group records from normalized or raw group collections", () => {
+    const operation = "list_ediscovery_role_mappings";
+    const groups = [{}, { roleGroups: null }, { roleGroups: [null] }, { roleGroups: [] },
+        { roleGroups: [{ roleId: "group-1", members: ["fake-secret"] }, null] }];
+    const expected = [0, 0, 0, 0, 1];
+    const args = { page: 1, pageSize: 10 };
+    const [normalized] = runHost([request(1, operation, args)], {
+        TEST_ROUTE_RESPONSE_JSON: JSON.stringify(groups.map((fields, index) => ({
+            ...fields, displayName: `Mapping ${index}`, roleIdentifier: { roleId: `role-${index}` },
+        }))),
+    });
+    assert.deepEqual(normalized.data.map(item => item.roleGroupCount), expected);
+
+    const [raw] = runHost([request(1, operation, args)], {
+        TEST_ROLE_MAPPING_JSON: JSON.stringify([...groups, { roleGroups: "invalid" }, { roleGroups: { roleId: "scalar" } }]
+            .map((fields, index) => ({ Id: `role-${index}`, RoleGroupCount: 99, RoleGroups: [{ roleId: "stale" }], Raw: fields }))),
+    });
+    assert.deepEqual(raw.data.map(item => item.roleGroupCount), [...expected, null, null]);
+});
+
+test("both status tools reject empty arrays through the real getters and with Raw preserved", async () => {
+    for (const value of [[], { Raw: [] }]) {
+        const replies = runHost(wave16Status.map((operation, index) => request(index + 1, operation, {})), {
+            TEST_STATUS_RECORD_JSON: JSON.stringify(value),
+        });
+        assert.deepEqual(replies.map(reply => reply.error), ["invalid_response", "invalid_response"]);
+    }
+    await withStdio({ TEST_ROUTE_RESPONSE_JSON: "[]" }, async client => {
+        for (const operation of wave16Status) {
+            const result = await call(client, `purview_${operation}`, {});
+            assert.equal(result.isError, true);
+            assert.deepEqual(result.content, [{ type: "text", text: "invalid_response" }]);
+        }
+    });
+});
+
 test("shared output text caps strings at 500 UTF-16 code units", () => {
     const boundary = "😀".repeat(250);
     const schema = outputs.list_transport_rules;

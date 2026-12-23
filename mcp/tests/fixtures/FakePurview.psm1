@@ -693,10 +693,14 @@ function Get-PurviewEDiscoveryRoleMapping {
     [CmdletBinding()]
     param()
     Invoke-FakeRead
+    if ($env:TEST_ROLE_MAPPING_JSON) {
+        ConvertFrom-Json -InputObject $env:TEST_ROLE_MAPPING_JSON -AsHashtable
+        return
+    }
     @{ DisplayName = 'Case Management'; RoleType = 'RBACRole'; RoleName = 'CaseManagement'; RoleId = 'role-1'
         RoleGroupCount = 1; RoleGroupNames = @('fake-secret'); RoleGroups = @(@{ Members = @('fake-secret') }) }
     @{ RoleId = @('fake-secret'); Id = 'role-2'; DisplayName = @('fake-secret'); RoleName = @('fake-secret')
-        RoleType = @('fake-secret'); RoleGroupCount = @(1) }
+        RoleType = @('fake-secret'); RoleGroupCount = @(1); RoleGroups = 'fake-secret' }
 }
 
 function Get-PurviewInsiderRiskTenantStatus {
@@ -725,6 +729,28 @@ function Get-PurviewCommunicationComplianceServiceSetting {
         Id = 'service-settings'; IsMaintenanceMode = $false; ShouldRedirectToCcs = $true
         Raw = [pscustomobject]@{ Id = 'service-settings'; IsMaintenanceMode = $false; ShouldRedirectToCcs = $true }
     }
+}
+
+if ($env:TEST_ROUTE_RESPONSE_JSON) {
+    function Resolve-PurviewInsiderRiskTenantId ($RequestedTenantId) {
+        return $RequestedTenantId ?? $env:PURVIEW_MCP_TENANT_ID
+    }
+
+    function Get-PurviewPageHeader ($Page, $TenantId) { return @{} }
+    function Get-PurviewPortalRequestHeader ($TenantId, $RefererPath, $ClientPage) { return @{} }
+
+    function Invoke-PurviewRegisteredRoute ($Name, $Headers, $TenantId) {
+        if ($Name -notin 'GetPurviewInsiderRiskTenantStatus', 'GetCommunicationComplianceServiceSetting', 'GetEDiscoveryRoleMapping') {
+            throw 'Unexpected fixture route'
+        }
+        Invoke-FakeRead
+        # Use the normal pipeline behavior of the proxy for these three routes.
+        ConvertFrom-Json -InputObject $env:TEST_ROUTE_RESPONSE_JSON
+    }
+
+    . (Join-Path $PSScriptRoot 'Get-PurviewInsiderRiskTenantStatus.ps1')
+    . (Join-Path $PSScriptRoot 'Get-PurviewCommunicationComplianceServiceSetting.ps1')
+    . (Join-Path $PSScriptRoot 'Get-PurviewEDiscoveryRoleMapping.ps1')
 }
 
 Export-ModuleMember -Function '*-Purview*'

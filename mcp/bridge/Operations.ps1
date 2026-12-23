@@ -205,6 +205,13 @@ function ConvertTo-EntraRoleSummary {
     }
 }
 
+function Test-RawField {
+    param($Record)
+
+    return ($Record -is [Collections.IDictionary] -and $Record.psbase.Contains('Raw')) -or
+        $null -ne $Record.PSObject.Properties['Raw']
+}
+
 function ConvertTo-PortalSummary {
     param([string]$Operation, $Record)
 
@@ -254,21 +261,31 @@ function ConvertTo-PortalSummary {
             $displayName = Select-BoundedText (,$Record.DisplayName)
             $roleName = Select-BoundedText (,$Record.RoleName)
             if ($null -eq $id -and $null -eq $displayName -and $null -eq $roleName) { throw 'invalid_response' }
+            $groups = $Record.RoleGroups
+            if (Test-RawField $Record) { $groups = $Record.Raw.roleGroups }
+            $groupCount = if ($null -eq $groups) {
+                0
+            } elseif ($groups -is [Collections.IList]) {
+                @($groups | Where-Object {
+                    $_ -is [Collections.IDictionary] -or
+                    ($null -ne $_ -and $_.PSObject.BaseObject -is [Management.Automation.PSCustomObject])
+                }).Count
+            }
             return @{
                 id = $id
                 displayName = $displayName
                 roleName = $roleName
                 roleType = Select-BoundedText (,$Record.RoleType)
-                roleGroupCount = Limit-Count $Record.RoleGroupCount
+                roleGroupCount = $groupCount
             }
         }
         { $_ -cin @('get_insider_risk_tenant_status', 'get_communication_compliance_service_settings') } {
             # The module casts wire values. Validate and project Raw when the getter retains it.
             $wire = $Record
-            if (($Record -is [Collections.IDictionary] -and $Record.psbase.Contains('Raw')) -or
-                $null -ne $Record.PSObject.Properties['Raw']) { $wire = $Record.Raw }
-            if ($wire -isnot [Collections.IDictionary] -and
-                $wire.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) { throw 'invalid_response' }
+            if (Test-RawField $Record) { $wire = $Record.Raw }
+            if ($null -eq $wire -or $wire -is [Collections.IList] -or
+                ($wire -isnot [Collections.IDictionary] -and
+                    $wire.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject])) { throw 'invalid_response' }
             if ($Operation -ceq 'get_insider_risk_tenant_status') {
                 return @{
                     isComplianceOnboarded = Limit-Flag $wire.IsComplianceOnboarded
