@@ -272,7 +272,7 @@ test("PowerShell independently rejects invalid framing, operations and arguments
     assert.equal(existsSync(log), false);
 });
 
-test("all 45 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
+test("all 50 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
     for (let pass = 0; pass < 2; pass++) {
         await withStdio({}, async client => {
             const { tools } = await client.listTools();
@@ -320,7 +320,7 @@ test("all 45 tools advertise strict schemas and return bounded projections in tw
 });
 
 for (const name of ["purview_list_dlp_rules", "purview_list_retention_rules",
-    "purview_list_auto_sensitivity_label_rules", "purview_list_app_retention_rules", "purview_list_supervisory_review_rules"]) {
+    "purview_list_auto_sensitivity_label_rules", "purview_list_app_retention_rules", "purview_list_supervisory_review_rules", "purview_list_case_hold_rules"]) {
     test(`${name} keeps rule identifiers distinct from policy references`, async () => {
         await withStdio({}, async client => {
             const shared = await call(client, name, { page: 1, pageSize: 5, policy: "policy-id" });
@@ -350,8 +350,14 @@ test("both validation layers reject invalid arguments for the new tools before s
         ["list_app_retention_rules", "policy", 160],
         ["list_supervisory_review_rules", "policy", 160],
         ["list_management_roles", "roleType", 160],
+        ["list_case_hold_rules", "policy", 160],
+        ["list_compliance_manager_assessments", "regulationName", 160],
+        ["list_compliance_manager_assessments", "groupName", 160],
+        ["list_compliance_manager_improvement_actions", "serviceName", 160],
+        ["list_compliance_manager_improvement_actions", "actionStatus", 64],
+        ["list_management_role_assignments", "role", 160],
     ];
-    const invalid = filters.flatMap(([operation, key, max]) => [null, 1, [], "", "x".repeat(max + 1)].map(
+    const invalid = filters.flatMap(([operation, key, max]) => [null, 1, [], {}, "", "x".repeat(max + 1), "😀".repeat(max / 2) + "x"].map(
         value => [operation, { ...page, [key]: value }],
     ));
     for (const action of [null, ["Export"], "export", "Remove"]) {
@@ -364,7 +370,9 @@ test("both validation layers reject invalid arguments for the new tools before s
     for (const operation of ["list_dlp_keyword_dictionaries", "list_app_retention_policies", "list_app_retention_rules",
         "list_hold_compliance_policies", "list_supervisory_review_policies", "list_role_groups",
         "list_exchange_retention_policies", "list_exchange_retention_tags", "list_journal_rules", "list_management_roles",
-        "list_supervisory_review_rules", "list_retention_events", "list_file_plan_departments", "list_entra_roles"]) {
+        "list_supervisory_review_rules", "list_retention_events", "list_file_plan_departments", "list_entra_roles",
+        "list_compliance_manager_assessments", "list_compliance_manager_improvement_actions",
+        "list_management_role_assignments", "list_role_assignment_policies", "list_case_hold_rules"]) {
         invalid.push([operation, { page: 0, pageSize: 1 }], [operation, { page: 1, pageSize: 51 }],
             [operation, { ...page, raw: true }]);
     }
@@ -940,4 +948,109 @@ test("stdio sanitizes JSON-RPC faults and even bounds error frames with oversize
         child.stdin.end();
         await closed;
     }
+});
+
+
+test("Wave 14B exact filters accept strings at their UTF-16 limits", async () => {
+    await withStdio({}, async client => {
+        const longName = "😀".repeat(80);
+        for (const [operation, filters] of [
+            ["list_case_hold_rules", { policy: longName }],
+            ["list_compliance_manager_assessments", { regulationName: longName, groupName: longName }],
+            ["list_compliance_manager_improvement_actions", { serviceName: longName, actionStatus: "😀".repeat(32) }],
+            ["list_management_role_assignments", { role: longName }],
+        ]) {
+            const reply = await call(client, `purview_${operation}`, { ...page, ...filters });
+            assert.deepEqual(reply.structuredContent, { items: [], limitReached: false }, operation);
+        }
+    });
+});
+
+test("Compliance Manager filters before paging and projects bounded, typed fields", async () => {
+    await withStdio({}, async client => {
+        const assessmentArgs = { ...page, regulationName: "standard", groupName: "research" };
+        const first = await call(client, "purview_list_compliance_manager_assessments", assessmentArgs);
+        assert.deepEqual(first.structuredContent.items, [{
+            name: "Pilot", groupName: "Research", groupId: "group-id", productName: "Microsoft 365",
+            regulationName: "Standard", regulationId: "regulation-id", templateId: "template-id",
+        }]);
+        const second = await call(client, "purview_list_compliance_manager_assessments", { ...assessmentArgs, page: 2 });
+        assert.equal(second.structuredContent.items[0].name, "Second assessment");
+        assert.equal(second.structuredContent.items[0].productName, null);
+
+        const actions = await call(client, "purview_list_compliance_manager_improvement_actions", {
+            ...page, pageSize: 10, serviceName: "exchange", actionStatus: "open",
+        });
+        assert.doesNotMatch(JSON.stringify(actions), /AssignedTo|private-assignee/i);
+        assert.deepEqual(actions.structuredContent.items[0], {
+            id: "action-1", title: "Pilot", serviceName: "Exchange", actionStatus: "Open", score: 2.5, maxScore: 10,
+        });
+        assert.deepEqual(actions.structuredContent.items.map(({ id, score, maxScore }) => [id, score, maxScore]),
+            [["action-1", 2.5, 10], ["action-2", null, null], ["action-3", null, null], ["action-4", null, null]]);
+    });
+
+    const [malformed] = runHost([request(1, "list_compliance_manager_assessments")], { TEST_DATA: "malformed" });
+    assert.deepEqual(malformed, { id: "1", ok: false, error: "invalid_response" });
+});
+
+test("management role assignment filtering and policy collection counts preserve safe projections", async () => {
+    await withStdio({}, async client => {
+        const assignments = await call(client, "purview_list_management_role_assignments", { ...page, pageSize: 5, role: "audit" });
+        assert.deepEqual(assignments.structuredContent.items, [{
+            role: "Audit", roleAssigneeType: "User", assignmentMethod: "Direct", enabled: false,
+        }]);
+        assert.doesNotMatch(JSON.stringify(assignments), /private-assignee|Private Assignee|RoleAssigneeName/i);
+
+        const policies = await call(client, "purview_list_role_assignment_policies", { ...page, pageSize: 10 });
+        assert.deepEqual(policies.structuredContent.items[0], {
+            id: "policy-1", name: "Default policy", isDefault: true, description: "d".repeat(500), assignedRoleCount: 2,
+        });
+        assert.deepEqual(policies.structuredContent.items.slice(1, 8).map(({ name, assignedRoleCount }) => [name, assignedRoleCount]), [
+            ["Null roles", 0], ["Empty roles", 0], ["Missing roles", null], ["Boolean roles", null],
+            ["Numeric roles", null], ["String roles", null], ["Object roles", null],
+        ]);
+    });
+});
+
+test("single-field text projections reject array-valued identities", () => {
+    const assessments = "list_compliance_manager_assessments";
+    const actions = "list_compliance_manager_improvement_actions";
+    const [assessmentPage, malformedAssessment, actionPage, malformedAction, malformedAssignment] = runHost([
+        request(1, assessments, { page: 1, pageSize: 2 }),
+        request(2, assessments, { page: 3, pageSize: 1 }),
+        request(3, actions, { page: 1, pageSize: 2 }),
+        request(4, actions, { page: 3, pageSize: 1 }),
+        request(5, "list_management_role_assignments"),
+    ], { TEST_DATA: "array-identities" });
+    assert.deepEqual(assessmentPage.data.map(({ name, templateId }) => [name, templateId]),
+        [[null, "template-id"], ["Assessment name", null]]);
+    assert.deepEqual(actionPage.data.map(({ id, title }) => [id, title]),
+        [[null, "Action title"], ["action-id", null]]);
+    for (const reply of [malformedAssessment, malformedAction, malformedAssignment]) {
+        assert.equal(reply.ok, false);
+        assert.equal(reply.error, "invalid_response");
+    }
+});
+
+test("role assignment policies and case hold rules fall back to Id and ImmutableId", async () => {
+    await withStdio({}, async client => {
+        const policies = await call(client, "purview_list_role_assignment_policies", { ...page, pageSize: 10 });
+        assert.deepEqual(policies.structuredContent.items.slice(8).map(({ id, name }) => [id, name]),
+            [["policy-id-only", null], ["policy-immutable-id-only", null]]);
+
+        const rules = await call(client, "purview_list_case_hold_rules", { ...page, pageSize: 10 });
+        assert.deepEqual(rules.structuredContent.items.slice(5, 7).map(({ id, name, policy }) => [id, name, policy]),
+            [["rule-id-only", null, null], ["rule-immutable-id-only", null, null]]);
+    });
+});
+
+test("case hold rules normalize structured and blank candidates before falling back", async () => {
+    await withStdio({}, async client => {
+        const result = await call(client, "purview_list_case_hold_rules", { ...page, policy: "structured-fallback" });
+        assert.deepEqual(result.structuredContent.items, [{
+            id: "case-rule-id", name: "Case rule", policy: "structured-fallback", enabled: false, disabled: true,
+        }]);
+        const partial = await call(client, "purview_list_case_hold_rules", { ...page, policy: "policy-id" });
+        assert.equal(partial.structuredContent.items[0].disabled, true);
+    });
 });

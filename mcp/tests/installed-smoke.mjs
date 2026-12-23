@@ -46,7 +46,7 @@ async function smoke(root, synthetic) {
         await call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke", version: "1" } });
         send({ method: "notifications/initialized" });
         const { tools } = await call("tools/list", {});
-        assert.equal(tools.length, 45);
+        assert.equal(tools.length, 50);
         assert.deepEqual(tools.map(t => t.name).sort(), cases.map(([name]) => name).sort());
         assert.ok(tools.every(t => t.annotations.readOnlyHint && t.annotations.openWorldHint &&
             t.inputSchema.additionalProperties === false && t.outputSchema.properties.items));
@@ -63,6 +63,11 @@ async function smoke(root, synthetic) {
                 if (input.pageSize) {
                     assert.ok(Array.isArray(items) && items.length > 0 && items.length <= input.pageSize);
                     assert.equal(limitReached, items.length === input.pageSize);
+                    if (operation === "list_compliance_manager_assessments") assert.equal(items[0].name, "Pilot");
+                    if (operation === "list_compliance_manager_improvement_actions") assert.equal(items[0].id, "action-1");
+                    if (operation === "list_management_role_assignments") assert.equal(items[0].role, "Audit");
+                    if (operation === "list_role_assignment_policies") assert.equal(items[0].assignedRoleCount, 2);
+                    if (operation === "list_case_hold_rules") assert.equal(items[0].policy, "policy-id");
                     if (operation === "list_entra_roles") assert.equal(items[0].isAssigned, true);
                 } else {
                     assert.ok(items && !Array.isArray(items));

@@ -35,6 +35,25 @@ function Assert-ArgumentSet {
             if ($Arguments.ContainsKey('policy') -and
                 ($Arguments.policy -isnot [string] -or $Arguments.policy.Length -notin 1..160)) { throw 'invalid_arguments' }
         }
+        'list_compliance_manager_assessments' {
+            $allowed += @('regulationName', 'groupName')
+            foreach ($key in @('regulationName', 'groupName')) {
+                if ($Arguments.ContainsKey($key) -and
+                    ($Arguments[$key] -isnot [string] -or $Arguments[$key].Length -notin 1..160)) { throw 'invalid_arguments' }
+            }
+        }
+        'list_compliance_manager_improvement_actions' {
+            $allowed += @('serviceName', 'actionStatus')
+            if ($Arguments.ContainsKey('serviceName') -and
+                ($Arguments.serviceName -isnot [string] -or $Arguments.serviceName.Length -notin 1..160)) { throw 'invalid_arguments' }
+            if ($Arguments.ContainsKey('actionStatus') -and
+                ($Arguments.actionStatus -isnot [string] -or $Arguments.actionStatus.Length -notin 1..64)) { throw 'invalid_arguments' }
+        }
+        'list_management_role_assignments' {
+            $allowed += 'role'
+            if ($Arguments.ContainsKey('role') -and
+                ($Arguments.role -isnot [string] -or $Arguments.role.Length -notin 1..160)) { throw 'invalid_arguments' }
+        }
         'list_management_roles' {
             $allowed += 'roleType'
             if ($Arguments.ContainsKey('roleType') -and

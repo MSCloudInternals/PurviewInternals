@@ -499,4 +499,105 @@ function Get-PurviewManagementRole {
     ) | Where-Object { -not $RoleType -or $_.RoleType -ceq $RoleType }
 }
 
+function Get-PurviewComplianceManagerAssessment {
+    [CmdletBinding()]
+    param([string]$RegulationName, [string]$GroupName, [int]$PageSize = 100)
+    Invoke-FakeRead 'Get-PurviewComplianceManagerAssessment'
+    if ($env:TEST_DATA -eq 'malformed') { return [psobject]42 }
+    if ($env:TEST_DATA -eq 'array-identities') {
+        @{ Name = @('array name'); TemplateId = 'template-id' }
+        @{ Name = 'Assessment name'; TemplateId = @('array template') }
+        @{ Name = @('array name'); TemplateId = @('array template') }
+        return
+    }
+    @(
+        @{ Name = 'Different group'; RegulationName = 'Standard'; GroupName = 'Other' }
+        @{ Name = 'Different regulation'; RegulationName = 'Other'; GroupName = 'Research' }
+        [pscustomobject]@{
+            Name = 'Pilot'; RegulationName = 'Standard'; GroupName = 'Research'; GroupId = 'group-id'
+            ProductName = 'Microsoft 365'; RegulationId = 'regulation-id'; TemplateId = 'template-id'; Raw = 'fake-secret'
+        }
+        @{ Name = 'Second assessment'; RegulationName = 'Standard'; GroupName = 'Research'; ProductName = @{ Raw = 'fake-secret' } }
+    ) | Select-Object -First $PageSize | Where-Object {
+        (-not $PSBoundParameters.ContainsKey('RegulationName') -or $_.RegulationName -ieq $RegulationName) -and
+        (-not $PSBoundParameters.ContainsKey('GroupName') -or $_.GroupName -ieq $GroupName)
+    }
+}
+
+function Get-PurviewComplianceManagerImprovementAction {
+    [CmdletBinding()]
+    param([string]$ServiceName, [string]$ActionStatus, [int]$PageSize = 500)
+    Invoke-FakeRead 'Get-PurviewComplianceManagerImprovementAction'
+    if ($env:TEST_DATA -eq 'array-identities') {
+        @{ Id = @('array ID'); Title = 'Action title' }
+        @{ Id = 'action-id'; Title = @('array title') }
+        @{ Id = @('array ID'); Title = @('array title') }
+        return
+    }
+    @(
+        @{ Id = 'closed'; ServiceName = 'Exchange'; ActionStatus = 'Closed' }
+        @{ Id = 'different-service'; ServiceName = 'Teams'; ActionStatus = 'Open' }
+        @{ Id = 'action-1'; Title = 'Pilot'; ServiceName = 'Exchange'; ActionStatus = 'Open'
+            Score = 2.5; MaxScore = 10; AssignedTo = 'private-assignee@example.test' }
+        @{ Id = 'action-2'; ServiceName = 'Exchange'; ActionStatus = 'Open'; Score = '2'; MaxScore = @{ value = 10 } }
+        @{ Id = 'action-3'; ServiceName = 'Exchange'; ActionStatus = 'Open'; Score = $false; MaxScore = @(10) }
+        @{ Id = 'action-4'; ServiceName = 'Exchange'; ActionStatus = 'Open'; Score = [double]::NaN; MaxScore = [double]::PositiveInfinity }
+    ) | Select-Object -First $PageSize | Where-Object {
+        (-not $PSBoundParameters.ContainsKey('ServiceName') -or $_.ServiceName -ieq $ServiceName) -and
+        (-not $PSBoundParameters.ContainsKey('ActionStatus') -or $_.ActionStatus -ieq $ActionStatus)
+    }
+}
+
+function Get-PurviewManagementRoleAssignment {
+    [CmdletBinding()]
+    param([string]$Role)
+    Invoke-FakeRead 'Get-ManagementRoleAssignment'
+    if ($env:TEST_DATA -eq 'array-identities') {
+        return @{ Role = @('Audit') }
+    }
+    @(
+        @{ Role = 'Review'; RoleAssigneeType = 'RoleGroup' }
+        @{ Role = 'Audit'; RoleAssigneeType = 'User'; AssignmentMethod = 'Direct'; Enabled = @{ Value = $true }; IsEnabled = $false
+            Name = 'Audit-private-assignee@example.test'; Identity = 'private-assignee@example.test'
+            RoleAssignee = 'private-assignee@example.test'; RoleAssigneeName = 'Private Assignee' }
+    ) | Where-Object { -not $PSBoundParameters.ContainsKey('Role') -or $_.Role -ieq $Role }
+}
+
+function Get-PurviewRoleAssignmentPolicy {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead 'Get-RoleAssignmentPolicy'
+    [pscustomobject]@{ Name = @{ Value = 'fake-secret' }; DisplayName = ' '; UnrestrictedName = 'Default policy'
+        Guid = @('invalid'); ExchangeObjectId = 'policy-1'; IsDefault = $true; Description = 'd' * 530
+        AssignedRoles = @('role-a', $null, 'role-b') }
+    [pscustomobject]@{ Name = 'Null roles'; AssignedRoles = $null }
+    @{ Name = 'Empty roles'; AssignedRoles = @() }
+    @{ Name = 'Missing roles' }
+    @{ Name = 'Boolean roles'; AssignedRoles = $false }
+    @{ Name = 'Numeric roles'; AssignedRoles = 123 }
+    @{ Name = 'String roles'; AssignedRoles = '' }
+    @{ Name = 'Object roles'; AssignedRoles = @{ Name = 'role-a' } }
+    @{ Id = 'policy-id-only' }
+    @{ ImmutableId = 'policy-immutable-id-only' }
+}
+
+function Get-PurviewCaseHoldRule {
+    [CmdletBinding()]
+    param([string]$Policy)
+    Invoke-FakeRead 'Get-CaseHoldRule'
+    Get-FakeRule -Policy $Policy
+    if (-not $PSBoundParameters.ContainsKey('Policy')) {
+        @{ Id = 'rule-id-only' }
+        @{ ImmutableId = 'rule-immutable-id-only' }
+    }
+    if (-not $PSBoundParameters.ContainsKey('Policy') -or $Policy -ieq 'structured-fallback') {
+        [pscustomobject]@{
+            RuleId = @('fake-secret'); Guid = ' '; ExchangeObjectId = 'case-rule-id'
+            Name = @('fake-secret'); DisplayName = ' '; UnrestrictedName = 'Case rule'
+            Policy = @{ Value = 'fake-secret' }; PolicyName = ''; PolicyId = $null; PolicyGuid = 'structured-fallback'
+            Enabled = @{ Value = $true }; IsEnabled = 'false'; Disabled = @($false); IsDisabled = 'true'
+        }
+    }
+}
+
 Export-ModuleMember -Function '*-Purview*'

@@ -39,6 +39,11 @@ $operations = [Collections.Generic.Dictionary[string, string]]::new([StringCompa
     list_compliance_searches               = 'Get-PurviewComplianceSearch'
     list_compliance_search_actions         = 'Get-PurviewComplianceSearchAction'
     list_compliance_cases                  = 'Get-PurviewComplianceCase'
+    list_compliance_manager_assessments     = 'Get-PurviewComplianceManagerAssessment'
+    list_compliance_manager_improvement_actions = 'Get-PurviewComplianceManagerImprovementAction'
+    list_management_role_assignments       = 'Get-PurviewManagementRoleAssignment'
+    list_role_assignment_policies          = 'Get-PurviewRoleAssignmentPolicy'
+    list_case_hold_rules                   = 'Get-PurviewCaseHoldRule'
     list_devices                          = 'Get-PurviewDevice'
     search_activity_explorer               = 'Search-PurviewActivityExplorer'
     get_admin_audit_log_config             = 'Get-PurviewAdminAuditLogConfig'
@@ -48,7 +53,7 @@ $operations = [Collections.Generic.Dictionary[string, string]]::new([StringCompa
     get_tenant_posture                     = 'Get-PurviewInformationProtectionTenantInfo'
 }.GetEnumerator() | ForEach-Object { $operations.Add($_.Key, $_.Value) }
 
-$ruleOperations = @('list_retention_rules', 'list_dlp_rules', 'list_auto_sensitivity_label_rules', 'list_app_retention_rules', 'list_supervisory_review_rules')
+$ruleOperations = @('list_retention_rules', 'list_dlp_rules', 'list_auto_sensitivity_label_rules', 'list_app_retention_rules', 'list_supervisory_review_rules', 'list_case_hold_rules')
 
 function Limit-Text {
     param($Value)
@@ -76,6 +81,30 @@ function Limit-Count {
     if (($Value -is [string] -or $Value -is [int] -or $Value -is [long]) -and
         [long]::TryParse([string]$Value, [ref]$number) -and $number -ge 0 -and $number -le 9007199254740991) {
         return $number
+    }
+    return $null
+}
+
+function Limit-Number {
+    param($Value)
+    if ($Value -is [byte] -or $Value -is [sbyte] -or $Value -is [short] -or $Value -is [ushort] -or
+        $Value -is [int] -or $Value -is [uint] -or $Value -is [long] -or $Value -is [ulong] -or
+        $Value -is [single] -or $Value -is [double] -or $Value -is [decimal]) {
+        $number = [double]$Value
+        if ([double]::IsFinite($number)) { return $number }
+    }
+    return $null
+}
+
+function Get-CollectionFieldCount {
+    param($Record, [string]$Field)
+
+    if (($Record -is [Collections.IDictionary] -and $Record.psbase.Contains($Field)) -or
+        $null -ne $Record.PSObject.Properties[$Field]) {
+        $collection = $Record.$Field
+        if ($null -eq $collection -or $collection -is [Collections.IList]) {
+            return Limit-Count (@($collection | Where-Object { $null -ne $_ }).Count)
+        }
     }
     return $null
 }
@@ -169,7 +198,8 @@ function ConvertTo-EntraRoleSummary {
 function ConvertTo-PortalSummary {
     param([string]$Operation, $Record)
 
-    if ($Record -isnot [pscustomobject] -and $Record -isnot [Collections.IDictionary]) { throw 'invalid_response' }
+    if ($Record -isnot [Collections.IDictionary] -and
+        $Record.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) { throw 'invalid_response' }
     if ($Operation -ceq 'search_activity_explorer') {
         return @{
             activity = Limit-Text $Record.Activity
@@ -181,6 +211,77 @@ function ConvertTo-PortalSummary {
 
     if ($Operation -ceq 'list_entra_roles') {
         return (ConvertTo-EntraRoleSummary $Record)
+    }
+
+    switch -CaseSensitive ($Operation) {
+        'list_compliance_manager_assessments' {
+            # Keep a single field as one candidate even when its value is an array.
+            $name = Select-BoundedText (,$Record.Name)
+            $templateId = Select-BoundedText (,$Record.TemplateId)
+            if ($null -eq $name -and $null -eq $templateId) { throw 'invalid_response' }
+            return @{
+                name = $name
+                groupName = Limit-Text $Record.GroupName
+                groupId = Limit-Text $Record.GroupId
+                productName = Limit-Text $Record.ProductName
+                regulationName = Limit-Text $Record.RegulationName
+                regulationId = Limit-Text $Record.RegulationId
+                templateId = $templateId
+            }
+        }
+        'list_compliance_manager_improvement_actions' {
+            $id = Select-BoundedText (,$Record.Id)
+            $title = Select-BoundedText (,$Record.Title)
+            if ($null -eq $id -and $null -eq $title) { throw 'invalid_response' }
+            return @{
+                id = $id
+                title = $title
+                serviceName = Limit-Text $Record.ServiceName
+                actionStatus = Limit-Text $Record.ActionStatus
+                score = Limit-Number $Record.Score
+                maxScore = Limit-Number $Record.MaxScore
+            }
+        }
+        'list_management_role_assignments' {
+            $role = Select-BoundedText (,$Record.Role)
+            if ($null -eq $role) { throw 'invalid_response' }
+            return @{
+                role = $role
+                roleAssigneeType = Limit-Text $Record.RoleAssigneeType
+                assignmentMethod = Limit-Text $Record.AssignmentMethod
+                enabled = (Limit-Flag $Record.Enabled) ?? (Limit-Flag $Record.IsEnabled)
+            }
+        }
+        'list_role_assignment_policies' {
+            $id = Select-BoundedText @($Record.Guid, $Record.ExchangeObjectId, $Record.ImmutableIdentity,
+                $Record.Identity, $Record.Id, $Record.ImmutableId)
+            $name = Select-BoundedText @($Record.Name, $Record.DisplayName, $Record.UnrestrictedName)
+            if ($null -eq $id -and $null -eq $name) { throw 'invalid_response' }
+            return @{
+                id = $id
+                name = $name
+                isDefault = Limit-Flag $Record.IsDefault
+                description = Limit-Text $Record.Description
+                assignedRoleCount = Get-CollectionFieldCount $Record 'AssignedRoles'
+            }
+        }
+        'list_case_hold_rules' {
+            $id = Select-BoundedText @($Record.RuleId, $Record.Guid, $Record.ExchangeObjectId,
+                $Record.ImmutableIdentity, $Record.Identity, $Record.Id, $Record.ImmutableId)
+            $name = Select-BoundedText @($Record.Name, $Record.DisplayName, $Record.UnrestrictedName)
+            if ($null -eq $id -and $null -eq $name) { throw 'invalid_response' }
+            $disabled = (Limit-Flag $Record.Disabled) ?? (Limit-Flag $Record.IsDisabled)
+            $enabled = (Limit-Flag $Record.Enabled) ?? (Limit-Flag $Record.IsEnabled)
+            if ($null -eq $enabled -and $null -ne $disabled) { $enabled = -not $disabled }
+            if ($null -eq $disabled -and $null -ne $enabled) { $disabled = -not $enabled }
+            return @{
+                id = $id
+                name = $name
+                policy = Select-BoundedText @($Record.Policy, $Record.PolicyName, $Record.PolicyId, $Record.PolicyGuid)
+                disabled = $disabled
+                enabled = $enabled
+            }
+        }
     }
 
     $item = @{ name = Select-BoundedText @($Record.DisplayName, $Record.Name) }
@@ -234,14 +335,7 @@ function ConvertTo-PortalSummary {
         }
         'list_exchange_retention_policies' {
             $item.isDefault = Limit-Flag $Record.IsDefault
-            $item.tagCount = $null
-            if (($Record -is [Collections.IDictionary] -and $Record.Contains('RetentionPolicyTagLinks')) -or
-                $null -ne $Record.PSObject.Properties['RetentionPolicyTagLinks']) {
-                $links = $Record.RetentionPolicyTagLinks
-                if ($null -eq $links -or $links -is [Collections.IList]) {
-                    $item.tagCount = Limit-Count (@($links | Where-Object { $null -ne $_ }).Count)
-                }
-            }
+            $item.tagCount = Get-CollectionFieldCount $Record 'RetentionPolicyTagLinks'
         }
         'list_exchange_retention_tags' {
             $item.id = Select-BoundedText @($Record.Id, $Record.Identity, $Record.Guid, $Record.ImmutableId,
@@ -364,6 +458,12 @@ function Invoke-PortalRead {
     if ($Parameters.ContainsKey('searchName')) { $arguments.SearchName = $Parameters.searchName }
     if ($Parameters.ContainsKey('action')) { $arguments.Action = $Parameters.action }
     if ($Parameters.ContainsKey('roleType')) { $arguments.RoleType = $Parameters.roleType }
+    foreach ($filter in @('regulationName', 'groupName', 'serviceName', 'actionStatus', 'role')) {
+        if ($Parameters.ContainsKey($filter)) { $arguments[$filter] = $Parameters[$filter] }
+    }
+    # Both getters filter the upstream window before local MCP pagination.
+    if ($Operation -ceq 'list_compliance_manager_assessments') { $arguments.PageSize = 500 }
+    if ($Operation -ceq 'list_compliance_manager_improvement_actions') { $arguments.PageSize = 1000 }
     if ($Parameters.ContainsKey('status')) { $arguments.Status = $Parameters.status }
     if ($Operation -ceq 'list_alert_policies' -and $Parameters.enabledOnly) { $arguments.EnabledOnly = $true }
     if ($Operation -ceq 'list_entra_roles' -and $Parameters.assignedOnly) { $arguments.AssignedOnly = $true }
