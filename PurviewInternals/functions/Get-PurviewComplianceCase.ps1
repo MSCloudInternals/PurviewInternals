@@ -22,38 +22,18 @@ function Get-PurviewComplianceCase {
         [switch]$Raw
     )
 
-    if ($Raw -and ($PSBoundParameters.ContainsKey('Identity') -or $PSBoundParameters.ContainsKey('Status'))) {
-        throw '-Raw cannot be combined with -Identity or -Status.'
-    }
-
-    $request = @{
-        CmdletName        = 'Get-ComplianceCase'
-        RefererPath       = '/ediscovery'
-        ClientPage        = 'ediscovery@scc'
-        TenantId          = $TenantId
-        PreserveJsonArray = $true
-        AdditionalHeaders = @{
-            'x-clientpkgversion' = '1.1.722.14'
-            'x-servicetype'      = 'Ucc'
+    $read = @{
+        CmdletName                 = 'Get-ComplianceCase'
+        RefererPath                = '/ediscovery'
+        ClientPage                 = 'ediscovery@scc'
+        TenantId                   = $TenantId
+        Raw                        = $Raw
+        BoundParameters            = $PSBoundParameters
+        ResourceIdentityProperties = 'CaseId'
+        FilterProperties           = [ordered]@{
+            Identity = 'Identity', 'Name', 'DisplayName', 'UnrestrictedName', 'Guid', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id', 'CaseId'
+            Status   = 'Status'
         }
     }
-    $response = Invoke-PurviewAdminApiCommand @request
-    if (Test-PurviewComplianceAdminError -Response $response) {
-        throw 'Purview reported that Get-ComplianceCase failed.'
-    }
-    if ($Raw) {
-        if ($response -is [array]) {
-            return ,$response
-        }
-        return $response
-    }
-
-    Get-PurviewComplianceAdminRecord -Response $response -ResourceIdProperty 'CaseId' | Where-Object {
-        (-not $PSBoundParameters.ContainsKey('Identity') -or (Test-PurviewComplianceIdentifierMatch -StrictString -Target $Identity -Values @(
-            $_.Identity, $_.Name, $_.DisplayName, $_.UnrestrictedName, $_.Guid, $_.ImmutableId, $_.ImmutableIdentity, $_.ExchangeObjectId, $_.Id, $_.CaseId
-        ))) -and
-        (-not $PSBoundParameters.ContainsKey('Status') -or (Test-PurviewComplianceIdentifierMatch -StrictString -Target $Status -Values @(
-            $_.Status
-        )))
-    }
+    Invoke-PurviewComplianceAdminRead @read
 }

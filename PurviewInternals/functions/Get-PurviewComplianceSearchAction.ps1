@@ -26,41 +26,19 @@ function Get-PurviewComplianceSearchAction {
         [switch]$Raw
     )
 
-    if ($Raw -and ($PSBoundParameters.ContainsKey('Identity') -or $PSBoundParameters.ContainsKey('SearchName') -or $PSBoundParameters.ContainsKey('Action'))) {
-        throw '-Raw cannot be combined with -Identity or -SearchName or -Action.'
-    }
-
-    $request = @{
-        CmdletName        = 'Get-ComplianceSearchAction'
-        RefererPath       = '/ediscovery'
-        ClientPage        = 'ediscovery@scc'
-        TenantId          = $TenantId
-        PreserveJsonArray = $true
-        AdditionalHeaders = @{
-            'x-clientpkgversion' = '1.1.722.14'
-            'x-servicetype'      = 'Ucc'
+    $read = @{
+        CmdletName                 = 'Get-ComplianceSearchAction'
+        RefererPath                = '/ediscovery'
+        ClientPage                 = 'ediscovery@scc'
+        TenantId                   = $TenantId
+        Raw                        = $Raw
+        BoundParameters            = $PSBoundParameters
+        ResourceIdentityProperties = 'ActionId'
+        FilterProperties           = [ordered]@{
+            Identity   = 'Identity', 'Name', 'DisplayName', 'UnrestrictedName', 'Guid', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id', 'ActionId'
+            SearchName = 'SearchName'
+            Action     = 'Action', 'ActionType'
         }
     }
-    $response = Invoke-PurviewAdminApiCommand @request
-    if (Test-PurviewComplianceAdminError -Response $response) {
-        throw 'Purview reported that Get-ComplianceSearchAction failed.'
-    }
-    if ($Raw) {
-        if ($response -is [array]) {
-            return ,$response
-        }
-        return $response
-    }
-
-    Get-PurviewComplianceAdminRecord -Response $response -ResourceIdProperty 'ActionId' | Where-Object {
-        (-not $PSBoundParameters.ContainsKey('Identity') -or (Test-PurviewComplianceIdentifierMatch -StrictString -Target $Identity -Values @(
-            $_.Identity, $_.Name, $_.DisplayName, $_.UnrestrictedName, $_.Guid, $_.ImmutableId, $_.ImmutableIdentity, $_.ExchangeObjectId, $_.Id, $_.ActionId
-        ))) -and
-        (-not $PSBoundParameters.ContainsKey('SearchName') -or (Test-PurviewComplianceIdentifierMatch -StrictString -Target $SearchName -Values @(
-            $_.SearchName
-        ))) -and
-        (-not $PSBoundParameters.ContainsKey('Action') -or (Test-PurviewComplianceIdentifierMatch -StrictString -Target $Action -Values @(
-            $_.Action, $_.ActionType
-        )))
-    }
+    Invoke-PurviewComplianceAdminRead @read
 }

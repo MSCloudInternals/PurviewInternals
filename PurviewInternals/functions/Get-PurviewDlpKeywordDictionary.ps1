@@ -20,36 +20,17 @@ function Get-PurviewDlpKeywordDictionary {
         [switch]$Raw
     )
 
-    if ($Raw -and ($PSBoundParameters.ContainsKey('Identity'))) {
-        throw '-Raw cannot be combined with -Identity.'
-    }
-
-    $request = @{
-        CmdletName        = 'Get-DlpKeywordDictionary'
-        RefererPath       = '/dataclassification/sensitiveinfotypes'
-        ClientPage        = 'sensitiveinfotypes@mip'
-        TenantId          = $TenantId
-        PreserveJsonArray = $true
-        AdditionalHeaders = @{
-            'x-clientpkgversion' = '1.1.722.14'
-            'x-servicetype'      = 'Ucc'
+    $read = @{
+        CmdletName                 = 'Get-DlpKeywordDictionary'
+        RefererPath                = '/dataclassification/sensitiveinfotypes'
+        ClientPage                 = 'sensitiveinfotypes@mip'
+        TenantId                   = $TenantId
+        Raw                        = $Raw
+        BoundParameters            = $PSBoundParameters
+        ResourceIdentityProperties = 'DictionaryId', 'KeywordDictionaryId'
+        FilterProperties           = [ordered]@{
+            Identity = 'Identity', 'Name', 'DisplayName', 'UnrestrictedName', 'Guid', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id', 'DictionaryId', 'KeywordDictionaryId'
         }
     }
-    $response = Invoke-PurviewAdminApiCommand @request
-    if (Test-PurviewComplianceAdminError -Response $response) {
-        throw 'Purview reported that Get-DlpKeywordDictionary failed.'
-    }
-    if ($Raw) {
-        if ($response -is [array]) {
-            return ,$response
-        }
-        return $response
-    }
-
-    $records = @(Get-PurviewComplianceAdminRecord -Response $response -ResourceIdProperty 'DictionaryId', 'KeywordDictionaryId')
-    $records | Where-Object {
-        (-not $PSBoundParameters.ContainsKey('Identity') -or (Test-PurviewComplianceIdentifierMatch -StrictString -Target $Identity -Values @(
-            $_.Identity, $_.Name, $_.DisplayName, $_.UnrestrictedName, $_.Guid, $_.ImmutableId, $_.ImmutableIdentity, $_.ExchangeObjectId, $_.Id, $_.DictionaryId, $_.KeywordDictionaryId
-        )))
-    }
+    Invoke-PurviewComplianceAdminRead @read
 }

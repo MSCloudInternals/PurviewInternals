@@ -20,35 +20,16 @@ function Get-PurviewAuditLogRetentionPolicy {
         [switch]$Raw
     )
 
-    if ($Raw -and ($PSBoundParameters.ContainsKey('Identity'))) {
-        throw '-Raw cannot be combined with -Identity.'
-    }
-
-    $request = @{
-        CmdletName        = 'Get-UnifiedAuditLogRetentionPolicy'
-        RefererPath       = '/audit/auditretentionpolicies'
-        ClientPage        = 'auditretentionpolicies@scc'
-        TenantId          = $TenantId
-        PreserveJsonArray = $true
-        AdditionalHeaders = @{
-            'x-clientpkgversion' = '1.1.722.14'
-            'x-servicetype'      = 'Ucc'
+    $read = @{
+        CmdletName      = 'Get-UnifiedAuditLogRetentionPolicy'
+        RefererPath     = '/audit/auditretentionpolicies'
+        ClientPage      = 'auditretentionpolicies@scc'
+        TenantId        = $TenantId
+        Raw             = $Raw
+        BoundParameters = $PSBoundParameters
+        FilterProperties = [ordered]@{
+            Identity = 'Identity', 'Name', 'DisplayName', 'UnrestrictedName', 'Guid', 'ImmutableId', 'ExchangeObjectId', 'Id', 'PolicyId'
         }
     }
-    $response = Invoke-PurviewAdminApiCommand @request
-    if (Test-PurviewComplianceAdminError -Response $response) {
-        throw 'Purview reported that Get-UnifiedAuditLogRetentionPolicy failed.'
-    }
-    if ($Raw) {
-        if ($response -is [array]) {
-            return ,$response
-        }
-        return $response
-    }
-
-    Get-PurviewComplianceAdminRecord -Response $response | Where-Object {
-        (-not $PSBoundParameters.ContainsKey('Identity') -or (Test-PurviewComplianceIdentifierMatch -StrictString -Target $Identity -Values @(
-            $_.Identity, $_.Name, $_.DisplayName, $_.UnrestrictedName, $_.Guid, $_.ImmutableId, $_.ExchangeObjectId, $_.Id, $_.PolicyId
-        )))
-    }
+    Invoke-PurviewComplianceAdminRead @read
 }

@@ -182,6 +182,12 @@ Describe 'PurviewInternals architecture guardrails' {
         $violations | Should -BeNullOrEmpty
     }
 
+    It 'keeps internal functions in at most 21 domain files' {
+        $internalRoot = Join-Path $moduleRoot 'internal/functions'
+        $internalFiles = @(Get-ChildItem -LiteralPath $internalRoot -File -Filter '*.ps1' -Force -ErrorAction Stop)
+        $internalFiles.Count | Should -BeLessOrEqual 21
+    }
+
     It 'passes PSScriptAnalyzer without errors or warnings' -Skip:($env:CI -ne 'true' -and -not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
         Get-Module -Name PSScriptAnalyzer -All | Where-Object Version -ne '1.25.0' | Remove-Module -Force -ErrorAction Stop
         Import-Module -Name PSScriptAnalyzer -RequiredVersion '1.25.0' -Force -ErrorAction Stop

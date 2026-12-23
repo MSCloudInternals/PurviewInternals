@@ -23,39 +23,18 @@ function Get-PurviewAppRetentionRule {
         [switch]$Raw
     )
 
-    if ($Raw -and ($PSBoundParameters.ContainsKey('Identity') -or $PSBoundParameters.ContainsKey('Policy'))) {
-        throw '-Raw cannot be combined with -Identity or -Policy.'
-    }
-
-    $request = @{
-        CmdletName        = 'Get-AppRetentionComplianceRule'
-        RefererPath       = '/datalifecyclemanagement/microsoft365/retentionpolicies'
-        ClientPage        = 'datalifecyclemanagementretentionpolicies@mip'
-        TenantId          = $TenantId
-        PreserveJsonArray = $true
-        AdditionalHeaders = @{
-            'x-clientpkgversion' = '1.1.722.14'
-            'x-servicetype'      = 'Ucc'
+    $read = @{
+        CmdletName                 = 'Get-AppRetentionComplianceRule'
+        RefererPath                = '/datalifecyclemanagement/microsoft365/retentionpolicies'
+        ClientPage                 = 'datalifecyclemanagementretentionpolicies@mip'
+        TenantId                   = $TenantId
+        Raw                        = $Raw
+        BoundParameters            = $PSBoundParameters
+        ResourceIdentityProperties = 'RuleId'
+        FilterProperties           = [ordered]@{
+            Identity = 'Identity', 'Name', 'DisplayName', 'UnrestrictedName', 'Guid', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id', 'RuleId'
+            Policy   = 'Policy', 'PolicyId', 'PolicyName', 'PolicyGuid'
         }
     }
-    $response = Invoke-PurviewAdminApiCommand @request
-    if (Test-PurviewComplianceAdminError -Response $response) {
-        throw 'Purview reported that Get-AppRetentionComplianceRule failed.'
-    }
-    if ($Raw) {
-        if ($response -is [array]) {
-            return ,$response
-        }
-        return $response
-    }
-
-    $records = @(Get-PurviewComplianceAdminRecord -Response $response -ResourceIdProperty 'RuleId')
-    $records | Where-Object {
-        (-not $PSBoundParameters.ContainsKey('Identity') -or (Test-PurviewComplianceIdentifierMatch -StrictString -Target $Identity -Values @(
-            $_.Identity, $_.Name, $_.DisplayName, $_.UnrestrictedName, $_.Guid, $_.ImmutableId, $_.ImmutableIdentity, $_.ExchangeObjectId, $_.Id, $_.RuleId
-        ))) -and
-        (-not $PSBoundParameters.ContainsKey('Policy') -or (Test-PurviewComplianceIdentifierMatch -StrictString -Target $Policy -Values @(
-            $_.Policy, $_.PolicyId, $_.PolicyName, $_.PolicyGuid
-        )))
-    }
+    Invoke-PurviewComplianceAdminRead @read
 }
