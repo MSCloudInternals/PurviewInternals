@@ -101,6 +101,71 @@ function Limit-Date {
     return $null
 }
 
+function Get-EntraMemberCount {
+    param($Members)
+
+    if ($null -eq $Members) { return 0 }
+    if ($Members -isnot [Collections.IList]) { throw 'invalid_response' }
+    $count = 0
+    foreach ($member in $Members) {
+        if ($null -eq $member) { continue }
+        if ($member -isnot [Collections.IDictionary] -and
+            $member.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) { throw 'invalid_response' }
+        $count++
+    }
+    return $count
+}
+
+function ConvertTo-EntraRoleSummary {
+    param($Record)
+
+    $raw = $Record.Raw
+    if ($null -ne $raw) {
+        if ($raw -isnot [Collections.IDictionary] -and
+            $raw.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) { throw 'invalid_response' }
+        # The getter casts metadata to strings. Project from the original values to preserve type checks.
+        $id = Limit-Text $raw.Id
+        $displayName = Limit-Text $raw.Name
+        $templateId = $raw.TemplateId
+        if ($templateId -is [string] -and -not [string]::IsNullOrWhiteSpace($templateId)) {
+            $templateId = $templateId.Trim()
+        }
+        $templateId = Limit-Text $templateId
+        $description = Limit-Text $raw.Description
+        $memberCount = Get-EntraMemberCount $raw.Users
+        $isAssigned = $memberCount -gt 0
+    } else {
+        $id = Limit-Text $Record.Id
+        $displayName = Limit-Text $Record.DisplayName
+        $templateId = Limit-Text $Record.TemplateId
+        $description = Limit-Text $Record.Description
+        $memberCount = Limit-Count $Record.MemberCount
+        $isAssigned = Limit-Flag $Record.IsAssigned
+        if (($null -ne $Record.MemberCount -and $null -eq $memberCount) -or
+            ($null -ne $Record.IsAssigned -and $null -eq $isAssigned)) { throw 'invalid_response' }
+        if ($null -ne $Record.Members) {
+            $count = Get-EntraMemberCount $Record.Members
+            if ($null -ne $memberCount -and $memberCount -ne $count) { throw 'invalid_response' }
+            $memberCount = $count
+        }
+        if ($null -ne $memberCount) {
+            $assigned = $memberCount -gt 0
+            if ($null -ne $isAssigned -and $isAssigned -ne $assigned) { throw 'invalid_response' }
+            $isAssigned = $assigned
+        }
+    }
+    if ($null -eq (Select-BoundedText @($id, $displayName, $templateId))) { throw 'invalid_response' }
+
+    return @{
+        id = $id
+        displayName = $displayName
+        templateId = $templateId
+        isAssigned = $isAssigned
+        memberCount = $memberCount
+        description = $description
+    }
+}
+
 function ConvertTo-PortalSummary {
     param([string]$Operation, $Record)
 
@@ -115,22 +180,7 @@ function ConvertTo-PortalSummary {
     }
 
     if ($Operation -ceq 'list_entra_roles') {
-        $id = Limit-Text $Record.Id
-        $displayName = Limit-Text $Record.DisplayName
-        $templateId = Limit-Text $Record.TemplateId
-        if ($null -eq (Select-BoundedText @($id, $displayName, $templateId))) { throw 'invalid_response' }
-        $memberCount = Limit-Count $Record.MemberCount
-        if ($null -eq $memberCount -and $Record.Members -is [Collections.IList]) {
-            $memberCount = Limit-Count $Record.Members.Count
-        }
-        return @{
-            id = $id
-            displayName = $displayName
-            templateId = $templateId
-            isAssigned = Limit-Flag $Record.IsAssigned
-            memberCount = $memberCount
-            description = Limit-Text $Record.Description
-        }
+        return (ConvertTo-EntraRoleSummary $Record)
     }
 
     $item = @{ name = Select-BoundedText @($Record.DisplayName, $Record.Name) }
@@ -156,7 +206,11 @@ function ConvertTo-PortalSummary {
     if ($Operation -cmatch '_policies$|_rules$' -and $Operation -cnotin @(
             'list_communication_compliance_policies', 'list_exchange_retention_policies', 'list_journal_rules')) {
         if ($Operation -cne 'list_audit_log_retention_policies') { $item.mode = Limit-Text $Record.Mode }
-        $item.enabled = Limit-Flag ($Record.Enabled ?? $Record.IsEnabled)
+        $item.enabled = if ($Operation -ceq 'list_supervisory_review_rules') {
+            (Limit-Flag $Record.Enabled) ?? (Limit-Flag $Record.IsEnabled)
+        } else {
+            Limit-Flag ($Record.Enabled ?? $Record.IsEnabled)
+        }
         if ($null -eq $item.enabled -and $Record.Disabled -is [bool]) { $item.enabled = -not $Record.Disabled }
     }
     switch -CaseSensitive ($Operation) {
@@ -164,7 +218,8 @@ function ConvertTo-PortalSummary {
             $item.id = Select-BoundedText @($Record.Id, $Record.EventId, $Record.Identity, $Record.Guid)
             $item.eventType = Select-BoundedText @($Record.EventType, $Record.EventTypeName)
             $item.eventStatus = Select-BoundedText @($Record.EventStatus, $Record.Status)
-            $item.created = Limit-Date ($Record.Created ?? $Record.CreatedDateTime ?? $Record.CreatedTime ?? $Record.WhenCreated)
+            $item.created = (Limit-Date $Record.Created) ?? (Limit-Date $Record.CreatedDateTime) ??
+                (Limit-Date $Record.CreatedTime) ?? (Limit-Date $Record.WhenCreated)
         }
         'list_file_plan_departments' {
             $item.id = Select-BoundedText @($Record.Id, $Record.Identity, $Record.Guid, $Record.ExchangeObjectId,

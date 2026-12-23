@@ -662,6 +662,64 @@ test("Entra role filtering forwards the switch and omits member identities", asy
     });
 });
 
+test("Entra role summaries omit stringified structured metadata", async () => {
+    const fields = { Name: "displayName", Id: "id", TemplateId: "templateId", Description: "description" };
+    const raw = { Name: "Audit reader", Id: "role-1", TemplateId: " template-1 ", Description: "Reads audit data" };
+    const expected = {
+        displayName: raw.Name, id: raw.Id, templateId: "template-1", description: raw.Description,
+        isAssigned: false, memberCount: 0,
+    };
+    for (const [field, projected] of Object.entries(fields)) {
+        const input = { ...raw, [field]: { UserName: "person@example.test" } };
+        await withStdio({ TEST_ENTRA_ROLE_RAW_JSON: JSON.stringify(input) }, async client => {
+            const reply = await call(client, "purview_list_entra_roles", page);
+            assert.ok(!reply.isError, field);
+            assert.deepEqual(reply.structuredContent.items, [{ ...expected, [projected]: null }]);
+            assert.doesNotMatch(JSON.stringify(reply), /person@example\.test|UserName/);
+        });
+    }
+});
+
+test("Entra role summaries reject malformed raw membership with or without the assignment filter", async () => {
+    for (const Users of [false, [false], "user", 1, { Id: "user" }, ["user"], [1]]) {
+        const raw = { Name: "Audit reader", Users };
+        await withStdio({ TEST_ENTRA_ROLE_RAW_JSON: JSON.stringify(raw) }, async client => {
+            for (const args of [page, { ...page, assignedOnly: true }]) {
+                const reply = await call(client, "purview_list_entra_roles", args);
+                assert.equal(reply.isError, true, JSON.stringify(Users));
+                assert.deepEqual(reply.content, [{ type: "text", text: "invalid_response" }]);
+                assert.equal(reply.structuredContent, undefined);
+            }
+        });
+    }
+});
+
+test("Entra role summaries validate membership when raw data is absent", () => {
+    const read = summary => runHost([request(1, "list_entra_roles")], {
+        TEST_ENTRA_ROLE_SUMMARY_JSON: JSON.stringify({ DisplayName: "Audit reader", ...summary }),
+    })[0];
+    for (const summary of [
+        { Members: false }, { Members: [false] }, { Members: [], MemberCount: 1 },
+        { IsAssigned: true, MemberCount: 0 }, { IsAssigned: false, Members: [{}] },
+        { IsAssigned: "yes" }, { MemberCount: [] },
+    ]) {
+        assert.equal(read(summary).error, "invalid_response", JSON.stringify(summary));
+    }
+    assert.deepEqual(read({ Members: [null, {}] }).data, [{
+        displayName: "Audit reader", id: null, templateId: null, description: null, memberCount: 1, isAssigned: true,
+    }]);
+});
+
+test("retention event and supervisory rule projections skip invalid primary values", async () => {
+    await withStdio({}, async client => {
+        const events = await call(client, "purview_list_retention_events", { ...page, pageSize: 2 });
+        assert.deepEqual(events.structuredContent.items.map(({ created }) => created),
+            ["2026-12-01T12:00:00.0000000+00:00", "2026-12-02T12:00:00.0000000+00:00"]);
+        const rules = await call(client, "purview_list_supervisory_review_rules", { ...page, policy: "policy-id" });
+        assert.equal(rules.structuredContent.items[0].enabled, true);
+    });
+});
+
 test("admin audit log config rejects transport-decoded JSON scalars", async () => {
     for (const value of ["garbage", 123, false, null]) {
         await withStdio({ TEST_ADMIN_AUDIT_LOG_CONFIG_JSON: JSON.stringify(value) }, async client => {
