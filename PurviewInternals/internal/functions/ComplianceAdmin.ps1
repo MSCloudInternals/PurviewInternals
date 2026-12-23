@@ -221,7 +221,7 @@ function Get-PurviewComplianceEnvelopeInfo {
 
 function Get-PurviewComplianceRecordOwnershipField {
     return @('Policy', 'PolicyId', 'PolicyGuid', 'PolicyName', 'Role', 'RoleAssignee', 'RoleAssigneeName',
-        'RoleAssigneeType', 'User', 'SecurityGroup', 'App')
+        'RoleAssigneeType', 'User', 'SecurityGroup', 'App', 'Computer', 'CustomRecipientWriteScope')
 }
 
 function Get-PurviewComplianceRecordDisplayField {
@@ -1032,12 +1032,32 @@ function Test-PurviewComplianceChangeTarget {
         (Test-PurviewComplianceRuleDisplayIdentity -Record $Record -Identity $ExpectedIdentity -HasAssignedIdentity:($assigned.psbase.Count -gt 0)))
 }
 
-function Test-PurviewComplianceChangeProperty {
+function Test-PurviewComplianceAssignmentEvidence {
     param([object]$Record, [hashtable]$ExpectedProperties)
 
     foreach ($field in $ExpectedProperties.psbase.Keys) {
-        if ($null -ne $Record.$field -and
-            (Get-PurviewComplianceIdentifier -Value $Record.$field) -ne (Get-PurviewComplianceIdentifier -Value $ExpectedProperties[$field])) {
+        $actual = $Record.$field
+        if ($null -eq $actual) {
+            continue
+        }
+
+        $expected = $ExpectedProperties[$field]
+        if ($field -eq 'RoleAssigneeType') {
+            if ($actual -isnot [string] -or [string]::IsNullOrWhiteSpace($actual) -or
+                ($expected -and $actual -notin $expected)) {
+                return $false
+            }
+            continue
+        }
+        if ($null -eq $expected) {
+            # An unused assignee field can be serialized as null or a blank string.
+            if ($actual -isnot [string] -or -not [string]::IsNullOrWhiteSpace($actual)) {
+                return $false
+            }
+            continue
+        }
+        $identifier = Get-PurviewComplianceIdentifier -Value $actual
+        if (-not $identifier -or $identifier -ne (Get-PurviewComplianceIdentifier -Value $expected)) {
             return $false
         }
     }
@@ -1184,7 +1204,7 @@ function Invoke-PurviewComplianceAdminChange {
         }
         if ($acknowledgement.Count -ne 1 -or
             -not (Test-PurviewComplianceChangeTarget -Record $acknowledgement[0] @target -AllowNameOnly) -or
-            -not (Test-PurviewComplianceChangeProperty -Record $acknowledgement[0] -ExpectedProperties $ExpectedAssignmentProperties)) {
+            -not (Test-PurviewComplianceAssignmentEvidence -Record $acknowledgement[0] -ExpectedProperties $ExpectedAssignmentProperties)) {
             throw "$CmdletName completed, but the write acknowledgement did not match the requested target."
         }
         if (-not $PassThru) {
@@ -1412,7 +1432,7 @@ function Invoke-PurviewComplianceAdminChange {
             :candidate foreach ($record in $readbackRecords) {
                 if ($RequireVerifiedAcknowledgement) {
                     if ((Test-PurviewComplianceChangeTarget -Record $record @verifiedTarget) -and
-                        (Test-PurviewComplianceChangeProperty -Record $record -ExpectedProperties $ExpectedAssignmentProperties)) {
+                        (Test-PurviewComplianceAssignmentEvidence -Record $record -ExpectedProperties $ExpectedAssignmentProperties)) {
                         $record
                     }
                     continue

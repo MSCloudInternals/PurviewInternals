@@ -18,9 +18,9 @@ Describe 'Wave 15A device policies and management role assignments' {
         $devicePipelineWrites = @($pipelineWrites.Where({ $_.Resource -like 'Device*' }))
         $unnamedReturningWrites = @($writes.Where({ $_.Verb -eq 'Set' -or ($_.Verb -eq 'New' -and $_.Resource -eq 'ManagementRoleAssignment') }))
         $typedAssignees = @(
-            @{ AssigneeField = 'User'; Assignee = 'user@example.com' }
-            @{ AssigneeField = 'SecurityGroup'; Assignee = 'Readers Team' }
-            @{ AssigneeField = 'Policy'; Assignee = 'Reader Policy' }
+            @{ AssigneeField = 'User'; Assignee = 'user@example.com'; AcceptedTypes = @('User') }
+            @{ AssigneeField = 'SecurityGroup'; Assignee = 'Readers Team'; AcceptedTypes = @('SecurityGroup', 'RoleGroup', 'UniversalSecurityGroup') }
+            @{ AssigneeField = 'Policy'; Assignee = 'Reader Policy'; AcceptedTypes = @('RoleAssignmentPolicy', 'Policy') }
         )
     }
 
@@ -305,6 +305,73 @@ Describe 'Wave 15A device policies and management role assignments' {
         $fixture.Requests.Clear()
         $fixture.DefaultRead = $validReply
         (New-PurviewManagementRoleAssignment @arguments -PassThru).RoleAssigneeName | Should -BeExactly $Assignee
+        $fixture.Requests.Count | Should -Be 2
+    }
+
+    It 'rejects incompatible <AssigneeField> evidence in acknowledgements and readback' -ForEach $typedAssignees {
+        $arguments = @{ Name = 'Pilot'; Role = 'Reader'; $AssigneeField = $Assignee }
+        $valid = @{ Name = 'Pilot'; Guid = 'assigned-1'; RoleAssignee = $Assignee; RoleAssigneeType = $AcceptedTypes[0] }
+        $valid[$AssigneeField] = $Assignee
+        $validReply = ConvertTo-Json -InputObject $valid -Compress
+        $incompatibleFields = @('User', 'SecurityGroup', 'Policy', 'App', 'Computer', 'CustomRecipientWriteScope').Where({ $_ -ne $AssigneeField })
+        $incompatibleTypes = @('User', 'SecurityGroup', 'RoleGroup', 'UniversalSecurityGroup', 'RoleAssignmentPolicy', 'Policy').Where({
+                $_ -notin $AcceptedTypes
+            })
+        $contradictions = @(
+            foreach ($field in $incompatibleFields) {
+                @{ $field = $Assignee }
+                @{ $field = @($Assignee) }
+                @{ $field = @{ Name = $Assignee } }
+            }
+            foreach ($type in $incompatibleTypes) {
+                @{ RoleAssigneeType = $type }
+            }
+            @{ RoleAssigneeType = @($AcceptedTypes[0]) }
+            @{ RoleAssigneeType = @{ Name = $AcceptedTypes[0] } }
+            @{ RoleAssigneeType = 1 }
+        )
+        foreach ($evidence in $contradictions) {
+            $record = $valid.Clone()
+            foreach ($key in $evidence.Keys) {
+                $record[$key] = $evidence[$key]
+            }
+            $badReply = ConvertTo-Json -InputObject $record -Compress -Depth 5
+
+            $fixture.WriteReply = $badReply
+            foreach ($passThru in $false, $true) {
+                $fixture.Requests.Clear()
+                { New-PurviewManagementRoleAssignment @arguments -PassThru:$passThru } | Should -Throw '*write acknowledgement*'
+                $fixture.Requests.Count | Should -Be 1
+                $fixture.Requests[0].Command | Should -BeExactly 'New-ManagementRoleAssignment'
+            }
+
+            $fixture.Requests.Clear()
+            $fixture.WriteReply = $validReply
+            $fixture.DefaultRead = $badReply
+            { New-PurviewManagementRoleAssignment @arguments -PassThru } | Should -Throw '*could not confirm a unique record*'
+            @($fixture.Requests.Where({ $_.Command -eq 'New-ManagementRoleAssignment' })).Count | Should -Be 1
+            @($fixture.Requests.Where({ $_.Command -eq 'Get-ManagementRoleAssignment' })).Count | Should -Be 3
+        }
+    }
+
+    It 'accepts absent, null, or compatible type evidence for <AssigneeField>' -ForEach $typedAssignees {
+        $arguments = @{ Name = 'Pilot'; Role = 'Reader'; $AssigneeField = $Assignee }
+        $record = @{ Name = 'Pilot'; Guid = 'assigned-1'; RoleAssignee = $Assignee; User = $null; SecurityGroup = ''; Policy = $null }
+        $record[$AssigneeField] = $Assignee
+        foreach ($evidence in @(@{}, @{ RoleAssigneeType = $null }) + @($AcceptedTypes | ForEach-Object { @{ RoleAssigneeType = $_ } })) {
+            $fixture.Requests.Clear()
+            $fixture.WriteReply = ConvertTo-Json -InputObject ($record + $evidence) -Compress
+            $fixture.DefaultRead = $fixture.WriteReply
+            (New-PurviewManagementRoleAssignment @arguments -PassThru).Guid | Should -BeExactly 'assigned-1'
+            $fixture.Requests.Count | Should -Be 2
+        }
+    }
+
+    It 'allows scalar scope evidence matching a scope explicitly included in the request' {
+        $fixture.WriteReply = '{"Name":"Pilot","Guid":"assigned-1","CustomRecipientWriteScope":"Region"}'
+        $fixture.DefaultRead = $fixture.WriteReply
+        $result = New-PurviewManagementRoleAssignment -Name Pilot -Role Reader -User alice -AdditionalParameters @{ CustomRecipientWriteScope = 'Region' } -PassThru
+        $result.CustomRecipientWriteScope | Should -BeExactly 'Region'
         $fixture.Requests.Count | Should -Be 2
     }
 

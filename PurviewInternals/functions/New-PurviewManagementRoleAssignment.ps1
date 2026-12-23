@@ -51,9 +51,20 @@ function New-PurviewManagementRoleAssignment {
 
         $assigneeParameter = $assignees[0]
         $expectedAssignment = @{
-            Role             = $Role
-            RoleAssignee     = $parameters[$assigneeParameter]
-            RoleAssigneeName = $parameters[$assigneeParameter]
+            Role                      = $Role
+            RoleAssignee              = $parameters[$assigneeParameter]
+            RoleAssigneeName          = $parameters[$assigneeParameter]
+            User                      = $null
+            SecurityGroup             = $null
+            Policy                    = $null
+            App                       = $null
+            Computer                  = $null
+            CustomRecipientWriteScope = $parameters['CustomRecipientWriteScope']
+            RoleAssigneeType          = switch ($assigneeParameter) {
+                'User' { 'User' }
+                'SecurityGroup' { 'SecurityGroup', 'RoleGroup', 'UniversalSecurityGroup' }
+                'Policy' { 'RoleAssignmentPolicy', 'Policy' }
+            }
         }
         $expectedAssignment[$assigneeParameter] = $parameters[$assigneeParameter]
         $targetName = if ($Name) { $Name } else { $Role }
