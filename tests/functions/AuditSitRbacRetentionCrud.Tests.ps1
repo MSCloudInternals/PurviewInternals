@@ -383,6 +383,30 @@ Describe 'Wave 16A audit, SIT rule package, role assignment policy, and retentio
         $fixture.Requests.Count | Should -Be 4
     }
 
+    It 'reads a large numeric rule package promptly and still checks mixed collections for nested errors' {
+        $record = @{
+            Name = 'Pilot'
+            RulePackageId = 'opaque-71'
+            SerializedClassificationRuleCollection = [int[]]::new(50000)
+        }
+        $fixture.DefaultRead = ConvertTo-Json -InputObject @{ value = @($record) } -Depth 8 -Compress
+        $timer = [System.Diagnostics.Stopwatch]::StartNew()
+        $result = Get-PurviewDlpSensitiveInformationTypeRulePackage
+        $timer.Stop()
+        Write-Information ('SIT getter processed 50,000 JSON integers in {0:N0} ms.' -f $timer.Elapsed.TotalMilliseconds) -InformationAction Continue
+        $timer.Elapsed.TotalSeconds | Should -BeLessThan 5
+        $result.RulePackageId | Should -BeExactly 'opaque-71'
+        $result.SerializedClassificationRuleCollection.Count | Should -Be 50000
+
+        $record.SerializedClassificationRuleCollection = @($record.SerializedClassificationRuleCollection) +
+            @{ Metadata = @{ innererror = @{ message = 'fixture-private' } } }
+        $fixture.DefaultRead = ConvertTo-Json -InputObject @{ value = @($record) } -Depth 8 -Compress
+        $caught = { Get-PurviewDlpSensitiveInformationTypeRulePackage } |
+            Should -Throw '*Purview reported that Get-DlpSensitiveInformationTypeRulePackage failed*' -PassThru
+        ($caught | Out-String) | Should -Not -Match 'fixture-private'
+        $fixture.Requests.Count | Should -Be 2
+    }
+
     It 'rejects a scalar ResultData competing with <Shape> value in getter and native envelopes' -ForEach @(
         @{ Shape = 'an array'; Reply = '{"value":[{"Name":"North","RulePackageId":"opaque-71"}],"ResultData":"fixture-private"}' }
         @{ Shape = 'an encoded array'; Reply = '{"value":"[{\"Name\":\"North\",\"RulePackageId\":\"opaque-71\"}]","ResultData":"fixture-private"}' }

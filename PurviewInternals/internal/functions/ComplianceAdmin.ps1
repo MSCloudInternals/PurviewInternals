@@ -671,11 +671,20 @@ function Test-PurviewComplianceAdminError {
     if ($Depth -ge 100) {
         return $true
     }
+    if ($Response -is [array] -and $Response.GetType().GetElementType().IsPrimitive) {
+        return $false
+    }
     foreach ($payload in $Response) {
-        if (Test-PurviewComplianceEnvelopeJson -Value $payload) {
-            # Fail closed when the payload exceeds the encoded JSON depth limit.
-            if ($JsonDepth -ge 4 -or (Test-PurviewComplianceAdminError -Response (ConvertFrom-PurviewComplianceEnvelopeJson -Value $payload) -JsonDepth ($JsonDepth + 1) -Depth ($Depth + 1))) {
-                return $true
+        # JSON arrays can contain large numbers of boxed primitives.
+        if ($null -eq $payload -or $payload -is [ValueType]) {
+            continue
+        }
+        if ($payload -is [string]) {
+            if (Test-PurviewComplianceEnvelopeJson -Value $payload) {
+                # Fail closed when the payload exceeds the encoded JSON depth limit.
+                if ($JsonDepth -ge 4 -or (Test-PurviewComplianceAdminError -Response (ConvertFrom-PurviewComplianceEnvelopeJson -Value $payload) -JsonDepth ($JsonDepth + 1) -Depth ($Depth + 1))) {
+                    return $true
+                }
             }
             continue
         }
@@ -709,6 +718,9 @@ function Test-PurviewComplianceAdminError {
                 if (Test-PurviewComplianceAdminErrorData -Value $value) {
                     return $true
                 }
+                continue
+            }
+            if ($Depth -lt 99 -and $value -is [array] -and $value.GetType().GetElementType().IsPrimitive) {
                 continue
             }
             if (($value -is [System.Collections.IList] -or $value -is [System.Collections.IDictionary] -or
