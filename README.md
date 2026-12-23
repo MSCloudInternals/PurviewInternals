@@ -149,17 +149,21 @@ The local Purview MCP server exposes curated read-only tools for bounded reads. 
 | `Search-PurviewCatalog` | Search a provisioned Purview Data Catalog. |
 | `Get-PurviewClassificationType` | Read Data Governance classification definitions for the four Home page types. Use `-Types` to supply an array of individual names. |
 
-### Compliance Manager, governance, and Exchange RBAC
+### Compliance Manager, governance, and Exchange administration
 
 | Cmdlet | Purpose |
 | --- | --- |
 | `Get-PurviewComplianceManagerAssessment` | List one page of Compliance Manager assessments with optional name, regulation, and group filters. |
 | `Get-PurviewComplianceManagerImprovementAction` | List one page of improvement actions with optional title, service, and status filters. |
-| `Get-PurviewCaseHoldRule` | List eDiscovery case hold rules or filter by rule identity, name, or policy. |
+| `Get-PurviewCaseHoldRule`, `New-PurviewCaseHoldRule`, `Set-PurviewCaseHoldRule`, `Remove-PurviewCaseHoldRule` | List and manage eDiscovery case hold rules. |
 | `Get-PurviewDeviceTenantPolicy` | List device tenant policies or filter by identity or name. |
 | `Get-PurviewDeviceConfigurationPolicy` | List device configuration policies or filter by identity or name. |
 | `Get-PurviewManagementRoleAssignment` | List Exchange management role assignments or filter by identity, name, role, or assignee. |
 | `Get-PurviewRoleAssignmentPolicy` | List Exchange role assignment policies or filter by identity or name. |
+| `Get-PurviewTransportRule` | List Exchange transport rules or filter by identity, name, state, or mode. |
+| `Get-PurviewOrganizationConfig` | Read Exchange organization settings. |
+| `Get-PurviewAcceptedDomain`, `Get-PurviewRemoteDomain` | List accepted and remote domains or filter by identity, name, or domain name. |
+| `Get-PurviewInboundConnector`, `Get-PurviewOutboundConnector` | List mail-flow connectors or filter by identity or name. |
 
 See the [endpoint reference](docs/endpoints.md) for request contracts and filter behavior.
 

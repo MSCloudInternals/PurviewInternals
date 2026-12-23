@@ -15,7 +15,7 @@ ShareMyLabs returned HTTP 200 and a JSON array from each endpoint during route v
 
 ## Purview Ucc Admin API
 
-These reads POST to `/apiproxy/admin/Beta/{tenantId}/InvokeCommand` with `x-servicetype: Ucc` and `x-clientpkgversion`. Their request body contains `CmdletInput.CmdletName`. Filters run locally.
+These commands POST to `/apiproxy/admin/Beta/{tenantId}/InvokeCommand` with `x-servicetype: Ucc` and `x-clientpkgversion`. The request body contains `CmdletInput.CmdletName` and includes `CmdletInput.Parameters` for writes. Read filters run locally.
 
 | Cmdlet | Admin command | Referer path | Client page | Local filters |
 | --- | --- | --- | --- | --- |
@@ -25,14 +25,28 @@ These reads POST to `/apiproxy/admin/Beta/{tenantId}/InvokeCommand` with `x-serv
 
 The case hold rule getter recognizes `RuleId` as an identity and matches `Policy` against the policy name and identifier fields. Each route returned HTTP 200 during ShareMyLabs verification.
 
+| Case hold cmdlet | Admin command | Referer path | Client page |
+| --- | --- | --- | --- |
+| `New-PurviewCaseHoldRule` | `New-CaseHoldRule` | `/ediscovery` | `eDiscovery` |
+| `Set-PurviewCaseHoldRule` | `Set-CaseHoldRule` | `/ediscovery` | `eDiscovery` |
+| `Remove-PurviewCaseHoldRule` | `Remove-CaseHoldRule` | `/ediscovery` | `eDiscovery` |
+
+Create a rule with `-Name` and `-Policy`. Create and update support `-ContentMatchQuery`, `-Disabled`, and `-AdditionalParameters`. Update and remove accept `-Identity`, `-Name`, or records piped from `Get-PurviewCaseHoldRule`. All three mutators support `-WhatIf` and `-Confirm`. With `-PassThru`, create and update use up to three reads to verify a unique rule and check its parent policy against available ownership information.
+
 ## Exchange Admin API
 
-These commands use the same Admin API URL and include `x-clientpkgversion`. Exchange requests omit `x-servicetype`.
+These commands use the same Admin API URL and include `x-clientpkgversion`. Exchange requests omit `x-servicetype`, including headers inherited from the session.
 
 | Cmdlet | Admin command | Referer path | Client page | Local filters |
 | --- | --- | --- | --- | --- |
 | `Get-PurviewManagementRoleAssignment` | `Get-ManagementRoleAssignment` | `/permissions` | `Permissions` | `Identity`, `Name`, `Role`, `RoleAssignee` |
 | `Get-PurviewRoleAssignmentPolicy` | `Get-RoleAssignmentPolicy` | `/permissions` | `Permissions` | `Identity`, `Name` |
+| `Get-PurviewTransportRule` | `Get-TransportRule` | `/mailflow/rules` | `MailFlowRules` | `Identity`, `Name`, `State`, `Mode` |
+| `Get-PurviewOrganizationConfig` | `Get-OrganizationConfig` | `/settings` | `Settings` | |
+| `Get-PurviewAcceptedDomain` | `Get-AcceptedDomain` | `/mailflow/accepteddomains` | `AcceptedDomains` | `Identity`, `Name`, `DomainName` |
+| `Get-PurviewRemoteDomain` | `Get-RemoteDomain` | `/mailflow/remotedomains` | `RemoteDomains` | `Identity`, `Name`, `DomainName` |
+| `Get-PurviewInboundConnector` | `Get-InboundConnector` | `/mailflow/connectors` | `Connectors` | `Identity`, `Name` |
+| `Get-PurviewOutboundConnector` | `Get-OutboundConnector` | `/mailflow/connectors` | `Connectors` | `Identity`, `Name` |
 | `Set-PurviewTransportJournalingConfig` | `Set-TransportConfig` | `/datagovernance/journaling` | `Journaling` | |
 
 ShareMyLabs returned 218 management role assignments and one role assignment policy during route verification. The role assignee filter matches `RoleAssignee` or `RoleAssigneeName`.
