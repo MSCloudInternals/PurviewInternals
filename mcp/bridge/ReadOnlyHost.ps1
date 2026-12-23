@@ -64,6 +64,10 @@ function Assert-ArgumentSet {
             if ($Arguments.ContainsKey('nameContains') -and
                 ($Arguments.nameContains -isnot [string] -or $Arguments.nameContains.Length -notin 1..100)) { throw 'invalid_arguments' }
         }
+        'list_entra_roles' {
+            $allowed += 'assignedOnly'
+            if ($Arguments.ContainsKey('assignedOnly') -and $Arguments.assignedOnly -isnot [bool]) { throw 'invalid_arguments' }
+        }
         'list_alert_policies' {
             $allowed += @('severity', 'enabledOnly')
             if ($Arguments.ContainsKey('severity') -and

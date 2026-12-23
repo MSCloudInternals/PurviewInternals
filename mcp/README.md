@@ -4,7 +4,7 @@ This optional local stdio server gives one operator bounded, read-only access to
 
 ## Available tools
 
-The server exposes 40 read-only tools.
+The server exposes 45 read-only tools.
 
 | Tool | Scope |
 | --- | --- |
@@ -24,6 +24,10 @@ The server exposes 40 read-only tools.
 | `purview_list_app_retention_rules` | App retention rules with an optional exact `policy` name or ID |
 | `purview_list_hold_compliance_policies` | Hold compliance policy summaries |
 | `purview_list_supervisory_review_policies` | Supervisory review policy summaries |
+| `purview_list_supervisory_review_rules` | Supervisory review rules with an optional exact `policy` name or ID |
+| `purview_list_retention_events` | Retention event summaries with type, status and creation time |
+| `purview_list_file_plan_departments` | File plan departments with names and descriptions |
+| `purview_list_entra_roles` | Entra role summaries with assignment status and member counts |
 | `purview_list_role_groups` | Role group names, IDs, built-in and enabled flags, and role counts |
 | `purview_list_dlp_keyword_dictionaries` | DLP keyword dictionary names, IDs and descriptions |
 | `purview_list_dlp_policies` | DLP compliance policy summaries |
@@ -44,6 +48,7 @@ The server exposes 40 read-only tools.
 | `purview_list_compliance_cases` | Compliance case summaries with an optional exact `status` filter |
 | `purview_list_devices` | One native endpoint device page with platform, health and last seen time |
 | `purview_search_activity_explorer` | First Activity Explorer page with activity, time, workload and platform |
+| `purview_get_admin_audit_log_config` | Unified and admin audit log settings, retention age limit and log level |
 | `purview_get_audit_status` | Tenant audit enabled status |
 | `purview_get_compliance_posture` | Compliance Manager score and premium regulation count |
 | `purview_get_tenant_context` | Tenant environment, organization ID, geo region and data center |
@@ -51,7 +56,7 @@ The server exposes 40 read-only tools.
 
 List tools require integer `page` (1–10) and `pageSize` (1–50). Collection getters use the service's current order and apply filters before slicing. Device reads send the requested page directly to the service. Activity Explorer requires integer `days` (1–30) and `pageSize` (1–50). Each context, posture or status tool takes `{}`.
 
-Supply `policy` as 1–160 UTF-16 code units or `nameContains` as 1–100 characters. The name match is case-insensitive and literal. Alert severity accepts `Informational`, `Low`, `Medium` or `High`. Set `enabledOnly` to `true` to restrict results to enabled policies. Management roles accept `roleType` as 1–160 UTF-16 code units. Omit unused filters.
+Supply `policy` as 1–160 UTF-16 code units or `nameContains` as 1–100 characters. The name match is case-insensitive and literal. Alert severity accepts `Informational`, `Low`, `Medium` or `High`. Set `enabledOnly` to `true` to restrict results to enabled policies. Management roles accept `roleType` as 1–160 UTF-16 code units. Set `assignedOnly` to `true` to restrict Entra roles to assigned roles. Omit unused filters.
 
 Compliance searches accept `case` as 1–160 characters. Compliance search actions accept `searchName` as 1–160 characters and `action` as one of `Preview`, `Export` or `Purge`. These values filter existing action records. Compliance cases accept `status` as 1–64 characters.
 

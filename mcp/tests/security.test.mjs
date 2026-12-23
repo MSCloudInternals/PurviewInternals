@@ -272,7 +272,7 @@ test("PowerShell independently rejects invalid framing, operations and arguments
     assert.equal(existsSync(log), false);
 });
 
-test("all 40 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
+test("all 45 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
     for (let pass = 0; pass < 2; pass++) {
         await withStdio({}, async client => {
             const { tools } = await client.listTools();
@@ -297,6 +297,13 @@ test("all 40 tools advertise strict schemas and return bounded projections in tw
                 if (operation === "list_sensitive_information_types") assert.equal(items[0].name, "Type [literal]");
                 if (operation === "list_alert_policies") assert.equal(items[0].name, "High");
                 if ("policy" in args) assert.equal(items[0].policy, "policy-id");
+                if (operation === "list_retention_events") assert.deepEqual(items[0], {
+                    id: "event-1", name: "Contract expired", eventType: "Contract",
+                    eventStatus: "Completed", created: "2026-12-01T12:00:00.0000000+00:00",
+                });
+                if (operation === "list_file_plan_departments") assert.deepEqual(items[0], {
+                    id: "department-1", name: "Finance", description: "d".repeat(500),
+                });
                 if (operation === "list_devices") assert.equal(items[0].name, "device-2");
                 if (operation === "list_sensitivity_labels") assert.equal(items[0].name.length, 500);
                 if (operation === "get_audit_status") assert.deepEqual(items, { enabled: false });
@@ -313,7 +320,7 @@ test("all 40 tools advertise strict schemas and return bounded projections in tw
 });
 
 for (const name of ["purview_list_dlp_rules", "purview_list_retention_rules",
-    "purview_list_auto_sensitivity_label_rules", "purview_list_app_retention_rules"]) {
+    "purview_list_auto_sensitivity_label_rules", "purview_list_app_retention_rules", "purview_list_supervisory_review_rules"]) {
     test(`${name} keeps rule identifiers distinct from policy references`, async () => {
         await withStdio({}, async client => {
             const shared = await call(client, name, { page: 1, pageSize: 5, policy: "policy-id" });
@@ -341,6 +348,7 @@ test("both validation layers reject invalid arguments for the new tools before s
         ["list_compliance_cases", "status", 64],
         ["list_auto_sensitivity_label_rules", "policy", 160],
         ["list_app_retention_rules", "policy", 160],
+        ["list_supervisory_review_rules", "policy", 160],
         ["list_management_roles", "roleType", 160],
     ];
     const invalid = filters.flatMap(([operation, key, max]) => [null, 1, [], "", "x".repeat(max + 1)].map(
@@ -355,11 +363,14 @@ test("both validation layers reject invalid arguments for the new tools before s
         ["list_audit_log_retention_policies", { page: 11, pageSize: 1 }]);
     for (const operation of ["list_dlp_keyword_dictionaries", "list_app_retention_policies", "list_app_retention_rules",
         "list_hold_compliance_policies", "list_supervisory_review_policies", "list_role_groups",
-        "list_exchange_retention_policies", "list_exchange_retention_tags", "list_journal_rules", "list_management_roles"]) {
+        "list_exchange_retention_policies", "list_exchange_retention_tags", "list_journal_rules", "list_management_roles",
+        "list_supervisory_review_rules", "list_retention_events", "list_file_plan_departments", "list_entra_roles"]) {
         invalid.push([operation, { page: 0, pageSize: 1 }], [operation, { page: 1, pageSize: 51 }],
             [operation, { ...page, raw: true }]);
     }
-    invalid.push(["get_tenant_context", page],
+    invalid.push(["get_tenant_context", page], ["get_admin_audit_log_config", page],
+        ["list_entra_roles", { ...page, AssignedOnly: true }],
+        ...[null, "true", 1, []].map(assignedOnly => ["list_entra_roles", { ...page, assignedOnly }]),
         ["list_management_roles", { ...page, RoleType: "Audit" }],
         ["list_exchange_retention_tags", { ...page, roleType: "Audit" }]);
     const hostLog = marker("new-invalid-host");
@@ -377,33 +388,34 @@ test("both validation layers reject invalid arguments for the new tools before s
     assert.equal(existsSync(mcpLog), false);
 });
 
-test("rule policy length is capped at 160 UTF-16 code units in both validation layers", async () => {
-    const operation = "list_app_retention_rules";
-    const input = length => ({ ...page, policy: "😀".repeat(length) });
-    const [valid, invalid] = runHost([request(1, operation, input(80)), request(2, operation, input(81))]);
-    assert.deepEqual(valid.data, []);
-    assert.equal(invalid.error, "invalid_arguments");
+for (const operation of ["list_app_retention_rules", "list_supervisory_review_rules"]) {
+    test(`${operation} caps policy length at 160 UTF-16 code units in both validation layers`, async () => {
+        const input = length => ({ ...page, policy: "😀".repeat(length) });
+        const [valid, invalid] = runHost([request(1, operation, input(80)), request(2, operation, input(81))]);
+        assert.deepEqual(valid.data, []);
+        assert.equal(invalid.error, "invalid_arguments");
 
-    const invocations = [];
-    const server = createServer({ invoke: async (op, args) => {
-        invocations.push([op, args]);
-        return [];
-    } });
-    const client = new Client({ name: "policy-length", version: "1" });
-    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-    try {
-        await server.connect(serverTransport);
-        await client.connect(clientTransport);
-        const accepted = await call(client, `purview_${operation}`, input(80));
-        assert.deepEqual(accepted.structuredContent, { items: [], limitReached: false });
-        const rejected = await call(client, `purview_${operation}`, input(81));
-        assert.equal(rejected.isError, true);
-        assert.deepEqual(invocations, [[operation, input(80)]]);
-    } finally {
-        await client.close();
-        await server.close();
-    }
-});
+        const invocations = [];
+        const server = createServer({ invoke: async (op, args) => {
+            invocations.push([op, args]);
+            return [];
+        } });
+        const client = new Client({ name: "policy-length", version: "1" });
+        const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+        try {
+            await server.connect(serverTransport);
+            await client.connect(clientTransport);
+            const accepted = await call(client, `purview_${operation}`, input(80));
+            assert.deepEqual(accepted.structuredContent, { items: [], limitReached: false });
+            const rejected = await call(client, `purview_${operation}`, input(81));
+            assert.equal(rejected.isError, true);
+            assert.deepEqual(invocations, [[operation, input(80)]]);
+        } finally {
+            await client.close();
+            await server.close();
+        }
+    });
+}
 
 test("roleType accepts 160 UTF-16 code units and rejects 162 before the read", async () => {
     const operation = "list_management_roles";
@@ -630,10 +642,100 @@ test("tenant context rejects transport-decoded JSON scalars", () => {
     }
 });
 
+test("Entra role filtering forwards the switch and omits member identities", async () => {
+    await withStdio({}, async client => {
+        const name = "purview_list_entra_roles";
+        const assigned = await call(client, name, { ...page, assignedOnly: true });
+        assert.ok(!assigned.isError);
+        assert.deepEqual(assigned.structuredContent, {
+            items: [{
+                id: "role-1", displayName: "Audit reader", templateId: "template-1",
+                isAssigned: true, memberCount: 1, description: "Reads audit data",
+            }],
+            limitReached: true,
+        });
+        assert.doesNotMatch(JSON.stringify(assigned), /private-user-id|private-member@example\.test|MemberNames|Members|Raw/);
+        const all = await call(client, name, { ...page, assignedOnly: false });
+        assert.equal(all.structuredContent.items[0].isAssigned, false);
+        const second = await call(client, name, { ...page, page: 2 });
+        assert.deepEqual(second.structuredContent.items, assigned.structuredContent.items);
+    });
+});
+
+test("Entra role summaries omit stringified structured metadata", async () => {
+    const fields = { Name: "displayName", Id: "id", TemplateId: "templateId", Description: "description" };
+    const raw = { Name: "Audit reader", Id: "role-1", TemplateId: " template-1 ", Description: "Reads audit data" };
+    const expected = {
+        displayName: raw.Name, id: raw.Id, templateId: "template-1", description: raw.Description,
+        isAssigned: false, memberCount: 0,
+    };
+    for (const [field, projected] of Object.entries(fields)) {
+        const input = { ...raw, [field]: { UserName: "person@example.test" } };
+        await withStdio({ TEST_ENTRA_ROLE_RAW_JSON: JSON.stringify(input) }, async client => {
+            const reply = await call(client, "purview_list_entra_roles", page);
+            assert.ok(!reply.isError, field);
+            assert.deepEqual(reply.structuredContent.items, [{ ...expected, [projected]: null }]);
+            assert.doesNotMatch(JSON.stringify(reply), /person@example\.test|UserName/);
+        });
+    }
+});
+
+test("Entra role summaries reject malformed raw membership with or without the assignment filter", async () => {
+    for (const Users of [false, [false], "user", 1, { Id: "user" }, ["user"], [1]]) {
+        const raw = { Name: "Audit reader", Users };
+        await withStdio({ TEST_ENTRA_ROLE_RAW_JSON: JSON.stringify(raw) }, async client => {
+            for (const args of [page, { ...page, assignedOnly: true }]) {
+                const reply = await call(client, "purview_list_entra_roles", args);
+                assert.equal(reply.isError, true, JSON.stringify(Users));
+                assert.deepEqual(reply.content, [{ type: "text", text: "invalid_response" }]);
+                assert.equal(reply.structuredContent, undefined);
+            }
+        });
+    }
+});
+
+test("Entra role summaries validate membership when raw data is absent", () => {
+    const read = summary => runHost([request(1, "list_entra_roles")], {
+        TEST_ENTRA_ROLE_SUMMARY_JSON: JSON.stringify({ DisplayName: "Audit reader", ...summary }),
+    })[0];
+    for (const summary of [
+        { Members: false }, { Members: [false] }, { Members: [], MemberCount: 1 },
+        { IsAssigned: true, MemberCount: 0 }, { IsAssigned: false, Members: [{}] },
+        { IsAssigned: "yes" }, { MemberCount: [] },
+    ]) {
+        assert.equal(read(summary).error, "invalid_response", JSON.stringify(summary));
+    }
+    assert.deepEqual(read({ Members: [null, {}] }).data, [{
+        displayName: "Audit reader", id: null, templateId: null, description: null, memberCount: 1, isAssigned: true,
+    }]);
+});
+
+test("retention event and supervisory rule projections skip invalid primary values", async () => {
+    await withStdio({}, async client => {
+        const events = await call(client, "purview_list_retention_events", { ...page, pageSize: 2 });
+        assert.deepEqual(events.structuredContent.items.map(({ created }) => created),
+            ["2026-12-01T12:00:00.0000000+00:00", "2026-12-02T12:00:00.0000000+00:00"]);
+        const rules = await call(client, "purview_list_supervisory_review_rules", { ...page, policy: "policy-id" });
+        assert.equal(rules.structuredContent.items[0].enabled, true);
+    });
+});
+
+test("admin audit log config rejects transport-decoded JSON scalars", async () => {
+    for (const value of ["garbage", 123, false, null]) {
+        await withStdio({ TEST_ADMIN_AUDIT_LOG_CONFIG_JSON: JSON.stringify(value) }, async client => {
+            const reply = await call(client, "purview_get_admin_audit_log_config", {});
+            assert.equal(reply.isError, true);
+            assert.deepEqual(reply.content, [{ type: "text", text: "invalid_response" }]);
+            assert.equal(reply.structuredContent, undefined);
+        });
+    }
+});
+
 test("new Admin getters sanitize wrapped HTTP failures", () => {
     const operations = ["list_audit_log_retention_policies", "list_compliance_searches", "list_compliance_search_actions",
         "list_compliance_cases", "list_auto_sensitivity_label_rules", "list_dlp_keyword_dictionaries",
-        "list_app_retention_rules", "list_hold_compliance_policies", "list_supervisory_review_policies"];
+        "list_app_retention_rules", "list_hold_compliance_policies", "list_supervisory_review_policies",
+        "list_supervisory_review_rules", "list_file_plan_departments"];
     const notFound = runHost(operations.map((op, index) => request(index + 1, op)), { TEST_STATUS: "admin404" });
     assert.deepEqual(notFound.map(reply => reply.error), operations.map(() => "not_found"));
     for (const [status, code, operation] of [
@@ -641,6 +743,8 @@ test("new Admin getters sanitize wrapped HTTP failures", () => {
         ["admin403", "access_denied", "list_auto_sensitivity_label_rules"],
         ["admin401", "not_connected", "list_app_retention_rules"],
         ["admin403", "access_denied", "list_hold_compliance_policies"],
+        ["admin401", "not_connected", "list_supervisory_review_rules"],
+        ["admin403", "access_denied", "list_file_plan_departments"],
     ]) {
         const log = marker(`${status}-${operation}`);
         const replies = runHost([request(1, operation), request(2, operation)], { TEST_STATUS: status, TEST_MARKER: log });

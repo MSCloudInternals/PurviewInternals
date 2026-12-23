@@ -214,6 +214,84 @@ function Get-PurviewSupervisoryReviewPolicy {
     Get-FakePolicySummary 'Supervisory review'
 }
 
+function Get-PurviewSupervisoryReviewRule {
+    [CmdletBinding()]
+    param([string]$Policy)
+    Invoke-FakeRead 'Get-SupervisoryReviewRule'
+    Get-FakeRule -Policy $Policy | ForEach-Object {
+        if ($_.RuleId -eq 'r1') {
+            $_ | Add-Member -NotePropertyName Enabled -NotePropertyValue ' '
+            $_.IsEnabled = $true
+        }
+        $_
+    }
+}
+
+function Get-PurviewRetentionEvent {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead
+    [pscustomobject]@{
+        id = 'event-1'; displayName = 'Contract expired'; eventType = 'Contract'
+        eventStatus = 'Completed'; Created = '  '; createdDateTime = '2026-12-01T12:00:00Z'; AssetIds = @('fake-secret')
+    }
+    [pscustomobject]@{
+        id = 'event-2'; Name = 'Warranty expired'; Created = @(); CreatedDateTime = '2026-12-02T12:00:00Z'
+    }
+}
+
+function Get-PurviewFilePlanPropertyDepartment {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead 'Get-FilePlanPropertyDepartment'
+    [pscustomobject]@{ Name = 'Finance'; ExchangeObjectId = 'department-1'; Description = 'd' * 530; Raw = 'fake-secret' }
+}
+
+function Get-PurviewEntraRole {
+    [CmdletBinding()]
+    param([switch]$AssignedOnly)
+    Invoke-FakeRead
+    if ($env:TEST_ENTRA_ROLE_SUMMARY_JSON) {
+        return ($env:TEST_ENTRA_ROLE_SUMMARY_JSON | ConvertFrom-Json -Depth 50)
+    }
+    $raw = if ($env:TEST_ENTRA_ROLE_RAW_JSON) {
+        $env:TEST_ENTRA_ROLE_RAW_JSON | ConvertFrom-Json -Depth 50
+    } else {
+        @{
+            Name = 'Audit reader'; Id = 'role-1'; TemplateId = 'template-1'; Description = 'Reads audit data'
+            Users = @(@{ Id = 'private-user-id'; UserName = 'private-member@example.test' })
+        }
+    }
+    if (-not $AssignedOnly -and -not $env:TEST_ENTRA_ROLE_RAW_JSON) {
+        [pscustomobject]@{
+            DisplayName = 'Unassigned role'; Id = $null; TemplateId = 'template-0'; IsAssigned = $false; MemberCount = 0
+        }
+    }
+    # Mirror the getter's casts and membership normalization, including its treatment of scalar users.
+    $members = @($raw.Users | Where-Object { $null -ne $_ } | ForEach-Object {
+        [pscustomobject]@{ UserId = [string]$_.Id; UserName = [string]$_.UserName }
+    })
+    if ($AssignedOnly -and $members.Count -eq 0) { return }
+    [pscustomobject]@{
+        DisplayName = [string]$raw.Name; Id = [string]$raw.Id; TemplateId = ([string]$raw.TemplateId).Trim()
+        IsAssigned = $members.Count -gt 0; MemberCount = $members.Count; Description = [string]$raw.Description
+        Members = $members; MemberNames = @($members.UserName); Raw = $raw
+    }
+}
+
+function Get-PurviewAdminAuditLogConfig {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead
+    if ($env:TEST_ADMIN_AUDIT_LOG_CONFIG_JSON) {
+        return ($env:TEST_ADMIN_AUDIT_LOG_CONFIG_JSON | ConvertFrom-Json -Depth 50)
+    }
+    [pscustomobject]@{
+        UnifiedAuditLogIngestionEnabled = $true; AdminAuditLogEnabled = $false
+        AdminAuditLogAgeLimit = '90.00:00:00'; LogLevel = 'None'; AdminAuditLogCmdlets = @('fake-secret')
+    }
+}
+
 function Get-PurviewRoleGroup {
     [CmdletBinding()]
     param()

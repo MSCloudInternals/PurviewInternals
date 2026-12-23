@@ -46,7 +46,7 @@ async function smoke(root, synthetic) {
         await call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke", version: "1" } });
         send({ method: "notifications/initialized" });
         const { tools } = await call("tools/list", {});
-        assert.equal(tools.length, 40);
+        assert.equal(tools.length, 45);
         assert.deepEqual(tools.map(t => t.name).sort(), cases.map(([name]) => name).sort());
         assert.ok(tools.every(t => t.annotations.readOnlyHint && t.annotations.openWorldHint &&
             t.inputSchema.additionalProperties === false && t.outputSchema.properties.items));
@@ -63,8 +63,13 @@ async function smoke(root, synthetic) {
                 if (input.pageSize) {
                     assert.ok(Array.isArray(items) && items.length > 0 && items.length <= input.pageSize);
                     assert.equal(limitReached, items.length === input.pageSize);
+                    if (operation === "list_entra_roles") assert.equal(items[0].isAssigned, true);
                 } else {
                     assert.ok(items && !Array.isArray(items));
+                    if (operation === "get_admin_audit_log_config") assert.deepEqual(items, {
+                        unifiedAuditLogIngestionEnabled: true, adminAuditLogEnabled: false,
+                        adminAuditLogAgeLimit: "90.00:00:00", logLevel: "None",
+                    });
                     if (operation === "get_tenant_context") assert.deepEqual(items, {
                         environmentName: "Production", orgId: operator.PURVIEW_MCP_TENANT_ID, geoRegion: "NAM", dataCenter: "dc",
                     });
