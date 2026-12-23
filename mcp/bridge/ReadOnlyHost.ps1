@@ -35,6 +35,11 @@ function Assert-ArgumentSet {
             if ($Arguments.ContainsKey('policy') -and
                 ($Arguments.policy -isnot [string] -or $Arguments.policy.Length -notin 1..160)) { throw 'invalid_arguments' }
         }
+        'list_management_roles' {
+            $allowed += 'roleType'
+            if ($Arguments.ContainsKey('roleType') -and
+                ($Arguments.roleType -isnot [string] -or $Arguments.roleType.Length -notin 1..160)) { throw 'invalid_arguments' }
+        }
         'list_compliance_searches' {
             $allowed += 'case'
             if ($Arguments.ContainsKey('case') -and

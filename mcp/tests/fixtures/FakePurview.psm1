@@ -351,4 +351,74 @@ foreach ($noun in @(
     Set-Item -Path "Function:Get-Purview$noun" -Value { [CmdletBinding()]param(); Get-FakeRecord }
 }
 
+function Get-PurviewExchangeRetentionPolicy {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead 'Get-RetentionPolicy'
+    [pscustomobject]@{
+        Name = 'Exchange policy'; PolicyId = 'policy-id'; PolicyGuid = 'lower-priority-guid'; Id = 'lower-priority-id'
+        IsDefault = 'True'; RetentionPolicyTagLinks = @('fake-secret', $null, 'tag-id'); Mode = 'Enforce'; Enabled = $true
+    }
+    [pscustomobject]@{
+        Name = 'GUID policy'; PolicyId = ' '; PolicyGuid = [guid]'33333333-3333-3333-3333-333333333333'
+        IsDefault = $false; RetentionPolicyTagLinks = @()
+    }
+    @{ Name = 'Unrelated IDs'; ScopeId = 'scope-id'; RuleId = 'rule-id'; RetentionPolicyTagLinks = $null }
+    [pscustomobject]@{ Name = 'Missing tag links'; PolicyId = ''; ExchangeObjectId = 'exchange-id' }
+    [pscustomobject]@{ Name = 'Boolean tag links'; RetentionPolicyTagLinks = $false }
+    [pscustomobject]@{ Name = 'Numeric tag links'; RetentionPolicyTagLinks = 123 }
+    [pscustomobject]@{ Name = 'String tag links'; RetentionPolicyTagLinks = '' }
+}
+
+function Get-PurviewExchangeRetentionTag {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead 'Get-RetentionPolicyTag'
+    [pscustomobject]@{
+        Name = 'Retention tag'; Id = ' '; RetentionId = 'tag-id'; Type = 'All'; RetentionAction = 'MoveToArchive'
+        AgeLimitForRetention = '365.00:00:00'; RetentionEnabled = $false; Raw = 'fake-secret'
+    }
+}
+
+function Get-PurviewJournalRule {
+    [CmdletBinding()]
+    param()
+    if ($env:TEST_JOURNAL_JSON) {
+        Invoke-FakeRead 'Get-JournalRule'
+        return ($env:TEST_JOURNAL_JSON | ConvertFrom-Json)
+    }
+    $getter = if ($env:TEST_DATA -eq 'transport-config') { 'Get-TransportConfig' } else { 'Get-JournalRule' }
+    Invoke-FakeRead $getter
+    [pscustomobject]@{
+        JournalRules = @(
+            [pscustomobject]@{
+                Name = 'Journal rule'; RuleId = 'journal-id'; Id = 'lower-priority-id'; JournalEmailAddress = 'journal@example.test'
+                Scope = 'Global'; Enabled = $true; Raw = 'fake-secret'
+            }
+            [pscustomobject]@{
+                Name = 'Second rule'; RuleId = ' '; ExchangeObjectId = 'exchange-rule-id'; Identity = 'lower-priority-identity'
+                JournalEmailAddress = 123; Scope = 'External'; Enabled = 'False'
+            }
+        )
+        RuleCount = 2; AlternateJournalingMailbox = 'fake-secret'; TransportConfig = @{ Raw = 'fake-secret' }
+    }
+}
+
+function Get-PurviewManagementRole {
+    [CmdletBinding()]
+    param([string]$RoleType)
+    Invoke-FakeRead 'Get-ManagementRole'
+    @(
+        [pscustomobject]@{
+            Name = 'Review role'; RoleId = 'role-id'; Id = 'lower-priority-id'; RoleType = 'Review'
+            Description = ('d' * 499) + [char]::ConvertFromUtf32(0x1F600); RoleEntries = @('fake-secret')
+        }
+        [pscustomobject]@{
+            Name = 'Audit role'; RoleId = ' '; ImmutableIdentity = 'audit-role-id'; RoleType = 'Audit'
+        }
+        [pscustomobject]@{ RoleId = 'r1'; UnrestrictedName = 'Audit reviewer' }
+        [pscustomobject]@{ UnrestrictedName = 'Other reviewer' }
+    ) | Where-Object { -not $RoleType -or $_.RoleType -ceq $RoleType }
+}
+
 Export-ModuleMember -Function '*-Purview*'

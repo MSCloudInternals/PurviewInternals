@@ -4,7 +4,7 @@ This optional local stdio server gives one operator bounded, read-only access to
 
 ## Available tools
 
-The server exposes 36 read-only tools.
+The server exposes 40 read-only tools.
 
 | Tool | Scope |
 | --- | --- |
@@ -14,6 +14,10 @@ The server exposes 36 read-only tools.
 | `purview_list_auto_sensitivity_label_rules` | Auto-sensitivity label rules with an optional exact `policy` name or ID |
 | `purview_list_retention_labels` | Retention labels and duration in days |
 | `purview_list_retention_policies` | Retention policy summaries |
+| `purview_list_exchange_retention_policies` | Exchange retention policy names, IDs, default flags and linked tag counts |
+| `purview_list_exchange_retention_tags` | Exchange retention tag names, IDs, types, actions, age limits and enabled flags |
+| `purview_list_journal_rules` | Journal rule names, IDs, journaling addresses, scopes and enabled flags |
+| `purview_list_management_roles` | Management role names, IDs, types and descriptions with an optional `roleType` filter |
 | `purview_list_retention_label_policies` | Retention label policy summaries |
 | `purview_list_retention_rules` | Retention rules with an optional exact `policy` name or ID |
 | `purview_list_app_retention_policies` | App retention policy summaries |
@@ -47,11 +51,11 @@ The server exposes 36 read-only tools.
 
 List tools require integer `page` (1–10) and `pageSize` (1–50). Collection getters use the service's current order and apply filters before slicing. Device reads send the requested page directly to the service. Activity Explorer requires integer `days` (1–30) and `pageSize` (1–50). Each context, posture or status tool takes `{}`.
 
-Supply `policy` as 1–160 UTF-16 code units or `nameContains` as 1–100 characters. The name match is case-insensitive and literal. Alert severity accepts `Informational`, `Low`, `Medium` or `High`. Set `enabledOnly` to `true` to restrict results to enabled policies. Omit unused filters.
+Supply `policy` as 1–160 UTF-16 code units or `nameContains` as 1–100 characters. The name match is case-insensitive and literal. Alert severity accepts `Informational`, `Low`, `Medium` or `High`. Set `enabledOnly` to `true` to restrict results to enabled policies. Management roles accept `roleType` as 1–160 UTF-16 code units. Omit unused filters.
 
 Compliance searches accept `case` as 1–160 characters. Compliance search actions accept `searchName` as 1–160 characters and `action` as one of `Preview`, `Export` or `Purge`. These values filter existing action records. Compliance cases accept `status` as 1–64 characters.
 
-Tools return the same payload in `structuredContent` and JSON text. List and Activity Explorer payloads have an `items` array and `limitReached`. A full page sets `limitReached` to true. Activity Explorer also sets it when the source reports another page. Context, status and posture tools return an `items` object. A null field means the source omitted the value or returned an unsupported shape.
+Tools return the same payload in `structuredContent` and JSON text. List and Activity Explorer payloads have an `items` array and `limitReached`. A full page sets `limitReached` to true. Activity Explorer also sets it when the source reports another page. Context, status and posture tools return an `items` object. A null field means the source omitted the value or returned an unsupported shape. An Exchange retention policy reports a linked tag count of zero for an empty or null link field and null when the field is absent.
 
 ## Local setup
 
@@ -89,13 +93,13 @@ Keep the passkey in a private file. On Linux and macOS the bridge rejects group 
 
 ## Security and operation
 
-The PowerShell host independently validates the request, authenticates the configured operator, checks session freshness, and requires verified account and resource tenant. It repeats identity verification when refresh or sign-in cookie changes invalidate it. A failed refresh, mismatched identity, or session change during a read blocks the result. HTTP 401 returns `not_connected`. HTTP 403 returns `access_denied`. Both disconnect and require a server restart.
+The PowerShell host independently validates the request, authenticates the configured operator, checks session freshness, and requires verified account and resource tenant. It repeats identity verification when refresh or sign-in cookie changes invalidate it. A failed refresh, mismatched identity, or session change during a read blocks the result. HTTP 401 returns `not_connected`. HTTP 403 returns `access_denied`. Both disconnect and require a server restart. HTTP 404 returns `not_found`.
 
 One persistent PowerShell child serializes up to eight outstanding requests. The first authenticated call gets up to 360 seconds including sign-in. Later calls get 60 seconds including queue time. Queued cancellation removes that request. Active cancellation, timeout, or malformed child output ends the session. On supported shutdown paths the bridge terminates the child process tree and removes its temporary browser directory.
 
 Each tool advertises strict schemas and read-only annotations. The server exposes a fixed set of read cmdlets. Its projections omit raw responses, browser state, authentication material and Activity Explorer continuation tokens. Treat portal-supplied text as untrusted evidence. Keep client approvals enabled for sensitive reads and consider where the client sends or retains MCP data.
 
-Display strings are capped at 500 characters. The PowerShell response line and complete JSON-RPC output frame each have a 256 KiB cap including the newline. Request a smaller page if a response exceeds the cap.
+Display strings are capped at 500 UTF-16 code units without splitting surrogate pairs. The PowerShell response line and complete JSON-RPC output frame each have a 256 KiB cap including the newline. Request a smaller page if a response exceeds the cap.
 
 ## Live qualification
 

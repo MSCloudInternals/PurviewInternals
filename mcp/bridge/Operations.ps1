@@ -7,6 +7,10 @@ $operations = [Collections.Generic.Dictionary[string, string]]::new([StringCompa
     list_auto_sensitivity_label_rules      = 'Get-PurviewAutoSensitivityLabelRule'
     list_retention_labels                  = 'Get-PurviewRetentionLabel'
     list_retention_policies                = 'Get-PurviewRetentionPolicy'
+    list_exchange_retention_policies       = 'Get-PurviewExchangeRetentionPolicy'
+    list_exchange_retention_tags           = 'Get-PurviewExchangeRetentionTag'
+    list_journal_rules                     = 'Get-PurviewJournalRule'
+    list_management_roles                  = 'Get-PurviewManagementRole'
     list_retention_label_policies          = 'Get-PurviewRetentionLabelPolicy'
     list_retention_rules                   = 'Get-PurviewRetentionRule'
     list_app_retention_policies            = 'Get-PurviewAppRetentionPolicy'
@@ -111,14 +115,16 @@ function ConvertTo-PortalSummary {
             $Record.ImmutableIdentity, $Record.Guid, $Record.Identity, $Record.ExchangeObjectId)
         $item.name ??= Select-BoundedText @($Record.UnrestrictedName)
         $item.policy = Select-BoundedText @($Record.PolicyName, $Record.Policy, $Record.PolicyId, $Record.PolicyGuid)
-    } elseif ($Operation -cin @('list_app_retention_policies', 'list_hold_compliance_policies', 'list_supervisory_review_policies')) {
+    } elseif ($Operation -cin @('list_app_retention_policies', 'list_hold_compliance_policies',
+            'list_supervisory_review_policies', 'list_exchange_retention_policies')) {
         $item.id = Select-BoundedText @($Record.PolicyId, $Record.PolicyGuid, $Record.Id, $Record.Identity,
             $Record.Guid, $Record.ImmutableId, $Record.ImmutableIdentity, $Record.ExchangeObjectId)
     } else {
         $item.id = Select-BoundedText @($Record.Id, $Record.Identity, $Record.Guid, $Record.ImmutableId,
             $Record.PolicyId, $Record.RuleId, $Record.ScopeId, $Record.SegmentId, $Record.SenseMachineId)
     }
-    if ($Operation -cmatch '_policies$|_rules$' -and $Operation -cne 'list_communication_compliance_policies') {
+    if ($Operation -cmatch '_policies$|_rules$' -and $Operation -cnotin @(
+            'list_communication_compliance_policies', 'list_exchange_retention_policies', 'list_journal_rules')) {
         if ($Operation -cne 'list_audit_log_retention_policies') { $item.mode = Limit-Text $Record.Mode }
         $item.enabled = Limit-Flag ($Record.Enabled ?? $Record.IsEnabled)
         if ($null -eq $item.enabled -and $Record.Disabled -is [bool]) { $item.enabled = -not $Record.Disabled }
@@ -127,6 +133,38 @@ function ConvertTo-PortalSummary {
         'list_dlp_keyword_dictionaries' {
             $item.id = Select-BoundedText @($Record.DictionaryId, $Record.KeywordDictionaryId, $Record.Id,
                 $Record.Identity, $Record.Guid, $Record.ImmutableId, $Record.ImmutableIdentity, $Record.ExchangeObjectId)
+            $item.description = Limit-Text $Record.Description
+        }
+        'list_exchange_retention_policies' {
+            $item.isDefault = Limit-Flag $Record.IsDefault
+            $item.tagCount = $null
+            if (($Record -is [Collections.IDictionary] -and $Record.Contains('RetentionPolicyTagLinks')) -or
+                $null -ne $Record.PSObject.Properties['RetentionPolicyTagLinks']) {
+                $links = $Record.RetentionPolicyTagLinks
+                if ($null -eq $links -or $links -is [Collections.IList]) {
+                    $item.tagCount = Limit-Count (@($links | Where-Object { $null -ne $_ }).Count)
+                }
+            }
+        }
+        'list_exchange_retention_tags' {
+            $item.id = Select-BoundedText @($Record.Id, $Record.Identity, $Record.Guid, $Record.ImmutableId,
+                $Record.ImmutableIdentity, $Record.ExchangeObjectId, $Record.RetentionId)
+            $item.type = Limit-Text $Record.Type
+            $item.retentionAction = Limit-Text $Record.RetentionAction
+            $item.ageLimitForRetention = Limit-Text $Record.AgeLimitForRetention
+            $item.retentionEnabled = Limit-Flag $Record.RetentionEnabled
+        }
+        'list_journal_rules' {
+            $item.id = Select-BoundedText @($Record.RuleId, $Record.Id, $Record.ImmutableId,
+                $Record.ImmutableIdentity, $Record.Guid, $Record.ExchangeObjectId, $Record.Identity)
+            $item.journalEmailAddress = Limit-Text $Record.JournalEmailAddress
+            $item.scope = Limit-Text $Record.Scope
+            $item.enabled = Limit-Flag $Record.Enabled
+        }
+        'list_management_roles' {
+            $item.id = Select-BoundedText @($Record.RoleId, $Record.Id, $Record.Identity, $Record.Guid,
+                $Record.ImmutableId, $Record.ImmutableIdentity, $Record.ExchangeObjectId)
+            $item.roleType = Limit-Text $Record.RoleType
             $item.description = Limit-Text $Record.Description
         }
         'list_role_groups' {
@@ -182,7 +220,7 @@ function ConvertTo-PortalSummary {
     if ($Operation -cin @('list_audit_log_retention_policies', 'list_compliance_searches',
             'list_compliance_search_actions', 'list_compliance_cases', 'list_app_retention_policies',
             'list_hold_compliance_policies', 'list_supervisory_review_policies', 'list_role_groups',
-            'list_dlp_keyword_dictionaries')) {
+            'list_dlp_keyword_dictionaries', 'list_management_roles')) {
         $item.name ??= Select-BoundedText @($Record.UnrestrictedName)
     }
     if ($null -eq $item.id -and $null -eq $item.name) { throw 'invalid_response' }
@@ -228,6 +266,7 @@ function Invoke-PortalRead {
     if ($Parameters.ContainsKey('case')) { $arguments.Case = $Parameters.case }
     if ($Parameters.ContainsKey('searchName')) { $arguments.SearchName = $Parameters.searchName }
     if ($Parameters.ContainsKey('action')) { $arguments.Action = $Parameters.action }
+    if ($Parameters.ContainsKey('roleType')) { $arguments.RoleType = $Parameters.roleType }
     if ($Parameters.ContainsKey('status')) { $arguments.Status = $Parameters.status }
     if ($Operation -ceq 'list_alert_policies' -and $Parameters.enabledOnly) { $arguments.EnabledOnly = $true }
     if ($Operation -ceq 'list_devices') {
@@ -305,6 +344,35 @@ function Invoke-PortalRead {
                 items = @($result.Records | ForEach-Object { ConvertTo-PortalSummary $Operation $_ })
                 limitReached = $result.HasMorePages -or $result.Records.Count -eq $Parameters.pageSize
             }
+        }
+        'list_journal_rules' {
+            if ($records.Count -ne 1 -or $null -eq $records[0]) { throw 'invalid_response' }
+            $record = $records[0]
+            $hasRulesProperty = if ($record -is [Collections.IDictionary]) {
+                $record.Contains('JournalRules')
+            } else {
+                $record.PSObject.BaseObject -is [Management.Automation.PSCustomObject] -and
+                    $null -ne $record.PSObject.Properties['JournalRules']
+            }
+            if (-not $hasRulesProperty) { throw 'invalid_response' }
+            $rules = $record.JournalRules
+            if ($null -ne $rules -and $rules -isnot [array]) { throw 'invalid_response' }
+
+            # The getter can normalize a scalar upstream response to an empty rules array.
+            $raw = $record.PSObject.Properties['Raw'].Value
+            if ($record -is [Collections.IDictionary]) { $raw = $record['Raw'] }
+            $rawRules = $null
+            if ($raw -is [Collections.IDictionary]) {
+                $rawRules = $raw['JournalRules']
+            } elseif ($null -ne $raw) {
+                $rawRules = $raw.PSObject.Properties['JournalRules'].Value
+            }
+            if ($null -ne $rawRules -and $rawRules -isnot [Collections.IList] -and
+                $rawRules -isnot [Collections.IDictionary] -and
+                $rawRules.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) {
+                throw 'invalid_response'
+            }
+            $records = $rules ?? @()
         }
         'list_devices' {
             if ($records.Count -gt $Parameters.pageSize) { throw 'invalid_response' }
