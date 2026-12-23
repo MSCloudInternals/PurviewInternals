@@ -142,6 +142,7 @@ function Get-PurviewComplianceStableIdentityField {
 function Get-PurviewComplianceAssignedRuleIdentifier {
     param([object]$Record, [string[]]$StableFields)
 
+    $isRulePackage = 'RuleCollectionName' -in $StableFields
     $assigned = @{}
     foreach ($field in $StableFields) {
         $value = $Record.$field
@@ -152,7 +153,7 @@ function Get-PurviewComplianceAssignedRuleIdentifier {
         if (-not $identifier) {
             throw 'A compliance rule contains an invalid assigned identifier.'
         }
-        if ($field -ne 'Identity' -or (Get-PurviewComplianceAssignedGuid -Value $value)) {
+        if ($field -ne 'Identity' -or $isRulePackage -or (Get-PurviewComplianceAssignedGuid -Value $value)) {
             $assigned[$field] = $identifier
         }
     }
@@ -381,7 +382,12 @@ function Resolve-PurviewCompliancePipelineIdentity {
             Get-PurviewComplianceAssignedRuleIdentifier -Record $record -StableFields $stableFields
         }
         $candidateFields = $identityOrder
-        if ($PreferAssignedGuid -or $ResourceIdProperty) {
+        if ('RuleCollectionName' -in $ResourceIdProperty) {
+            # Exchange returns the custom package identity as an opaque DN.
+            $candidateFields = 'RulePackageId', 'Guid', 'ExchangeObjectId', 'ImmutableIdentity', 'ImmutableId', 'Id',
+                'Identity', 'RuleCollectionName', 'Name', 'DisplayName'
+        }
+        elseif ($PreferAssignedGuid -or $ResourceIdProperty) {
             $guidField = $stableFields.Where({
                 Get-PurviewComplianceAssignedGuid -Value $record.$_
             }, 'First')
@@ -1004,7 +1010,7 @@ function Invoke-PurviewComplianceAdminRead {
     $requireUniqueTarget = $explicitGuid -or ($ValidateRecordIdentity -and ('Identity' -in $activeFilters -or 'Name' -in $activeFilters))
     $assignedFilterFields = @(
         if ($explicitGuid) {
-            $displayFields = Get-PurviewComplianceRecordDisplayField
+            $displayFields = @(Get-PurviewComplianceRecordDisplayField) + 'RuleCollectionName'
             @($FilterProperties['Identity']).Where({ $_ -notin $displayFields })
         }
     )
@@ -1126,14 +1132,17 @@ function Test-PurviewComplianceChangeTarget {
     )
 
     $assigned = Get-PurviewComplianceAssignedRuleIdentifier -Record $Record -StableFields $StableFields
+    $isRulePackage = 'RuleCollectionName' -in $StableFields
     $actualName = if ($Record.Name -is [string] -and -not [string]::IsNullOrWhiteSpace($Record.Name)) { $Record.Name }
-    if (($null -ne $Record.Name -and -not $actualName) -or
+    $allowsEmptyName = $isRulePackage -and $Record.Name -is [string] -and $Record.Name.Length -eq 0
+    if (($null -ne $Record.Name -and -not $actualName -and -not $allowsEmptyName) -or
         ($ExpectedName -and $actualName -and $ExpectedName -ne $actualName) -or
         ($RequireCanonicalName -and $ExpectedName -ne $actualName)) {
         return $false
     }
+    $assignedIdFields = @($assigned.psbase.Keys).Where({ $_ -ne 'RuleCollectionName' })
     if (-not $RequireCanonicalName -and (Get-PurviewComplianceAssignedGuid -Value $ExpectedIdentity) -and
-        $ExpectedIdentity -notin $assigned.psbase.Values) {
+        -not $assignedIdFields.Where({ $assigned[$_] -eq $ExpectedIdentity }, 'First').Count) {
         return $false
     }
     foreach ($field in $ExpectedIdentifiers.psbase.Keys) {
@@ -1142,7 +1151,22 @@ function Test-PurviewComplianceChangeTarget {
         }
     }
     if ($ExpectedIdentifiers.psbase.Count) {
-        return (@($assigned.psbase.Values).Where({ $_ -in $ExpectedIdentifiers.psbase.Values }, 'First').Count -gt 0 -or
+        $actualIdentifiers = $assigned.psbase.Values
+        $expectedValues = $ExpectedIdentifiers.psbase.Values
+        if ($isRulePackage) {
+            $expectedPackageIds = @(
+                foreach ($field in $ExpectedIdentifiers.psbase.Keys) {
+                    if ($field -ne 'RuleCollectionName') { $ExpectedIdentifiers[$field] }
+                }
+            )
+            if (-not $expectedPackageIds.Count) {
+                return ($assigned.ContainsKey('RuleCollectionName') -and $assigned.RuleCollectionName -eq $ExpectedIdentifiers.RuleCollectionName)
+            }
+            # A collection name alone cannot confirm an assigned package identifier.
+            $expectedValues = $expectedPackageIds
+            $actualIdentifiers = @(foreach ($field in $assignedIdFields) { $assigned[$field] })
+        }
+        return (@($actualIdentifiers).Where({ $_ -in $expectedValues }, 'First').Count -gt 0 -or
             ($AllowNameOnly -and -not $assigned.psbase.Count -and $ExpectedName -and $actualName -eq $ExpectedName))
     }
     if ($RequireCanonicalName) {

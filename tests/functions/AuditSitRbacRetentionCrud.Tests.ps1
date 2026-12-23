@@ -383,6 +383,92 @@ Describe 'Wave 16A audit, SIT rule package, role assignment policy, and retentio
         $fixture.Requests.Count | Should -Be 4
     }
 
+    Context 'SIT package records with empty wire names' {
+        BeforeEach {
+            $builtIn = @{
+                Identity = $null
+                Name = ''
+                Publisher = 'Microsoft Corporation'
+                RuleCollectionName = 'Microsoft Rule Package'
+            }
+            $custom = @{
+                Identity = 'FFO.extest.microsoft.com/Microsoft Exchange Hosted Organizations/ShareMyLabs/5DA58D7A-9DB0-4A0B-AE58-9C74EFD66D31'
+                Name = ''
+                Publisher = 'Share My Labs'
+                RuleCollectionName = 'Microsoft.SCCManaged.CustomRulePack'
+            }
+            $fixture.DefaultRead = ConvertTo-Json -InputObject @($builtIn, $custom) -Compress
+        }
+
+        It 'returns both packages, filters by collection name, and preserves the raw array' {
+            $records = @(Get-PurviewDlpSensitiveInformationTypeRulePackage)
+            $records.RuleCollectionName | Should -Be @($builtIn.RuleCollectionName, $custom.RuleCollectionName)
+            $records[1].Identity | Should -BeExactly $custom.Identity
+            $filtered = @(Get-PurviewDlpSensitiveInformationTypeRulePackage -Identity 'Microsoft Rule Package')
+            $filtered | Should -HaveCount 1
+            $filtered[0].Publisher | Should -BeExactly 'Microsoft Corporation'
+
+            $raw = @(Get-PurviewDlpSensitiveInformationTypeRulePackage -Raw)
+            $raw | Should -HaveCount 1
+            (ConvertTo-Json -InputObject $raw[0] -Compress) | Should -BeExactly $fixture.DefaultRead
+            $fixture.Requests.Count | Should -Be 3
+        }
+
+        It 'uses the custom DN and the built-in collection name in Get to Remove pipelines' {
+            $fixture.WriteReply = ConvertTo-Json -InputObject $custom -Compress
+            Get-PurviewDlpSensitiveInformationTypeRulePackage -Publisher 'Share My Labs' |
+                Remove-PurviewDlpSensitiveInformationTypeRulePackage -Confirm:$false
+            $fixture.Requests[1].Parameters.Identity | Should -BeExactly $custom.Identity
+
+            $fixture.WriteReply = ConvertTo-Json -InputObject $builtIn -Compress
+            Get-PurviewDlpSensitiveInformationTypeRulePackage -Identity 'Microsoft Rule Package' |
+                Remove-PurviewDlpSensitiveInformationTypeRulePackage -Confirm:$false
+            $fixture.Requests[3].Parameters.Identity | Should -BeExactly $builtIn.RuleCollectionName
+            $fixture.Requests.Count | Should -Be 4
+        }
+
+        It 'prefers RulePackageId over other identifiers and the DN' {
+            $custom.RulePackageId = 'package-71'
+            $custom.Guid = '1e610fa2-9727-48d6-9aa7-80af049b9828'
+            $fixture.DefaultRead = ConvertTo-Json -InputObject @($builtIn, $custom) -Compress
+            $fixture.WriteReply = ConvertTo-Json -InputObject $custom -Compress
+            Get-PurviewDlpSensitiveInformationTypeRulePackage -Publisher 'Share My Labs' |
+                Remove-PurviewDlpSensitiveInformationTypeRulePackage -Confirm:$false
+            $fixture.Requests[1].Parameters.Identity | Should -BeExactly 'package-71'
+        }
+
+        It '<Verb> verifies PassThru using the custom DN or a collection-name-only acknowledgement' -ForEach @(
+            @{ Verb = 'New' }
+            @{ Verb = 'Set' }
+        ) {
+            $command = "$Verb-PurviewDlpSensitiveInformationTypeRulePackage"
+            $fixture.WriteReply = ConvertTo-Json -InputObject $custom -Compress
+            (& $command -FileData ([byte[]]@(1)) -PassThru).Identity | Should -BeExactly $custom.Identity
+
+            $fixture.WriteReply = ConvertTo-Json -InputObject @{ Name = ''; RuleCollectionName = $custom.RuleCollectionName } -Compress
+            (& $command -FileData ([byte[]]@(1)) -PassThru).Identity | Should -BeExactly $custom.Identity
+            $fixture.Requests.Count | Should -Be 4
+        }
+
+        It 'requires a matching assigned identifier when the acknowledgement contains one' {
+            $fixture.WriteReply = ConvertTo-Json -InputObject $custom -Compress
+            $other = @{ Name = ''; RuleCollectionName = $custom.RuleCollectionName; ExchangeObjectId = 'unrelated-package' }
+            $fixture.DefaultRead = ConvertTo-Json -InputObject @($builtIn, $other) -Compress
+            { Set-PurviewDlpSensitiveInformationTypeRulePackage -FileData ([byte[]]@(1)) -PassThru } |
+                Should -Throw '*PassThru could not confirm a unique record*'
+            $fixture.Requests.Count | Should -Be 4
+        }
+
+        It 'requires a collection-name match when the acknowledgement contains only that fallback' {
+            $fixture.WriteReply = ConvertTo-Json -InputObject @{ Name = ''; RuleCollectionName = $custom.RuleCollectionName } -Compress
+            $other = @{ Name = ''; RulePackageId = $custom.RuleCollectionName }
+            $fixture.DefaultRead = ConvertTo-Json -InputObject @($builtIn, $other) -Compress
+            { New-PurviewDlpSensitiveInformationTypeRulePackage -FileData ([byte[]]@(1)) -PassThru } |
+                Should -Throw '*PassThru could not confirm a unique record*'
+            $fixture.Requests.Count | Should -Be 4
+        }
+    }
+
     It 'reads a large numeric rule package promptly and still checks mixed collections for nested errors' {
         $record = @{
             Name = 'Pilot'

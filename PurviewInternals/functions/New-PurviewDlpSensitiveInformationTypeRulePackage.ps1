@@ -35,7 +35,7 @@ function New-PurviewDlpSensitiveInformationTypeRulePackage {
             throw 'FileData must contain a rule package.'
         }
 
-        $parameters = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters -ParameterValue @{ FileData = [Convert]::ToBase64String($FileData) } -ReservedParameter 'Guid', 'Id', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'ExcludeServiceTypeHeader', 'RulePackageId'
+        $parameters = Get-PurviewComplianceCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters -ParameterValue @{ FileData = [Convert]::ToBase64String($FileData) } -ReservedParameter 'Guid', 'Id', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'ExcludeServiceTypeHeader', 'RulePackageId', 'RuleCollectionName'
         $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -TrackActiveTenant
 
         if ($PSCmdlet.ShouldProcess('DLP sensitive information type rule package file', 'Import rule package')) {
@@ -49,7 +49,7 @@ function New-PurviewDlpSensitiveInformationTypeRulePackage {
                 PassThru                       = $PassThru
                 ReadbackGetter                 = 'Get-PurviewDlpSensitiveInformationTypeRulePackage'
                 ReadbackIdentityFromAcknowledgement = $true
-                ResourceIdProperty             = 'RulePackageId'
+                ResourceIdProperty             = 'RulePackageId', 'RuleCollectionName'
                 RequireVerifiedAcknowledgement = $true
             }
             Invoke-PurviewComplianceAdminChange @change
