@@ -54,6 +54,17 @@ export const outputs = {
     list_compliance_searches: page(z.strictObject({ ...named, status: text, caseName: text, createdTime: text })),
     list_compliance_search_actions: page(z.strictObject({ ...named, searchName: text, action: text, status: text, createdTime: text })),
     list_compliance_cases: page(z.strictObject({ ...named, status: text, caseType: text, createdTime: text })),
+    list_compliance_manager_assessments: page(z.strictObject({
+        name: text, groupName: text, groupId: text, productName: text, regulationName: text, regulationId: text, templateId: text,
+    })),
+    list_compliance_manager_improvement_actions: page(z.strictObject({
+        id: text, title: text, serviceName: text, actionStatus: text, score: z.number().nullable(), maxScore: z.number().nullable(),
+    })),
+    list_management_role_assignments: page(z.strictObject({
+        role: text, roleAssigneeType: text, assignmentMethod: text, enabled: flag,
+    })),
+    list_role_assignment_policies: page(z.strictObject({ ...named, isDefault: flag, description: text, assignedRoleCount: count })),
+    list_case_hold_rules: page(z.strictObject({ ...named, policy: text, disabled: flag, enabled: flag })),
     list_devices: page(z.strictObject({ ...named, osPlatform: text, healthStatus: text, lastSeen: text })),
     search_activity_explorer: page(z.strictObject({ activity: text, happened: text, workload: text, platform: text })),
     get_admin_audit_log_config: summary({

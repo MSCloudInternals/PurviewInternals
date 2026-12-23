@@ -38,7 +38,8 @@ export function createServer(bridge: Bridge): McpServer {
     const pageSize = z.number().int().min(1).max(50);
     const page = z.strictObject({ page: z.number().int().min(1).max(10), pageSize });
     // Keep the advertised length bounds and match PowerShell's UTF-16 length check.
-    const rules = page.extend({ policy: z.string().min(1).max(160).refine(value => value.length <= 160).optional() });
+    const exactFilter = (max: number) => z.string().min(1).max(max).refine(value => value.length <= max).optional();
+    const rules = page.extend({ policy: exactFilter(160) });
     const empty = z.strictObject({});
     const tools = {
         list_sensitivity_labels: ["List sensitivity labels", page],
@@ -91,6 +92,14 @@ export function createServer(bridge: Bridge): McpServer {
             })],
         list_compliance_cases: ["List compliance case summaries, optionally by status",
             page.extend({ status: z.string().min(1).max(64).optional() })],
+        list_compliance_manager_assessments: ["List Compliance Manager assessments, optionally by exact regulation and group names",
+            page.extend({ regulationName: exactFilter(160), groupName: exactFilter(160) })],
+        list_compliance_manager_improvement_actions: ["List Compliance Manager improvement actions, optionally by exact service and action status",
+            page.extend({ serviceName: exactFilter(160), actionStatus: exactFilter(64) })],
+        list_management_role_assignments: ["List management role assignments, optionally by exact role",
+            page.extend({ role: exactFilter(160) })],
+        list_role_assignment_policies: ["List role assignment policies", page],
+        list_case_hold_rules: ["List case hold rules, optionally by exact policy name or ID", rules],
         list_devices: ["List endpoint devices", page],
         search_activity_explorer: ["Read the first Activity Explorer page for the requested lookback",
             z.strictObject({ days: z.number().int().min(1).max(30), pageSize })],
