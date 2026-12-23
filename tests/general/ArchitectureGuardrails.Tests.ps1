@@ -184,7 +184,7 @@ Describe 'PurviewInternals architecture guardrails' {
 
     It 'keeps internal functions in at most 21 domain files' {
         $internalRoot = Join-Path $moduleRoot 'internal/functions'
-        $internalFiles = @(Get-ChildItem -LiteralPath $internalRoot -File -Filter '*.ps1' -Force -ErrorAction Stop)
+        $internalFiles = @(Get-ChildItem -LiteralPath $internalRoot -Recurse -File -Filter '*.ps1' -Force -ErrorAction Stop)
         $internalFiles.Count | Should -BeLessOrEqual 21
     }
 
