@@ -22,38 +22,17 @@ function Get-PurviewDlpSensitiveInformationTypeRulePackage {
         [switch]$Raw
     )
 
-    if ($Raw -and ($PSBoundParameters.ContainsKey('Identity') -or $PSBoundParameters.ContainsKey('Publisher'))) {
-        throw '-Raw cannot be combined with -Identity or -Publisher.'
-    }
-
-    $request = @{
-        CmdletName        = 'Get-DlpSensitiveInformationTypeRulePackage'
-        RefererPath       = '/dataclassification/sensitiveinfotypes'
-        ClientPage        = 'sensitiveinfotypes@mip'
-        TenantId          = $TenantId
-        PreserveJsonArray = $true
-        AdditionalHeaders = @{
-            'x-clientpkgversion' = '1.1.722.14'
-            'x-servicetype'      = 'Ucc'
+    $read = @{
+        CmdletName      = 'Get-DlpSensitiveInformationTypeRulePackage'
+        RefererPath     = '/dataclassification/sensitiveinfotypes'
+        ClientPage      = 'sensitiveinfotypes@mip'
+        TenantId        = $TenantId
+        Raw             = $Raw
+        BoundParameters = $PSBoundParameters
+        FilterProperties = [ordered]@{
+            Identity  = 'Identity', 'Name', 'DisplayName', 'UnrestrictedName', 'Guid', 'ImmutableId', 'ExchangeObjectId', 'Id', 'RulePackageId'
+            Publisher = 'Publisher'
         }
     }
-    $response = Invoke-PurviewAdminApiCommand @request
-    if (Test-PurviewComplianceAdminError -Response $response) {
-        throw 'Purview reported that Get-DlpSensitiveInformationTypeRulePackage failed.'
-    }
-    if ($Raw) {
-        if ($response -is [array]) {
-            return ,$response
-        }
-        return $response
-    }
-
-    Get-PurviewComplianceAdminRecord -Response $response | Where-Object {
-        (-not $PSBoundParameters.ContainsKey('Identity') -or (Test-PurviewComplianceIdentifierMatch -StrictString -Target $Identity -Values @(
-            $_.Identity, $_.Name, $_.DisplayName, $_.UnrestrictedName, $_.Guid, $_.ImmutableId, $_.ExchangeObjectId, $_.Id, $_.RulePackageId
-        ))) -and
-        (-not $PSBoundParameters.ContainsKey('Publisher') -or (Test-PurviewComplianceIdentifierMatch -StrictString -Target $Publisher -Values @(
-            $_.Publisher
-        )))
-    }
+    Invoke-PurviewComplianceAdminRead @read
 }

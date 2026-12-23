@@ -22,38 +22,17 @@ function Get-PurviewComplianceSearch {
         [switch]$Raw
     )
 
-    if ($Raw -and ($PSBoundParameters.ContainsKey('Identity') -or $PSBoundParameters.ContainsKey('Case'))) {
-        throw '-Raw cannot be combined with -Identity or -Case.'
-    }
-
-    $request = @{
-        CmdletName        = 'Get-ComplianceSearch'
-        RefererPath       = '/ediscovery'
-        ClientPage        = 'ediscovery@scc'
-        TenantId          = $TenantId
-        PreserveJsonArray = $true
-        AdditionalHeaders = @{
-            'x-clientpkgversion' = '1.1.722.14'
-            'x-servicetype'      = 'Ucc'
+    $read = @{
+        CmdletName      = 'Get-ComplianceSearch'
+        RefererPath     = '/ediscovery'
+        ClientPage      = 'ediscovery@scc'
+        TenantId        = $TenantId
+        Raw             = $Raw
+        BoundParameters = $PSBoundParameters
+        FilterProperties = [ordered]@{
+            Identity = 'Identity', 'Name', 'DisplayName', 'UnrestrictedName', 'Guid', 'ImmutableId', 'ExchangeObjectId', 'Id', 'SearchId'
+            Case     = 'Case', 'CaseId', 'CaseName'
         }
     }
-    $response = Invoke-PurviewAdminApiCommand @request
-    if (Test-PurviewComplianceAdminError -Response $response) {
-        throw 'Purview reported that Get-ComplianceSearch failed.'
-    }
-    if ($Raw) {
-        if ($response -is [array]) {
-            return ,$response
-        }
-        return $response
-    }
-
-    Get-PurviewComplianceAdminRecord -Response $response | Where-Object {
-        (-not $PSBoundParameters.ContainsKey('Identity') -or (Test-PurviewComplianceIdentifierMatch -StrictString -Target $Identity -Values @(
-            $_.Identity, $_.Name, $_.DisplayName, $_.UnrestrictedName, $_.Guid, $_.ImmutableId, $_.ExchangeObjectId, $_.Id, $_.SearchId
-        ))) -and
-        (-not $PSBoundParameters.ContainsKey('Case') -or (Test-PurviewComplianceIdentifierMatch -StrictString -Target $Case -Values @(
-            $_.Case, $_.CaseId, $_.CaseName
-        )))
-    }
+    Invoke-PurviewComplianceAdminRead @read
 }

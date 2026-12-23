@@ -701,6 +701,82 @@ function Test-PurviewComplianceSearchActionEvidence {
     return $true
 }
 
+function Invoke-PurviewComplianceAdminRead {
+    param(
+        [string]$CmdletName,
+
+        [string]$RefererPath,
+
+        [string]$ClientPage,
+
+        [string]$TenantId,
+
+        [switch]$Raw,
+
+        [System.Collections.IDictionary]$BoundParameters,
+
+        [System.Collections.Specialized.OrderedDictionary]$FilterProperties,
+
+        [string[]]$ResourceIdentityProperties,
+
+        [switch]$AllowValueTypeIdentity,
+
+        [switch]$ValidateRuleOwnership
+    )
+
+    $activeFilters = @($FilterProperties.Keys | Where-Object { $BoundParameters.ContainsKey($_) })
+    if ($Raw -and $activeFilters.Count) {
+        $filterOptions = ($FilterProperties.Keys | ForEach-Object { "-$_" }) -join ' or '
+        throw "-Raw cannot be combined with $filterOptions."
+    }
+
+    $request = @{
+        CmdletName        = $CmdletName
+        RefererPath       = $RefererPath
+        ClientPage        = $ClientPage
+        TenantId          = $TenantId
+        PreserveJsonArray = $true
+        AdditionalHeaders = @{
+            'x-clientpkgversion' = '1.1.722.14'
+            'x-servicetype'      = 'Ucc'
+        }
+    }
+    $response = Invoke-PurviewAdminApiCommand @request
+    if (Test-PurviewComplianceAdminError -Response $response) {
+        throw "Purview reported that $CmdletName failed."
+    }
+    if ($Raw) {
+        if ($response -is [array]) {
+            return ,$response
+        }
+        return $response
+    }
+
+    # Validate the entire response, including records excluded by local filters.
+    $records = @(Get-PurviewComplianceAdminRecord -Response $response -ResourceIdProperty $ResourceIdentityProperties)
+    if ($ValidateRuleOwnership) {
+        foreach ($record in $records) {
+            if (-not (Test-PurviewComplianceRulePolicy -Rule $record)) {
+                throw 'Conflicting compliance rule policy ownership.'
+            }
+        }
+    }
+
+    :recordLoop foreach ($record in $records) {
+        foreach ($filter in $activeFilters) {
+            $values = foreach ($property in $FilterProperties[$filter]) {
+                ,$record.$property
+            }
+            # File Plan identity filters historically accepted value-type fields.
+            $strictString = $filter -ne 'Identity' -or -not $AllowValueTypeIdentity
+            if (-not (Test-PurviewComplianceIdentifierMatch -Target $BoundParameters[$filter] -Values $values -StrictString:$strictString)) {
+                continue recordLoop
+            }
+        }
+        $record
+    }
+}
+
 function Invoke-PurviewComplianceAdminChange {
     param(
         [string]$CmdletName,

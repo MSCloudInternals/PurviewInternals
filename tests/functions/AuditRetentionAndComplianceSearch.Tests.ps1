@@ -84,7 +84,7 @@ Describe 'Audit retention and compliance search Admin commands' {
         }
     }
 
-    It '<Command> sends a Ucc list request with the explicit tenant and streams records' -ForEach $getters {
+    It '<Command> sends a Ucc list request with the explicit tenant and returns decoded records' -ForEach $getters {
         $reply = '{"ResultData":[null,{"Name":"Pilot"},null]}'
         @(& $Command -TenantId 'override').Name | Should -Be 'Pilot'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
@@ -94,6 +94,26 @@ Describe 'Audit retention and compliance search Admin commands' {
                 $Headers['x-tid'] -eq 'override' -and $Headers['x-servicetype'] -eq 'Ucc' -and
                 $Headers['x-clientpkgversion'] -eq '1.1.722.14' -and $Headers['x-clientpage'] -eq $Page -and
                 $Headers['Referer'] -eq "https://purview.microsoft.com$Path"
+        }
+    }
+
+    It '<Command> validates late envelopes before Select-Object can take the first record' -ForEach $getters {
+        $reply = '{"value":[{"Name":"Pilot"},{"value":[],"ResultData":[]}]}'
+        $selected = [System.Collections.Generic.List[object]]::new()
+        {
+            & $Command | Select-Object -First 1 | ForEach-Object { $selected.Add($_) }
+        } | Should -Throw 'Ambiguous compliance response. Multiple response envelopes are present.'
+        $selected.Count | Should -Be 0
+    }
+
+    It '<Command> rejects a late ambiguous envelope before a downstream remover can write' -ForEach $getters {
+        $reply = '{"value":[{"Name":"Pilot"},{"value":[],"ResultData":[]}]}'
+        {
+            & $Command | Remove-PurviewComplianceSearch -Confirm:$false
+        } | Should -Throw 'Ambiguous compliance response. Multiple response envelopes are present.'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -ceq $Backend
         }
     }
 
