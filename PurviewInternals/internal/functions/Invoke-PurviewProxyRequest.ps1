@@ -38,6 +38,8 @@ function Invoke-PurviewProxyRequest {
 
         [switch]$JsonAsHashtable,
 
+        [switch]$ValidateJsonMemberNames,
+
         [ref]$ParsedJsonContent
     )
 
@@ -242,8 +244,18 @@ function Invoke-PurviewProxyRequest {
 
     $result = $content
     $jsonParsed = $false
-    if ($contentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($content)) {
+    if (($contentType -match 'json' -or $ValidateJsonMemberNames) -and -not [string]::IsNullOrWhiteSpace($content)) {
         try {
+            if ($ValidateJsonMemberNames) {
+                $options = [System.Text.Json.JsonDocumentOptions]@{ MaxDepth = 50; AllowDuplicateProperties = $false }
+                $document = [System.Text.Json.JsonDocument]::Parse([string]$content, $options)
+                try {
+                    Assert-PurviewJsonMemberName -Element $document.RootElement
+                }
+                finally {
+                    $document.Dispose()
+                }
+            }
             $dateKind = if ($PreserveJsonDateStrings) { 'String' } else { 'Default' }
             $result = $content | ConvertFrom-Json -Depth 50 -NoEnumerate:$PreserveJsonArray -DateKind $dateKind -AsHashtable:$JsonAsHashtable -ErrorAction Stop
             if ($OpaqueJsonProperty -and $result.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]) {
@@ -258,6 +270,9 @@ function Invoke-PurviewProxyRequest {
         }
         catch {
             Remove-PurviewRequestErrorRecord -Record $_
+            if ($ValidateJsonMemberNames) {
+                throw 'Purview apiproxy returned an invalid JSON response.'
+            }
             $result = $content
         }
     }

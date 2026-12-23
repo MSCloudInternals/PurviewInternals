@@ -341,3 +341,65 @@ function Resolve-PurviewProxyCollection {
         }
     }
 }
+
+function Resolve-PurviewRecordCollection {
+    param(
+        [object]$Response,
+
+        [Parameter(Mandatory)]
+        [string[]]$RecordProperties,
+
+        [string[]]$AdditionalEnvelopeIdentityProperties = @(),
+
+        [switch]$PreserveJsonDateStrings
+    )
+
+    if ($null -eq $Response) {
+        return
+    }
+
+    if (Test-PurviewComplianceAdminError -Response $Response) {
+        throw 'Purview reported a record collection error.'
+    }
+
+    # Identity fields can make an envelope ambiguous without making an object a valid record.
+    $envelopeIdentityProperties = $RecordProperties + $AdditionalEnvelopeIdentityProperties
+    $records = $Response
+    if ($Response -isnot [System.Collections.IList]) {
+        $envelope = Get-PurviewComplianceEnvelopeInfo -Record $Response -StableIdentityField $envelopeIdentityProperties
+        $properties = if ($Response -is [System.Collections.IDictionary]) { $Response.psbase.Keys } else { $Response.PSObject.Properties.Name }
+        if (('value' -in $properties -and 'ResultData' -in $properties) -or
+            ($envelope.HasIdentity -and ($envelope.Fields.Count -or 'ResultData' -in $properties))) {
+            throw 'Ambiguous Purview record collection response.'
+        }
+        if ('ResultData' -in $properties -and -not $envelope.Fields.Count) {
+            throw 'Invalid Purview record collection envelope.'
+        }
+        if ($envelope.Fields.Count) {
+            $records = $Response.($envelope.Fields[0])
+            if ($records -is [string]) {
+                $records = ConvertFrom-PurviewComplianceEnvelopeJson -Value $records -PreserveJsonDateStrings:$PreserveJsonDateStrings
+            }
+            if ($null -eq $records) {
+                return
+            }
+        }
+    }
+
+    # Buffer validation so an invalid member cannot follow already emitted records.
+    foreach ($record in $records) {
+        if (($record -isnot [System.Collections.IDictionary] -and
+                $record.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) -or
+            (Get-PurviewComplianceEnvelopeInfo -Record $record -StableIdentityField $envelopeIdentityProperties).Fields.Count) {
+            throw 'Invalid record in the Purview collection response.'
+        }
+        $properties = if ($record -is [System.Collections.IDictionary]) { $record.psbase.Keys } else { $record.PSObject.Properties.Name }
+        if ('ResultData' -in $properties -or -not $RecordProperties.Where({ $_ -in $properties }, 'First').Count) {
+            throw 'Invalid record in the Purview collection response.'
+        }
+    }
+
+    foreach ($record in $records) {
+        $record
+    }
+}
