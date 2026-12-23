@@ -1,0 +1,26 @@
+function Get-PurviewTransportRule {
+    [CmdletBinding()]
+    [OutputType([object])]
+    param(
+        [string]$Identity,
+
+        [string]$Name,
+
+        [string]$State,
+
+        [string]$Mode,
+
+        [string]$TenantId,
+
+        [switch]$Raw
+    )
+
+    $filters = [ordered]@{
+        Identity = @('Identity', 'Name', 'DisplayName', 'Guid', 'ImmutableId', 'Id', 'RuleId')
+        Name = @('Name')
+        State = @('State')
+        Mode = @('Mode')
+    }
+    Invoke-PurviewComplianceAdminRead -CmdletName 'Get-TransportRule' -RefererPath '/mailflow/rules' -ClientPage 'MailFlowRules' `
+        -TenantId $TenantId -Raw:$Raw -BoundParameters $PSBoundParameters -FilterProperties $filters -ScalarFilters -ResourceIdentityProperties @('RuleId') -ValidateRecordCollection -ExcludeServiceTypeHeader
+}
