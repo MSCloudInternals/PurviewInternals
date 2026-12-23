@@ -78,6 +78,22 @@ export const outputs = {
         name: text, displayName: text, auditDisabled: flag, oauth2ClientProfileEnabled: flag,
         mailTipsAllTipsEnabled: flag, defaultPublicFolderAgeLimit: text,
     }),
+    list_compliance_manager_regulation_templates: page(z.strictObject({
+        ...named, category: text, certification: text, isPremium: flag,
+    })),
+    list_dlp_edm_schemas: page(z.strictObject({
+        ...named, description: text, dataStoreName: text, created: text, modified: text,
+    })),
+    list_ediscovery_role_mappings: page(z.strictObject({
+        id: text, displayName: text, roleName: text, roleType: text, roleGroupCount: count,
+    })),
+    get_insider_risk_tenant_status: summary({
+        isComplianceOnboarded: flag, isMdatpOnboarded: flag, complianceAlertsSharing: flag,
+        supportedMachinesCount: count, totalMachinesCount: count,
+    }),
+    get_communication_compliance_service_settings: summary({
+        id: text, isMaintenanceMode: flag, shouldRedirectToCcs: flag,
+    }),
     list_devices: page(z.strictObject({ ...named, osPlatform: text, healthStatus: text, lastSeen: text })),
     search_activity_explorer: page(z.strictObject({ activity: text, happened: text, workload: text, platform: text })),
     get_admin_audit_log_config: summary({

@@ -10,6 +10,10 @@ export function stageFixture(root) {
     const module = join(root, "PurviewInternals");
     mkdirSync(module, { recursive: true });
     cpSync(new URL("./fixtures/FakePurview.psm1", import.meta.url), join(module, "FakePurview.psm1"));
+    for (const getter of ["Get-PurviewInsiderRiskTenantStatus", "Get-PurviewCommunicationComplianceServiceSetting",
+        "Get-PurviewEDiscoveryRoleMapping"]) {
+        cpSync(new URL(`../../PurviewInternals/functions/${getter}.ps1`, import.meta.url), join(module, `${getter}.ps1`));
+    }
     writeFileSync(join(module, "PurviewInternals.psd1"), "@{RootModule='FakePurview.psm1';ModuleVersion='1.0.0'}");
     cpSync(new URL("../bridge", import.meta.url), join(root, "mcp/bridge"), { recursive: true });
 }
@@ -64,6 +68,11 @@ export const cases = [
     ["list_remote_domains", page],
     ["list_device_tenant_policies", page],
     ["get_organization_config", {}],
+    ["list_compliance_manager_regulation_templates", page],
+    ["list_dlp_edm_schemas", page],
+    ["list_ediscovery_role_mappings", page],
+    ["get_insider_risk_tenant_status", {}],
+    ["get_communication_compliance_service_settings", {}],
     ["list_devices", { page: 2, pageSize: 1 }],
     ["search_activity_explorer", { days: 7, pageSize: 1 }],
     ["get_admin_audit_log_config", {}],
