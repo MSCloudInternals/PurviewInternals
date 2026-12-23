@@ -33,7 +33,8 @@ try {
     await client.connect(transport);
     transport.stderr?.resume();
     const { tools } = await client.listTools();
-    if (JSON.stringify(tools.map(tool => tool.name).sort()) !== JSON.stringify(cases.map(([name]) => name).sort())) {
+    if (tools.length !== 40 ||
+        JSON.stringify(tools.map(tool => tool.name).sort()) !== JSON.stringify(cases.map(([name]) => name).sort())) {
         throw new Error("invalid_response");
     }
 

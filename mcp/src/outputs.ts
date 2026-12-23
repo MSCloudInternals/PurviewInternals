@@ -18,6 +18,12 @@ export const outputs = {
     list_auto_sensitivity_label_rules: page(rule),
     list_retention_labels: page(z.strictObject({ ...named, retentionDays: count })),
     list_retention_policies: page(z.strictObject(policy)),
+    list_exchange_retention_policies: page(z.strictObject({ ...named, isDefault: flag, tagCount: count })),
+    list_exchange_retention_tags: page(z.strictObject({
+        ...named, type: text, retentionAction: text, ageLimitForRetention: text, retentionEnabled: flag,
+    })),
+    list_journal_rules: page(z.strictObject({ ...named, journalEmailAddress: text, scope: text, enabled: flag })),
+    list_management_roles: page(z.strictObject({ ...named, roleType: text, description: text })),
     list_retention_label_policies: page(z.strictObject(policy)),
     list_retention_rules: page(rule),
     list_app_retention_policies: page(z.strictObject(policy)),

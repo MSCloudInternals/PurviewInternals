@@ -272,7 +272,7 @@ test("PowerShell independently rejects invalid framing, operations and arguments
     assert.equal(existsSync(log), false);
 });
 
-test("all 36 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
+test("all 40 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
     for (let pass = 0; pass < 2; pass++) {
         await withStdio({}, async client => {
             const { tools } = await client.listTools();
@@ -296,7 +296,7 @@ test("all 36 tools advertise strict schemas and return bounded projections in tw
                 }
                 if (operation === "list_sensitive_information_types") assert.equal(items[0].name, "Type [literal]");
                 if (operation === "list_alert_policies") assert.equal(items[0].name, "High");
-                if (operation.endsWith("_rules")) assert.equal(items[0].policy, "policy-id");
+                if ("policy" in args) assert.equal(items[0].policy, "policy-id");
                 if (operation === "list_devices") assert.equal(items[0].name, "device-2");
                 if (operation === "list_sensitivity_labels") assert.equal(items[0].name.length, 500);
                 if (operation === "get_audit_status") assert.deepEqual(items, { enabled: false });
@@ -341,6 +341,7 @@ test("both validation layers reject invalid arguments for the new tools before s
         ["list_compliance_cases", "status", 64],
         ["list_auto_sensitivity_label_rules", "policy", 160],
         ["list_app_retention_rules", "policy", 160],
+        ["list_management_roles", "roleType", 160],
     ];
     const invalid = filters.flatMap(([operation, key, max]) => [null, 1, [], "", "x".repeat(max + 1)].map(
         value => [operation, { ...page, [key]: value }],
@@ -353,11 +354,14 @@ test("both validation layers reject invalid arguments for the new tools before s
         ["list_audit_log_retention_policies", { ...page, raw: true }],
         ["list_audit_log_retention_policies", { page: 11, pageSize: 1 }]);
     for (const operation of ["list_dlp_keyword_dictionaries", "list_app_retention_policies", "list_app_retention_rules",
-        "list_hold_compliance_policies", "list_supervisory_review_policies", "list_role_groups"]) {
+        "list_hold_compliance_policies", "list_supervisory_review_policies", "list_role_groups",
+        "list_exchange_retention_policies", "list_exchange_retention_tags", "list_journal_rules", "list_management_roles"]) {
         invalid.push([operation, { page: 0, pageSize: 1 }], [operation, { page: 1, pageSize: 51 }],
             [operation, { ...page, raw: true }]);
     }
-    invalid.push(["get_tenant_context", page]);
+    invalid.push(["get_tenant_context", page],
+        ["list_management_roles", { ...page, RoleType: "Audit" }],
+        ["list_exchange_retention_tags", { ...page, roleType: "Audit" }]);
     const hostLog = marker("new-invalid-host");
     const replies = runHost(invalid.map(([op, args], index) => request(index + 1, op, args)), { TEST_MARKER: hostLog });
     assert.ok(replies.every(reply => !reply.ok && reply.error === "invalid_arguments"));
@@ -399,6 +403,89 @@ test("rule policy length is capped at 160 UTF-16 code units in both validation l
         await client.close();
         await server.close();
     }
+});
+
+test("roleType accepts 160 UTF-16 code units and rejects 162 before the read", async () => {
+    const operation = "list_management_roles";
+    const input = length => ({ ...page, roleType: "😀".repeat(length) });
+    const [valid, invalid] = runHost([request(1, operation, input(80)), request(2, operation, input(81))]);
+    assert.deepEqual(valid.data, []);
+    assert.equal(invalid.error, "invalid_arguments");
+
+    const log = marker("role-type-length");
+    await withStdio({ TEST_MARKER: log }, async client => {
+        const rejected = await call(client, `purview_${operation}`, input(81));
+        assert.equal(rejected.isError, true);
+        assert.deepEqual(rejected.content, [{ type: "text", text: "invalid_arguments" }]);
+        assert.equal(existsSync(log), false);
+        const accepted = await call(client, `purview_${operation}`, input(80));
+        assert.deepEqual(accepted.structuredContent, { items: [], limitReached: false });
+    });
+});
+
+test("Exchange retention projections count tag links and use resource-specific identifiers", async () => {
+    await withStdio({}, async client => {
+        const policies = await call(client, "purview_list_exchange_retention_policies", { ...page, pageSize: 5 });
+        assert.deepEqual(policies.structuredContent, {
+            items: [
+                { name: "Exchange policy", id: "policy-id", isDefault: true, tagCount: 2 },
+                { name: "GUID policy", id: "33333333-3333-3333-3333-333333333333", isDefault: false, tagCount: 0 },
+                { name: "Unrelated IDs", id: null, isDefault: null, tagCount: 0 },
+                { name: "Missing tag links", id: "exchange-id", isDefault: null, tagCount: null },
+            ],
+            limitReached: false,
+        });
+        const tags = await call(client, "purview_list_exchange_retention_tags", page);
+        assert.deepEqual(tags.structuredContent, {
+            items: [{
+                name: "Retention tag", id: "tag-id", type: "All", retentionAction: "MoveToArchive",
+                ageLimitForRetention: "365.00:00:00", retentionEnabled: false,
+            }],
+            limitReached: true,
+        });
+    });
+});
+
+test("journal rules paginate the nested records and project only rule fields", async () => {
+    await withStdio({}, async client => {
+        const expected = [
+            { name: "Journal rule", id: "journal-id", journalEmailAddress: "journal@example.test", scope: "Global", enabled: true },
+            { name: "Second rule", id: "exchange-rule-id", journalEmailAddress: null, scope: "External", enabled: false },
+        ];
+        for (const [index, item] of expected.entries()) {
+            const result = await call(client, "purview_list_journal_rules", { ...page, page: index + 1 });
+            assert.deepEqual(result.structuredContent, { items: [item], limitReached: true });
+        }
+        const pastEnd = await call(client, "purview_list_journal_rules", { ...page, page: 3 });
+        assert.deepEqual(pastEnd.structuredContent, { items: [], limitReached: false });
+    });
+});
+
+test("journal rules require one wrapper with an array or null JournalRules property", () => {
+    const read = value => runHost([request(1, "list_journal_rules")], {
+        TEST_JOURNAL_JSON: JSON.stringify(value),
+    })[0];
+    for (const value of [[], [{ JournalRules: [] }, { JournalRules: [] }], "fake-secret", {},
+        { JournalRules: "fake-secret" }, { JournalRules: false }, { JournalRules: 123 },
+        { JournalRules: { Name: "Scalar object" } }]) {
+        assert.equal(read(value).error, "invalid_response", JSON.stringify(value));
+    }
+    for (const JournalRules of [null, []]) assert.deepEqual(read({ JournalRules }).data, []);
+});
+
+test("management roles forward the role type and truncate descriptions without splitting surrogate pairs", async () => {
+    await withStdio({}, async client => {
+        const filtered = await call(client, "purview_list_management_roles", { ...page, pageSize: 5, roleType: "Audit" });
+        assert.deepEqual(filtered.structuredContent, {
+            items: [{ name: "Audit role", id: "audit-role-id", roleType: "Audit", description: null }],
+            limitReached: false,
+        });
+        const unfiltered = await call(client, "purview_list_management_roles", page);
+        assert.deepEqual(unfiltered.structuredContent, {
+            items: [{ name: "Review role", id: "role-id", roleType: "Review", description: "d".repeat(499) }],
+            limitReached: true,
+        });
+    });
 });
 
 test("new list tools forward filters and expose only bounded summary fields", async () => {
@@ -535,6 +622,20 @@ test("new Admin getters sanitize wrapped HTTP failures", () => {
         const replies = runHost([request(1, operation), request(2, operation)], { TEST_STATUS: status, TEST_MARKER: log });
         assert.deepEqual(replies.map(reply => reply.error), [code, "not_connected"]);
         assert.deepEqual(readFileSync(log, "utf8").trim().split(/\r?\n/), ["connect", "verify", "read", "disconnect"]);
+    }
+});
+
+test("Exchange Admin getters sanitize wrapped HTTP failures, including the journal transport read", () => {
+    const operations = ["list_exchange_retention_policies", "list_exchange_retention_tags", "list_journal_rules",
+        "list_management_roles"];
+    for (const [operation, data] of [...operations.map(op => [op, ""]), ["list_journal_rules", "transport-config"]]) {
+        for (const [status, code] of [["401", "not_connected"], ["403", "access_denied"], ["404", "not_found"]]) {
+            const replies = runHost([request(1, operation), request(2, operation)], {
+                TEST_STATUS: `admin${status}`, TEST_DATA: data,
+            });
+            assert.deepEqual(replies.map(reply => reply.error), [code, status === "404" ? code : "not_connected"],
+                `${operation} ${data} HTTP ${status}`);
+        }
     }
 });
 
