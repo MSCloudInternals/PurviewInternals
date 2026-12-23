@@ -721,7 +721,11 @@ function Invoke-PurviewComplianceAdminRead {
 
         [switch]$AllowValueTypeIdentity,
 
-        [switch]$ValidateRuleOwnership
+        [switch]$ValidateRuleOwnership,
+
+        [switch]$ExcludeServiceTypeHeader,
+
+        [switch]$ValidateRecordCollection
     )
 
     $activeFilters = @($FilterProperties.Keys | Where-Object { $BoundParameters.ContainsKey($_) })
@@ -738,28 +742,38 @@ function Invoke-PurviewComplianceAdminRead {
         PreserveJsonArray = $true
         AdditionalHeaders = @{
             'x-clientpkgversion' = '1.1.722.14'
-            'x-servicetype'      = 'Ucc'
         }
+    }
+    if ($ExcludeServiceTypeHeader) {
+        $request.UseExchangeAdmin = $true
+    }
+    else {
+        $request.AdditionalHeaders['x-servicetype'] = 'Ucc'
     }
     $response = Invoke-PurviewAdminApiCommand @request
     if (Test-PurviewComplianceAdminError -Response $response) {
         throw "Purview reported that $CmdletName failed."
     }
-    if ($Raw) {
-        if ($response -is [array]) {
-            return ,$response
-        }
-        return $response
+    if ($ValidateRecordCollection) {
+        $records = @(Resolve-PurviewRecordCollection -Response $response -ResourceIdentityProperties $ResourceIdentityProperties)
     }
-
+    elseif (-not $Raw) {
+        $records = @(Get-PurviewComplianceAdminRecord -Response $response -ResourceIdProperty $ResourceIdentityProperties)
+    }
     # Validate the entire response, including records excluded by local filters.
-    $records = @(Get-PurviewComplianceAdminRecord -Response $response -ResourceIdProperty $ResourceIdentityProperties)
-    if ($ValidateRuleOwnership) {
+    if ($ValidateRuleOwnership -and (-not $Raw -or $ValidateRecordCollection)) {
         foreach ($record in $records) {
             if (-not (Test-PurviewComplianceRulePolicy -Rule $record)) {
                 throw 'Conflicting compliance rule policy ownership.'
             }
         }
+    }
+
+    if ($Raw) {
+        if ($response -is [array]) {
+            return ,$response
+        }
+        return $response
     }
 
     :recordLoop foreach ($record in $records) {
@@ -796,6 +810,8 @@ function Invoke-PurviewComplianceAdminChange {
         [switch]$PassThru,
 
         [string]$ReadbackCmdlet,
+
+        [switch]$ReadbackSingleton,
 
         [object]$ReadbackGetter,
 
@@ -1013,10 +1029,16 @@ function Invoke-PurviewComplianceAdminChange {
             elseif ($ReadbackGetter) {
                 $readback = & $ReadbackGetter -TenantId $TenantId -Raw -ErrorAction Stop
             }
+            elseif ($ReadbackSingleton) {
+                $readback = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $ReadbackCmdlet -PreserveJsonArray
+            }
             else {
                 $readback = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $ReadbackCmdlet -Parameters $readbackParameters -PreserveJsonArray
             }
             $readbackRejected = Test-PurviewComplianceAdminError -Response $readback
+            if ($ReadbackSingleton -and -not $readbackRejected) {
+                $singletonRecords = @(Resolve-PurviewRecordCollection -Response $readback)
+            }
         }
         catch {
             Remove-PurviewRequestErrorRecord -Record $_
@@ -1029,6 +1051,16 @@ function Invoke-PurviewComplianceAdminChange {
         Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
         if ($readbackRejected) {
             throw $readbackFailure
+        }
+
+        if ($ReadbackSingleton) {
+            if ($singletonRecords.Count -gt 1) {
+                throw $readbackFailure
+            }
+            if ($singletonRecords.Count -eq 1) {
+                return $singletonRecords[0]
+            }
+            continue
         }
 
         $verifiedRecords = @(

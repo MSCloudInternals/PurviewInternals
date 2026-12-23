@@ -341,3 +341,59 @@ function Resolve-PurviewProxyCollection {
         }
     }
 }
+
+function Resolve-PurviewRecordCollection {
+    param(
+        [object]$Response,
+
+        [string[]]$ResourceIdentityProperties
+    )
+
+    if ($null -eq $Response) {
+        return
+    }
+
+    if (Test-PurviewComplianceAdminError -Response $Response) {
+        throw 'Purview reported a record collection error.'
+    }
+
+    $stableFields = @(Get-PurviewComplianceStableIdentityField -ResourceIdProperty $ResourceIdentityProperties)
+    $records = $Response
+    if ($Response -isnot [System.Collections.IList]) {
+        $envelope = Get-PurviewComplianceEnvelopeInfo -Record $Response -StableIdentityField $stableFields
+        $properties = if ($Response -is [System.Collections.IDictionary]) { $Response.psbase.Keys } else { $Response.PSObject.Properties.Name }
+        if (('value' -in $properties -and 'ResultData' -in $properties) -or
+            ($envelope.HasIdentity -and ($envelope.Fields.Count -or 'ResultData' -in $properties))) {
+            throw 'Ambiguous Purview record collection response.'
+        }
+        if ('ResultData' -in $properties -and -not $envelope.Fields.Count) {
+            throw 'Invalid Purview record collection envelope.'
+        }
+        if ($envelope.Fields.Count) {
+            $records = $Response.($envelope.Fields[0])
+            if ($records -is [string]) {
+                $records = ConvertFrom-PurviewComplianceEnvelopeJson -Value $records
+            }
+            if ($null -eq $records) {
+                return
+            }
+        }
+    }
+
+    # Buffer validation so an invalid member cannot follow already emitted records.
+    foreach ($record in $records) {
+        if (($record -isnot [System.Collections.IDictionary] -and
+                $record.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) -or
+            (Get-PurviewComplianceEnvelopeInfo -Record $record -StableIdentityField $stableFields).Fields.Count) {
+            throw 'Invalid record in the Purview collection response.'
+        }
+        $properties = if ($record -is [System.Collections.IDictionary]) { $record.psbase.Keys } else { $record.PSObject.Properties.Name }
+        if (-not $properties -or 'ResultData' -in $properties) {
+            throw 'Invalid record in the Purview collection response.'
+        }
+    }
+
+    foreach ($record in $records) {
+        $record
+    }
+}

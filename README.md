@@ -108,6 +108,7 @@ The local Purview MCP server exposes curated read-only tools for bounded reads. 
 | `Get-PurviewSupervisoryReviewPolicy`, `New-PurviewSupervisoryReviewPolicy`, `Set-PurviewSupervisoryReviewPolicy`, `Remove-PurviewSupervisoryReviewPolicy` | List and manage supervisory review policies. |
 | `Get-PurviewSupervisoryReviewRule`, `New-PurviewSupervisoryReviewRule`, `Set-PurviewSupervisoryReviewRule`, `Remove-PurviewSupervisoryReviewRule` | List and manage supervisory review rules. |
 | `Get-PurviewJournalRule`, `New-PurviewJournalRule`, `Set-PurviewJournalRule`, `Enable-PurviewJournalRule`, `Disable-PurviewJournalRule`, `Remove-PurviewJournalRule` | List, create, update, enable, disable, and remove Exchange journal rules. |
+| `Set-PurviewTransportJournalingConfig` | Update the journal-report NDR destination and voicemail journaling setting. [Endpoint reference](docs/endpoints.md#exchange-admin-api) |
 | `Get-PurviewRetentionTagStorage` | List retention tag storage records. |
 | `Get-PurviewEDiscoveryCaseAdmin`, `Update-PurviewEDiscoveryCaseAdmin` | List or replace all eDiscovery case administrators for a tenant. |
 | `Get-PurviewManagementRole` | List management roles. |
@@ -147,6 +148,20 @@ The local Purview MCP server exposes curated read-only tools for bounded reads. 
 | `Get-PurviewInsiderRiskPolicy` | List Insider Risk Management policies. |
 | `Search-PurviewCatalog` | Search a provisioned Purview Data Catalog. |
 | `Get-PurviewClassificationType` | Read Data Governance classification definitions for the four Home page types. Use `-Types` to supply an array of individual names. |
+
+### Compliance Manager, governance, and Exchange RBAC
+
+| Cmdlet | Purpose |
+| --- | --- |
+| `Get-PurviewComplianceManagerAssessment` | List one page of Compliance Manager assessments with optional name, regulation, and group filters. |
+| `Get-PurviewComplianceManagerImprovementAction` | List one page of improvement actions with optional title, service, and status filters. |
+| `Get-PurviewCaseHoldRule` | List eDiscovery case hold rules or filter by rule identity, name, or policy. |
+| `Get-PurviewDeviceTenantPolicy` | List device tenant policies or filter by identity or name. |
+| `Get-PurviewDeviceConfigurationPolicy` | List device configuration policies or filter by identity or name. |
+| `Get-PurviewManagementRoleAssignment` | List Exchange management role assignments or filter by identity, name, role, or assignee. |
+| `Get-PurviewRoleAssignmentPolicy` | List Exchange role assignment policies or filter by identity or name. |
+
+See the [endpoint reference](docs/endpoints.md) for request contracts and filter behavior.
 
 ### Live-verified portal getters
 
