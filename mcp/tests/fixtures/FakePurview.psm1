@@ -504,6 +504,12 @@ function Get-PurviewComplianceManagerAssessment {
     param([string]$RegulationName, [string]$GroupName, [int]$PageSize = 100)
     Invoke-FakeRead 'Get-PurviewComplianceManagerAssessment'
     if ($env:TEST_DATA -eq 'malformed') { return [psobject]42 }
+    if ($env:TEST_DATA -eq 'array-identities') {
+        @{ Name = @('array name'); TemplateId = 'template-id' }
+        @{ Name = 'Assessment name'; TemplateId = @('array template') }
+        @{ Name = @('array name'); TemplateId = @('array template') }
+        return
+    }
     @(
         @{ Name = 'Different group'; RegulationName = 'Standard'; GroupName = 'Other' }
         @{ Name = 'Different regulation'; RegulationName = 'Other'; GroupName = 'Research' }
@@ -522,6 +528,12 @@ function Get-PurviewComplianceManagerImprovementAction {
     [CmdletBinding()]
     param([string]$ServiceName, [string]$ActionStatus, [int]$PageSize = 500)
     Invoke-FakeRead 'Get-PurviewComplianceManagerImprovementAction'
+    if ($env:TEST_DATA -eq 'array-identities') {
+        @{ Id = @('array ID'); Title = 'Action title' }
+        @{ Id = 'action-id'; Title = @('array title') }
+        @{ Id = @('array ID'); Title = @('array title') }
+        return
+    }
     @(
         @{ Id = 'closed'; ServiceName = 'Exchange'; ActionStatus = 'Closed' }
         @{ Id = 'different-service'; ServiceName = 'Teams'; ActionStatus = 'Open' }
@@ -540,6 +552,9 @@ function Get-PurviewManagementRoleAssignment {
     [CmdletBinding()]
     param([string]$Role)
     Invoke-FakeRead 'Get-ManagementRoleAssignment'
+    if ($env:TEST_DATA -eq 'array-identities') {
+        return @{ Role = @('Audit') }
+    }
     @(
         @{ Role = 'Review'; RoleAssigneeType = 'RoleGroup' }
         @{ Role = 'Audit'; RoleAssigneeType = 'User'; AssignmentMethod = 'Direct'; Enabled = @{ Value = $true }; IsEnabled = $false
@@ -562,6 +577,8 @@ function Get-PurviewRoleAssignmentPolicy {
     @{ Name = 'Numeric roles'; AssignedRoles = 123 }
     @{ Name = 'String roles'; AssignedRoles = '' }
     @{ Name = 'Object roles'; AssignedRoles = @{ Name = 'role-a' } }
+    @{ Id = 'policy-id-only' }
+    @{ ImmutableId = 'policy-immutable-id-only' }
 }
 
 function Get-PurviewCaseHoldRule {
@@ -569,11 +586,15 @@ function Get-PurviewCaseHoldRule {
     param([string]$Policy)
     Invoke-FakeRead 'Get-CaseHoldRule'
     Get-FakeRule -Policy $Policy
+    if (-not $PSBoundParameters.ContainsKey('Policy')) {
+        @{ Id = 'rule-id-only' }
+        @{ ImmutableId = 'rule-immutable-id-only' }
+    }
     if (-not $PSBoundParameters.ContainsKey('Policy') -or $Policy -ieq 'structured-fallback') {
         [pscustomobject]@{
-            RuleId = @{ Value = 'fake-secret' }; Guid = ' '; ExchangeObjectId = 'case-rule-id'
+            RuleId = @('fake-secret'); Guid = ' '; ExchangeObjectId = 'case-rule-id'
             Name = @('fake-secret'); DisplayName = ' '; UnrestrictedName = 'Case rule'
-            Policy = @{ Value = 'fake-secret' }; PolicyName = ''; PolicyId = 123; PolicyGuid = 'structured-fallback'
+            Policy = @{ Value = 'fake-secret' }; PolicyName = ''; PolicyId = $null; PolicyGuid = 'structured-fallback'
             Enabled = @{ Value = $true }; IsEnabled = 'false'; Disabled = @($false); IsDisabled = 'true'
         }
     }

@@ -215,8 +215,9 @@ function ConvertTo-PortalSummary {
 
     switch -CaseSensitive ($Operation) {
         'list_compliance_manager_assessments' {
-            $name = Select-BoundedText @($Record.Name)
-            $templateId = Select-BoundedText @($Record.TemplateId)
+            # Keep a single field as one candidate even when its value is an array.
+            $name = Select-BoundedText (,$Record.Name)
+            $templateId = Select-BoundedText (,$Record.TemplateId)
             if ($null -eq $name -and $null -eq $templateId) { throw 'invalid_response' }
             return @{
                 name = $name
@@ -229,8 +230,8 @@ function ConvertTo-PortalSummary {
             }
         }
         'list_compliance_manager_improvement_actions' {
-            $id = Select-BoundedText @($Record.Id)
-            $title = Select-BoundedText @($Record.Title)
+            $id = Select-BoundedText (,$Record.Id)
+            $title = Select-BoundedText (,$Record.Title)
             if ($null -eq $id -and $null -eq $title) { throw 'invalid_response' }
             return @{
                 id = $id
@@ -242,7 +243,7 @@ function ConvertTo-PortalSummary {
             }
         }
         'list_management_role_assignments' {
-            $role = Select-BoundedText @($Record.Role)
+            $role = Select-BoundedText (,$Record.Role)
             if ($null -eq $role) { throw 'invalid_response' }
             return @{
                 role = $role
@@ -252,7 +253,8 @@ function ConvertTo-PortalSummary {
             }
         }
         'list_role_assignment_policies' {
-            $id = Select-BoundedText @($Record.Guid, $Record.ExchangeObjectId, $Record.ImmutableIdentity, $Record.Identity)
+            $id = Select-BoundedText @($Record.Guid, $Record.ExchangeObjectId, $Record.ImmutableIdentity,
+                $Record.Identity, $Record.Id, $Record.ImmutableId)
             $name = Select-BoundedText @($Record.Name, $Record.DisplayName, $Record.UnrestrictedName)
             if ($null -eq $id -and $null -eq $name) { throw 'invalid_response' }
             return @{
@@ -265,7 +267,7 @@ function ConvertTo-PortalSummary {
         }
         'list_case_hold_rules' {
             $id = Select-BoundedText @($Record.RuleId, $Record.Guid, $Record.ExchangeObjectId,
-                $Record.ImmutableIdentity, $Record.Identity)
+                $Record.ImmutableIdentity, $Record.Identity, $Record.Id, $Record.ImmutableId)
             $name = Select-BoundedText @($Record.Name, $Record.DisplayName, $Record.UnrestrictedName)
             if ($null -eq $id -and $null -eq $name) { throw 'invalid_response' }
             $disabled = (Limit-Flag $Record.Disabled) ?? (Limit-Flag $Record.IsDisabled)

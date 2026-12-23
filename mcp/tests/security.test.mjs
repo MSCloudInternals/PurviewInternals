@@ -1005,10 +1005,42 @@ test("management role assignment filtering and policy collection counts preserve
         assert.deepEqual(policies.structuredContent.items[0], {
             id: "policy-1", name: "Default policy", isDefault: true, description: "d".repeat(500), assignedRoleCount: 2,
         });
-        assert.deepEqual(policies.structuredContent.items.slice(1).map(({ name, assignedRoleCount }) => [name, assignedRoleCount]), [
+        assert.deepEqual(policies.structuredContent.items.slice(1, 8).map(({ name, assignedRoleCount }) => [name, assignedRoleCount]), [
             ["Null roles", 0], ["Empty roles", 0], ["Missing roles", null], ["Boolean roles", null],
             ["Numeric roles", null], ["String roles", null], ["Object roles", null],
         ]);
+    });
+});
+
+test("single-field text projections reject array-valued identities", () => {
+    const assessments = "list_compliance_manager_assessments";
+    const actions = "list_compliance_manager_improvement_actions";
+    const [assessmentPage, malformedAssessment, actionPage, malformedAction, malformedAssignment] = runHost([
+        request(1, assessments, { page: 1, pageSize: 2 }),
+        request(2, assessments, { page: 3, pageSize: 1 }),
+        request(3, actions, { page: 1, pageSize: 2 }),
+        request(4, actions, { page: 3, pageSize: 1 }),
+        request(5, "list_management_role_assignments"),
+    ], { TEST_DATA: "array-identities" });
+    assert.deepEqual(assessmentPage.data.map(({ name, templateId }) => [name, templateId]),
+        [[null, "template-id"], ["Assessment name", null]]);
+    assert.deepEqual(actionPage.data.map(({ id, title }) => [id, title]),
+        [[null, "Action title"], ["action-id", null]]);
+    for (const reply of [malformedAssessment, malformedAction, malformedAssignment]) {
+        assert.equal(reply.ok, false);
+        assert.equal(reply.error, "invalid_response");
+    }
+});
+
+test("role assignment policies and case hold rules fall back to Id and ImmutableId", async () => {
+    await withStdio({}, async client => {
+        const policies = await call(client, "purview_list_role_assignment_policies", { ...page, pageSize: 10 });
+        assert.deepEqual(policies.structuredContent.items.slice(8).map(({ id, name }) => [id, name]),
+            [["policy-id-only", null], ["policy-immutable-id-only", null]]);
+
+        const rules = await call(client, "purview_list_case_hold_rules", { ...page, pageSize: 10 });
+        assert.deepEqual(rules.structuredContent.items.slice(5, 7).map(({ id, name, policy }) => [id, name, policy]),
+            [["rule-id-only", null, null], ["rule-immutable-id-only", null, null]]);
     });
 });
 
