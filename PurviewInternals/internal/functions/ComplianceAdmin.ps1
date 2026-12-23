@@ -239,7 +239,9 @@ function Resolve-PurviewCompliancePipelineIdentity {
 
         [switch]$ValidateRuleIdentity,
 
-        [switch]$IncludeSourceField
+        [switch]$IncludeSourceField,
+
+        [string[]]$AdditionalEnvelopeIdentityProperties
     )
 
     if ($PSCmdlet.ParameterSetName -eq 'Identity') {
@@ -280,7 +282,7 @@ function Resolve-PurviewCompliancePipelineIdentity {
     if ($ValidateRuleIdentity -and (Test-PurviewComplianceAdminError -Response $InputObject)) {
         throw 'The compliance input contains an error response.'
     }
-    $envelopeIdentityFields = $stableFields
+    $envelopeIdentityFields = $stableFields + $AdditionalEnvelopeIdentityProperties
     if ($ValidateRuleIdentity) {
         $envelopeIdentityFields += 'Policy', 'PolicyId', 'PolicyGuid', 'PolicyName'
     }
@@ -288,8 +290,8 @@ function Resolve-PurviewCompliancePipelineIdentity {
         Get-PurviewComplianceEnvelopeInfo -Record $InputObject -StableIdentityField $envelopeIdentityFields
     }
     $properties = if ($InputObject -is [System.Collections.IDictionary]) { $InputObject.psbase.Keys } else { $InputObject.PSObject.Properties.Name }
-    if ($envelope.Fields.Count -gt 1 -or ($envelope.Fields.Count -and $envelope.HasIdentity) -or
-        ($ValidatePolicyOwnership -and 'value' -in $properties -and 'ResultData' -in $properties)) {
+    if ($envelope.Fields.Count -gt 1 -or ($envelope.HasIdentity -and ($envelope.Fields.Count -or ($ValidateRuleIdentity -and 'ResultData' -in $properties))) -or
+        (($ValidatePolicyOwnership -or $ValidateRuleIdentity) -and 'value' -in $properties -and 'ResultData' -in $properties)) {
         throw 'Ambiguous compliance input. Supply a record or an envelope containing records.'
     }
 
@@ -327,8 +329,11 @@ function Resolve-PurviewCompliancePipelineIdentity {
             (Test-PurviewComplianceEnvelopeValue -Value $record.value -HasIdentity)) {
             throw 'A compliance response envelope must contain records without nested envelopes.'
         }
-        if ($ValidatePolicyOwnership -and $null -ne $record.ResultData) {
-            throw 'Invalid compliance response envelope.'
+        if ($ValidatePolicyOwnership -or $ValidateRuleIdentity) {
+            $recordProperties = if ($record -is [System.Collections.IDictionary]) { $record.psbase.Keys } else { $record.PSObject.Properties.Name }
+            if ('ResultData' -in $recordProperties) {
+                throw 'Invalid compliance response envelope.'
+            }
         }
         if ('PolicyId' -in $ResourceIdProperty -and 'PolicyGuid' -in $ResourceIdProperty) {
             $null = Get-PurviewCompliancePolicyId -Record $record
@@ -425,7 +430,9 @@ function Get-PurviewComplianceCommandParameter {
 
         [string[]]$JsonParameter,
 
-        [string[]]$ReservedParameter
+        [string[]]$ReservedParameter,
+
+        [string[]]$AllowAdditionalParameter
     )
 
     $localParameters = @('AdditionalParameters', 'InputObject', 'TenantId', 'PassThru', 'WhatIf', 'Confirm') +
@@ -448,7 +455,8 @@ function Get-PurviewComplianceCommandParameter {
         if ($entry.Key -isnot [string] -or [string]::IsNullOrWhiteSpace($entry.Key) -or $entry.Key -ne $entry.Key.Trim()) {
             throw 'AdditionalParameters keys must be nonblank parameter names without surrounding whitespace.'
         }
-        if ($entry.Key -in $reservedNames -or $parameters.ContainsKey($entry.Key)) {
+        if (($entry.Key -in $reservedNames -and $entry.Key -notin $AllowAdditionalParameter) -or
+            $BoundParameters.ContainsKey($entry.Key) -or $parameters.ContainsKey($entry.Key)) {
             throw 'AdditionalParameters contains a duplicate or reserved parameter name. Use the typed parameters when available.'
         }
         $parameters[$entry.Key] = $entry.Value
@@ -820,6 +828,8 @@ function Invoke-PurviewComplianceAdminRead {
 
         [switch]$ScalarFilters,
 
+        [switch]$ValidateRecordIdentity,
+
         [switch]$ValidateRuleIdentity
     )
 
@@ -871,9 +881,9 @@ function Invoke-PurviewComplianceAdminRead {
             }
         }
     }
-    if ($ValidateRuleIdentity -and $records.Count) {
+    if (($ValidateRuleIdentity -or $ValidateRecordIdentity) -and $records.Count) {
         $null = Resolve-PurviewCompliancePipelineIdentity -InputObject $records -ResourceIdProperty $ResourceIdentityProperties `
-            -PreferAssignedGuid -ValidateRuleIdentity -ValidatePolicyOwnership
+            -PreferAssignedGuid -ValidateRuleIdentity -ValidatePolicyOwnership:$ValidateRuleIdentity
     }
 
     if ($Raw) {
@@ -883,6 +893,8 @@ function Invoke-PurviewComplianceAdminRead {
         return $response
     }
 
+    $requireUniqueTarget = $ValidateRecordIdentity -and ('Identity' -in $activeFilters -or 'Name' -in $activeFilters)
+    $targetMatches = [System.Collections.Generic.List[object]]::new()
     :recordLoop foreach ($record in $records) {
         foreach ($filter in $activeFilters) {
             $values = foreach ($property in $FilterProperties[$filter]) {
@@ -897,8 +909,17 @@ function Invoke-PurviewComplianceAdminRead {
                 continue recordLoop
             }
         }
-        $record
+        if ($requireUniqueTarget) {
+            $targetMatches.Add($record)
+        }
+        else {
+            $record
+        }
     }
+    if ($targetMatches.Count -gt 1) {
+        throw 'Ambiguous compliance response. Multiple records match the requested identity or name.'
+    }
+    $targetMatches
 }
 
 function Test-PurviewTransportConfigReadback {
@@ -931,6 +952,57 @@ function Test-PurviewTransportConfigReadback {
         }
         $actual = Get-PurviewComplianceIdentifier -Value $Record.$field
         if (-not [string]::Equals($actual, $WriteIdentifiers[$field], [StringComparison]::OrdinalIgnoreCase)) {
+            return $false
+        }
+    }
+    return $true
+}
+
+function Test-PurviewComplianceChangeTarget {
+    param(
+        [object]$Record,
+        [string[]]$StableFields,
+        [string]$ExpectedIdentity,
+        [string]$ExpectedName,
+        [hashtable]$ExpectedIdentifiers,
+        [switch]$RequireCanonicalName,
+        [switch]$AllowNameOnly
+    )
+
+    $assigned = Get-PurviewComplianceAssignedRuleIdentifier -Record $Record -StableFields $StableFields
+    $actualName = if ($Record.Name -is [string] -and -not [string]::IsNullOrWhiteSpace($Record.Name)) { $Record.Name }
+    if (($null -ne $Record.Name -and -not $actualName) -or
+        ($ExpectedName -and $actualName -and $ExpectedName -ne $actualName) -or
+        ($RequireCanonicalName -and $ExpectedName -ne $actualName)) {
+        return $false
+    }
+    foreach ($field in $ExpectedIdentifiers.psbase.Keys) {
+        if ($assigned.ContainsKey($field) -and $assigned[$field] -ne $ExpectedIdentifiers[$field]) {
+            return $false
+        }
+    }
+    if ($ExpectedIdentifiers.psbase.Count) {
+        return (@($assigned.psbase.Values).Where({ $_ -in $ExpectedIdentifiers.psbase.Values }, 'First').Count -gt 0 -or
+            ($AllowNameOnly -and -not $assigned.psbase.Count -and $ExpectedName -and $actualName -eq $ExpectedName))
+    }
+    if ($RequireCanonicalName) {
+        return $true
+    }
+    if (-not $ExpectedIdentity) {
+        # An assignment with a server-generated name needs an assigned identifier.
+        return $assigned.psbase.Count -gt 0
+    }
+
+    return ($ExpectedIdentity -in $assigned.psbase.Values -or
+        (Test-PurviewComplianceRuleDisplayIdentity -Record $Record -Identity $ExpectedIdentity -HasAssignedIdentity:($assigned.psbase.Count -gt 0)))
+}
+
+function Test-PurviewComplianceChangeProperty {
+    param([object]$Record, [hashtable]$Parameters, [string[]]$Properties)
+
+    foreach ($field in $Properties) {
+        if ($null -ne $Record.$field -and
+            (Get-PurviewComplianceIdentifier -Value $Record.$field) -ne (Get-PurviewComplianceIdentifier -Value $Parameters[$field])) {
             return $false
         }
     }
@@ -985,6 +1057,10 @@ function Invoke-PurviewComplianceAdminChange {
 
         [switch]$ValidateWriteAcknowledgement,
 
+        [switch]$RequireVerifiedAcknowledgement,
+
+        [string[]]$AcknowledgementProperties,
+
         [string[]]$ResourceIdProperty,
 
         [ValidateRange(0, 1500)]
@@ -1021,7 +1097,7 @@ function Invoke-PurviewComplianceAdminChange {
 
     Assert-PurviewConnectionNotDisconnected @ConnectionGuard
     try {
-        $response = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $CmdletName -Parameters $Parameters
+        $response = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $CmdletName -Parameters $Parameters -PreserveJsonArray:$RequireVerifiedAcknowledgement
     }
     catch {
         Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
@@ -1032,7 +1108,7 @@ function Invoke-PurviewComplianceAdminChange {
     if (Test-PurviewComplianceAdminError -Response $response) {
         throw "Purview reported that $CmdletName failed."
     }
-    if (-not ($PassThru -or $ValidateWriteAcknowledgement)) {
+    if (-not ($PassThru -or $ValidateWriteAcknowledgement -or $RequireVerifiedAcknowledgement)) {
         if ($UseExchangeAdmin -or ('PolicyId' -in $ResourceIdProperty -and 'PolicyGuid' -in $ResourceIdProperty)) {
             $null = Get-PurviewComplianceAdminRecord -Response $response -IncludeEnvelope -ResourceIdProperty $ResourceIdProperty
         }
@@ -1057,7 +1133,38 @@ function Invoke-PurviewComplianceAdminChange {
     $expectedIdentity = Get-PurviewComplianceIdentifier -Value $ReadbackIdentity
     $mayMatchResourceId = $AllowReadbackById
     $requireResourceIdMatch = $false
-    $writeRecords = @(Get-PurviewComplianceAdminRecord -Response $response -IncludeEnvelope -ResourceIdProperty $ResourceIdProperty)
+    $verifiedTarget = if ($RequireVerifiedAcknowledgement) {
+        $recordFields = $stableFields + @('Name', 'DisplayName')
+        $evidenceFields = $AcknowledgementProperties
+        if ($CmdletName -eq 'New-ManagementRoleAssignment') {
+            $evidenceFields += 'RoleAssignee', 'RoleAssigneeName'
+        }
+        $target = @{
+            StableFields         = $stableFields
+            ExpectedIdentity     = $expectedIdentity
+            ExpectedName         = if ($RequireCanonicalName) { $ReadbackIdentity } else { $ReadbackInputName }
+            ExpectedIdentifiers  = $ReadbackAssignedGuids.Clone()
+            RequireCanonicalName = $RequireCanonicalName
+        }
+        $acknowledgement = @(Resolve-PurviewRecordCollection -Response $response -RecordProperties $recordFields -AdditionalEnvelopeIdentityProperties $evidenceFields)
+        if ($acknowledgement.Count -ne 1 -or
+            -not (Test-PurviewComplianceChangeTarget -Record $acknowledgement[0] @target -AllowNameOnly) -or
+            -not (Test-PurviewComplianceChangeProperty -Record $acknowledgement[0] -Parameters $Parameters -Properties $AcknowledgementProperties)) {
+            throw "$CmdletName completed, but the write acknowledgement did not match the requested target."
+        }
+        if (-not $PassThru) {
+            return
+        }
+        $assigned = Get-PurviewComplianceAssignedRuleIdentifier -Record $acknowledgement[0] -StableFields $stableFields
+        foreach ($field in $assigned.psbase.Keys) {
+            $target.ExpectedIdentifiers[$field] = $assigned[$field]
+        }
+        $target.ExpectedName = $target.ExpectedName ?? (Get-PurviewComplianceIdentifier -Value $acknowledgement[0].Name)
+        $target
+    }
+    $writeRecords = if (-not $RequireVerifiedAcknowledgement) {
+        @(Get-PurviewComplianceAdminRecord -Response $response -IncludeEnvelope -ResourceIdProperty $ResourceIdProperty)
+    }
     $verifyRuleTarget = $ValidateWriteAcknowledgement -and -not $isCreate -and -not $RequireCanonicalName
     $requireAssignedRuleTarget = $verifyRuleTarget -and (
         (Get-PurviewComplianceAssignedGuid -Value $expectedIdentity) -or
@@ -1218,7 +1325,7 @@ function Invoke-PurviewComplianceAdminChange {
                 $readback = & $ReadbackGetter $adminRequest
             }
             elseif ($ReadbackGetter) {
-                $readback = & $ReadbackGetter -TenantId $TenantId -Raw -ErrorAction Stop
+                $readback = & $ReadbackGetter -TenantId $TenantId -Raw:(-not $RequireVerifiedAcknowledgement) -ErrorAction Stop
             }
             elseif ($ReadbackTransportConfig) {
                 $readback = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $ReadbackCmdlet -PreserveJsonArray
@@ -1258,8 +1365,21 @@ function Invoke-PurviewComplianceAdminChange {
             return $transportRecords[0]
         }
 
+        $readbackRecords = if ($RequireVerifiedAcknowledgement) {
+            $readback
+        }
+        else {
+            Get-PurviewComplianceAdminRecord -Response $readback -ResourceIdProperty $ResourceIdProperty
+        }
         $verifiedRecords = @(
-            :candidate foreach ($record in (Get-PurviewComplianceAdminRecord -Response $readback -ResourceIdProperty $ResourceIdProperty)) {
+            :candidate foreach ($record in $readbackRecords) {
+                if ($RequireVerifiedAcknowledgement) {
+                    if ((Test-PurviewComplianceChangeTarget -Record $record @verifiedTarget) -and
+                        (Test-PurviewComplianceChangeProperty -Record $record -Parameters $Parameters -Properties $AcknowledgementProperties)) {
+                        $record
+                    }
+                    continue
+                }
                 if ($verifyRuleTarget) {
                     $assigned = Get-PurviewComplianceAssignedRuleIdentifier -Record $record -StableFields $stableFields
                     if ($expectedIdentity -notin $assigned.psbase.Values -and ($requireAssignedRuleTarget -or

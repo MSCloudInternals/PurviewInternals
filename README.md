@@ -156,9 +156,9 @@ The local Purview MCP server exposes curated read-only tools for bounded reads. 
 | `Get-PurviewComplianceManagerAssessment` | List one page of Compliance Manager assessments with optional name, regulation, and group filters. |
 | `Get-PurviewComplianceManagerImprovementAction` | List one page of improvement actions with optional title, service, and status filters. |
 | `Get-PurviewCaseHoldRule`, `New-PurviewCaseHoldRule`, `Set-PurviewCaseHoldRule`, `Remove-PurviewCaseHoldRule` | List and manage eDiscovery case hold rules. |
-| `Get-PurviewDeviceTenantPolicy` | List device tenant policies or filter by identity or name. |
-| `Get-PurviewDeviceConfigurationPolicy` | List device configuration policies or filter by identity or name. |
-| `Get-PurviewManagementRoleAssignment` | List Exchange management role assignments or filter by identity, name, role, or assignee. |
+| `Get-PurviewDeviceTenantPolicy`, `New-PurviewDeviceTenantPolicy`, `Set-PurviewDeviceTenantPolicy`, `Remove-PurviewDeviceTenantPolicy` | List and manage device tenant policies. |
+| `Get-PurviewDeviceConfigurationPolicy`, `New-PurviewDeviceConfigurationPolicy`, `Set-PurviewDeviceConfigurationPolicy`, `Remove-PurviewDeviceConfigurationPolicy` | List and manage device configuration policies. |
+| `Get-PurviewManagementRoleAssignment`, `New-PurviewManagementRoleAssignment`, `Remove-PurviewManagementRoleAssignment` | List and manage Exchange management role assignments. |
 | `Get-PurviewRoleAssignmentPolicy` | List Exchange role assignment policies or filter by identity or name. |
 | `Get-PurviewTransportRule` | List Exchange transport rules or filter by identity, name, state, or mode. |
 | `Get-PurviewOrganizationConfig` | Read Exchange organization settings. |
