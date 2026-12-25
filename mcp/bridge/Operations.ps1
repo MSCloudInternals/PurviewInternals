@@ -126,11 +126,13 @@ function Limit-Number {
 }
 
 function Get-CollectionFieldCount {
-    param($Record, [string]$Field)
+    param($Record, [string]$Field, [switch]$RequireArray)
+    if ($null -eq $Record) { return $null }
 
     if (($Record -is [Collections.IDictionary] -and $Record.psbase.Contains($Field)) -or
         $null -ne $Record.PSObject.Properties[$Field]) {
         $collection = $Record.$Field
+        if ($RequireArray -and $collection -isnot [array]) { return $null }
         if ($null -eq $collection -or $collection -is [Collections.IList]) {
             return Limit-Count (@($collection | Where-Object { $null -ne $_ }).Count)
         }
@@ -234,6 +236,39 @@ function Test-RawField {
         $null -ne $Record.PSObject.Properties['Raw']
 }
 
+function Get-OverviewCollection {
+    param($Response, [string]$Field)
+
+    if ($Response -isnot [Collections.IDictionary] -and
+        $Response.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) { throw 'invalid_response' }
+    $rows = $Response.$Field
+    if ($rows -isnot [array]) { throw 'invalid_response' }
+    foreach ($row in $rows) {
+        if ($row -isnot [Collections.IDictionary] -and
+            $row.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) { throw 'invalid_response' }
+    }
+    return ,$rows
+}
+
+function Get-FullyScannedWorkloadCount {
+    param($Rows)
+
+    $total = 0L
+    foreach ($row in $Rows) {
+        if ($row.Name -isnot [string] -or $row.Name -ne 'Fully') { continue }
+        # A missing Count can otherwise resolve to PowerShell's intrinsic object count.
+        if ($row -is [Collections.IDictionary]) {
+            $value = $row['Count']
+        } else {
+            $value = $row.PSObject.Properties['Count'].Value
+        }
+        $count = Limit-Count $value
+        if ($null -eq $count -or $count -gt 9007199254740991L - $total) { return $null }
+        $total += $count
+    }
+    return $total
+}
+
 function ConvertTo-PortalSummary {
     param([string]$Operation, $Record)
 
@@ -259,10 +294,10 @@ function ConvertTo-PortalSummary {
             if ($null -ne $Record.Raw) { $scenario = $Record.Raw.Scenario }
             return @{
                 scenario = Select-BoundedText (,$scenario)
-                triggerGroupingCategoryCount = Limit-Count $Record.TriggerGroupingCategoryCount
-                indicatorGroupingCategoryCount = Limit-Count $Record.IndicatorGroupingCategoryCount
-                extensibleIndicatorGroupingCategoryCount = Limit-Count $Record.ExtensibleIndicatorGroupingCategoryCount
-                extensibleTriggerGroupingCategoryCount = Limit-Count $Record.ExtensibleTriggerGroupingCategoryCount
+                triggerGroupingCategoryCount = Get-CollectionFieldCount $Record.Raw 'TriggerGroupingCategories' -RequireArray
+                indicatorGroupingCategoryCount = Get-CollectionFieldCount $Record.Raw 'IndicatorGroupingCategories' -RequireArray
+                extensibleIndicatorGroupingCategoryCount = Get-CollectionFieldCount $Record.Raw 'ExtensibleIndicatorGroupingCategories' -RequireArray
+                extensibleTriggerGroupingCategoryCount = Get-CollectionFieldCount $Record.Raw 'ExtensibleTriggerGroupingCategories' -RequireArray
             }
         }
         'list_compliance_manager_regulation_templates' {
@@ -689,13 +724,15 @@ function Invoke-PortalRead {
                 }
             }
             if ($Operation -ceq 'get_data_security_overview') {
+                # The getter creates a wrapper even when one of its three routes failed to return an object.
+                $clouds = Get-OverviewCollection $record.Raw.OverallProtectionStatus 'Clouds'
+                $scans = Get-OverviewCollection $record.Raw.ScanStatus 'Records'
+                $workloads = Get-OverviewCollection $record.Raw.SensitiveInformationTypeByWorkload 'Records'
                 return @{
-                    cloudCount = if ($record.Clouds -is [array]) { $record.Clouds.Length }
+                    cloudCount = $clouds.Length
                     totalNotProtectedItemCount = Limit-Count $record.TotalNotProtectedItemCount
-                    fullyScannedWorkloadCount = if ($record.FullyScannedWorkloads -is [array]) { $record.FullyScannedWorkloads.Length }
-                    sensitiveInformationTypeWorkloadCount = if ($record.SensitiveInformationTypeWorkloads -is [array]) {
-                        $record.SensitiveInformationTypeWorkloads.Length
-                    }
+                    fullyScannedWorkloadCount = Get-FullyScannedWorkloadCount $scans
+                    sensitiveInformationTypeWorkloadCount = $workloads.Length
                 }
             }
             if ($Operation -ceq 'get_admin_audit_log_config') {

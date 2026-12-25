@@ -782,7 +782,11 @@ function Get-PurviewInsiderRiskPolicyScoringDefault {
     [pscustomobject]@{
         Scenario = 'DepartingEmployeeSPV'; TriggerGroupingCategoryCount = 2; IndicatorGroupingCategoryCount = 4
         ExtensibleIndicatorGroupingCategoryCount = 1; ExtensibleTriggerGroupingCategoryCount = 0
-        Raw = @{ Scenario = 'DepartingEmployeeSPV'; Details = 'fake-secret' }
+        Raw = @{
+            Scenario = 'DepartingEmployeeSPV'; Details = 'fake-secret'
+            TriggerGroupingCategories = @(1, 2); IndicatorGroupingCategories = @(1, 2, 3, 4)
+            ExtensibleIndicatorGroupingCategories = @(1); ExtensibleTriggerGroupingCategories = @()
+        }
     }
 }
 
@@ -803,8 +807,38 @@ function Get-PurviewDataSecurityOverview {
     Invoke-FakeRead
     if ($env:TEST_OBJECT_JSON) { return (ConvertFrom-Json $env:TEST_OBJECT_JSON) }
     [pscustomobject]@{
-        Clouds = @('fake-secret', 'other'); TotalNotProtectedItemCount = 42.0
-        FullyScannedWorkloads = @(); SensitiveInformationTypeWorkloads = @('fake-secret')
+        TotalNotProtectedItemCount = 42.0
+        Raw = @{
+            OverallProtectionStatus = @{ Clouds = @(@{ NotProtectedItemCount = 40 }, @{ NotProtectedItemCount = 2 }) }
+            ScanStatus = @{ Records = @() }
+            SensitiveInformationTypeByWorkload = @{ Records = @(@{ Name = 'fake-secret'; Count = 3 }) }
+        }
+    }
+}
+
+if ($env:TEST_OVERVIEWS_JSON -or $env:TEST_SCORING_JSON) {
+    . (Join-Path $PSScriptRoot 'DomainRecords.ps1')
+    . (Join-Path $PSScriptRoot 'Get-PurviewDataSecurityOverview.ps1')
+    . (Join-Path $PSScriptRoot 'Get-PurviewInsiderRiskPolicyScoringDefault.ps1')
+    function Resolve-PurviewInsiderRiskTenantId ($RequestedTenantId) { return $env:PURVIEW_MCP_TENANT_ID }
+    function Get-PurviewPageHeader ($Page, $TenantId, $Accept, [switch]$IncludeAcceptedStatusCode) { return @{} }
+    $script:overviewIndex = -1
+    if ($env:TEST_OVERVIEWS_JSON) {
+        $script:overviews = ConvertFrom-Json $env:TEST_OVERVIEWS_JSON -NoEnumerate
+    }
+
+    function Invoke-PurviewRegisteredRoute ($Name, $Headers, $TenantId) {
+        Invoke-FakeRead
+        switch ($Name) {
+            'GetPurviewInsiderRiskPolicyScoringDefault' { return (ConvertFrom-Json $env:TEST_SCORING_JSON) }
+            'GetOverallProtectionStatus' {
+                $script:overviewIndex++
+                return ,$script:overviews[$script:overviewIndex].protection
+            }
+            'GetHomeScanStatusAggregate' { return ,$script:overviews[$script:overviewIndex].scan }
+            'GetHomeSensitiveInformationTypeWorkloadAggregate' { return ,$script:overviews[$script:overviewIndex].workload }
+            default { throw 'Unexpected fixture route' }
+        }
     }
 }
 

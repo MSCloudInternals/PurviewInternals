@@ -10,10 +10,12 @@ export function stageFixture(root) {
     const module = join(root, "PurviewInternals");
     mkdirSync(module, { recursive: true });
     cpSync(new URL("./fixtures/FakePurview.psm1", import.meta.url), join(module, "FakePurview.psm1"));
-    for (const getter of ["Get-PurviewInsiderRiskTenantStatus", "Get-PurviewCommunicationComplianceServiceSetting",
+    for (const getter of ["Get-PurviewDataSecurityOverview", "Get-PurviewInsiderRiskPolicyScoringDefault",
+        "Get-PurviewInsiderRiskTenantStatus", "Get-PurviewCommunicationComplianceServiceSetting",
         "Get-PurviewEDiscoveryRoleMapping", "Get-PurviewComplianceManagerPremiumRegulationSummary"]) {
         cpSync(new URL(`../../PurviewInternals/functions/${getter}.ps1`, import.meta.url), join(module, `${getter}.ps1`));
     }
+    cpSync(new URL("../../PurviewInternals/internal/functions/DomainRecords.ps1", import.meta.url), join(module, "DomainRecords.ps1"));
     cpSync(new URL("../../PurviewInternals/internal/functions/PortalTransport.ps1", import.meta.url),
         join(module, "PortalTransport.ps1"));
     writeFileSync(join(module, "PurviewInternals.psd1"), "@{RootModule='FakePurview.psm1';ModuleVersion='1.0.0'}");

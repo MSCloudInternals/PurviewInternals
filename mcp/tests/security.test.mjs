@@ -1434,7 +1434,8 @@ test("checklist and overview reject non-objects and ignore array-valued scalars"
         Id: ["fake-secret"], Version: [1], Completed: [true], ReviewUsersStatus: ["fake-secret"],
         AssignRolesToTeamStatus: ["fake-secret"], TotalNotProtectedItemCount: [3], Clouds: "fake-secret",
     }) });
-    for (const reply of replies) assert.ok(Object.values(reply.data).every(value => value === null));
+    assert.ok(Object.values(replies[0].data).every(value => value === null));
+    assert.equal(replies[1].error, "invalid_response");
 });
 
 test("PowerShell budgets escaped text and structured content for a 50-item frame", async () => {
@@ -1453,4 +1454,61 @@ test("PowerShell budgets escaped text and structured content for a 50-item frame
     const [large, small] = runHost([request(1, op, args), request(2, op, page)], { TEST_QUOTE_COUNT: "287" });
     assert.equal(large.error, "invalid_response");
     assert.equal(small.data.length, 1);
+});
+
+function overview(scanRows = []) {
+    return {
+        protection: { Clouds: [{ NotProtectedItemCount: 13 }] },
+        scan: { Records: scanRows },
+        workload: { Records: [{ Name: "fake-secret", Count: 7 }] },
+    };
+}
+
+function readOverviews(inputs) {
+    return runHost(inputs.map((_, i) => request(i + 1, "get_data_security_overview", {})),
+        { TEST_OVERVIEWS_JSON: JSON.stringify(inputs) });
+}
+
+test("real overview getter rejects malformed route objects and collection shapes independently", () => {
+    const inputs = [];
+    for (const route of ["protection", "scan", "workload"]) {
+        const field = route === "protection" ? "Clouds" : "Records";
+        for (const value of [[], 1, false, "text", null, {}, [overview()[route]],
+            { [field]: null }, { [field]: {} }, { [field]: "text" }, { [field]: [false] }]) {
+            inputs.push({ ...overview(), [route]: value });
+        }
+    }
+    readOverviews(inputs).forEach((reply, i) => assert.equal(reply.error, "invalid_response", JSON.stringify(inputs[i])));
+});
+
+test("real overview getter sums explicit Fully counts and rejects malformed or unsafe totals", () => {
+    const fully = Count => ({ Name: "Fully", Count });
+    const examples = [
+        [[], 0], [[fully(0)], 0], [[fully(4)], 4], [[fully(37)], 37],
+        [[fully(4), { Name: "Partial", Count: 21 }, fully(37)], 41],
+        [[fully(4), { Name: "Fully" }], null], [[fully(Number.MAX_SAFE_INTEGER), fully(1)], null],
+        ...[null, -1, 1.2, true, [4], "invalid"].map(value => [[fully(4), fully(value)], null]),
+    ];
+    readOverviews(examples.map(([rows]) => overview(rows))).forEach((reply, i) => {
+        assert.deepEqual(reply.data, {
+            cloudCount: 1, totalNotProtectedItemCount: 13, fullyScannedWorkloadCount: examples[i][1],
+            sensitiveInformationTypeWorkloadCount: 1,
+        }, JSON.stringify(examples[i]));
+    });
+});
+
+test("real scoring getter distinguishes absent, malformed, empty and populated categories", () => {
+    const value = [{ scenario: "minimal" }, {
+        scenario: "mixed", triggerGroupingCategories: [], indicatorGroupingCategories: [1, null, 2],
+        extensibleIndicatorGroupingCategories: null, extensibleTriggerGroupingCategories: "invalid",
+    }];
+    const [reply] = runHost([request(1, "list_insider_risk_policy_scoring_defaults", { page: 1, pageSize: 2 })],
+        { TEST_SCORING_JSON: JSON.stringify({ value }) });
+    assert.deepEqual(reply.data, [{
+        scenario: "minimal", triggerGroupingCategoryCount: null, indicatorGroupingCategoryCount: null,
+        extensibleIndicatorGroupingCategoryCount: null, extensibleTriggerGroupingCategoryCount: null,
+    }, {
+        scenario: "mixed", triggerGroupingCategoryCount: 0, indicatorGroupingCategoryCount: 2,
+        extensibleIndicatorGroupingCategoryCount: null, extensibleTriggerGroupingCategoryCount: null,
+    }]);
 });
