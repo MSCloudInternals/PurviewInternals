@@ -53,6 +53,11 @@ $operations = [Collections.Generic.Dictionary[string, string]]::new([StringCompa
     search_activity_explorer               = 'Search-PurviewActivityExplorer'
     list_transport_rules                  = 'Get-PurviewTransportRule'
     list_accepted_domains                 = 'Get-PurviewAcceptedDomain'
+    list_insider_risk_policy_scoring_defaults        = 'Get-PurviewInsiderRiskPolicyScoringDefault'
+    get_insider_risk_onboarding_checklist            = 'Get-PurviewInsiderRiskOnboardingChecklist'
+    get_data_security_overview                       = 'Get-PurviewDataSecurityOverview'
+    list_inbound_connectors                          = 'Get-PurviewInboundConnector'
+    list_outbound_connectors                         = 'Get-PurviewOutboundConnector'
     list_remote_domains                   = 'Get-PurviewRemoteDomain'
     list_device_tenant_policies           = 'Get-PurviewDeviceTenantPolicy'
     get_organization_config               = 'Get-PurviewOrganizationConfig'
@@ -248,6 +253,18 @@ function ConvertTo-PortalSummary {
     }
 
     switch -CaseSensitive ($Operation) {
+        'list_insider_risk_policy_scoring_defaults' {
+            # The getter casts Scenario to string. Validate its original type when available.
+            $scenario = $Record.Scenario
+            if ($null -ne $Record.Raw) { $scenario = $Record.Raw.Scenario }
+            return @{
+                scenario = Select-BoundedText (,$scenario)
+                triggerGroupingCategoryCount = Limit-Count $Record.TriggerGroupingCategoryCount
+                indicatorGroupingCategoryCount = Limit-Count $Record.IndicatorGroupingCategoryCount
+                extensibleIndicatorGroupingCategoryCount = Limit-Count $Record.ExtensibleIndicatorGroupingCategoryCount
+                extensibleTriggerGroupingCategoryCount = Limit-Count $Record.ExtensibleTriggerGroupingCategoryCount
+            }
+        }
         'list_compliance_manager_regulation_templates' {
             $id = Select-BoundedText @($Record.Id, $Record.TemplateId, $Record.RegulationTemplateId, $Record.ImmutableId)
             $name = Select-BoundedText @($Record.Name, $Record.Title)
@@ -403,6 +420,23 @@ function ConvertTo-PortalSummary {
                 domainName = Limit-Text $Record.DomainName
                 domainType = Limit-Text $Record.DomainType
                 default = Limit-Flag $Record.Default
+            }
+        }
+        'list_inbound_connectors' {
+            @{
+                connectorType = Select-BoundedText (,$Record.ConnectorType)
+                enabled = Limit-Flag $Record.Enabled
+                requireTls = Limit-Flag $Record.RequireTls
+                comment = Select-BoundedText (,$Record.Comment)
+            }
+        }
+        'list_outbound_connectors' {
+            @{
+                connectorType = Select-BoundedText (,$Record.ConnectorType)
+                enabled = Limit-Flag $Record.Enabled
+                tlsSettings = Select-BoundedText (,$Record.TlsSettings)
+                useMxRecord = Limit-Flag $Record.UseMXRecord
+                comment = Select-BoundedText (,$Record.Comment)
             }
         }
         'list_remote_domains' {
@@ -639,11 +673,31 @@ function Invoke-PortalRead {
     }
 
     switch -CaseSensitive ($Operation) {
-        { $_ -cin @('get_tenant_context', 'get_admin_audit_log_config', 'get_organization_config') } {
+        { $_ -cin @('get_tenant_context', 'get_admin_audit_log_config', 'get_organization_config',
+                'get_insider_risk_onboarding_checklist', 'get_data_security_overview') } {
             if ($records.Count -ne 1) { throw 'invalid_response' }
             $record = $records[0]
             if (-not ($record -is [Collections.IDictionary] -or ($null -ne $record -and
                         $record.PSObject.BaseObject -is [Management.Automation.PSCustomObject]))) { throw 'invalid_response' }
+            if ($Operation -ceq 'get_insider_risk_onboarding_checklist') {
+                return @{
+                    id = Select-BoundedText (,$record.Id)
+                    version = Limit-Count $record.Version
+                    assignRolesToTeamStatus = Select-BoundedText (,$record.AssignRolesToTeamStatus)
+                    reviewUsersStatus = Select-BoundedText (,$record.ReviewUsersStatus)
+                    completed = Limit-Flag $record.Completed
+                }
+            }
+            if ($Operation -ceq 'get_data_security_overview') {
+                return @{
+                    cloudCount = if ($record.Clouds -is [array]) { $record.Clouds.Length }
+                    totalNotProtectedItemCount = Limit-Count $record.TotalNotProtectedItemCount
+                    fullyScannedWorkloadCount = if ($record.FullyScannedWorkloads -is [array]) { $record.FullyScannedWorkloads.Length }
+                    sensitiveInformationTypeWorkloadCount = if ($record.SensitiveInformationTypeWorkloads -is [array]) {
+                        $record.SensitiveInformationTypeWorkloads.Length
+                    }
+                }
+            }
             if ($Operation -ceq 'get_admin_audit_log_config') {
                 return @{
                     unifiedAuditLogIngestionEnabled = Limit-Flag $record.UnifiedAuditLogIngestionEnabled

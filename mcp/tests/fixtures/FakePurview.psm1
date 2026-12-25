@@ -115,6 +115,11 @@ function Get-FakeRecord {
         }
         return
     }
+    if ($env:TEST_QUOTE_COUNT) {
+        $quoted = '"' * [int]$env:TEST_QUOTE_COUNT
+        1..50 | ForEach-Object { [pscustomobject]@{ Id = $quoted; Name = $quoted; Mode = $quoted } }
+        return
+    }
     if ($env:TEST_DATA -eq 'frame-overflow') {
         for ($i = 0; $i -lt 50; $i++) {
             $wide = [string][char]0x4E00 * 500
@@ -768,6 +773,59 @@ if ($env:TEST_ROUTE_RESPONSE_JSON) {
     . (Join-Path $PSScriptRoot 'Get-PurviewInsiderRiskTenantStatus.ps1')
     . (Join-Path $PSScriptRoot 'Get-PurviewCommunicationComplianceServiceSetting.ps1')
     . (Join-Path $PSScriptRoot 'Get-PurviewEDiscoveryRoleMapping.ps1')
+}
+
+function Get-PurviewInsiderRiskPolicyScoringDefault {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead
+    [pscustomobject]@{
+        Scenario = 'DepartingEmployeeSPV'; TriggerGroupingCategoryCount = 2; IndicatorGroupingCategoryCount = 4
+        ExtensibleIndicatorGroupingCategoryCount = 1; ExtensibleTriggerGroupingCategoryCount = 0
+        Raw = @{ Scenario = 'DepartingEmployeeSPV'; Details = 'fake-secret' }
+    }
+}
+
+function Get-PurviewInsiderRiskOnboardingChecklist {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead
+    if ($env:TEST_OBJECT_JSON) { return (ConvertFrom-Json $env:TEST_OBJECT_JSON) }
+    [pscustomobject]@{
+        Id = 'checklist'; Version = 2; AssignRolesToTeamStatus = 'Complete'; ReviewUsersStatus = 'Pending'
+        Completed = $false; Users = @('fake-secret')
+    }
+}
+
+function Get-PurviewDataSecurityOverview {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead
+    if ($env:TEST_OBJECT_JSON) { return (ConvertFrom-Json $env:TEST_OBJECT_JSON) }
+    [pscustomobject]@{
+        Clouds = @('fake-secret', 'other'); TotalNotProtectedItemCount = 42.0
+        FullyScannedWorkloads = @(); SensitiveInformationTypeWorkloads = @('fake-secret')
+    }
+}
+
+function Get-PurviewInboundConnector {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead 'Get-InboundConnector'
+    [pscustomobject]@{
+        Guid = @('fake-secret'); ExchangeObjectId = 'in'; Name = 'Inbound'; ConnectorType = 'Partner'
+        Enabled = $false; RequireTls = $true; Comment = ('x' * 499) + [char]::ConvertFromUtf32(0x1F600)
+    }
+}
+
+function Get-PurviewOutboundConnector {
+    [CmdletBinding()]
+    param()
+    Invoke-FakeRead 'Get-OutboundConnector'
+    [pscustomobject]@{
+        ImmutableId = 'out'; Name = @('fake-secret'); UnrestrictedName = 'Outbound'; ConnectorType = @('fake-secret')
+        Enabled = @($true); TlsSettings = 'DomainValidation'; UseMXRecord = $false; Comment = @('fake-secret')
+    }
 }
 
 Export-ModuleMember -Function '*-Purview*'

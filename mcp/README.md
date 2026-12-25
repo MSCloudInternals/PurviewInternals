@@ -4,7 +4,7 @@ This optional local stdio server gives one operator bounded, read-only access to
 
 ## Available tools
 
-The server exposes 60 read-only tools.
+The server exposes 65 read-only tools.
 
 | Tool | Scope |
 | --- | --- |
@@ -53,6 +53,11 @@ The server exposes 60 read-only tools.
 | `purview_list_case_hold_rules` | Case hold rule names, rule IDs, policy references and enabled and disabled flags with an optional exact `policy` filter |
 | `purview_list_transport_rules` | Exchange transport rule names, IDs, states, modes, priorities and descriptions with optional exact `state` and `mode` filters |
 | `purview_list_accepted_domains` | Exchange accepted domain names, IDs, domain names, types and default flags |
+| `purview_list_insider_risk_policy_scoring_defaults` | List Insider Risk scoring scenarios and grouping category counts |
+| `purview_get_insider_risk_onboarding_checklist` | Read Insider Risk onboarding checklist status |
+| `purview_get_data_security_overview` | Read cloud, workload and unprotected item counts |
+| `purview_list_inbound_connectors` | List inbound connector IDs, names, types, enabled flags, TLS requirements and comments |
+| `purview_list_outbound_connectors` | List outbound connector IDs, names, types, enabled flags, TLS settings, MX flags and comments |
 | `purview_list_remote_domains` | Exchange remote domain names, IDs, domain names and auto-forward and auto-reply flags |
 | `purview_list_device_tenant_policies` | Device tenant policy names, IDs, enabled flags, modes and comments |
 | `purview_get_organization_config` | Exchange organization names, audit, OAuth and MailTips flags, and default public folder age limit |
@@ -125,7 +130,7 @@ One persistent PowerShell child serializes up to eight outstanding requests. The
 
 Each tool advertises strict schemas and read-only annotations. The server exposes a fixed set of read cmdlets. Its projections omit raw responses, browser state, authentication material and Activity Explorer continuation tokens. Treat portal-supplied text as untrusted evidence. Keep client approvals enabled for sensitive reads and consider where the client sends or retains MCP data.
 
-Display strings are capped at 500 UTF-16 code units without splitting surrogate pairs. The PowerShell response line and complete JSON-RPC output frame each have a 256 KiB cap including the newline. Request a smaller page if a response exceeds the cap.
+Display strings are capped at 500 UTF-16 code units without splitting surrogate pairs. The PowerShell response line and complete JSON-RPC output frame each have a 256 KiB cap including the newline. PowerShell budgets for both structured content and the escaped JSON text copy, reserving 512 bytes for framing. Node checks the final frame including the client request ID. An oversized result returns `invalid_response` and the session remains available. Request a smaller page if a response exceeds the cap.
 
 ## Live qualification
 
