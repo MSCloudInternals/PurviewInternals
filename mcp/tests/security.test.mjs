@@ -872,11 +872,20 @@ test("bridge projections normalize integral counts and zone-less dates", () => {
     });
 });
 
-test("compliance posture counts non-null entries in a bare premium regulation array", () => {
-    for (const data of ["premium-array", "premium-array-with-null"]) {
+test("compliance posture validates bare premium regulation arrays and preserves summaries", () => {
+    for (const [data, count] of [
+        ["premium-array", 2],
+        ["premium-array-with-null", 2],
+        ["premium-scalars", null],
+        ["premium-mixed", null],
+        ["premium-nested", null],
+        ["premium-singleton", null],
+        ["premium-value-summary", 2],
+        ["premium-title-summary", 1],
+    ]) {
         const [reply] = runHost([request(1, "get_compliance_posture", {})], { TEST_DATA: data });
-        assert.equal(reply.ok, true);
-        assert.equal(reply.data.premiumRegulationCount, 2);
+        assert.equal(reply.ok, true, data);
+        assert.equal(reply.data.premiumRegulationCount, count, data);
     }
 });
 

@@ -682,10 +682,25 @@ function Invoke-PortalRead {
             $score = $records[0].OverallScore.aggregatedScorePercentage
             if ($score -isnot [ValueType] -or $score -is [bool] -or $score -lt 0 -or $score -gt 100 -or
                 -not [double]::IsFinite($score -as [double])) { $score = $null }
-            $premiumCount = if ($premium.Count -eq 1) { Limit-Count ($premium[0].PSObject.Properties['count'].Value) }
-            if ($premium.Count -ne 1) { $premiumCount = @($premium | Where-Object { $null -ne $_ }).Count }
-            elseif ($premium[0].value -is [array]) { $premiumCount = $premium[0].value.Count }
-            elseif ($null -eq $premiumCount -and $premium[0].title -is [string]) { $premiumCount = $premium.Count }
+            $premiumCount = $null
+            if ($premium.Count -ne 1 -or $null -eq $premium[0]) {
+                $premiumCount = 0
+                foreach ($entry in $premium) {
+                    if ($null -eq $entry) { continue }
+                    if ($entry -isnot [Collections.IDictionary] -and
+                        $entry.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) {
+                        $premiumCount = $null
+                        break
+                    }
+                    $premiumCount++
+                }
+            } elseif ($premium[0] -is [Collections.IDictionary] -or
+                $premium[0].PSObject.BaseObject -is [Management.Automation.PSCustomObject]) {
+                $summary = $premium[0]
+                $premiumCount = Limit-Count ($summary.PSObject.Properties['count'].Value)
+                if ($summary.value -is [array]) { $premiumCount = $summary.value.Count }
+                elseif ($null -eq $premiumCount -and $summary.title -is [string]) { $premiumCount = 1 }
+            }
             return @{ scorePercentage = $score; premiumRegulationCount = $premiumCount }
         }
         'get_tenant_posture' {

@@ -423,10 +423,18 @@ function Get-PurviewComplianceManagerPremiumRegulationSummary {
     if ($env:TEST_DATA -in @('premium-array', 'premium-array-with-null')) {
         [pscustomobject]@{ id = 'regulation-1' }
         if ($env:TEST_DATA -eq 'premium-array-with-null') { $null }
-        [pscustomobject]@{ id = 'regulation-2' }
+        @{ id = 'regulation-2' }
         return
     }
-    [pscustomobject]@{ count = 3 }
+    switch ($env:TEST_DATA) {
+        'premium-scalars' { return @('text', 42, $false) }
+        'premium-mixed' { return @([pscustomobject]@{ id = 'regulation-1' }, 42) }
+        'premium-nested' { return @([pscustomobject]@{ id = 'regulation-1' }, @(@{ id = 'regulation-2' })) }
+        'premium-singleton' { return [pscustomobject]@{ id = 'regulation-1' } }
+        'premium-value-summary' { return [pscustomobject]@{ value = @(@{ id = 'regulation-1' }, @{ id = 'regulation-2' }) } }
+        'premium-title-summary' { return [pscustomobject]@{ title = 'Regulation' } }
+        default { return [pscustomobject]@{ count = 3 } }
+    }
 }
 function Get-PurviewInformationProtectionTenantInfo { [CmdletBinding()]param(); Invoke-FakeRead; [pscustomobject]@{ enabled = $true } }
 function Get-PurviewSharePointAipSetting { [CmdletBinding()]param(); [pscustomobject]@{ EnableAipIntegration = $true; EnableSensitivityLabelForPdf = $false } }
