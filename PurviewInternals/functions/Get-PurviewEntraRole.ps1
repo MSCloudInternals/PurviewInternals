@@ -55,14 +55,36 @@ function Get-PurviewEntraRole {
         filter = @{}
     }
 
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewEntraRole' -Headers $headers -TenantId $TenantId -Body $requestBody
-    $responseData = $response.data
-    if ($responseData.MorePagesAvailable) {
-        $pagingContext = $responseData.PagingContext | ConvertTo-Json -Depth 20 -Compress
-        throw "Purview Entra role paging is not yet implemented for this tenant. PagingContext: $pagingContext"
+    $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $maxPages = 50
+    $roles = for ($page = 1; $page -le $maxPages; $page++) {
+        try {
+            $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewEntraRole' -Headers $headers -TenantId $TenantId -Body $requestBody -ErrorAction Stop
+            $data = $response.data
+            if ($data.MorePagesAvailable -isnot [bool]) {
+                throw 'Invalid paging flag.'
+            }
+            $data.CurrentPage
+            if (-not $data.MorePagesAvailable) {
+                break
+            }
+            $context = $data.PagingContext
+            if ($page -eq $maxPages -or $null -eq $context -or ($context -is [string] -and [string]::IsNullOrWhiteSpace($context))) {
+                throw 'Invalid continuation or page limit exceeded.'
+            }
+            $key = ConvertTo-Json -InputObject $context -Depth 100 -Compress -WarningAction Stop
+            if ($key -in '{}', '[]' -or -not $seen.Add($key)) {
+                throw 'Empty or repeated paging context.'
+            }
+            $requestBody = @{ filter = @{}; pagingContext = $context }
+        }
+        catch {
+            Remove-PurviewRequestErrorRecord -Record $_
+            throw "Purview Entra role paging failed on page $page."
+        }
     }
 
-    $output = @($responseData.CurrentPage |
+    $output = @($roles |
         Where-Object { $null -ne $_ } |
         ForEach-Object { ConvertTo-PurviewEntraRoleRecord -Role $_ })
 

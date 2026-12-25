@@ -42,6 +42,24 @@ function Assert-PurviewConnectionNotDisconnected {
     throw $errorRecord
 }
 
+function ConvertFrom-PurviewDateTimeValue {
+    [OutputType([datetime])]
+    param($Value)
+
+    if ($Value -is [datetime]) {
+        if ($Value.Kind -eq [DateTimeKind]::Unspecified) {
+            return [datetime]::SpecifyKind($Value, [DateTimeKind]::Utc)
+        }
+        return $Value.ToUniversalTime()
+    }
+    $parsed = [datetime]::MinValue
+    $styles = [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal
+    if ($Value -is [string] -and [datetime]::TryParse($Value, [Globalization.CultureInfo]::InvariantCulture, $styles, [ref]$parsed)) {
+        return $parsed
+    }
+    return $null
+}
+
 function ConvertFrom-PurviewBooleanValue {
     [OutputType([bool])]
     param($Value)

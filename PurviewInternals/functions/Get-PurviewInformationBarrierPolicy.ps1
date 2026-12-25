@@ -29,16 +29,6 @@ function Get-PurviewInformationBarrierPolicy {
         return $null
     }
 
-    $resolveDateTime = {
-        param([object]$Value)
-
-        if ($null -eq $Value -or [string]::IsNullOrWhiteSpace([string]$Value)) {
-            return $null
-        }
-
-        return [datetime]$Value
-    }
-
     $output = foreach ($policy in $policies) {
         $policyName = & $resolveValue $policy @('Name')
         $displayName = & $resolveValue $policy @('DisplayName')
@@ -86,8 +76,8 @@ function Get-PurviewInformationBarrierPolicy {
             CreatedBy              = if ($policy.PSObject.Properties.Name -contains 'CreatedBy') { [string]$policy.CreatedBy } else { $null }
             LastModifiedBy         = if ($policy.PSObject.Properties.Name -contains 'LastModifiedBy') { [string]$policy.LastModifiedBy } else { $null }
             Description            = if ($policy.PSObject.Properties.Name -contains 'Description') { [string]$policy.Description } else { $null }
-            CreatedDateTime        = & $resolveDateTime (& $resolveValue $policy @('CreatedDateTime', 'CreationTime', 'CreationTimeUtc'))
-            LastModifiedDateTime   = & $resolveDateTime (& $resolveValue $policy @('LastModifiedDateTime', 'ModificationTime', 'ModificationTimeUtc'))
+            CreatedDateTime        = ConvertFrom-PurviewDateTimeValue (& $resolveValue $policy @('CreatedDateTime', 'CreationTime', 'CreationTimeUtc'))
+            LastModifiedDateTime   = ConvertFrom-PurviewDateTimeValue (& $resolveValue $policy @('LastModifiedDateTime', 'ModificationTime', 'ModificationTimeUtc'))
             Raw                    = $policy
         }
     }

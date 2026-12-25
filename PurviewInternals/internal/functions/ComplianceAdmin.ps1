@@ -1227,6 +1227,9 @@ function Invoke-PurviewComplianceAdminChange {
 
         [object]$ReadbackGetter,
 
+        [ValidateSet('Enabled', 'Disabled')]
+        [string]$ExpectedReadbackState,
+
         [switch]$ReadbackIdentityFromAcknowledgement,
 
         [string]$ReadbackIdentity,
@@ -1754,6 +1757,10 @@ function Invoke-PurviewComplianceAdminChange {
             throw $readbackFailure
         }
         if ($verifiedRecords.Count -eq 1) {
+            if ($ExpectedReadbackState -and ($verifiedRecords[0].State -isnot [string] -or
+                    $verifiedRecords[0].State -ne $ExpectedReadbackState)) {
+                continue
+            }
             return $verifiedRecords[0]
         }
     }

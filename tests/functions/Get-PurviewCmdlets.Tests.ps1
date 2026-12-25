@@ -5981,7 +5981,7 @@ Describe 'initial Purview cmdlets' {
         }
     }
 
-    It 'throws when Microsoft Entra roles indicate paging is required' {
+    It 'rejects repeated Microsoft Entra role paging contexts' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewPageHeader {
                 @{
@@ -6001,7 +6001,7 @@ Describe 'initial Purview cmdlets' {
                 }
             } -ParameterFilter { $Name -eq 'GetPurviewEntraRole' }
 
-            { Get-PurviewEntraRole } | Should -Throw '*paging is not yet implemented*'
+            { Get-PurviewEntraRole } | Should -Throw '*paging failed on page 2*'
         }
     }
 

@@ -146,11 +146,11 @@ function Get-PurviewDevice {
             OsPlatform                          = $device.OsPlatform
             OsVersion                           = $device.OsVersion
             HealthStatus                        = $device.HealthStatus
-            LastSeen                            = if ($device.LastSeen) { [datetime]$device.LastSeen } else { $null }
+            LastSeen                            = ConvertFrom-PurviewDateTimeValue $device.LastSeen
             SenseMachineId                      = $device.SenseMachineId
             ConfigurationStatus                 = $device.ConfigurationStatus
             PolicyStatus                        = $device.PolicyStatus
-            DlpPolicyLastModifiedTimeUtc        = if ($device.DlpPolicyLastModifiedTimeUTC) { [datetime]$device.DlpPolicyLastModifiedTimeUTC } else { $null }
+            DlpPolicyLastModifiedTimeUtc        = ConvertFrom-PurviewDateTimeValue $device.DlpPolicyLastModifiedTimeUTC
             IsDlpEnabled                        = $true -eq (ConvertFrom-PurviewBooleanValue $device.IsDlpEnabled)
             HasValidUpn                         = $true -eq (ConvertFrom-PurviewBooleanValue $device.HasDlpValidUpn)
             HasAccessibilityAccessApproved      = $true -eq (ConvertFrom-PurviewBooleanValue $device.IsDlpAccessibilityAccessApproved)
@@ -166,7 +166,7 @@ function Get-PurviewDevice {
             OsBuild                             = $device.OsBuild
             OsRevision                          = $device.OsRevision
             LastIpAddress                       = $device.LastIpAddress
-            FirstTimeOnboardedUtc               = if ($device.FirstTimeOnboardedUTC) { [datetime]$device.FirstTimeOnboardedUTC } else { $null }
+            FirstTimeOnboardedUtc               = ConvertFrom-PurviewDateTimeValue $device.FirstTimeOnboardedUTC
             Raw                                 = $device
         }
     }
