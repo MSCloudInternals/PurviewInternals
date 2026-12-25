@@ -5,5 +5,5 @@ function Get-PurviewComplianceManagerPremiumRegulationSummary {
         [string]$TenantId
     )
 
-    Invoke-PurviewRegisteredRoute -Name 'GetComplianceManagerPremiumRegulationSummary' -TenantId $TenantId
+    Invoke-PurviewRegisteredRoute -Name 'GetComplianceManagerPremiumRegulationSummary' -TenantId $TenantId -PreserveJsonArray
 }

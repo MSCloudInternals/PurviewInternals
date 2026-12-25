@@ -1,3 +1,5 @@
+. (Join-Path $PSScriptRoot 'PortalTransport.ps1')
+
 $script:connected = $false
 $script:verified = $false
 $script:reads = 0
@@ -417,7 +419,22 @@ function Get-PurviewComplianceManagerOverview {
     Invoke-FakeRead
     [pscustomobject]@{ OverallScore = [pscustomobject]@{ aggregatedScorePercentage = 55.34 }; UserInfo = 'fake-secret' }
 }
-function Get-PurviewComplianceManagerPremiumRegulationSummary { [CmdletBinding()]param(); [pscustomobject]@{ count = 3 } }
+function Get-PurviewRegisteredRoute ($Name) {
+    if ($Name -cne 'GetComplianceManagerPremiumRegulationSummary') { throw 'Unexpected fixture route' }
+    return [pscustomobject]@{ surface = 'Proxy'; method = 'Get'; stable = $true
+        path = '/cpm/v1.0/Regulations/PremiumRegulationSummary' }
+}
+
+function Invoke-PurviewProxyRequest ($Path, $Method, $Headers, $TenantId, [switch]$RawResponse, [switch]$PreserveJsonArray) {
+    if ($Path -cne '/cpm/v1.0/Regulations/PremiumRegulationSummary' -or $Method -cne 'Get' -or
+        $TenantId -ne $env:PURVIEW_MCP_TENANT_ID -or $RawResponse) { throw 'Unexpected fixture request' }
+    $json = $env:TEST_PREMIUM_RESPONSE_JSON ?? '{"count":3}'
+    $response = ConvertFrom-Json -InputObject $json -NoEnumerate:$PreserveJsonArray
+    if ($PreserveJsonArray -and $response -is [array]) { return ,$response }
+    return $response
+}
+
+. (Join-Path $PSScriptRoot 'Get-PurviewComplianceManagerPremiumRegulationSummary.ps1')
 function Get-PurviewInformationProtectionTenantInfo { [CmdletBinding()]param(); Invoke-FakeRead; [pscustomobject]@{ enabled = $true } }
 function Get-PurviewSharePointAipSetting { [CmdletBinding()]param(); [pscustomobject]@{ EnableAipIntegration = $true; EnableSensitivityLabelForPdf = $false } }
 function Get-PurviewEndpointDlpMachineCount { [CmdletBinding()]param(); 42 }

@@ -110,6 +110,39 @@ test("only child startup receives the authentication deadline", async (context) 
     }
 });
 
+test("stopping the bridge cancels active and queued request timers", async (context) => {
+    const bridge = new ReadOnlyBridge({ PURVIEW_MCP_AUTH: "browser" });
+    const schedule = context.mock.method(globalThis, "setTimeout");
+    const cancel = context.mock.method(globalThis, "clearTimeout");
+    let cancelledOnKill;
+    const child = {
+        stdin: { write() {} },
+        kill() { cancelledOnKill = new Set(cancel.mock.calls.map(call => call.arguments[0])); },
+    };
+    context.mock.method(bridge, "start", () => {
+        bridge.child = child;
+        return child;
+    });
+    const requests = Array.from({ length: 3 }, () => bridge.invoke(operation, page));
+    const rejected = requests.map(pending => assert.rejects(pending, { code: "session_lost" }));
+    try {
+        assert.equal(bridge.pending.size, 1);
+        assert.equal(bridge.waiting.size, 2);
+        const timers = schedule.mock.calls.map(call => call.result);
+        assert.equal(timers.length, 3);
+        await bridge.close();
+        await Promise.all(rejected);
+        for (const timer of timers) {
+            assert.ok(cancelledOnKill.has(timer));
+        }
+        assert.equal(bridge.pending.size, 0);
+        assert.equal(bridge.waiting.size, 0);
+    } finally {
+        await bridge.close();
+        await Promise.allSettled(rejected);
+    }
+});
+
 test("cancelled browser sign-in kills its descendants and removes its private profile", { skip: process.platform !== "linux" }, async () => {
     const harness = mkdtempSync(join(tmpdir(), "purview-mcp-cancel-test-"));
     const browserPidFile = join(harness, "browser.pid");
@@ -778,11 +811,12 @@ test("Exchange Admin getters sanitize wrapped HTTP failures, including the journ
     }
 });
 
-test("Wave 15B getters map wrapped HTTP errors and preserve the session only after 404", () => {
+test("Admin getters map wrapped HTTP errors and preserve the session only after 404", () => {
     const operations = ["list_transport_rules", "get_organization_config", "list_accepted_domains",
-        "list_remote_domains", "list_device_tenant_policies"];
+        "list_remote_domains", "list_device_tenant_policies", "list_management_role_assignments",
+        "list_role_assignment_policies", "list_case_hold_rules"];
     for (const operation of operations) {
-        const args = operation.startsWith("get_") ? {} : page;
+        const [, , args] = cases.find(([, name]) => name === operation);
         for (const [status, code] of [["401", "not_connected"], ["403", "access_denied"], ["404", "not_found"]]) {
             const label = `${operation} HTTP ${status}`;
             const log = marker(`${operation}-admin${status}`);
@@ -798,6 +832,65 @@ test("Wave 15B getters map wrapped HTTP errors and preserve the session only aft
             assert.deepEqual(readFileSync(log, "utf8").trim().split(/\r?\n/),
                 ["connect", "verify", "read", status === "404" ? "read" : "disconnect"], label);
         }
+    }
+});
+
+test("bridge projections normalize integral counts and zone-less dates", () => {
+    const result = spawnSync("pwsh", ["-NoProfile", "-NonInteractive", "-Command", `
+        $ErrorActionPreference = 'Stop'
+        . (Join-Path $env:TEST_BRIDGE_DIRECTORY Operations.ps1)
+        . (Join-Path $env:TEST_BRIDGE_DIRECTORY Connection.ps1)
+        $failure = [System.Net.Http.HttpRequestException]::new('synthetic', $null, [System.Net.HttpStatusCode]::NotFound)
+        $failure.Data['StatusCode'] = 403
+        ConvertTo-Json -Compress -InputObject @{
+            counts = @(
+                (Limit-Count ([double]2.0))
+                (Limit-Count ([decimal]2))
+                (Limit-Count ([uint32]2))
+                (Limit-Count ([double]2.5))
+                (Limit-Count ([double]-1.0))
+                (Limit-Count ([double]::NaN))
+                (Limit-Count ([double]::PositiveInfinity))
+                (Limit-Count $true)
+                (Limit-Count @(2))
+                (Limit-Count '9007199254740991')
+                (Limit-Count '9007199254740992')
+            )
+            date = Limit-Date ([datetime]::new(2026, 4, 1, 12, 0, 0, [DateTimeKind]::Unspecified))
+            error = Get-UpstreamErrorCode @{ Exception = $failure }
+        }
+    `], {
+        encoding: "utf8", timeout: 15_000,
+        env: { ...process.env, TZ: "America/Los_Angeles", TEST_BRIDGE_DIRECTORY: join(staged, "bridge") },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, "");
+    assert.deepEqual(JSON.parse(result.stdout), {
+        counts: [2, 2, 2, null, null, null, null, null, null, 9007199254740991, null],
+        date: "2026-04-01T12:00:00.0000000Z",
+        error: "access_denied",
+    });
+});
+
+test("compliance posture validates JSON arrays from the real premium regulation getter", () => {
+    const first = { id: "1" };
+    const second = { id: "2" };
+    for (const [payload, count] of [
+        [[first, second], 2],
+        [[first, null, second], 2],
+        [[[first, second]], null],
+        [["text", 42, false], null],
+        [[first, 42], null],
+        [[first, [second]], null],
+        [[first], 1],
+        [first, null],
+        [{ value: [first, second] }, 2],
+        [{ title: "Regulation" }, 1],
+    ]) {
+        const json = JSON.stringify(payload);
+        const [reply] = runHost([request(1, "get_compliance_posture", {})], { TEST_PREMIUM_RESPONSE_JSON: json });
+        assert.equal(reply.ok, true, json);
+        assert.equal(reply.data.premiumRegulationCount, count, json);
     }
 });
 

@@ -22,7 +22,7 @@ export class ReadOnlyBridge {
     private closed = false;
 
     private nextId = 0;
-    private waiting = new Map<string, { dispatch: () => void; reject: (error: Error) => void }>();
+    private waiting = new Map<string, { dispatch: () => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
     private pending = new Map<string, { resolve: (response: Response) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
 
     constructor(private readonly childEnv: NodeJS.ProcessEnv = process.env) { }
@@ -85,6 +85,10 @@ export class ReadOnlyBridge {
         if (this.child !== child) return;
         this.closed = true;
         this.child = undefined;
+        for (const entry of [...this.pending.values(), ...this.waiting.values()]) {
+            clearTimeout(entry.timer);
+            entry.reject(new BridgeError("session_lost"));
+        }
         if (child.pid) {
             if (process.platform === "win32") {
                 const result = spawnSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore", windowsHide: true, timeout: 5000 });
@@ -96,12 +100,6 @@ export class ReadOnlyBridge {
         } else {
             child.kill("SIGKILL");
         }
-        for (const pending of this.pending.values()) {
-            clearTimeout(pending.timer);
-            pending.reject(new BridgeError("session_lost"));
-        }
-        this.pending.clear();
-        for (const waiting of this.waiting.values()) waiting.reject(new BridgeError("session_lost"));
     }
 
     private dispatch() {
@@ -149,7 +147,7 @@ export class ReadOnlyBridge {
                     void this.close();
                 }
             };
-            this.waiting.set(id, { dispatch, reject: fail });
+            this.waiting.set(id, { dispatch, reject: fail, timer });
             this.dispatch();
         });
         if (!response.ok) throw new BridgeError(response.error ?? "operation_failed");
