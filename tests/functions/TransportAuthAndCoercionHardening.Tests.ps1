@@ -73,6 +73,153 @@ Describe 'Purview refresh failure handling' {
     }
 }
 
+Describe 'Purview refresh cookie isolation over HTTP' {
+    It 'publishes cookie updates only after a valid HTTP <Status> refresh' -ForEach @(
+        @{ Status = '301 Moved Permanently' }
+        @{ Status = '302 Found' }
+        @{ Status = '403 Forbidden' }
+        @{ Status = '500 Internal Server Error' }
+        @{ Status = '200 OK'; Accepted = $true }
+    ) {
+        $exercise = {
+            param($Manifest, [uri]$Endpoint)
+
+            $module = Import-Module $Manifest -PassThru -ErrorAction Stop
+            & $module {
+                param($Endpoint)
+
+                $ErrorActionPreference = 'Stop'
+                $script:refreshTestEndpoint = $Endpoint
+                $script:refreshTestReceivedCookie = $null
+                $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                try {
+                    $session.Cookies.SetCookies([uri]'https://purview.microsoft.com/', 'sccauth=fixture-auth; Path=/')
+                    $session.Cookies.SetCookies([uri]'https://purview.microsoft.com/', 'XSRF-TOKEN=portal-original; Path=/')
+                    $session.Cookies.SetCookies($Endpoint, 'XSRF-TOKEN=original; Path=/')
+                    $session.Cookies.SetCookies($Endpoint, 'unrelated=kept; Path=/')
+                    $session.Cookies.SetCookies($Endpoint, 'retired=old; Path=/')
+                    $session.Cookies.SetCookies([uri]'https://purview.microsoft.us/', 'sovereign=kept; Path=/')
+                    $jar = $session.Cookies
+                    $script:purviewPortalSession = $session
+                    $script:purviewPortalHeaders = @{}
+                    $script:purviewPortalConnection = [pscustomobject]@{
+                        ClientVersion = '1.0'
+                        TenantId = 'fixture-tenant'
+                        Username = 'fixture-user'
+                        RefreshedAt = [datetime]::MinValue
+                        SupportsProxyTenantInjection = $true
+                    }
+
+                    function script:Invoke-WebRequest {
+                        [CmdletBinding()]
+                        param(
+                            $Uri, $Method, $WebSession, $Headers, $MaximumRedirection, $MaximumRetryCount,
+                            $ConnectionTimeoutSeconds, $OperationTimeoutSeconds, [switch]$SkipHttpErrorCheck
+                        )
+                        if ($Uri -ne 'https://purview.microsoft.com/') { throw 'Unexpected refresh destination.' }
+                        $PSBoundParameters.Uri = $script:refreshTestEndpoint
+                        try {
+                            Microsoft.PowerShell.Utility\Invoke-WebRequest @PSBoundParameters -NoProxy
+                        }
+                        finally {
+                            $script:refreshTestReceivedCookie = $WebSession.Cookies.GetCookies($script:refreshTestEndpoint)['XSRF-TOKEN'].Value
+                        }
+                    }
+
+                    $before = [uri]::new($Endpoint, '/before')
+                    $null = Microsoft.PowerShell.Utility\Invoke-WebRequest -Uri $before -WebSession $session -NoProxy -ConnectionTimeoutSeconds 5 -OperationTimeoutSeconds 5
+                    $failure = try { $null = Update-PurviewConnectionSettings } catch { $_ }
+                    $probe = [uri]::new($Endpoint, '/probe')
+                    $null = Microsoft.PowerShell.Utility\Invoke-WebRequest -Uri $probe -WebSession $session -NoProxy -ConnectionTimeoutSeconds 5 -OperationTimeoutSeconds 5
+                    [pscustomobject]@{
+                        ErrorId = $failure.FullyQualifiedErrorId
+                        StagedCookie = $script:refreshTestReceivedCookie
+                        OriginalJar = [object]::ReferenceEquals($session.Cookies, $jar)
+                        PortalCookie = $session.Cookies.GetCookies([uri]'https://purview.microsoft.com/')['XSRF-TOKEN'].Value
+                        SovereignCookie = $session.Cookies.GetCookies([uri]'https://purview.microsoft.us/')['sovereign'].Value
+                        ClientVersion = $script:purviewPortalConnection.ClientVersion
+                        Refreshed = $script:purviewPortalConnection.RefreshedAt -gt [datetime]::MinValue
+                    }
+                }
+                finally { $session.Dispose() }
+            } $Endpoint
+        }
+
+        $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+        $runner = [powershell]::Create()
+        try {
+            $listener.Start()
+            $endpoint = 'http://127.0.0.1:{0}/refresh' -f $listener.LocalEndpoint.Port
+            $manifest = Join-Path (Get-Module PurviewInternals).ModuleBase 'PurviewInternals.psd1'
+            $null = $runner.AddScript($exercise.ToString()).AddArgument($manifest).AddArgument($endpoint)
+            $operation = $runner.BeginInvoke()
+            $timeout = [timespan]::FromSeconds(8)
+            $replacement = if ($Accepted) { 'rotated' } else { 'poisoned' }
+            foreach ($path in '/before', '/refresh', '/probe') {
+                $client = $listener.AcceptTcpClientAsync().WaitAsync($timeout).GetAwaiter().GetResult()
+                try {
+                    $stream = $client.GetStream()
+                    $stream.ReadTimeout = 5000
+                    $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::ASCII, $false, 1024, $true)
+                    try {
+                        $reader.ReadLine() | Should -BeExactly "GET $path HTTP/1.1"
+                        $wireHeaders = @{}
+                        while ($line = $reader.ReadLine()) {
+                            $name, $value = $line -split ':\s*', 2
+                            $wireHeaders[$name] = $value
+                        }
+                        $wireCookies = $wireHeaders['Cookie'] -split '; '
+                        $wireCookies | Should -Contain 'unrelated=kept'
+                        if ($Accepted -and $path -eq '/probe') {
+                            $wireCookies | Should -Contain 'XSRF-TOKEN=rotated'
+                            $wireCookies | Should -Not -Contain 'retired=old'
+                        }
+                        else {
+                            $wireCookies | Should -Contain 'XSRF-TOKEN=original'
+                            $wireCookies | Should -Contain 'retired=old'
+                        }
+                    }
+                    finally { $reader.Dispose() }
+
+                    $lines = @(if ($path -eq '/refresh') {
+                        "HTTP/1.1 $Status"
+                        'Location: /unexpected'
+                        "Set-Cookie: XSRF-TOKEN=$replacement; Path=/"
+                        'Set-Cookie: retired=gone; Max-Age=0; Path=/'
+                    }
+                    else { 'HTTP/1.1 200 OK' })
+                    $lines += 'Content-Length: 0', 'Connection: close', '', ''
+                    $bytes = [Text.Encoding]::ASCII.GetBytes($lines -join "`r`n")
+                    $stream.Write($bytes, 0, $bytes.Length)
+                }
+                finally { $client.Dispose() }
+            }
+
+            $operation.AsyncWaitHandle.WaitOne($timeout) | Should -BeTrue
+            $receipt = $runner.EndInvoke($operation)
+            $receipt.StagedCookie | Should -Be $replacement
+            $receipt.PortalCookie | Should -Be 'portal-original'
+            $receipt.SovereignCookie | Should -Be 'kept'
+            $receipt.ClientVersion | Should -Be '1.0'
+            if ($Accepted) {
+                $receipt.ErrorId | Should -BeNullOrEmpty
+                $receipt.OriginalJar | Should -BeFalse
+                $receipt.Refreshed | Should -BeTrue
+            }
+            else {
+                $receipt.ErrorId | Should -BeLike 'PurviewConnectionRefreshFailed*'
+                $receipt.OriginalJar | Should -BeTrue
+                $receipt.Refreshed | Should -BeFalse
+            }
+            $listener.Pending() | Should -BeFalse
+        }
+        finally {
+            $listener.Stop()
+            $runner.Dispose()
+        }
+    }
+}
+
 Describe 'Purview proxy and admin HTTP failures' {
     It 'dispatches an ordinary proxy PATCH once and suppresses sensitive response headers' {
         InModuleScope PurviewInternals {

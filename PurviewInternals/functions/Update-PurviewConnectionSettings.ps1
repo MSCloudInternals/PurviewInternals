@@ -63,18 +63,29 @@ function Update-PurviewConnectionSettings {
         throw 'Not connected to the Purview portal. Run Connect-PurviewPortal first.'
     }
 
-    $portalCookie = Find-PurviewSessionCookie -WebSession $session -Name 'sccauth' -EnsurePurviewHost
-    if (-not $portalCookie -or [string]::IsNullOrWhiteSpace([string]$portalCookie.Value)) {
-        throw 'The Purview portal session no longer contains the sccauth cookie. Reconnect with Connect-PurviewPortal.'
-    }
-
     Assert-PurviewConnectionNotDisconnected @connectionGuard
     $portalBaseUri = 'https://purview.microsoft.com/'
+    $refreshSession = $null
+    $failureMessage = 'Refreshing the Purview portal session failed. Reconnect with Connect-PurviewPortal.'
     try {
+        # Stage Set-Cookie updates in a separate jar, including any cookie deletions.
+        $activeCookies = $session.Cookies
+        $refreshCookies = [Net.CookieContainer]::new(
+            $activeCookies.Capacity, $activeCookies.PerDomainCapacity, $activeCookies.MaxCookieSize
+        )
+        $refreshCookies.Add($activeCookies.GetAllCookies())
+        $refreshSession = Copy-PurviewSessionForSingleAttempt -WebSession $session
+        $refreshSession.Cookies = $refreshCookies
+        $portalCookie = Find-PurviewSessionCookie -WebSession $refreshSession -Name 'sccauth' -EnsurePurviewHost
+        if (-not $portalCookie -or [string]::IsNullOrWhiteSpace([string]$portalCookie.Value)) {
+            $failureMessage = 'The Purview portal session no longer contains the sccauth cookie. Reconnect with Connect-PurviewPortal.'
+            throw $failureMessage
+        }
+
         $homeResponse = Invoke-PurviewSessionWebRequest -Request @{
             Uri = $portalBaseUri
             Method = 'Get'
-            WebSession = $session
+            WebSession = $refreshSession
             ConnectionTimeoutSeconds = 20
             OperationTimeoutSeconds = 20
             Headers = @{ Referer = $portalBaseUri }
@@ -87,7 +98,7 @@ function Update-PurviewConnectionSettings {
         } -ExcludeDefaultHeaders 'x-xsrf-token'
 
         $statusCode = $homeResponse.PSObject.Properties['StatusCode'].Value
-        $xsrfCookie = $session.Cookies.GetCookies($portalBaseUri)['XSRF-TOKEN']
+        $xsrfCookie = $refreshCookies.GetCookies($portalBaseUri)['XSRF-TOKEN']
         if (($statusCode -isnot [int] -and $statusCode -isnot [System.Net.HttpStatusCode]) -or
             $statusCode -lt 200 -or $statusCode -ge 300 -or
             -not $xsrfCookie -or $xsrfCookie.Value -match '%(?![a-fA-F0-9]{2})') {
@@ -103,12 +114,17 @@ function Update-PurviewConnectionSettings {
         Assert-PurviewConnectionNotDisconnected @connectionGuard
         $ErrorActionPreference = 'Stop'
         throw [System.Management.Automation.ErrorRecord]::new(
-            [InvalidOperationException]::new('Refreshing the Purview portal session failed. Reconnect with Connect-PurviewPortal.'),
+            [InvalidOperationException]::new($failureMessage),
             'PurviewConnectionRefreshFailed', 'ConnectionError', $null
         )
     }
+    finally {
+        ${refreshSession}?.Dispose()
+    }
 
     Assert-PurviewConnectionNotDisconnected @connectionGuard
+    # Publish the validated jar in one operation, keeping cookies for other origins.
+    $session.Cookies = $refreshCookies
     $resolvedClientVersion = Resolve-ClientVersionFromContent -Content $homeResponse.Content
     if (-not $resolvedClientVersion -and $script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['ClientVersion']) {
         $resolvedClientVersion = [string]$script:purviewPortalConnection.ClientVersion
