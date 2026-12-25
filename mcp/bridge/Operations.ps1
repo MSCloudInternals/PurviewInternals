@@ -87,10 +87,24 @@ function Select-BoundedText {
 
 function Limit-Count {
     param($Value)
-    $number = 0L
-    if (($Value -is [string] -or $Value -is [int] -or $Value -is [long]) -and
-        [long]::TryParse([string]$Value, [ref]$number) -and $number -ge 0 -and $number -le 9007199254740991) {
-        return $number
+    $maxCount = 9007199254740991L
+    if ($Value -is [string]) {
+        $integer = 0L
+        if ([long]::TryParse($Value, [ref]$integer) -and $integer -ge 0 -and $integer -le $maxCount) {
+            return $integer
+        }
+        return $null
+    }
+    if ($Value -isnot [ValueType] -or $Value -is [bool] -or $Value -is [char] -or
+        $Value -is [datetime] -or $Value -is [guid] -or $Value -is [Enum]) { return $null }
+    if ($Value -is [IntPtr]) { $Value = $Value.ToInt64() }
+    if ($Value -is [UIntPtr]) { $Value = $Value.ToUInt64() }
+    # Decimal fractions can round to whole numbers during conversion to double.
+    if ($Value -is [decimal] -and [decimal]::Truncate($Value) -ne $Value) { return $null }
+    $number = $Value -as [double]
+    if ($null -ne $number -and [double]::IsFinite($number) -and $number -ge 0 -and
+        $number -le $maxCount -and [math]::Truncate($number) -eq $number) {
+        return [long]$number
     }
     return $null
 }
@@ -129,6 +143,9 @@ function Limit-Flag {
 
 function Limit-Date {
     param($Value)
+    if ($Value -is [datetime] -and $Value.Kind -eq [DateTimeKind]::Unspecified) {
+        $Value = [datetime]::SpecifyKind($Value, [DateTimeKind]::Utc)
+    }
     if ($Value -is [datetime] -or $Value -is [datetimeoffset]) {
         return $Value.ToUniversalTime().ToString('o', [cultureinfo]::InvariantCulture)
     }
@@ -666,8 +683,8 @@ function Invoke-PortalRead {
             if ($score -isnot [ValueType] -or $score -is [bool] -or $score -lt 0 -or $score -gt 100 -or
                 -not [double]::IsFinite($score -as [double])) { $score = $null }
             $premiumCount = if ($premium.Count -eq 1) { Limit-Count ($premium[0].PSObject.Properties['count'].Value) }
-            if ($premium.Count -eq 0) { $premiumCount = 0 }
-            elseif ($premium.Count -eq 1 -and $premium[0].value -is [array]) { $premiumCount = $premium[0].value.Count }
+            if ($premium.Count -ne 1) { $premiumCount = @($premium | Where-Object { $null -ne $_ }).Count }
+            elseif ($premium[0].value -is [array]) { $premiumCount = $premium[0].value.Count }
             elseif ($null -eq $premiumCount -and $premium[0].title -is [string]) { $premiumCount = $premium.Count }
             return @{ scorePercentage = $score; premiumRegulationCount = $premiumCount }
         }

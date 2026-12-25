@@ -417,7 +417,17 @@ function Get-PurviewComplianceManagerOverview {
     Invoke-FakeRead
     [pscustomobject]@{ OverallScore = [pscustomobject]@{ aggregatedScorePercentage = 55.34 }; UserInfo = 'fake-secret' }
 }
-function Get-PurviewComplianceManagerPremiumRegulationSummary { [CmdletBinding()]param(); [pscustomobject]@{ count = 3 } }
+function Get-PurviewComplianceManagerPremiumRegulationSummary {
+    [CmdletBinding()]
+    param()
+    if ($env:TEST_DATA -in @('premium-array', 'premium-array-with-null')) {
+        [pscustomobject]@{ id = 'regulation-1' }
+        if ($env:TEST_DATA -eq 'premium-array-with-null') { $null }
+        [pscustomobject]@{ id = 'regulation-2' }
+        return
+    }
+    [pscustomobject]@{ count = 3 }
+}
 function Get-PurviewInformationProtectionTenantInfo { [CmdletBinding()]param(); Invoke-FakeRead; [pscustomobject]@{ enabled = $true } }
 function Get-PurviewSharePointAipSetting { [CmdletBinding()]param(); [pscustomobject]@{ EnableAipIntegration = $true; EnableSensitivityLabelForPdf = $false } }
 function Get-PurviewEndpointDlpMachineCount { [CmdletBinding()]param(); 42 }
