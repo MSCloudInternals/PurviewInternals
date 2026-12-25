@@ -56,24 +56,25 @@ function Disable-PurviewTransportRule {
             $parameters = @{ Identity = $targetIdentity; Confirm = $false }
             if ($PSCmdlet.ShouldProcess($targetIdentity, 'Disable Purview Exchange transport rule')) {
                 $change = @{
-                    CmdletName             = 'Disable-TransportRule'
-                    Parameters             = $parameters
-                    RefererPath            = '/mailflow/rules'
-                    ClientPage             = 'MailFlowRules'
-                    UseExchangeAdmin       = $true
-                    ResourceIdProperty     = @('RuleId')
-                    TenantId               = $TenantId
-                    ConnectionGuard        = $connectionGuard
-                    PassThru               = $PassThru
-                    ReadbackGetter         = 'Get-PurviewTransportRule'
-                    ExpectedReadbackState  = 'Disabled'
-                    VerifyReadbackName     = $true
-                    AllowReadbackById      = $PSCmdlet.ParameterSetName -eq 'ByIdentity'
-                    RequireCanonicalName   = $PSCmdlet.ParameterSetName -eq 'ByName'
-                    ReadbackInputName      = if ($PSCmdlet.ParameterSetName -eq 'ByName') { $Name } else { $target.Name }
-                    ReadbackIdentity       = $targetIdentity
-                    ReadbackIdentitySource = $target.SourceField
-                    ReadbackAssignedGuids  = $target.AssignedGuids
+                    CmdletName                   = 'Disable-TransportRule'
+                    ValidateWriteAcknowledgement = $true
+                    Parameters                   = $parameters
+                    RefererPath                  = '/mailflow/rules'
+                    ClientPage                   = 'MailFlowRules'
+                    UseExchangeAdmin             = $true
+                    ResourceIdProperty           = @('RuleId')
+                    TenantId                     = $TenantId
+                    ConnectionGuard              = $connectionGuard
+                    PassThru                     = $PassThru
+                    ReadbackGetter               = 'Get-PurviewTransportRule'
+                    ExpectedReadbackState        = 'Disabled'
+                    VerifyReadbackName           = $true
+                    AllowReadbackById            = $PSCmdlet.ParameterSetName -eq 'ByIdentity'
+                    RequireCanonicalName         = $PSCmdlet.ParameterSetName -eq 'ByName'
+                    ReadbackInputName            = if ($PSCmdlet.ParameterSetName -eq 'ByName') { $Name } else { $target.Name }
+                    ReadbackIdentity             = $targetIdentity
+                    ReadbackIdentitySource       = $target.SourceField
+                    ReadbackAssignedGuids        = $target.AssignedGuids
                 }
                 Invoke-PurviewComplianceAdminChange @change
             }

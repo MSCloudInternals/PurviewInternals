@@ -50,6 +50,26 @@ function Get-PurviewEntraRole {
         }
     }
 
+    function ConvertTo-OrderedPagingValue ($Value) {
+        if ($Value -is [System.Collections.IList]) {
+            return ,@(foreach ($item in $Value) {
+                ,(ConvertTo-OrderedPagingValue $item)
+            })
+        }
+
+        $dictionary = $Value -is [System.Collections.IDictionary]
+        if ($dictionary -or $Value.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]) {
+            [string[]]$names = @(if ($dictionary) { $Value.psbase.Keys } else { $Value.PSObject.Properties.Name })
+            [array]::Sort($names, [StringComparer]::Ordinal)
+            $ordered = [System.Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
+            foreach ($key in $names) {
+                $ordered[$key] = ConvertTo-OrderedPagingValue $Value.$key
+            }
+            return $ordered
+        }
+        return $Value
+    }
+
     $headers = Get-PurviewPageHeader -Page 'EntraRole' -TenantId $TenantId
     $requestBody = @{
         filter = @{}
@@ -64,7 +84,16 @@ function Get-PurviewEntraRole {
             if ($data.MorePagesAvailable -isnot [bool]) {
                 throw 'Invalid paging flag.'
             }
-            $data.CurrentPage
+            if ($data.CurrentPage -isnot [System.Collections.IList]) {
+                throw 'Invalid role collection.'
+            }
+            foreach ($role in $data.CurrentPage) {
+                if ($role -isnot [System.Collections.IDictionary] -and
+                    $role.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) {
+                    throw 'Invalid role record.'
+                }
+                $role
+            }
             if (-not $data.MorePagesAvailable) {
                 break
             }
@@ -72,7 +101,7 @@ function Get-PurviewEntraRole {
             if ($page -eq $maxPages -or $null -eq $context -or ($context -is [string] -and [string]::IsNullOrWhiteSpace($context))) {
                 throw 'Invalid continuation or page limit exceeded.'
             }
-            $key = ConvertTo-Json -InputObject $context -Depth 100 -Compress -WarningAction Stop
+            $key = ConvertTo-Json -InputObject (ConvertTo-OrderedPagingValue $context) -Depth 100 -Compress -WarningAction Stop
             if ($key -in '{}', '[]' -or -not $seen.Add($key)) {
                 throw 'Empty or repeated paging context.'
             }
@@ -85,7 +114,6 @@ function Get-PurviewEntraRole {
     }
 
     $output = @($roles |
-        Where-Object { $null -ne $_ } |
         ForEach-Object { ConvertTo-PurviewEntraRoleRecord -Role $_ })
 
     if (-not [string]::IsNullOrWhiteSpace($Name)) {

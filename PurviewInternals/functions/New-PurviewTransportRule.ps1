@@ -45,19 +45,20 @@ function New-PurviewTransportRule {
 
         if ($PSCmdlet.ShouldProcess($Name, 'Create Purview Exchange transport rule')) {
             $change = @{
-                CmdletName           = 'New-TransportRule'
-                Parameters           = $parameters
-                RefererPath          = '/mailflow/rules'
-                ClientPage           = 'MailFlowRules'
-                UseExchangeAdmin     = $true
-                ResourceIdProperty   = @('RuleId')
-                TenantId             = $TenantId
-                ConnectionGuard      = $connectionGuard
-                PassThru             = $PassThru
-                ReadbackGetter       = 'Get-PurviewTransportRule'
-                VerifyReadbackName   = $true
-                ReadbackIdentity     = $Name
-                RequireCanonicalName = $true
+                CmdletName                   = 'New-TransportRule'
+                ValidateWriteAcknowledgement = $true
+                Parameters                   = $parameters
+                RefererPath                  = '/mailflow/rules'
+                ClientPage                   = 'MailFlowRules'
+                UseExchangeAdmin             = $true
+                ResourceIdProperty           = @('RuleId')
+                TenantId                     = $TenantId
+                ConnectionGuard              = $connectionGuard
+                PassThru                     = $PassThru
+                ReadbackGetter               = 'Get-PurviewTransportRule'
+                VerifyReadbackName           = $true
+                ReadbackIdentity             = $Name
+                RequireCanonicalName         = $true
             }
             Invoke-PurviewComplianceAdminChange @change
         }

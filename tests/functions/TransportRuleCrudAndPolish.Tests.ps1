@@ -155,6 +155,41 @@ Describe 'Exchange transport rule lifecycle' {
         $fixture.Requests.Where({ $_.Command -ne 'Get-TransportRule' }).Count | Should -Be 0
     }
 
+    It '<Command> rejects invalid display identities even on filtered-out assigned rules' -ForEach $targeted {
+        foreach ($field in 'Name', 'DisplayName', 'Identity', 'UnrestrictedName', 'RuleCollectionName') {
+            $bad = @{ RuleId = 'r2'; Name = 'B' }
+            $bad[$field] = "B`nC`0"
+            $fixture.DefaultRead = ConvertTo-Json @{ value = @(@{ RuleId = 'r1'; Name = 'A' }, $bad) } -Depth 5
+            { Get-PurviewTransportRule -Name A | & $Command @updateArgs -Confirm:$false } | Should -Throw
+        }
+        $fixture.Requests.Count | Should -Be 5
+        $fixture.Requests.Where({ $_.Command -ne 'Get-TransportRule' }).Count | Should -Be 0
+    }
+
+    It '<Command> rejects a singleton object in value before dispatch' -ForEach $targeted {
+        $fixture.DefaultRead = '{"value":{"RuleId":"a","Name":"A"}}'
+        { Get-PurviewTransportRule | & $Command @updateArgs -Confirm:$false } | Should -Throw
+        $fixture.Requests.Count | Should -Be 1
+        $fixture.Requests.Where({ $_.Command -ne 'Get-TransportRule' }).Count | Should -Be 0
+    }
+
+    It '<Command> rejects an acknowledgement contradicting the explicit GUID without PassThru' -ForEach $targeted {
+        $fixture.WriteReply = '{"value":[{"RuleId":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"}]}'
+        { & $Command @updateArgs -Identity 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' -Confirm:$false } |
+            Should -Throw '*acknowledgement*'
+        $fixture.Requests.Count | Should -Be 1
+        $fixture.Requests[0].Command | Should -Be $Backend
+    }
+
+    It '<Command> stops before the second write on contradictory assigned evidence' -ForEach $targeted {
+        $fixture.DefaultRead = '{"value":[{"RuleId":"r1","Name":"A"},{"RuleId":"r2","Name":"B"}]}'
+        $fixture.WriteReply = '{"value":[{"RuleId":"other","Name":"A"}]}'
+        { Get-PurviewTransportRule | & $Command @updateArgs -Confirm:$false } | Should -Throw '*acknowledgement*'
+        $fixture.Requests.Count | Should -Be 2
+        $fixture.Requests[1].Parameters.Identity | Should -Be 'r1'
+        $fixture.Requests.Where({ $_.Command -eq $Backend -and $_.Parameters.Identity -eq 'r2' }).Count | Should -Be 0
+    }
+
     It '<Command> reads back on the same Exchange route' -ForEach $readbacks {
         $state = if ($Verb -eq 'Disable') { 'Disabled' } else { 'Enabled' }
         $fixture.DefaultRead = ConvertTo-Json @{ value = @(@{ Name = 'Pilot'; State = $state }) }
@@ -208,6 +243,58 @@ Describe 'Entra paging and safe projections' {
         $failure = { Get-PurviewEntraRole | ForEach-Object { $received.Add($_) } } | Should -Throw '*paging failed on page 2*' -PassThru
         $failure.Exception.Message | Should -Not -Match 'private-token'
         $received.Count | Should -Be 0
+    }
+
+    It 'detects reordered keys inside arrays without changing the continuation request' {
+        Mock Invoke-PurviewRegisteredRoute {
+            $token = if ($Body.pagingContext) {
+                [pscustomobject][ordered]@{ offset = 42; ContinuationToken = 'CANARY' }
+            }
+            else {
+                [ordered]@{ ContinuationToken = 'CANARY'; offset = 42 }
+            }
+            @{ data = @{ CurrentPage = @(); MorePagesAvailable = $true; PagingContext = @{ list = @($token, 1) } } }
+        } -ModuleName PurviewInternals
+        $failure = { Get-PurviewEntraRole } | Should -Throw '*paging failed on page 2*' -PassThru
+        $failure.Exception.Message | Should -Not -Match 'CANARY'
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 2 -Exactly
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter {
+            $Body.pagingContext -and $Body.pagingContext.list[0].ContinuationToken -eq 'CANARY'
+        }
+    }
+
+    It 'distinguishes ordered arrays and typed scalars in continuation keys' {
+        $pages = [System.Collections.Generic.Queue[object]]::new()
+        $pages.Enqueue(@(1, 2))
+        $pages.Enqueue(@(2, 1))
+        $pages.Enqueue(@('2', 1))
+        Mock Invoke-PurviewRegisteredRoute {
+            if ($pages.Count) {
+                return @{ data = @{ CurrentPage = @(); MorePagesAvailable = $true; PagingContext = @{ list = $pages.Dequeue() } } }
+            }
+            @{ data = @{ CurrentPage = @(@{ Name = 'Last' }); MorePagesAvailable = $false } }
+        } -ModuleName PurviewInternals
+        (Get-PurviewEntraRole).DisplayName | Should -Be Last
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 4 -Exactly
+    }
+
+    It 'withholds all roles when a later page contains <Shape>' -ForEach @(
+        @{ Shape = 'missing CurrentPage'; Invalid = @{} }
+        @{ Shape = 'scalar CurrentPage'; Invalid = @{ CurrentPage = 'CANARY' } }
+        @{ Shape = 'singleton object'; Invalid = @{ CurrentPage = @{ Name = 'CANARY' } } }
+        @{ Shape = 'null entry'; Invalid = @{ CurrentPage = @($null) } }
+        @{ Shape = 'string entry'; Invalid = @{ CurrentPage = @(@{ Name = 'Good' }, 'CANARY') } }
+        @{ Shape = 'array entry'; Invalid = @{ CurrentPage = @(, @('CANARY')) } }
+    ) {
+        Mock Invoke-PurviewRegisteredRoute {
+            if ($Body.pagingContext) { return @{ data = $Invalid + @{ MorePagesAvailable = $false } } }
+            @{ data = @{ CurrentPage = @(@{ Name = 'First' }); MorePagesAvailable = $true; PagingContext = 'CANARY' } }
+        } -ModuleName PurviewInternals
+        $received = [System.Collections.Generic.List[object]]::new()
+        $failure = { Get-PurviewEntraRole | ForEach-Object { $received.Add($_) } } | Should -Throw '*paging failed on page 2*' -PassThru
+        $failure.Exception.Message | Should -Not -Match 'CANARY'
+        $received.Count | Should -Be 0
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 2 -Exactly
     }
 
     It 'bounds paging after <Limit> pages without disclosing tokens' -ForEach @( @{ Limit = 2 }, @{ Limit = 50 } ) {

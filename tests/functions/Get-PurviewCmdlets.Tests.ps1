@@ -5948,7 +5948,7 @@ Describe 'initial Purview cmdlets' {
         }
     }
 
-    It 'skips null Entra roles and members while retaining unassigned roles' {
+    It 'skips null Entra members while retaining unassigned roles' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewPageHeader { @{} } -ParameterFilter { $Page -eq 'EntraRole' }
             Mock Invoke-PurviewRegisteredRoute {
@@ -5956,7 +5956,6 @@ Describe 'initial Purview cmdlets' {
                     data = @{
                         CurrentPage = @(
                             @{ Name = 'Null users'; Users = $null }
-                            $null
                             @{ Name = 'Empty users'; Users = @() }
                             @{ Name = 'Mixed users'; Users = @($null, @{ Id = 'user-1'; UserName = 'SecAdmin' }) }
                         )

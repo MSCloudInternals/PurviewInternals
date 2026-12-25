@@ -32,24 +32,31 @@ function Remove-PurviewTransportRule {
 
     process {
         $identities = if ($PSCmdlet.ParameterSetName -eq 'ByInputObject') {
-            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RuleId' -PreferAssignedGuid -ValidateRecordIdentity
+            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RuleId' -PreferAssignedGuid -ValidateRecordIdentity -IncludeSourceField
         }
         else {
-            Resolve-PurviewCompliancePipelineIdentity -Identity $Identity
+            Resolve-PurviewCompliancePipelineIdentity -Identity $Identity -IncludeSourceField
         }
 
         foreach ($target in $identities) {
-            $parameters = @{ Identity = $target; Confirm = $false }
-            if ($PSCmdlet.ShouldProcess($target, 'Remove Purview Exchange transport rule')) {
+            $parameters = @{ Identity = $target.Identity; Confirm = $false }
+            if ($PSCmdlet.ShouldProcess($target.Identity, 'Remove Purview Exchange transport rule')) {
                 $change = @{
-                    CmdletName         = 'Remove-TransportRule'
-                    Parameters         = $parameters
-                    RefererPath        = '/mailflow/rules'
-                    ClientPage         = 'MailFlowRules'
-                    UseExchangeAdmin   = $true
-                    ResourceIdProperty = @('RuleId')
-                    TenantId           = $TenantId
-                    ConnectionGuard    = $connectionGuard
+                    CmdletName                   = 'Remove-TransportRule'
+                    ValidateWriteAcknowledgement = $true
+                    Parameters                   = $parameters
+                    RefererPath                  = '/mailflow/rules'
+                    ClientPage                   = 'MailFlowRules'
+                    UseExchangeAdmin             = $true
+                    ResourceIdProperty           = @('RuleId')
+                    TenantId                     = $TenantId
+                    ConnectionGuard              = $connectionGuard
+                    VerifyReadbackName           = $true
+                    AllowReadbackById            = $PSCmdlet.ParameterSetName -eq 'ByIdentity'
+                    ReadbackIdentity             = $target.Identity
+                    ReadbackInputName            = $target.Name
+                    ReadbackIdentitySource       = $target.SourceField
+                    ReadbackAssignedGuids        = $target.AssignedGuids
                 }
                 Invoke-PurviewComplianceAdminChange @change
             }

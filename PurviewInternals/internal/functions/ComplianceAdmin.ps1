@@ -233,7 +233,7 @@ function Assert-PurviewComplianceRecordDisplayField {
     param([object]$Record)
 
     foreach ($field in (Get-PurviewComplianceRecordDisplayField)) {
-        if ($null -ne $Record.$field -and $Record.$field -isnot [string]) {
+        if ($null -ne $Record.$field -and ($Record.$field -isnot [string] -or $Record.$field -match '\p{Cc}')) {
             throw 'A compliance record contains an invalid name or display identity.'
         }
     }
@@ -923,6 +923,8 @@ function Invoke-PurviewComplianceAdminRead {
 
         [switch]$ValidateRecordCollection,
 
+        [switch]$RequireValueArray,
+
         [switch]$ScalarFilters,
 
         [switch]$ValidateRecordIdentity,
@@ -976,7 +978,7 @@ function Invoke-PurviewComplianceAdminRead {
             @('Policy', 'PolicyId', 'PolicyGuid', 'PolicyName')
         }
         $records = @(Resolve-PurviewRecordCollection -Response $response -RecordProperties $RecordProperties `
-                -AdditionalEnvelopeIdentityProperties $envelopeIdentityProperties -SkipNullRecord:$SkipNullRecord `
+                -AdditionalEnvelopeIdentityProperties $envelopeIdentityProperties -SkipNullRecord:$SkipNullRecord -RequireValueArray:$RequireValueArray `
                 -AllowScalarResultData:$AllowScalarResultData -AllowNestedResultData:$AllowNestedResultData)
     }
     elseif (-not $Raw) {

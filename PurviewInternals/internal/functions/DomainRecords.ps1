@@ -353,6 +353,8 @@ function Resolve-PurviewRecordCollection {
 
         [switch]$PreserveJsonDateStrings,
 
+        [switch]$RequireValueArray,
+
         [switch]$SkipNullRecord,
 
         [switch]$AllowScalarResultData,
@@ -374,6 +376,9 @@ function Resolve-PurviewRecordCollection {
     for ($level = 0; $null -ne $records -and $records -isnot [System.Collections.IList]; $level++) {
         $envelope = Get-PurviewComplianceEnvelopeInfo -Record $records -StableIdentityField $envelopeIdentityProperties
         $properties = if ($records -is [System.Collections.IDictionary]) { $records.psbase.Keys } else { $records.PSObject.Properties.Name }
+        if ($RequireValueArray -and 'value' -in $properties -and $records.value -isnot [System.Collections.IList]) {
+            throw 'Invalid Purview record collection envelope.'
+        }
         $hasResultData = 'ResultData' -in $properties -and -not (
             $AllowScalarResultData -and -not $envelope.Fields.Count -and $records.ResultData -is [string] -and
             $RecordProperties.Where({ $_ -in $properties }, 'First').Count)
