@@ -144,7 +144,7 @@ function Invoke-PurviewPasskeyLoginRequest {
                 throw 'Unsuccessful response.'
             }
         } catch {
-            $global:Error.Remove($_)
+            Remove-PurviewRequestErrorRecord -Record $_
             throw 'Entra passkey request failed; details suppressed.'
         }
 
@@ -165,7 +165,7 @@ function Invoke-PurviewPasskeyLoginRequest {
         try {
             $next = [uri]::new($current, [string]$locations[0])
         } catch {
-            $global:Error.Remove($_)
+            Remove-PurviewRequestErrorRecord -Record $_
             throw 'Invalid Entra passkey redirect.'
         }
 

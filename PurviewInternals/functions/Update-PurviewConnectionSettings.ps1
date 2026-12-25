@@ -69,22 +69,39 @@ function Update-PurviewConnectionSettings {
     }
 
     Assert-PurviewConnectionNotDisconnected @connectionGuard
-    $script:purviewConnectionIdentity = $null
+    $portalBaseUri = 'https://purview.microsoft.com/'
     try {
         $homeResponse = Invoke-PurviewSessionWebRequest -Request @{
-            Uri = 'https://purview.microsoft.com/'
+            Uri = $portalBaseUri
             Method = 'Get'
             WebSession = $session
             ConnectionTimeoutSeconds = 20
             OperationTimeoutSeconds = 20
-            Headers = @{ Referer = 'https://purview.microsoft.com/' }
+            Headers = @{ Referer = $portalBaseUri }
+            MaximumRedirection = 0
+            MaximumRetryCount = 0
+            SkipHttpErrorCheck = $true
             ErrorAction = 'Stop'
             Debug = $false
             Verbose = $false
+        } -ExcludeDefaultHeaders 'x-xsrf-token'
+
+        $statusCode = $homeResponse.PSObject.Properties['StatusCode'].Value
+        $xsrfCookie = $session.Cookies.GetCookies($portalBaseUri)['XSRF-TOKEN']
+        if (($statusCode -isnot [int] -and $statusCode -isnot [System.Net.HttpStatusCode]) -or
+            $statusCode -lt 200 -or $statusCode -ge 300 -or
+            -not $xsrfCookie -or $xsrfCookie.Value -match '%(?![a-fA-F0-9]{2})') {
+            throw 'The Purview home response did not establish a valid session.'
+        }
+        $xsrfToken = [uri]::UnescapeDataString($xsrfCookie.Value)
+        if ([string]::IsNullOrWhiteSpace($xsrfToken) -or $xsrfToken -match '[\x00-\x1f\x7f]') {
+            throw 'The Purview home response did not establish a valid session.'
         }
     }
     catch {
+        Remove-PurviewRequestErrorRecord -Record $_
         Assert-PurviewConnectionNotDisconnected @connectionGuard
+        $ErrorActionPreference = 'Stop'
         throw [System.Management.Automation.ErrorRecord]::new(
             [InvalidOperationException]::new('Refreshing the Purview portal session failed. Reconnect with Connect-PurviewPortal.'),
             'PurviewConnectionRefreshFailed', 'ConnectionError', $null
@@ -138,6 +155,7 @@ function Update-PurviewConnectionSettings {
 
     $refreshedAt = Get-Date
     Assert-PurviewConnectionNotDisconnected @connectionGuard
+    $script:purviewConnectionIdentity = $null
     $script:purviewPortalHeaders['client-version'] = $resolvedClientVersion
     if ($resolvedTenantId) {
         $script:purviewPortalHeaders['tenantid'] = $resolvedTenantId

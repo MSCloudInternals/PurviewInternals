@@ -146,7 +146,7 @@ function Invoke-PurviewPortalRequest {
         if ($exception -is [Microsoft.PowerShell.Commands.HttpResponseException]) {
             $statusCode = $exception.Response.StatusCode
         }
-        elseif ($exception -is [System.Net.Http.HttpRequestException]) {
+        elseif ($exception -is [System.Net.Http.HttpRequestException] -and $exception.PSObject.Properties['StatusCode']) {
             $statusCode = $exception.StatusCode
         }
     }

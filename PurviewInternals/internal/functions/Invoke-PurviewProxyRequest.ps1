@@ -142,6 +142,8 @@ function Invoke-PurviewProxyRequest {
         ErrorAction = 'Ignore'
         Debug       = $false
         SkipHttpErrorCheck = $true
+        MaximumRedirection = 0
+        MaximumRetryCount = 0
     }
     $hasAuditContinuation = [bool]$mergedHeaders['x-ms-continuationtoken']
     $continuationSession = $null
@@ -165,8 +167,6 @@ function Invoke-PurviewProxyRequest {
         # The web cmdlet stores headers and redirect settings on its session.
         $continuationSession = Copy-PurviewSessionForSingleAttempt -WebSession $resolvedSession
         $invokeParams.WebSession = $continuationSession
-        $invokeParams.MaximumRedirection = 0
-        $invokeParams.MaximumRetryCount = 0
         # With redirects disabled, handle a downgrade as an HTTP status.
         $invokeParams.AllowInsecureRedirect = $true
     }
@@ -181,9 +181,6 @@ function Invoke-PurviewProxyRequest {
                     $mergedHeaders['x-xsrf-token'] = $xsrfToken
                 }
             }
-        }
-        if ($mergedHeaders.ContainsKey('x-xsrf-token') -or $hasDefaultXsrf) {
-            $invokeParams.MaximumRedirection = 0
         }
     }
 

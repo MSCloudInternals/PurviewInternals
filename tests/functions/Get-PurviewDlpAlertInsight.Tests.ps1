@@ -189,10 +189,10 @@ Describe 'Get-PurviewDlpAlertInsight report counts' {
                     function script:Test-PurviewConnectionRefreshRequired { $false }
                     function script:Invoke-WebRequest {
                         [CmdletBinding()]
-                        param($Uri, $Method, $WebSession, $Headers, $MaximumRedirection, $SkipHttpErrorCheck)
+                        param($Uri, $Method, $WebSession, $Headers, $MaximumRedirection, $MaximumRetryCount, $SkipHttpErrorCheck)
                         $global:alertInsightFixtureReads++
                         if ($global:alertInsightFixtureReads -ne 1 -or $Method -ne 'GET' -or
-                            -not $SkipHttpErrorCheck -or $MaximumRedirection -ne 0 -or $Headers['x-xsrf-token'] -ne 'synthetic-xsrf' -or
+                            -not $SkipHttpErrorCheck -or $MaximumRedirection -ne 0 -or $MaximumRetryCount -ne 0 -or $Headers['x-xsrf-token'] -ne 'synthetic-xsrf' -or
                             ([uri]$Uri).AbsolutePath -ne '/apiproxy/di/find/DlpAlertAgentPolicyInsights') {
                             throw 'Unexpected fixture read.'
                         }
