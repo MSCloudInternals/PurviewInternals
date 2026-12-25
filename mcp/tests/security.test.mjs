@@ -872,20 +872,25 @@ test("bridge projections normalize integral counts and zone-less dates", () => {
     });
 });
 
-test("compliance posture validates bare premium regulation arrays and preserves summaries", () => {
-    for (const [data, count] of [
-        ["premium-array", 2],
-        ["premium-array-with-null", 2],
-        ["premium-scalars", null],
-        ["premium-mixed", null],
-        ["premium-nested", null],
-        ["premium-singleton", null],
-        ["premium-value-summary", 2],
-        ["premium-title-summary", 1],
+test("compliance posture validates JSON arrays from the real premium regulation getter", () => {
+    const first = { id: "1" };
+    const second = { id: "2" };
+    for (const [payload, count] of [
+        [[first, second], 2],
+        [[first, null, second], 2],
+        [[[first, second]], null],
+        [["text", 42, false], null],
+        [[first, 42], null],
+        [[first, [second]], null],
+        [[first], 1],
+        [first, null],
+        [{ value: [first, second] }, 2],
+        [{ title: "Regulation" }, 1],
     ]) {
-        const [reply] = runHost([request(1, "get_compliance_posture", {})], { TEST_DATA: data });
-        assert.equal(reply.ok, true, data);
-        assert.equal(reply.data.premiumRegulationCount, count, data);
+        const json = JSON.stringify(payload);
+        const [reply] = runHost([request(1, "get_compliance_posture", {})], { TEST_PREMIUM_RESPONSE_JSON: json });
+        assert.equal(reply.ok, true, json);
+        assert.equal(reply.data.premiumRegulationCount, count, json);
     }
 });
 

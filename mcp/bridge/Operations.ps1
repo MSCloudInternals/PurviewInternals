@@ -683,9 +683,12 @@ function Invoke-PortalRead {
             if ($score -isnot [ValueType] -or $score -is [bool] -or $score -lt 0 -or $score -gt 100 -or
                 -not [double]::IsFinite($score -as [double])) { $score = $null }
             $premiumCount = $null
-            if ($premium.Count -ne 1 -or $null -eq $premium[0]) {
+            if ($premium.Count -ne 1 -or $null -eq $premium[0] -or $premium[0] -is [array]) {
+                $entries = $premium
+                # Unwrap the bridge's result collection, leaving the JSON array's elements intact.
+                if ($premium.Count -eq 1 -and $premium[0] -is [array]) { $entries = $premium[0] }
                 $premiumCount = 0
-                foreach ($entry in $premium) {
+                foreach ($entry in $entries) {
                     if ($null -eq $entry) { continue }
                     if ($entry -isnot [Collections.IDictionary] -and
                         $entry.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) {
