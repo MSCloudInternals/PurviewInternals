@@ -34,25 +34,6 @@ function Get-PurviewAdaptiveScope {
         return $null
     }
 
-    $resolveBoolean = {
-        param([object]$Value)
-
-        if ($null -eq $Value) {
-            return $null
-        }
-
-        if ($Value -is [bool]) {
-            return $Value
-        }
-
-        $parsedValue = $false
-        if ([bool]::TryParse([string]$Value, [ref]$parsedValue)) {
-            return $parsedValue
-        }
-
-        return $null
-    }
-
     $resolveDateTime = {
         param([object]$Value)
 
@@ -90,16 +71,16 @@ function Get-PurviewAdaptiveScope {
             Query                  = if (-not [string]::IsNullOrWhiteSpace($rawQuery)) { $rawQuery } else { $filterConditions }
             RawQuery               = $rawQuery
             FilterConditions       = $filterConditions
-            IsRawQueryEnabled      = & $resolveBoolean (& $resolveValue $scope @('IsRawQueryEnabled'))
-            IsImplicitAdaptiveScope = & $resolveBoolean (& $resolveValue $scope @('IsImplicitAdaptiveScope'))
-            ReadOnly               = & $resolveBoolean (& $resolveValue $scope @('ReadOnly'))
-            Disabled               = & $resolveBoolean (& $resolveValue $scope @('Disabled'))
-            IsValid                = & $resolveBoolean (& $resolveValue $scope @('IsValid'))
+            IsRawQueryEnabled      = ConvertFrom-PurviewBooleanValue (& $resolveValue $scope @('IsRawQueryEnabled'))
+            IsImplicitAdaptiveScope = ConvertFrom-PurviewBooleanValue (& $resolveValue $scope @('IsImplicitAdaptiveScope'))
+            ReadOnly               = ConvertFrom-PurviewBooleanValue (& $resolveValue $scope @('ReadOnly'))
+            Disabled               = ConvertFrom-PurviewBooleanValue (& $resolveValue $scope @('Disabled'))
+            IsValid                = ConvertFrom-PurviewBooleanValue (& $resolveValue $scope @('IsValid'))
             Mode                   = if ($scope.PSObject.Properties.Name -contains 'Mode') { [string]$scope.Mode } else { $null }
             Workload               = if ($scope.PSObject.Properties.Name -contains 'Workload') { [string]$scope.Workload } else { $null }
             PolicyId               = if ($scope.PSObject.Properties.Name -contains 'Policy') { [string]$scope.Policy } else { $null }
             Description            = if ($scope.PSObject.Properties.Name -contains 'Comment') { [string]$scope.Comment } else { $null }
-            Priority               = if ($scope.PSObject.Properties.Name -contains 'Priority' -and $null -ne $scope.Priority) { [int]$scope.Priority } else { $null }
+            Priority               = ConvertFrom-PurviewIntegerValue $scope.PSObject.Properties['Priority']?.Value
             CreatedBy              = if ($scope.PSObject.Properties.Name -contains 'CreatedBy') { [string]$scope.CreatedBy } else { $null }
             LastModifiedBy         = if ($scope.PSObject.Properties.Name -contains 'LastModifiedBy') { [string]$scope.LastModifiedBy } else { $null }
             CreatedDateTime        = & $resolveDateTime (& $resolveValue $scope @('WhenCreatedUTC', 'WhenCreated'))

@@ -7,6 +7,7 @@ Describe 'Update-PurviewConnectionSettings' {
         InModuleScope PurviewInternals {
             $script:purviewPortalSession = New-Object Microsoft.PowerShell.Commands.WebRequestSession
             $script:purviewPortalSession.Cookies.Add((New-Object System.Net.Cookie('sccauth', 'cookie-value', '/', 'purview.microsoft.com')))
+            $script:purviewPortalSession.Cookies.Add([System.Net.Cookie]::new('XSRF-TOKEN', 'fixture-xsrf', '/', 'purview.microsoft.com'))
             $script:purviewPortalConnection = [pscustomobject]@{
                 TenantId             = '11111111-1111-1111-1111-111111111111'
                 Username             = 'user@contoso.com'
@@ -19,6 +20,7 @@ Describe 'Update-PurviewConnectionSettings' {
 
             Mock Invoke-WebRequest {
                 [pscustomobject]@{
+                    StatusCode = 200
                     Content = @'
 <html>
 <script src="/scc-runtime/1.1.999.1/runtime.js"></script>
@@ -59,7 +61,7 @@ Describe 'Purview refresh diagnostics' {
                     function script:Find-PurviewSessionCookie { [pscustomobject]@{ Value = 'synthetic-cookie' } }
                     function script:Invoke-WebRequest {
                         [CmdletBinding()]
-                        param($Uri, $Method, $WebSession, $Headers, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds)
+                        param($Uri, $Method, $WebSession, $Headers, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds, $MaximumRedirection, $MaximumRetryCount, [switch]$SkipHttpErrorCheck)
 
                         Write-Debug $WebSession.Headers['Authorization']
                         if ($Uri -eq 'https://purview.microsoft.com/') {
@@ -94,11 +96,12 @@ Describe 'Purview refresh diagnostics' {
                 & $module {
                     $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
                     $script:purviewPortalHeaders = @{}
+                    $script:purviewPortalSession.Cookies.Add([System.Net.Cookie]::new('XSRF-TOKEN', 'fixture-xsrf', '/', 'purview.microsoft.com'))
                     $script:refreshRequests = [System.Collections.Generic.List[object]]::new()
                     function script:Find-PurviewSessionCookie { [pscustomobject]@{ Value = 'synthetic-cookie' } }
                     function script:Invoke-WebRequest {
                         [CmdletBinding()]
-                        param($Uri, $Method, $WebSession, $Headers, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds, [switch]$SkipHttpErrorCheck)
+                        param($Uri, $Method, $WebSession, $Headers, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds, $MaximumRedirection, $MaximumRetryCount, [switch]$SkipHttpErrorCheck)
 
                         $script:refreshRequests.Add([pscustomobject]@{
                             Path = ([uri]$Uri).AbsolutePath
@@ -106,7 +109,7 @@ Describe 'Purview refresh diagnostics' {
                             OperationTimeoutSeconds = $OperationTimeoutSeconds
                         })
                         if ($Uri -eq 'https://purview.microsoft.com/') {
-                            return [pscustomobject]@{ Content = '{"client-version":"1.0.9988.1"}' }
+                            return [pscustomobject]@{ StatusCode = 200; Content = '{"client-version":"1.0.9988.1"}' }
                         }
                         if ($Uri -like 'https://purview.microsoft.com/api/Auth/getToken?*') {
                             if (-not $SkipHttpErrorCheck) { throw 'Expected the portal broker to inspect HTTP status.' }
@@ -178,7 +181,7 @@ Describe 'Purview refresh during reconnect' {
 
                 Mock Invoke-WebRequest {
                     if ($Stage -eq 'Home') { & $replaceConnection }
-                    [pscustomobject]@{ Content = '{"client-version":"1.0.9999.1"}' }
+                    [pscustomobject]@{ StatusCode = 200; Content = '{"client-version":"1.0.9999.1"}' }
                 } -ParameterFilter { $Uri -eq 'https://purview.microsoft.com/' }
                 Mock Invoke-PurviewPortalRequest { & $replaceConnection }
 
@@ -237,12 +240,12 @@ Describe 'Purview refresh during reconnect' {
                     $null = Connect-PurviewPortal -WebSession $first -SkipValidation
                     function script:Invoke-WebRequest {
                         [CmdletBinding()]
-                        param($Uri, $Method, $WebSession, $Headers, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds)
+                        param($Uri, $Method, $WebSession, $Headers, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds, $MaximumRedirection, $MaximumRetryCount, [switch]$SkipHttpErrorCheck)
 
                         $script:fixtureReadPaths.Add([string]$Uri)
                         if ($Uri -eq 'https://purview.microsoft.com/') {
                             $null = Connect-PurviewPortal -WebSession $script:fixtureReplacement -TenantId 'fixture-tenant-b' -ClientVersion '1.0.2222.0' -SkipValidation
-                            return [pscustomobject]@{ Content = '{"client-version":"1.0.9999.1"}' }
+                            return [pscustomobject]@{ StatusCode = 200; Content = '{"client-version":"1.0.9999.1"}' }
                         }
                         throw 'An unexpected fixture request was attempted.'
                     }
@@ -332,11 +335,11 @@ Describe 'Refresh request connection binding' {
                     }
                     function script:Invoke-WebRequest {
                         [CmdletBinding()]
-                        param($Uri, $Method, $WebSession, $Headers, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds, [switch]$SkipHttpErrorCheck)
+                        param($Uri, $Method, $WebSession, $Headers, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds, $MaximumRedirection, $MaximumRetryCount, [switch]$SkipHttpErrorCheck)
 
                         if ($Uri -eq 'https://purview.microsoft.com/') {
                             $script:wireCalls.Add('home')
-                            return [pscustomobject]@{ Content = '{"client-version":"1.0.9999.1"}' }
+                            return [pscustomobject]@{ StatusCode = 200; Content = '{"client-version":"1.0.9999.1"}' }
                         }
                         if ($Uri -like 'https://purview.microsoft.com/api/Auth/getToken?*') {
                             if (-not $SkipHttpErrorCheck) { throw 'Expected the portal broker to inspect HTTP status.' }
@@ -436,7 +439,7 @@ Describe 'Implicit Purview tenant discovery retry' {
                 if ($script:retryTestFailHome) {
                     throw [TimeoutException]::new('Synthetic home refresh timeout.')
                 }
-                [pscustomobject]@{ Content = '{"client-version":"1.0.9999.1"}' }
+                [pscustomobject]@{ StatusCode = 200; Content = '{"client-version":"1.0.9999.1"}' }
             } -ParameterFilter { $Uri -eq 'https://purview.microsoft.com/' }
             Mock Invoke-WebRequest {
                 if ($DiscoveryOutcome -eq 'a transport failure') {
@@ -523,7 +526,7 @@ Describe 'Implicit Purview tenant discovery retry' {
             Mock Invoke-WebRequest { throw 'Unexpected fixture request.' }
             Mock Invoke-WebRequest {
                 $WebSession.Cookies.Add([System.Net.Cookie]::new('XSRF-TOKEN', 'fixture-xsrf-renewed', '/', 'purview.microsoft.com'))
-                [pscustomobject]@{ Content = '{}' }
+                [pscustomobject]@{ StatusCode = 200; Content = '{}' }
             } -ParameterFilter { $Uri.AbsolutePath -eq '/' }
             Mock Invoke-WebRequest {
                 if ($Change -eq 'sign-in replacement during discovery') {

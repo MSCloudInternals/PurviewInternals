@@ -264,29 +264,29 @@ Describe 'Activity Explorer page request integration' {
 
 Describe 'Activity Explorer error collections with the native web cmdlet' {
     It 'handles <Scenario> at the public boundary' -ForEach @(
-        @{ Scenario = 'HTTP 400'; Redirect = $false; NoResponse = $false }
-        @{ Scenario = 'HTTP 200 with unexpected HTML'; Redirect = $false; NoResponse = $false; UnexpectedHtml = $true }
-        @{ Scenario = 'HTTP 400 after redirect'; Redirect = $true; NoResponse = $false }
-        @{ Scenario = 'redirect blocked by the XSRF header'; Redirect = $false; BlockRedirect = $true; NoResponse = $false }
-        @{ Scenario = 'connection closed without a response'; Redirect = $false; NoResponse = $true }
-        @{ Scenario = 'connection closed without a response with ErrorAction Stop'; Redirect = $false; NoResponse = $true; ForceStop = $true }
+        @{ Scenario = 'HTTP 400'; NoResponse = $false }
+        @{ Scenario = 'HTTP 200 with unexpected HTML'; NoResponse = $false; UnexpectedHtml = $true }
+        @{ Scenario = 'redirect blocked by default'; Redirect = $true; NoResponse = $false }
+        @{ Scenario = 'redirect blocked with an XSRF header'; Redirect = $true; IncludeXsrf = $true; NoResponse = $false }
+        @{ Scenario = 'connection closed without a response'; NoResponse = $true }
+        @{ Scenario = 'connection closed without a response with ErrorAction Stop'; NoResponse = $true; ForceStop = $true }
     ) {
         $invoke = {
-            param($ManifestPath, $LoopbackUri, $ForceStop, $BlockRedirect)
+            param($ManifestPath, $LoopbackUri, $ForceStop, $IncludeXsrf)
 
             $module = Import-Module $ManifestPath -PassThru -ErrorAction Stop
             & $module {
-                param($LoopbackUri, $ForceStop, $BlockRedirect)
+                param($LoopbackUri, $ForceStop, $IncludeXsrf)
                 $script:pageFixtureUri = $LoopbackUri
                 $script:pageFixtureForceStop = $ForceStop
                 $script:pageFixtureDispatches = 0
                 $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
-                $script:pageFixtureBlockRedirect = $BlockRedirect
+                $script:pageFixtureIncludeXsrf = $IncludeXsrf
                 $script:purviewPortalSession.MaximumRedirection = 5
                 function script:Test-PurviewConnectionRefreshRequired { $false }
                 function script:Get-PurviewPortalRequestHeader {
                     $headers = @{ 'request-id' = 'synthetic-page-request-canary' }
-                    if ($script:pageFixtureBlockRedirect) {
+                    if ($script:pageFixtureIncludeXsrf) {
                         $headers['X-XSRF-Token'] = 'synthetic-page-xsrf-canary'
                     }
                     $headers
@@ -299,7 +299,7 @@ Describe 'Activity Explorer error collections with the native web cmdlet' {
                     if ($script:pageFixtureForceStop) { $PSBoundParameters.ErrorAction = 'Stop' }
                     Microsoft.PowerShell.Utility\Invoke-WebRequest @PSBoundParameters -NoProxy -ConnectionTimeoutSeconds 5 -OperationTimeoutSeconds 5
                 }
-            } $LoopbackUri $ForceStop $BlockRedirect
+            } $LoopbackUri $ForceStop $IncludeXsrf
 
             $before = @($Error)
             $pageErrors = @()
@@ -343,44 +343,37 @@ Describe 'Activity Explorer error collections with the native web cmdlet' {
             $listener.Start()
             $uri = 'http://127.0.0.1:{0}/page?fixture=synthetic-page-uri-canary' -f $listener.LocalEndpoint.Port
             $manifest = Join-Path (Get-Module PurviewInternals).ModuleBase 'PurviewInternals.psd1'
-            $null = $runner.AddScript($invoke.ToString()).AddArgument($manifest).AddArgument($uri).AddArgument($ForceStop).AddArgument($BlockRedirect)
+            $null = $runner.AddScript($invoke.ToString()).AddArgument($manifest).AddArgument($uri).AddArgument($ForceStop).AddArgument($IncludeXsrf)
             $operation = $runner.BeginInvoke()
             $timeout = [timespan]::FromSeconds(8)
-            $paths = if ($Redirect) { '/page?fixture=synthetic-page-uri-canary', '/redirected' } else { '/page?fixture=synthetic-page-uri-canary' }
-            foreach ($path in $paths) {
-                $client = $listener.AcceptTcpClientAsync().WaitAsync($timeout).GetAwaiter().GetResult()
+            $client = $listener.AcceptTcpClientAsync().WaitAsync($timeout).GetAwaiter().GetResult()
+            try {
+                $stream = $client.GetStream()
+                $stream.ReadTimeout = 5000
+                $reader = [System.IO.StreamReader]::new($stream, [System.Text.Encoding]::ASCII, $false, 1024, $true)
                 try {
-                    $stream = $client.GetStream()
-                    $stream.ReadTimeout = 5000
-                    $reader = [System.IO.StreamReader]::new($stream, [System.Text.Encoding]::ASCII, $false, 1024, $true)
-                    try {
-                        $requestLine = $reader.ReadLine()
-                        if ($path -eq '/redirected') {
-                            $requestLine | Should -BeExactly "POST $path HTTP/1.1"
-                        }
-                        else {
-                            $requestLine | Should -BeExactly "POST $path&tenantid=synthetic-page-tenant-canary&startTime=2031-04-05T06%3A07%3A08.000Z&endTime=2031-04-05T07%3A07%3A08.000Z&StoreType=DataInsightsKusto HTTP/1.1"
-                        }
-                        $length = 0
-                        $wireHeaders = @{}
-                        while ($line = $reader.ReadLine()) {
-                            if ($line -match '^Content-Length: (\d+)$') { $length = [int]$Matches[1] }
-                            $name, $value = $line -split ':\s*', 2
-                            $wireHeaders[$name] = $value
-                        }
-                        $wireHeaders['Content-Type'] | Should -BeExactly 'text/plain'
-                        if ($BlockRedirect) {
-                            $wireHeaders['x-xsrf-token'] | Should -BeExactly 'synthetic-page-xsrf-canary'
-                        }
-                        $length | Should -BeGreaterThan 0
-                        $length | Should -BeLessThan 4096
-                        $body = [char[]]::new($length)
-                        $reader.ReadBlock($body, 0, $length) | Should -Be $length
+                    $requestLine = $reader.ReadLine()
+                    $requestLine | Should -BeExactly "POST /page?fixture=synthetic-page-uri-canary&tenantid=synthetic-page-tenant-canary&startTime=2031-04-05T06%3A07%3A08.000Z&endTime=2031-04-05T07%3A07%3A08.000Z&StoreType=DataInsightsKusto HTTP/1.1"
+                    $length = 0
+                    $wireHeaders = @{}
+                    while ($line = $reader.ReadLine()) {
+                        if ($line -match '^Content-Length: (\d+)$') { $length = [int]$Matches[1] }
+                        $name, $value = $line -split ':\s*', 2
+                        $wireHeaders[$name] = $value
                     }
-                    finally { $reader.Dispose() }
+                    $wireHeaders['Content-Type'] | Should -BeExactly 'text/plain'
+                    if ($IncludeXsrf) {
+                        $wireHeaders['x-xsrf-token'] | Should -BeExactly 'synthetic-page-xsrf-canary'
+                    }
+                    $length | Should -BeGreaterThan 0
+                    $length | Should -BeLessThan 4096
+                    $body = [char[]]::new($length)
+                    $reader.ReadBlock($body, 0, $length) | Should -Be $length
+                }
+                finally { $reader.Dispose() }
 
-                    if ($NoResponse) { continue }
-                    $lines = if ($BlockRedirect -or ($Redirect -and $path -ne '/redirected')) {
+                if (-not $NoResponse) {
+                    $lines = if ($Redirect) {
                         'HTTP/1.1 307 Temporary Redirect', 'Location: /redirected', 'Content-Length: 0', 'Connection: close', '', ''
                     }
                     elseif ($UnexpectedHtml) {
@@ -398,8 +391,8 @@ Describe 'Activity Explorer error collections with the native web cmdlet' {
                     $bytes = [System.Text.Encoding]::ASCII.GetBytes($lines -join "`r`n")
                     $stream.Write($bytes, 0, $bytes.Length)
                 }
-                finally { $client.Dispose() }
             }
+            finally { $client.Dispose() }
 
             $operation.AsyncWaitHandle.WaitOne($timeout) | Should -BeTrue
             $receipt = $runner.EndInvoke($operation)
@@ -421,7 +414,7 @@ Describe 'Activity Explorer error collections with the native web cmdlet' {
             else {
                 @($receipt.RawInVariable, $receipt.RawInHistory) | Should -Not -Contain $true
                 @($receipt.NativeInVariable, $receipt.NativeInHistory) | Should -Not -Contain $true
-                if ($BlockRedirect) {
+                if ($Redirect) {
                     $receipt.Status | Should -Be 307
                     $receipt.RedirectLimit | Should -Be 5
                 }

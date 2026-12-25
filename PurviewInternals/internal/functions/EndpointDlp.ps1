@@ -5,7 +5,7 @@ function ConvertFrom-PurviewEndpointDlpSettingsRecord {
         [switch]$AllowSingleton
     )
 
-    $endpointSettings = @()
+    $endpointSettings = [System.Collections.Generic.List[object]]::new()
     $originalPswsRows = [System.Collections.Generic.Dictionary[object, string]]::new([System.Collections.Generic.ReferenceEqualityComparer]::Instance)
     $hasUsableSettings = $false
     $unreadableSettings = 'Purview PolicyConfig did not include a readable endpoint DLP settings list.'
@@ -82,12 +82,12 @@ function ConvertFrom-PurviewEndpointDlpSettingsRecord {
             if ($sourceRow -is [string]) {
                 $originalPswsRows.Add($row, $sourceRow)
             }
-            $endpointSettings += $row
+            $endpointSettings.Add($row)
         }
     }
 
     return [pscustomobject]@{
-        Rows     = @($endpointSettings)
+        Rows     = $endpointSettings.ToArray()
         IsUsable = $hasUsableSettings
         OriginalPswsRows = $originalPswsRows
     }
@@ -1326,34 +1326,34 @@ function Get-PurviewPolicyConfigState {
             [string]$CollectionProperty
         )
 
-        $groups = @()
+        $groups = [System.Collections.Generic.List[object]]::new()
         $pswsGroups = $record.PSObject.Properties[$PswsProperty]
         if ($null -ne $pswsGroups -and $null -ne $pswsGroups.Value -and @($pswsGroups.Value).Count -gt 0) {
             foreach ($item in @($pswsGroups.Value)) {
                 $parsedItem = ConvertFrom-PurviewJsonValue -Value $item
                 if ($null -ne $parsedItem) {
-                    $groups += & $convertGroupRecord -GroupRecord $parsedItem -CollectionProperty $CollectionProperty
+                    $groups.Add((& $convertGroupRecord -GroupRecord $parsedItem -CollectionProperty $CollectionProperty))
                 }
             }
         }
         elseif ($record.PSObject.Properties.Name -contains $GroupedProperty -and -not [string]::IsNullOrWhiteSpace([string]$record.$GroupedProperty)) {
             $parsedGroups = ConvertFrom-PurviewJsonValue -Value $record.$GroupedProperty
             foreach ($group in @($parsedGroups.groups)) {
-                $groups += & $convertGroupRecord -GroupRecord $group -CollectionProperty $CollectionProperty
+                $groups.Add((& $convertGroupRecord -GroupRecord $group -CollectionProperty $CollectionProperty))
             }
         }
 
-        return @($groups)
+        return $groups.ToArray()
     }
 
-    $applicationGroups = @()
+    $applicationGroups = [System.Collections.Generic.List[object]]::new()
     $convertApplicationGroupRecord = {
         param(
             [Parameter(Mandatory)]
             [pscustomobject]$GroupRecord
         )
 
-        $applications = @()
+        $applications = [System.Collections.Generic.List[object]]::new()
         $applicationValue = if ($GroupRecord.PSObject.Properties.Name -contains 'Apps') { $GroupRecord.Apps } else { $null }
         if ($applicationValue -is [string]) {
             $applicationValue = ConvertFrom-PurviewJsonValue -Value $applicationValue
@@ -1361,14 +1361,14 @@ function Get-PurviewPolicyConfigState {
 
         foreach ($application in @($applicationValue)) {
             if ($null -ne $application) {
-                $applications += [pscustomobject]$application
+                $applications.Add([pscustomobject]$application)
             }
         }
 
         $groupHash = [ordered]@{}
         foreach ($property in @($GroupRecord.PSObject.Properties)) {
             if ($property.Name -eq 'Apps') {
-                $groupHash[$property.Name] = @($applications)
+                $groupHash[$property.Name] = $applications.ToArray()
                 continue
             }
 
@@ -1383,14 +1383,14 @@ function Get-PurviewPolicyConfigState {
         foreach ($item in @($pswsApplicationGroups.Value)) {
             $parsedItem = ConvertFrom-PurviewJsonValue -Value $item
             if ($null -ne $parsedItem) {
-                $applicationGroups += & $convertApplicationGroupRecord -GroupRecord $parsedItem
+                $applicationGroups.Add((& $convertApplicationGroupRecord -GroupRecord $parsedItem))
             }
         }
     }
     elseif ($record.PSObject.Properties.Name -contains 'DlpAppGroups' -and -not [string]::IsNullOrWhiteSpace([string]$record.DlpAppGroups)) {
         foreach ($group in @(ConvertFrom-PurviewJsonValue -Value $record.DlpAppGroups)) {
             if ($null -ne $group) {
-                $applicationGroups += & $convertApplicationGroupRecord -GroupRecord $group
+                $applicationGroups.Add((& $convertApplicationGroupRecord -GroupRecord $group))
             }
         }
     }
@@ -1408,7 +1408,7 @@ function Get-PurviewPolicyConfigState {
         EndpointDlpSettings    = $endpointSettings.Rows
         HasWritableEndpointDlpSettings = $endpointSettings.IsUsable
         OriginalEndpointDlpPswsRows = $endpointSettings.OriginalPswsRows
-        ApplicationGroups      = @($applicationGroups)
+        ApplicationGroups      = $applicationGroups.ToArray()
         PrinterGroups          = @($printerGroups)
         RemovableMediaGroups   = @($removableMediaGroups)
         NetworkShareGroups     = @($networkShareGroups)

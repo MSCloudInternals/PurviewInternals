@@ -12,10 +12,10 @@ function Get-PurviewRecordsManagementSetting {
     $metadataEditBlocking = Invoke-PurviewRegisteredRoute -Name 'GetRecordsManagementMetadataEditBlockingEnabled' -Headers $headers -TenantId $TenantId
 
     return [pscustomobject]@{
-        EnableRecordVersioning        = -not [bool]$advancedRecordVersioning.value
-        AllowDeletionOnSharePoint     = [bool]$allowDeleteSharePoint.value
-        AllowDeletionOnOneDrive       = [bool]$allowDeleteOneDrive.value
-        AllowEditingRecordProperties  = -not [bool]$metadataEditBlocking.value
+        EnableRecordVersioning        = $false -eq (ConvertFrom-PurviewBooleanValue $advancedRecordVersioning.value)
+        AllowDeletionOnSharePoint     = $true -eq (ConvertFrom-PurviewBooleanValue $allowDeleteSharePoint.value)
+        AllowDeletionOnOneDrive       = $true -eq (ConvertFrom-PurviewBooleanValue $allowDeleteOneDrive.value)
+        AllowEditingRecordProperties  = $false -eq (ConvertFrom-PurviewBooleanValue $metadataEditBlocking.value)
         Raw                           = [pscustomobject]@{
             AdvancedRecordVersioningDisabled = $advancedRecordVersioning
             AllowKeepLabelDeletionSharePoint = $allowDeleteSharePoint

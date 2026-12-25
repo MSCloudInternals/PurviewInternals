@@ -500,11 +500,13 @@ function Invoke-PurviewBrowserCdpRead {
     )
 
     $handler = [System.Net.Http.HttpClientHandler]::new()
-    $handler.UseProxy = $false
-    $handler.AllowAutoRedirect = $false
-    $client = [System.Net.Http.HttpClient]::new($handler)
+    $client = $null
+    $response = $null
     $timeout = $null
     try {
+        $handler.UseProxy = $false
+        $handler.AllowAutoRedirect = $false
+        $client = [System.Net.Http.HttpClient]::new($handler, $false)
         $remaining = Get-PurviewBrowserRemainingMilliseconds -DeadlineMilliseconds $DeadlineMilliseconds
         if ($remaining -le 0) {
             throw [TimeoutException]::new('The browser DevTools read timed out.')
@@ -512,25 +514,21 @@ function Invoke-PurviewBrowserCdpRead {
 
         $timeout = [System.Threading.CancellationTokenSource]::new([Math]::Min(2000, $remaining))
         $response = $client.GetAsync("http://127.0.0.1:$Port/json/$Path", $timeout.Token).GetAwaiter().GetResult()
-        try {
-            $null = $response.EnsureSuccessStatusCode()
-            return $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json -Depth 20
-        }
-        finally {
-            $response.Dispose()
-        }
+        $null = $response.EnsureSuccessStatusCode()
+        return $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json -Depth 20 -ErrorAction Stop
     }
     catch {
-        if ($timeout -and $timeout.IsCancellationRequested) {
+        Remove-PurviewRequestErrorRecord -Record $_
+        if ($_.Exception -is [TimeoutException] -or ($timeout -and $timeout.IsCancellationRequested)) {
             throw [TimeoutException]::new('The browser DevTools read timed out.')
         }
-        throw
+        throw 'The browser DevTools read failed.'
     }
     finally {
-        if ($timeout) {
-            $timeout.Dispose()
-        }
-        $client.Dispose()
+        ${response}?.Dispose()
+        ${timeout}?.Dispose()
+        ${client}?.Dispose()
+        $handler.Dispose()
     }
 }
 
@@ -1002,7 +1000,12 @@ function New-PurviewBrowserTemporaryProfile {
         throw 'Could not create an isolated temporary browser profile.'
     }
 
-    return $profilePath
+    $directory = [IO.DirectoryInfo]::new($profilePath)
+    if (-not $directory.Exists -or ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Could not create an isolated temporary browser profile.'
+    }
+
+    return $directory.FullName
 }
 
 function Invoke-PurviewBrowserAuthentication {
@@ -1403,5 +1406,12 @@ function Open-PurviewSsoProfile {
             }
         }
     }
-    return [IO.File]::Open($marker, $mode, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    $options = [IO.FileStreamOptions]::new()
+    $options.Mode = $mode
+    $options.Access = [IO.FileAccess]::ReadWrite
+    $options.Share = [IO.FileShare]::None
+    if (-not $IsWindows -and $mode -eq [IO.FileMode]::CreateNew) {
+        $options.UnixCreateMode = [IO.UnixFileMode]'UserRead, UserWrite'
+    }
+    return [IO.File]::Open($marker, $options)
 }

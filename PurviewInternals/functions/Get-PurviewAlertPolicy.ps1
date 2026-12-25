@@ -23,11 +23,12 @@ function Get-PurviewAlertPolicy {
         $policies = @($policies | Where-Object { $_.Workload -like $Workload })
     }
 
-    if ($EnabledOnly) {
-        $policies = @($policies | Where-Object { -not [bool]$_.Disabled })
-    }
-
     $output = foreach ($policy in $policies) {
+        $enabled = $false -eq (ConvertFrom-PurviewBooleanValue $policy.Disabled)
+        if ($EnabledOnly -and -not $enabled) {
+            continue
+        }
+
         $dlpRuleId = $null
         if ([string]$policy.ExternalScenarioData -match '"DlpRuleId":"([^"]+)"') {
             $dlpRuleId = $Matches[1]
@@ -38,11 +39,11 @@ function Get-PurviewAlertPolicy {
             Policy               = $policy.Policy
             Workload             = $policy.Workload
             Severity             = $policy.Severity
-            Enabled              = -not [bool]$policy.Disabled
+            Enabled              = $enabled
             Mode                 = $policy.Mode
             Priority             = $policy.Priority
-            IsSystemRule         = [bool]$policy.IsSystemRule
-            NotificationEnabled  = [bool]$policy.NotificationEnabled
+            IsSystemRule         = $true -eq (ConvertFrom-PurviewBooleanValue $policy.IsSystemRule)
+            NotificationEnabled  = $true -eq (ConvertFrom-PurviewBooleanValue $policy.NotificationEnabled)
             NotificationTargets  = @($policy.NotifyUser)
             Operations           = @($policy.Operation)
             DlpRuleId            = $dlpRuleId

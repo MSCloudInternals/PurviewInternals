@@ -10,8 +10,8 @@ function Get-PurviewCommunicationComplianceServiceSetting {
 
     return [pscustomobject][ordered]@{
         Id                  = [string]$response.Id
-        IsMaintenanceMode   = [bool]$response.IsMaintenanceMode
-        ShouldRedirectToCcs = [bool]$response.ShouldRedirectToCcs
+        IsMaintenanceMode   = $true -eq (ConvertFrom-PurviewBooleanValue $response.IsMaintenanceMode)
+        ShouldRedirectToCcs = $true -eq (ConvertFrom-PurviewBooleanValue $response.ShouldRedirectToCcs)
         Raw                 = $response
     }
 }

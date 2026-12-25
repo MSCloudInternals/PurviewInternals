@@ -72,6 +72,7 @@ Describe 'Reusable session header isolation' {
             else { & $first | Should -Be 'ok' }
             [object]::ReferenceEquals($original, $session.Headers) | Should -BeTrue
             $session.UserAgent | Should -BeExactly 'original-agent'
+            $session.MaximumRetryCount | Should -Be 3
             Invoke-PurviewRestMethod -WebSession $session -Path '/di/second' | Should -Be 'ok'
             $script:fixtureRequests.Count | Should -Be 2
             $script:fixtureRequests[0].Headers['tenantid'] | Should -BeExactly 'selected'
@@ -80,7 +81,7 @@ Describe 'Reusable session header isolation' {
                 [object]::ReferenceEquals($session, $request.Session) | Should -BeTrue
                 [object]::ReferenceEquals($original, $request.Dictionary) | Should -BeFalse
                 [object]::ReferenceEquals($proxy, $request.Proxy) | Should -BeTrue
-                $request.Retries | Should -Be 3
+                $request.Retries | Should -Be 0
                 $request.Headers['X-Custom'] | Should -BeExactly 'upper'
                 $request.Headers['x-custom'] | Should -BeExactly 'lower'
             }
@@ -188,6 +189,7 @@ Describe 'Reusable session header isolation' {
         InModuleScope PurviewInternals {
             $session = $script:purviewPortalSession
             $session.Cookies.Add([Net.Cookie]::new('sccauth', 'fixture', '/', 'purview.microsoft.com'))
+            $session.Cookies.Add([Net.Cookie]::new('XSRF-TOKEN', 'fixture', '/', 'purview.microsoft.com'))
             $session.Headers['tenantid'] = $session.Headers['x-tid'] = 'active'
             $session.Headers['Referer'] = 'original'
             $script:purviewPortalConnection = [pscustomobject]@{

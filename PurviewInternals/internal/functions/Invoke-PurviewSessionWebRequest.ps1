@@ -112,20 +112,16 @@ function Invoke-PurviewSessionWebRequest {
     try {
         $session.Headers = $frame.RequestHeaders
         $session.UserAgent = $defaults.UserAgent ?? [NullString]::Value
-        if ($Request.ContainsKey('MaximumRetryCount') -and $Request.MaximumRetryCount -eq 0) {
-            # A bound zero does not reset the web session's retry count.
-            $session.MaximumRetryCount = 0
-        }
+        # The web cmdlet can inherit limits from a reused session even when
+        # the request binds a zero. Apply the request's limits to both.
+        $session.MaximumRedirection = $Request.MaximumRedirection ?? 0
+        $session.MaximumRetryCount = $Request.MaximumRetryCount ?? 0
         Invoke-WebRequest @Request
     }
     finally {
         $null = $script:purviewRequestFrames.Remove($frame)
-        if ($Request.ContainsKey('MaximumRedirection')) {
-            $session.MaximumRedirection = $priorMaximumRedirection
-        }
-        if ($Request.ContainsKey('MaximumRetryCount')) {
-            $session.MaximumRetryCount = $priorMaximumRetryCount
-        }
+        $session.MaximumRedirection = $priorMaximumRedirection
+        $session.MaximumRetryCount = $priorMaximumRetryCount
         if ([object]::ReferenceEquals($session, $frame.Session) -and
             [object]::ReferenceEquals($session.Headers, $frame.RequestHeaders)) {
             $session.Headers = $frame.PriorHeaders

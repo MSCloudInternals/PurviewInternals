@@ -42,6 +42,38 @@ function Assert-PurviewConnectionNotDisconnected {
     throw $errorRecord
 }
 
+function ConvertFrom-PurviewBooleanValue {
+    [OutputType([bool])]
+    param($Value)
+
+    if ($Value -is [bool]) {
+        return $Value
+    }
+
+    $parsed = $false
+    if ($Value -is [string] -and [bool]::TryParse($Value, [ref]$parsed)) {
+        return $parsed
+    }
+    return $null
+}
+
+function ConvertFrom-PurviewIntegerValue {
+    [OutputType([int])]
+    param($Value)
+
+    if ($Value -is [int]) {
+        return $Value
+    }
+
+    $parsed = 0
+    if (($Value -is [string] -or $Value -is [long]) -and
+        [int]::TryParse([string]$Value, [System.Globalization.NumberStyles]::Integer,
+            [System.Globalization.CultureInfo]::InvariantCulture, [ref]$parsed)) {
+        return $parsed
+    }
+    return $null
+}
+
 function ConvertFrom-PurviewJsonValue {
     [CmdletBinding()]
     [OutputType([object])]
@@ -432,7 +464,7 @@ function Get-PurviewSafeFailureDetail {
         if ($exception -is [Microsoft.PowerShell.Commands.HttpResponseException] -and $exception.Response) {
             $HttpStatusCode = [int]$exception.Response.StatusCode
         }
-        elseif ($exception -is [System.Net.Http.HttpRequestException] -and $exception.StatusCode) {
+        elseif ($exception -is [System.Net.Http.HttpRequestException] -and $exception.PSObject.Properties['StatusCode'] -and $exception.StatusCode) {
             $HttpStatusCode = [int]$exception.StatusCode
         }
     }

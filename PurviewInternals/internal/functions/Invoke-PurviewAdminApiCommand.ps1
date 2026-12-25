@@ -139,17 +139,21 @@ function Invoke-PurviewAdminApiCommand {
             if ($failedStatusCode -ge 100 -and $failedStatusCode -le 599) {
                 $message += " HTTP $failedStatusCode."
             }
+            $exception = [System.InvalidOperationException]::new($message)
+            if ($failedStatusCode -ge 100 -and $failedStatusCode -le 599) {
+                $exception.Data['StatusCode'] = [int]$failedStatusCode
+            }
             $transportError = $_.Exception
             if ($failedStatusCode -in 408, 429, 500, 502, 503, 504 -or $noResponse -or
                 $transportError -is [TimeoutException] -or $transportError -is [System.Threading.Tasks.TaskCanceledException] -or
                 ($transportError -is [System.Net.Http.HttpRequestException] -and
                     $transportError.HttpRequestError -in 'ConnectionError', 'ResponseEnded')) {
                 throw [System.Management.Automation.ErrorRecord]::new(
-                    [System.InvalidOperationException]::new($message),
+                    $exception,
                     'PurviewAdminReadTransient', [System.Management.Automation.ErrorCategory]::ResourceUnavailable, $CmdletName
                 )
             }
-            throw $message
+            throw $exception
         }
 
         # A transport or response failure cannot establish whether Purview ran the command.
@@ -161,6 +165,9 @@ function Invoke-PurviewAdminApiCommand {
             $message += " HTTP $failedStatusCode."
         }
         $exception = [System.InvalidOperationException]::new($message)
+        if ($failedStatusCode -ge 100 -and $failedStatusCode -le 599) {
+            $exception.Data['StatusCode'] = [int]$failedStatusCode
+        }
         $errorRecord = [System.Management.Automation.ErrorRecord]::new(
             $exception, 'PurviewAdminCommandOutcomeUnknown', [System.Management.Automation.ErrorCategory]::InvalidResult, $CmdletName
         )

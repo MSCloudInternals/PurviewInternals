@@ -29,25 +29,6 @@ function Get-PurviewInformationBarrierPolicy {
         return $null
     }
 
-    $resolveBoolean = {
-        param([object]$Value)
-
-        if ($null -eq $Value) {
-            return $null
-        }
-
-        if ($Value -is [bool]) {
-            return $Value
-        }
-
-        $parsedValue = $false
-        if ([bool]::TryParse([string]$Value, [ref]$parsedValue)) {
-            return $parsedValue
-        }
-
-        return $null
-    }
-
     $resolveDateTime = {
         param([object]$Value)
 
@@ -69,7 +50,7 @@ function Get-PurviewInformationBarrierPolicy {
         $applicationMode = if ($policy.PSObject.Properties.Name -contains 'ApplicationMode' -and -not [string]::IsNullOrWhiteSpace([string]$policy.ApplicationMode)) {
             [string]$policy.ApplicationMode
         }
-        elseif ((& $resolveBoolean (& $resolveValue $policy @('BlockCommunication'))) -eq $true -or (& $resolveBoolean (& $resolveValue $policy @('BlockVisibility'))) -eq $true -or $segmentsBlocked.Count -gt 0) {
+        elseif ((ConvertFrom-PurviewBooleanValue (& $resolveValue $policy @('BlockCommunication'))) -eq $true -or (ConvertFrom-PurviewBooleanValue (& $resolveValue $policy @('BlockVisibility'))) -eq $true -or $segmentsBlocked.Count -gt 0) {
             'Block'
         }
         elseif ($segmentsAllowed.Count -gt 0) {
@@ -93,14 +74,14 @@ function Get-PurviewInformationBarrierPolicy {
             SegmentA               = if ($policy.PSObject.Properties.Name -contains 'SegmentA') { [string]$policy.SegmentA } elseif ($null -ne $assignedSegment) { [string]$assignedSegment } else { $null }
             SegmentB               = if ($policy.PSObject.Properties.Name -contains 'SegmentB') { [string]$policy.SegmentB } elseif ($segmentsBlocked.Count -gt 0) { [string]$segmentsBlocked[0] } elseif ($segmentsAllowed.Count -gt 0) { [string]$segmentsAllowed[0] } else { $null }
             ApplicationMode        = $applicationMode
-            BlockCommunication     = & $resolveBoolean (& $resolveValue $policy @('BlockCommunication'))
-            BlockVisibility        = & $resolveBoolean (& $resolveValue $policy @('BlockVisibility'))
-            ModerationAllowed      = & $resolveBoolean (& $resolveValue $policy @('ModerationAllowed'))
+            BlockCommunication     = ConvertFrom-PurviewBooleanValue (& $resolveValue $policy @('BlockCommunication'))
+            BlockVisibility        = ConvertFrom-PurviewBooleanValue (& $resolveValue $policy @('BlockVisibility'))
+            ModerationAllowed      = ConvertFrom-PurviewBooleanValue (& $resolveValue $policy @('ModerationAllowed'))
             Mode                   = if ($policy.PSObject.Properties.Name -contains 'Mode') { [string]$policy.Mode } else { $null }
-            Enabled                = & $resolveBoolean (& $resolveValue $policy @('Enabled'))
-            ReadOnly               = & $resolveBoolean (& $resolveValue $policy @('ReadOnly'))
-            IsValid                = & $resolveBoolean (& $resolveValue $policy @('IsValid'))
-            Priority               = if ($policy.PSObject.Properties.Name -contains 'Priority' -and $null -ne $policy.Priority) { [int]$policy.Priority } else { $null }
+            Enabled                = ConvertFrom-PurviewBooleanValue (& $resolveValue $policy @('Enabled'))
+            ReadOnly               = ConvertFrom-PurviewBooleanValue (& $resolveValue $policy @('ReadOnly'))
+            IsValid                = ConvertFrom-PurviewBooleanValue (& $resolveValue $policy @('IsValid'))
+            Priority               = ConvertFrom-PurviewIntegerValue $policy.PSObject.Properties['Priority']?.Value
             DistributionStatus     = if ($policy.PSObject.Properties.Name -contains 'DistributionStatus') { [string]$policy.DistributionStatus } else { $null }
             CreatedBy              = if ($policy.PSObject.Properties.Name -contains 'CreatedBy') { [string]$policy.CreatedBy } else { $null }
             LastModifiedBy         = if ($policy.PSObject.Properties.Name -contains 'LastModifiedBy') { [string]$policy.LastModifiedBy } else { $null }

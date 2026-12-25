@@ -26,7 +26,7 @@ function Test-PurviewRoleGroupPermission {
             PermissionAction = $permissionAction
             Permission       = [string]$response.Permission
             ScopeResourceType = [string]$body.ScopePermissionInfo.ScopeResourceType
-            Allowed          = [bool]$response.Allowed
+            Allowed          = $true -eq (ConvertFrom-PurviewBooleanValue $response.Allowed)
             BlockReason      = [string]$response.BlockReason
             ScopeInfos       = @($response.ScopeInfos)
             RestrictionInfos = @($response.RestrictionInfos)
