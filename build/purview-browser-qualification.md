@@ -250,4 +250,40 @@ Following the owner's authorization to lift the ShareMyLabs write freeze and aft
   12. Onboarded servers (`Set-PurviewEndpointDlpOnboardedServerSetting`, `False → True → False`)
   13. Alert aggregation (`Set-PurviewDlpAlertAggregationSetting`, `False → True → False`)
 
-- **Read-only Graph v1.0 audit-history check (`de96f10`):** On the same verified portal session, `Get-PurviewAuditSearchResult` and `Get-PurviewAuditSearchSummary` returned zero active audit jobs, and calling `GET https://graph.microsoft.com/v1.0/security/auditLog/queries` with the portal-issued Graph token returned `HTTP 403 Forbidden`, confirming that cross-transport comparison requires a separate Graph token scoped with `AuditLogsQuery.Read.All` and a populated portal audit job.
+- **Audit history (`de96f10`).** `Get-PurviewAuditSearchResult` and `Get-PurviewAuditSearchSummary` returned zero active portal audit jobs. A historical Graph v1.0 listing attempt returned HTTP 403. The comparison follow-up is closed. PurviewInternals deliberately uses portal-only authentication and does not require Graph API permissions.
+
+## December 26, 2026 ShareMyLabs sparse workload qualification
+
+Source revision `79bca1f`. The run used PowerShell without a profile and a sequential software-passkey portal session. Portal validation succeeded, the connection account matched the intended lab account, and the portal organization configuration matched the lab domain. The run used portal workload routes without granting Graph API permissions or querying Graph. Counts below are observed record counts. Identifiers and response values that could identify tenant data are omitted.
+
+### Communication Compliance
+
+- `Get-PurviewCommunicationCompliancePolicy` returned one policy with three reviewer entries, one workload entry, and the pending, resolved, and escalated count fields. The portal response had `@odata.context`, `@odata.count`, and `value[1]`.
+- `Get-PurviewCommunicationComplianceNoticeTemplate` returned zero records. The portal response had `@odata.context` and `value[0]`. The read-only `Test-PurviewCommunicationComplianceCapability` returned one result with an empty capabilities array.
+- These reads captured policy and empty-template evidence through the registered portal routes. The module exposes no Communication Compliance policy or notice-template create/remove pair for those routes. The separate supervisory review cmdlets address a different surface.
+
+### Insider Risk
+
+There is no exported `Get-PurviewInsiderRiskIndicator` at this revision. The portal reads cover both indicator profiles and custom indicators. The module exports no Insider Risk policy, indicator, or tag write cmdlets.
+
+| Getter | Normalized result | Redacted response shape |
+| --- | --- | --- |
+| `Get-PurviewInsiderRiskPolicy` | 1 policy | Data Insights envelope with `ResultData[1]`. The policy has `Indicators[86]`, `ExtensibleIndicators[0]`, `TenantSettings[1]`, and null `Triggers`, `TriggerInsightGroups`, and `ExtensibleTriggerInsightGroups`. |
+| `Get-PurviewInsiderRiskIndicatorProfile` | 5 profiles | Each profile has string `insightType`, `policyScope`, `aggregateFacetType`, `id`, `tenantId`, and `version`, integer `minUserActivityCount` and `maxUserActivityCount`, and four UTC timestamp fields. Four have `dimensions[2]` and one has `dimensions[4]`. |
+| `Get-PurviewInsiderRiskCustomIndicator` | 0 custom indicators | Empty normalized result. |
+| `Get-PurviewInsiderRiskTag` | 0 tags | Data Insights envelope with `ResultData: null`. |
+| `Get-PurviewInsiderRiskTenantStatus` | 1 status | Portal object with three Boolean fields and two integer counts. `isComplianceOnboarded`, `isMdatpOnboarded`, and `complianceAlertsSharing` were all `true`. `supportedMachinesCount` was 9 and `totalMachinesCount` was 160. |
+
+The policy and tag envelopes both included `DataType`, `Database`, `WaterMark`, `Session`, `LastPage`, `TotalResultCount`, `RecordCount`, `ErrorData`, `ResultCode`, and `ResultData`. The policy had a string `WaterMark` and string `ResultCode`. The tag response had a null `WaterMark` and integer `ResultCode`. Profiles used a separate envelope with only `value[5]`.
+
+### eDiscovery
+
+- `Get-PurviewComplianceCase` and `Get-PurviewEDiscoveryCase` returned zero cases at baseline. `Get-PurviewEDiscoveryCaseAdmin` returned zero case-admin records. The raw compliance-case and case-admin responses each used an Admin API envelope with `value[0]` and an empty warnings array. `Get-PurviewEDiscoveryRoleMapping` returned four mappings, each with one role group.
+- Two sequential disposable case runs each completed `New-PurviewComplianceCase`, an independent exact-name readback through `Get-PurviewComplianceCase`, and `Remove-PurviewComplianceCase`. Each run ended with two independent reads with zero cases and an exact match to baseline. `Get-PurviewComplianceCaseMember` is absent from this revision, so per-case membership remains unqualified.
+- The live MCP `list_compliance_cases` check was blocked at the bridge operator guard. A normally validated portal connection returned `not_connected` from that guard, which requires identity evidence from the Graph-backed `Get-PurviewConnection -VerifyIdentity` path. The case lifecycle was verified through the portal cmdlets.
+
+### App retention
+
+The public general-purpose cmdlets are `Get-PurviewRetentionPolicy` and `Get-PurviewRetentionRule`. They returned one policy and one rule. The general policy had `Applications[0]`. The app-specific `Get-PurviewAppRetentionPolicy` and `Get-PurviewAppRetentionRule` returned zero records, with raw shapes of `ResultData: null` and `value[0]`, respectively.
+
+With no app policy present, `New-PurviewAppRetentionPolicy -Enabled:$false` attempted to create a disposable policy without adding a rule or specifying applications. The create and the exact-name cleanup call to `Remove-PurviewAppRetentionPolicy` both returned HTTP 500. Two independent reads of both app collections each matched the baseline exactly, with zero policies, zero rules, and no disposable policy. The app-retention write lifecycle remains unqualified.

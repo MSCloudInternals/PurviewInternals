@@ -6,7 +6,7 @@ This file tracks the remaining follow-up work that benefits from live tenant int
 
 - [x] Good state for an initial push / PR.
 - [x] Good state for a private preview release if the scope is framed around authenticated discovery, read-heavy coverage, and the write paths already backed by live evidence.
-- [x] All 13 Endpoint DLP Settings write slices have been live-qualified on ShareMyLabs at `de96f10` (following merged PR `#92` `c75901b`) with apply, independent readback, restoration, and double-read full baseline verification. [Issue #4][dlp-issue] · [December 26, 2026 qualification receipt][dlp-dec26]
+- [x] All 13 Endpoint DLP Settings write slices have been live-qualified on ShareMyLabs at `de96f10` (following merged PR `#92` `c75901b`) with apply, independent readback, restoration, and double-read full baseline verification. [Closed Issue #4][dlp-issue] · [December 26, 2026 qualification receipt][dlp-dec26]
 
 ## Manual or live-assisted follow-up
 
@@ -40,12 +40,16 @@ This file tracks the remaining follow-up work that benefits from live tenant int
 
 ### Other lab follow-up
 
-- [ ] Seed and capture additional live tenant data where needed for the areas that still depend on sparse lab state, especially:
-  - Communication Compliance policies and templates
-  - eDiscovery cases / role mappings
-  - Insider Risk policies and indicators
-  - App retention policy evidence
+- [x] Record the Communication Compliance portal reads, eDiscovery role mappings, and Insider Risk live shapes and counts. [ShareMyLabs receipt][sparse-lab]
+- [x] Qualify disposable eDiscovery case create, readback, and removal. Two independent reads matched the empty baseline. [ShareMyLabs receipt][sparse-lab]
+- [x] Record app retention policy and rule response shapes and verify the baseline after the disposable create attempt. [ShareMyLabs receipt][sparse-lab]
+- [ ] Capture a populated Communication Compliance notice-template response when one is available. The lab returned an empty template list and the module exposes no reversible template write pair.
+- [ ] Qualify per-case eDiscovery membership when a portal read surface is available. This revision does not export `Get-PurviewComplianceCaseMember`.
+- [ ] Qualify the live eDiscovery MCP projection with portal-only operator verification. The current bridge operator guard returned `not_connected`. [ShareMyLabs receipt][sparse-lab]
+- [ ] Qualify app retention policy create, readback, and removal. The disabled create and exact-name cleanup returned HTTP 500. Two independent policy and rule reads matched baseline. [ShareMyLabs receipt][sparse-lab]
 - [x] Reconciled Endpoint DLP lab state against the verified baseline after lifting the write freeze; all disposable qualification artifacts were removed and confirmed absent across two consecutive full `PolicyConfig` reads (`de96f10`).
+
+[sparse-lab]: build/purview-browser-qualification.md#december-26-2026-sharemylabs-sparse-workload-qualification
 
 ## Non-interactive follow-up
 
@@ -55,7 +59,7 @@ This file tracks the remaining follow-up work that benefits from live tenant int
 - [x] Qualify live module audit history continuation. On one verified lab session, `Get-PurviewAuditSearchResult -PageSize 1` returned a token; reusing it returned a different job and no further token. Use `HasMorePages` and `ContinuationToken`, not the reported page counters. [Lab receipt](build/purview-browser-qualification.md#november-25-2026-lab-results)
 - [ ] Qualify native audit UI and request behavior separately. The populated history view issued an initial `AuditLogSearch` request with `pageSize=150` and exposed no next-page control. If a later native page becomes available, check wire field names and whether the request sends the previous token unchanged in `x-ms-continuationtoken`. Record token equality only, never the value.
 - [x] Document supported Graph v1.0 audit-history semantics against the portal and module. [Transport comparison](docs/usage-reference.md#graph-v10-audit-history-transport)
-- [ ] Compare one existing portal-created job with a permitted Graph query listing to establish visibility and check identity and metadata. Live check on `de96f10` confirmed the portal-issued Graph token returns `HTTP 403` on `/v1.0/security/auditLog/queries` (requires a separate Graph token with `AuditLogsQuery.Read.All` and a populated portal audit job). [Read-only comparison](docs/usage-reference.md#graph-v10-audit-history-transport)
+- [x] Close the Graph v1.0 audit-history comparison follow-up. PurviewInternals intentionally uses portal-only authentication and does not require Graph API permissions. [Authentication scope](docs/usage-reference.md#graph-v10-audit-history-transport)
 - [x] Select copied-profile capture tabs by portal origin so restored Edge helper tabs stay out of capture. [Merged PR #66](https://github.com/MSCloudInternals/PurviewInternals/pull/66)
 - [x] Report actionable copied-profile launch diagnostics for explicit Playwright Chromium singleton failures. Verified with a disposable Chromium user data directory on Linux. [Capture runbook](docs/usage-reference.md#maintainer-discovery-workflow)
 - [ ] Revisit module versioning / release notes when the Settings write scope is finalized.
