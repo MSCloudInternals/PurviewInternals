@@ -228,3 +228,26 @@ The native list saves and offline projections from the public setters use the sa
 For bandwidth, leaving the edited cap field triggered native Save. For diagnostics, the storage-cap field used its own Save button. Both native increments and both reversals sent the fresh token, preserved unrelated settings and groups, and returned HTTP 200 with an empty `value` array and zero warning entries. Independent reads confirmed each increment and exact restoration. The corresponding module attempts returned HTTP 500 and both baselines remained intact.
 
 The existing `endpoint-dlp-settings` Playwright plan opens the page and replays its backing read. Its opt-in automation covers the three group flows. Use manual Network capture for the path save. The opt-in group recorder preserves request header names, HTTP status, and allowlisted response correlation headers even when the body is unavailable. Keep its artifacts private because request bodies and response previews can contain tenant data.
+
+### December 26, 2026 lab qualification — all 13 Endpoint DLP write slices
+
+Following the owner's authorization to lift the ShareMyLabs write freeze and after PR `#92` (`c75901b`) integrated the `#60`/`#61` PolicyConfig write hardening, all 13 remaining Endpoint DLP write slices were live-qualified against ShareMyLabs on `main` (`de96f10`) using `Connect-PurviewPortal -KeyFilePath` with `Validated=True`, `AccountVerification=Verified`, and `ResourceTenantVerification=Verified`.
+
+- **Baseline and restoration:** Two consecutive independent full `PolicyConfig` snapshots matched byte-for-byte before testing and again after all reversals completed, confirming zero leftover disposable entries and unchanged sibling settings and groups.
+- **Write pacing observation:** Back-to-back `Set-PolicyConfig` writes issued within ~1–2 seconds triggered transient Exchange Online `HTTP 500` concurrency errors, and immediate readbacks occasionally lagged replication by 1–3 seconds. Spacing consecutive writes by ~5 seconds and polling independent readback converged cleanly across all 13 slices.
+- **Qualified slices (apply, independent readback, restore, and double-read baseline match):**
+  1. Windows path exclusions (`Set-PurviewEndpointDlpPathExclusion` / `Remove-PurviewEndpointDlpPathExclusion -Platform Windows`)
+  2. Mac path exclusions (`Set-PurviewEndpointDlpPathExclusion` / `Remove-PurviewEndpointDlpPathExclusion -Platform Mac`)
+  3. Windows default path toggle (`Set-PurviewEndpointDlpDefaultPathExclusionSetting -Platform Windows`, `True → False → True`)
+  4. Mac default path toggle (`Set-PurviewEndpointDlpDefaultPathExclusionSetting -Platform Mac`, `True → False → True`)
+  5. Unallowed applications (`Set-PurviewEndpointDlpUnallowedApplication` / `Remove-PurviewEndpointDlpUnallowedApplication`)
+  6. Unallowed browsers (`Set-PurviewEndpointDlpUnallowedBrowser` / `Remove-PurviewEndpointDlpUnallowedBrowser`)
+  7. Advanced classification bandwidth cap (`Set-PurviewEndpointDlpAdvancedClassificationSetting`, `1000 → 1001 → 1000` MB)
+  8. Always-on diagnostics storage cap (`Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting`, `1024 → 1025 → 1024` MB)
+  9. File quarantine message (`Set-PurviewDlpFileQuarantineSetting`, message-only update and reversal with fixed destination)
+  10. Evidence collection retention (`Set-PurviewEndpointDlpEvidenceCollectionSetting`, `60 → 30 → 60` days; validated allowed set `7, 30, 60`)
+  11. Network share coverage (`Set-PurviewEndpointDlpNetworkShareCoverageSetting`, `True → False → True`)
+  12. Onboarded servers (`Set-PurviewEndpointDlpOnboardedServerSetting`, `False → True → False`)
+  13. Alert aggregation (`Set-PurviewDlpAlertAggregationSetting`, `False → True → False`)
+
+- **Read-only Graph v1.0 audit-history check (`de96f10`):** On the same verified portal session, `Get-PurviewAuditSearchResult` and `Get-PurviewAuditSearchSummary` returned zero active audit jobs, and calling `GET https://graph.microsoft.com/v1.0/security/auditLog/queries` with the portal-issued Graph token returned `HTTP 403 Forbidden`, confirming that cross-transport comparison requires a separate Graph token scoped with `AuditLogsQuery.Read.All` and a populated portal audit job.
