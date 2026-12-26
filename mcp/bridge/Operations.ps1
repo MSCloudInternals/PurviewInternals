@@ -105,9 +105,9 @@ function Limit-Text {
 function Select-BoundedText {
     param([object[]]$Candidates)
     foreach ($candidate in $Candidates) {
-        if ($candidate -is [guid] -or ($candidate -is [string] -and -not [string]::IsNullOrWhiteSpace($candidate))) {
-            return (Limit-Text $candidate)
-        }
+        $text = Limit-Text $candidate
+        # JavaScript trim also treats U+FEFF as whitespace. Check the visible prefix.
+        if ($text -match '[^\s\uFEFF]') { return $text }
     }
     return $null
 }
@@ -265,6 +265,17 @@ function Assert-ResponseObject {
         $Value.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) { throw 'invalid_response' }
 }
 
+function Assert-SuccessfulResponse {
+    param($Record)
+
+    Assert-ResponseObject $Record
+    $status = $Record.ResultStatus
+    if ((Test-ResponseField $Record 'error') -or
+        ($null -ne $status -and ($status -isnot [string] -or $status.Trim() -notin @('', 'Success', 'OK'))) -or
+        -not [string]::IsNullOrWhiteSpace($Record.ErrorMessage) -or
+        -not [string]::IsNullOrWhiteSpace($Record.ErrorData.ErrorMessage)) { throw 'invalid_response' }
+}
+
 function Get-RequiredCount {
     param($Value)
 
@@ -416,11 +427,8 @@ function Get-SummaryText {
     if ($null -ne $Value -and $Value -isnot [string] -and $Value -isnot [guid]) { throw 'invalid_response' }
     if ($Value -is [string] -and $Value.TrimStart().StartsWith('[') -and
         (Test-Json -Json $Value -ErrorAction SilentlyContinue)) { throw 'invalid_response' }
-    $text = Limit-Text $Value
-    if ([string]::IsNullOrWhiteSpace($text)) {
-        if ($Required) { throw 'invalid_response' }
-        return $null
-    }
+    $text = Select-BoundedText (,$Value)
+    if ($Required -and $null -eq $text) { throw 'invalid_response' }
     return $text
 }
 
@@ -673,8 +681,10 @@ function ConvertTo-SettingsSummary {
             $summary = @{}
             foreach ($window in 'updatedLast1Day', 'last1Day', 'last3Day', 'last7Day', 'last30Day') {
                 $raw = $Record.Raw.$window
-                Assert-ResponseObject $raw
-                if ((Test-ResponseField $raw 'error') -or -not (Test-ResponseField $raw 'Count')) { throw 'invalid_response' }
+                Assert-SuccessfulResponse $raw
+                # A floating-point token may already have rounded to an integer or underflowed to zero.
+                if (-not (Test-ResponseField $raw 'Count') -or
+                    ($raw.Count -isnot [int] -and $raw.Count -isnot [long])) { throw 'invalid_response' }
                 $field = "${window}Count"
                 $count = Get-RequiredCount $raw.Count
                 if ($count -ne (Get-RequiredCount $Record.$field)) { throw 'invalid_response' }
@@ -795,7 +805,7 @@ function ConvertTo-PortalSummary {
         'list_role_definitions' {
             # The getter casts identity fields to strings and derives IsCustom from IsBuiltIn.
             $raw = $Record.Raw
-            Assert-ResponseObject $raw
+            Assert-SuccessfulResponse $raw
             if ($null -ne $raw.RoleIdentifier) { Assert-ResponseObject $raw.RoleIdentifier }
             $id = Get-SummaryText $raw.RoleIdentifier.RoleId
             $name = Get-SummaryText $raw.DisplayName
@@ -825,7 +835,7 @@ function ConvertTo-PortalSummary {
                 $candidate = Get-SummaryText $Record.$field
                 $name ??= $candidate
             }
-            if ((Test-ResponseField $Record 'error') -or (-not $id -and -not $name)) { throw 'invalid_response' }
+            if (-not $id -and -not $name) { throw 'invalid_response' }
             $summary = @{
                 id = $id
                 name = $name
@@ -1284,8 +1294,7 @@ function Invoke-ReadCommand {
                             # Only enumerate after validating the top-level array expected by the getter.
                             if ($wire -isnot [array]) { throw 'invalid_response' }
                             foreach ($row in $wire) {
-                                if ($row.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject] -or
-                                    $null -ne $row.PSObject.Properties['error']) { throw 'invalid_response' }
+                                if ($row.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) { throw 'invalid_response' }
                             }
                             return $wire
                         }
@@ -1368,8 +1377,16 @@ function Invoke-ReadCommand {
                         # before the getter can flatten missing collections into an empty page.
                         $PSDefaultParameterValues = @{ 'ConvertFrom-Json:DateKind' = 'String' }
                         $wire = & $Name -Raw -ErrorAction Stop -ErrorVariable captured
-                        if ($wire -isnot [array] -and ($wire.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject] -or
-                                $wire.value -isnot [array] -or $null -ne $wire.PSObject.Properties['error'])) { throw 'invalid_response' }
+                        $rows = $wire
+                        if ($wire -isnot [array]) {
+                            if ($wire.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject] -or
+                                $wire.value -isnot [array] -or $null -ne $wire.PSObject.Properties['error']) { throw 'invalid_response' }
+                            $rows = $wire.value
+                        }
+                        # The admin getter checks populated errors. Reject even an empty error member before emitting rows.
+                        foreach ($row in $rows) {
+                            if ($null -eq $row -or $null -ne $row.PSObject.Properties['error']) { throw 'invalid_response' }
+                        }
                         Resolve-PurviewRecordCollection -Response $wire -RecordProperties @(
                             'Id', 'Identity', 'Guid', 'ExchangeObjectId', 'ImmutableIdentity', 'ImmutableId',
                             'Name', 'DisplayName', 'UnrestrictedName')

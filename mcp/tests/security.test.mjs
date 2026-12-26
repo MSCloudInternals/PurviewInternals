@@ -2178,3 +2178,53 @@ for (const [op, route, duplicate] of [
         }
     });
 }
+
+test("roles and device health reject explicit failures alongside valid data", () => {
+    const failures = [
+        { ResultStatus: "Failed" }, { ResultStatus: "PartialFailure" }, { ErrorMessage: "fake-secret" },
+        { ResultStatus: "Success", ErrorData: { ErrorMessage: "fake-secret" } },
+    ];
+    const successes = ["Success", "ok", ""].map(ResultStatus => ({ ResultStatus, ErrorMessage: "", ErrorData: { ErrorMessage: null } }));
+    for (const [op, route, envelope] of [
+        ["list_role_definitions", "GetPurviewRoleDefinition", fields => [roleRow, { ...roleRow, ...fields }]],
+        ["get_device_health", "GetPurviewDeviceCountLast7Day", fields => ({ Count: 42, ...fields })],
+    ]) {
+        rejectWireResponses(op, route, failures.map(envelope));
+        for (const reply of wireResponses(op, route, successes.map(envelope))) assert.equal(reply.ok, true, op);
+    }
+});
+
+test("device health accepts only integer tokens before floating-point rounding", () => {
+    // Preserve the original numeric spelling through the sibling JSON transport.
+    for (const token of ["1.0000000000000001", "-1e-400", "1.0", "1e0", "0", "1", "42"]) {
+        const [reply] = runHost([request(1, "get_device_health", {})], {
+            TEST_RAW_HTTP_JSON: JSON.stringify({ GetPurviewDeviceCountLast3Day: `{"Count":${token}}` }),
+        });
+        if (["0", "1", "42"].includes(token)) assert.equal(reply.data.last3DayCount, Number(token));
+        else assert.deepEqual(reply, { id: "1", ok: false, error: "invalid_response" }, token);
+    }
+});
+
+test("BOM-only identities fail outside the requested page and allow name fallbacks", () => {
+    const blank = "\uFEFF";
+    const mixed = " \t\uFEFF\u2003";
+    rejectWireResponses("list_role_definitions", "GetPurviewRoleDefinition", [
+        [roleRow, { ...roleRow, DisplayName: blank, RoleIdentifier: { RoleId: mixed } }],
+    ]);
+    for (const [op, route] of filePlanRoutes) {
+        rejectWireResponses(op, route, [{ value: [{ Name: "First" }, { Name: mixed, Id: blank }] }]);
+        const [reply] = wireResponses(op, route, [{ value: [{ Name: blank, DisplayName: mixed, UnrestrictedName: "Fallback" }] }]);
+        assert.equal(reply.data[0].name, "Fallback");
+    }
+});
+
+test("File Plan root arrays reject error elements even after a valid first page", () => {
+    for (const [op, route] of filePlanRoutes) {
+        const first = { Name: "First" };
+        rejectWireResponses(op, route, [
+            [first, { error: { message: "fake-secret" } }],
+            [first, { Name: "Second", error: null }],
+            [first, { Name: "Second", ErrorData: { ErrorMessage: "fake-secret" } }],
+        ]);
+    }
+});
