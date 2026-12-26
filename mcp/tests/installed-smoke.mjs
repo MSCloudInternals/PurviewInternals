@@ -46,7 +46,7 @@ async function smoke(root, synthetic) {
         await call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke", version: "1" } });
         send({ method: "notifications/initialized" });
         const { tools } = await call("tools/list", {});
-        assert.equal(tools.length, 60);
+        assert.equal(tools.length, 65);
         assert.deepEqual(tools.map(t => t.name).sort(), cases.map(([name]) => name).sort());
         assert.ok(tools.every(t => t.annotations.readOnlyHint && t.annotations.openWorldHint &&
             t.inputSchema.additionalProperties === false && t.outputSchema.properties.items));
@@ -70,6 +70,17 @@ async function smoke(root, synthetic) {
                     if (operation === "list_case_hold_rules") assert.equal(items[0].policy, "policy-id");
                     if (operation === "list_transport_rules") assert.equal(items[0].id, "transport-rule");
                     if (operation === "list_accepted_domains") assert.equal(items[0].domainName, "example.test");
+                    if (operation === "list_insider_risk_policy_scoring_defaults") assert.deepEqual(items[0], {
+                        scenario: "DepartingEmployeeSPV", triggerGroupingCategoryCount: 2, indicatorGroupingCategoryCount: 4,
+                        extensibleIndicatorGroupingCategoryCount: 1, extensibleTriggerGroupingCategoryCount: 0,
+                    });
+                    if (operation === "list_inbound_connectors") assert.deepEqual(items[0], {
+                        id: "in", name: "Inbound", connectorType: "Partner", enabled: false, requireTls: true, comment: "x".repeat(499),
+                    });
+                    if (operation === "list_outbound_connectors") assert.deepEqual(items[0], {
+                        id: "out", name: "Outbound", connectorType: null, enabled: null,
+                        tlsSettings: "DomainValidation", useMxRecord: false, comment: null,
+                    });
                     if (operation === "list_remote_domains") assert.equal(items[0].autoForwardEnabled, false);
                     if (operation === "list_device_tenant_policies") assert.equal(items[0].enabled, false);
                     if (operation === "list_entra_roles") assert.equal(items[0].isAssigned, true);
@@ -78,6 +89,12 @@ async function smoke(root, synthetic) {
                     if (operation === "get_admin_audit_log_config") assert.deepEqual(items, {
                         unifiedAuditLogIngestionEnabled: true, adminAuditLogEnabled: false,
                         adminAuditLogAgeLimit: "90.00:00:00", logLevel: "None",
+                    });
+                    if (operation === "get_insider_risk_onboarding_checklist") assert.deepEqual(items, {
+                        id: "checklist", version: 2, assignRolesToTeamStatus: "Complete", reviewUsersStatus: "Pending", completed: false,
+                    });
+                    if (operation === "get_data_security_overview") assert.deepEqual(items, {
+                        cloudCount: 2, totalNotProtectedItemCount: 42, fullyScannedWorkloadCount: 0, sensitiveInformationTypeWorkloadCount: 1,
                     });
                     if (operation === "get_organization_config") assert.deepEqual(items, {
                         name: "Example", displayName: "Example Organization", auditDisabled: false,

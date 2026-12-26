@@ -306,7 +306,7 @@ test("PowerShell independently rejects invalid framing, operations and arguments
     assert.equal(existsSync(log), false);
 });
 
-test("all 60 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
+test("all 65 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
     for (let pass = 0; pass < 2; pass++) {
         await withStdio({}, async client => {
             const { tools } = await client.listTools();
@@ -813,7 +813,7 @@ test("Exchange Admin getters sanitize wrapped HTTP failures, including the journ
 
 test("Admin getters map wrapped HTTP errors and preserve the session only after 404", () => {
     const operations = ["list_transport_rules", "get_organization_config", "list_accepted_domains",
-        "list_remote_domains", "list_device_tenant_policies", "list_management_role_assignments",
+        "list_remote_domains", "list_inbound_connectors", "list_outbound_connectors", "list_device_tenant_policies", "list_management_role_assignments",
         "list_role_assignment_policies", "list_case_hold_rules"];
     for (const operation of operations) {
         const [, , args] = cases.find(([, name]) => name === operation);
@@ -897,9 +897,10 @@ test("compliance posture validates JSON arrays from the real premium regulation 
 const wave16Lists = ["list_compliance_manager_regulation_templates", "list_dlp_edm_schemas", "list_ediscovery_role_mappings"];
 const wave16Status = ["get_insider_risk_tenant_status", "get_communication_compliance_service_settings"];
 
-for (const operation of [...wave16Lists, ...wave16Status]) {
+for (const operation of [...wave16Lists, ...wave16Status, "list_insider_risk_policy_scoring_defaults",
+    "get_insider_risk_onboarding_checklist", "get_data_security_overview"]) {
     test(`${operation} maps proxy HTTP failures and preserves the session only after 404`, () => {
-        const args = wave16Lists.includes(operation) ? page : {};
+        const args = operation.startsWith("list_") ? page : {};
         for (const [status, code] of [["401", "not_connected"], ["403", "access_denied"], ["404", "not_found"]]) {
             const log = marker(`${operation}-proxy${status}`);
             const [first, second] = runHost([request(1, operation, args), request(2, operation, args)], {
@@ -1419,4 +1420,95 @@ test("transport rule filters match the PowerShell UTF-16 bounds and apply before
             assert.deepEqual(reply.content, [{ type: "text", text: "invalid_arguments" }]);
         }
     });
+});
+
+test("checklist and overview reject non-objects and ignore array-valued scalars", () => {
+    const requests = ["get_insider_risk_onboarding_checklist", "get_data_security_overview"]
+        .map((op, index) => request(index + 1, op, {}));
+    for (const value of [[], 1, false, "text", null]) {
+        for (const reply of runHost(requests, { TEST_OBJECT_JSON: JSON.stringify(value) })) {
+            assert.equal(reply.error, "invalid_response");
+        }
+    }
+    const replies = runHost(requests, { TEST_OBJECT_JSON: JSON.stringify({
+        Id: ["fake-secret"], Version: [1], Completed: [true], ReviewUsersStatus: ["fake-secret"],
+        AssignRolesToTeamStatus: ["fake-secret"], TotalNotProtectedItemCount: [3], Clouds: "fake-secret",
+    }) });
+    assert.ok(Object.values(replies[0].data).every(value => value === null));
+    assert.equal(replies[1].error, "invalid_response");
+});
+
+test("PowerShell budgets escaped text and structured content for a 50-item frame", async () => {
+    const args = { page: 1, pageSize: 50 };
+    const op = "list_dlp_policies";
+    const accepted = { TEST_QUOTE_COUNT: "282" };
+    const [near] = runHost([request(1, op, args)], accepted);
+    assert.equal(near.data.length, 50);
+    await withStdio(accepted, async client => {
+        const result = await call(client, "purview_" + op, args);
+        assert.deepEqual(result.structuredContent, { items: near.data, limitReached: true });
+        assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+        const bytes = Buffer.byteLength(JSON.stringify({ jsonrpc: "2.0", id: 1, result })) + 1;
+        assert.ok(bytes > 250 * 1024 && bytes <= 256 * 1024, String(bytes));
+    });
+    const [large, small] = runHost([request(1, op, args), request(2, op, page)], { TEST_QUOTE_COUNT: "287" });
+    assert.equal(large.error, "invalid_response");
+    assert.equal(small.data.length, 1);
+});
+
+function overview(scanRows = []) {
+    return {
+        protection: { Clouds: [{ NotProtectedItemCount: 13 }] },
+        scan: { Records: scanRows },
+        workload: { Records: [{ Name: "fake-secret", Count: 7 }] },
+    };
+}
+
+function readOverviews(inputs) {
+    return runHost(inputs.map((_, i) => request(i + 1, "get_data_security_overview", {})),
+        { TEST_OVERVIEWS_JSON: JSON.stringify(inputs) });
+}
+
+test("real overview getter rejects malformed route objects and collection shapes independently", () => {
+    const inputs = [];
+    for (const route of ["protection", "scan", "workload"]) {
+        const field = route === "protection" ? "Clouds" : "Records";
+        for (const value of [[], 1, false, "text", null, {}, [overview()[route]],
+            { [field]: null }, { [field]: {} }, { [field]: "text" }, { [field]: [false] }]) {
+            inputs.push({ ...overview(), [route]: value });
+        }
+    }
+    readOverviews(inputs).forEach((reply, i) => assert.equal(reply.error, "invalid_response", JSON.stringify(inputs[i])));
+});
+
+test("real overview getter sums explicit Fully counts and rejects malformed or unsafe totals", () => {
+    const fully = Count => ({ Name: "Fully", Count });
+    const examples = [
+        [[], 0], [[fully(0)], 0], [[fully(4)], 4], [[fully(37)], 37],
+        [[fully(4), { Name: "Partial", Count: 21 }, fully(37)], 41],
+        [[fully(4), { Name: "Fully" }], null], [[fully(Number.MAX_SAFE_INTEGER), fully(1)], null],
+        ...[null, -1, 1.2, true, [4], "invalid"].map(value => [[fully(4), fully(value)], null]),
+    ];
+    readOverviews(examples.map(([rows]) => overview(rows))).forEach((reply, i) => {
+        assert.deepEqual(reply.data, {
+            cloudCount: 1, totalNotProtectedItemCount: 13, fullyScannedWorkloadCount: examples[i][1],
+            sensitiveInformationTypeWorkloadCount: 1,
+        }, JSON.stringify(examples[i]));
+    });
+});
+
+test("real scoring getter distinguishes absent, malformed, empty and populated categories", () => {
+    const value = [{ scenario: "minimal" }, {
+        scenario: "mixed", triggerGroupingCategories: [], indicatorGroupingCategories: [1, null, 2],
+        extensibleIndicatorGroupingCategories: null, extensibleTriggerGroupingCategories: "invalid",
+    }];
+    const [reply] = runHost([request(1, "list_insider_risk_policy_scoring_defaults", { page: 1, pageSize: 2 })],
+        { TEST_SCORING_JSON: JSON.stringify({ value }) });
+    assert.deepEqual(reply.data, [{
+        scenario: "minimal", triggerGroupingCategoryCount: null, indicatorGroupingCategoryCount: null,
+        extensibleIndicatorGroupingCategoryCount: null, extensibleTriggerGroupingCategoryCount: null,
+    }, {
+        scenario: "mixed", triggerGroupingCategoryCount: 0, indicatorGroupingCategoryCount: 2,
+        extensibleIndicatorGroupingCategoryCount: null, extensibleTriggerGroupingCategoryCount: null,
+    }]);
 });

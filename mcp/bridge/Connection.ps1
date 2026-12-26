@@ -66,8 +66,8 @@ function Get-UpstreamErrorCode {
                 $statusCode = $exception.StatusCode ?? $statusCode
             }
         }
-        # The RegulationTemplates, DlpEdmSchema, getEDiscoveryRolesMapping, irm/tenant/status
-        # and Supervision/ServiceSettings routes all report the same path-free proxy GET failure.
+        # Registered routes including scoring defaults, onboarding and all three overview
+        # reads use the same path-free proxy error. Match only the complete transport message.
         if ($null -eq $statusCode -and $exception.Message -cmatch '\APurview apiproxy request failed for (?:GET|POST)\. HTTP (401|403|404)\.\z') {
             $statusCode = [int]$Matches[1]
         }

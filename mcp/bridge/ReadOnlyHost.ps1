@@ -115,7 +115,15 @@ function Send-Response {
     $response = @{ id = $Id; ok = $Ok }
     if ($Ok) { $response.data = $Data } else { $response.error = $ErrorCode }
     $json = ConvertTo-Json -InputObject $response -Depth 5 -Compress
-    if ([Text.Encoding]::UTF8.GetByteCount($json + [Environment]::NewLine) -gt 256 * 1024) {
+    # Budget both MCP representations. Including the bridge envelope in both
+    # copies is conservative. Reserve space for items, limitReached, RPC and LF.
+    # Node still checks the final frame including the client-supplied request ID.
+    $bytes = [Text.Encoding]::UTF8.GetByteCount($json)
+    if ($Ok -and $bytes -lt 256 * 1024) {
+        $escaped = ConvertTo-Json -InputObject $json -Compress
+        $bytes += [Text.Encoding]::UTF8.GetByteCount($escaped) + 512
+    }
+    if ($bytes -ge 256 * 1024) {
         $json = ConvertTo-Json -InputObject @{ id = $Id; ok = $false; error = 'invalid_response' } -Compress
     }
     [Console]::Out.WriteLine($json)

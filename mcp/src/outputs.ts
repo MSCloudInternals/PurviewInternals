@@ -70,6 +70,23 @@ export const outputs = {
         ...named, state: text, mode: text, priority: z.number().nullable(), description: text,
     })),
     list_accepted_domains: page(z.strictObject({ ...named, domainName: text, domainType: text, default: flag })),
+    list_insider_risk_policy_scoring_defaults: page(z.strictObject({
+        scenario: text, triggerGroupingCategoryCount: count, indicatorGroupingCategoryCount: count,
+        extensibleIndicatorGroupingCategoryCount: count, extensibleTriggerGroupingCategoryCount: count,
+    })),
+    get_insider_risk_onboarding_checklist: summary({
+        id: text, version: count, assignRolesToTeamStatus: text, reviewUsersStatus: text, completed: flag,
+    }),
+    get_data_security_overview: summary({
+        cloudCount: count, totalNotProtectedItemCount: count, fullyScannedWorkloadCount: count,
+        sensitiveInformationTypeWorkloadCount: count,
+    }),
+    list_inbound_connectors: page(z.strictObject({
+        ...named, connectorType: text, enabled: flag, requireTls: flag, comment: text,
+    })),
+    list_outbound_connectors: page(z.strictObject({
+        ...named, connectorType: text, enabled: flag, tlsSettings: text, useMxRecord: flag, comment: text,
+    })),
     list_remote_domains: page(z.strictObject({
         ...named, domainName: text, autoForwardEnabled: flag, autoReplyEnabled: flag,
     })),
