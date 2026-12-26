@@ -3,6 +3,11 @@ import { z } from "zod";
 // Match PowerShell's UTF-16 length check while keeping the advertised maxLength.
 const text = z.string().max(500).refine((value) => value.length <= 500).nullable();
 const nonblank = text.unwrap().refine(value => value.trim().length > 0);
+const adminMetadata = nonblank.refine(value => {
+    if (/[@\uFF20\uFE6B]/u.test(value)) return false;
+    if (!/^[\[{]/.test(value.trimStart())) return true;
+    try { JSON.parse(value.trim()); return false; } catch { return true; }
+}).nullable();
 const flag = z.boolean().nullable();
 const requiredCount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const count = requiredCount.nullable();
@@ -199,6 +204,11 @@ export const outputs = {
     list_dlp_edm_schemas: page(z.strictObject({
         ...named, description: text, dataStoreName: text, created: text, modified: text,
     })),
+    get_transport_journaling_config: summary({ voicemailJournalingEnabled: flag, journalingReportNdrToConfigured: z.boolean() }),
+    list_ediscovery_case_admins: page(z.strictObject({ id: adminMetadata, roleName: adminMetadata, type: adminMetadata })),
+    get_insider_risk_activity_aggregates: summary({ aggregateCount: requiredCount }),
+    get_insider_risk_agent_risk_aggregates: summary({ aggregateCount: requiredCount }),
+    get_insider_risk_indicator_limits: summary({ variantOverallLimit: count, variantPerIndicatorLimit: count }),
     list_ediscovery_role_mappings: page(z.strictObject({
         id: text, displayName: text, roleName: text, roleType: text, roleGroupCount: count,
     })),

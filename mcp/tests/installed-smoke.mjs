@@ -46,7 +46,7 @@ async function smoke(root, synthetic) {
         await call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke", version: "1" } });
         send({ method: "notifications/initialized" });
         const { tools } = await call("tools/list", {});
-        assert.equal(tools.length, 95);
+        assert.equal(tools.length, 100);
         assert.deepEqual(tools.map(t => t.name).sort(), cases.map(([name]) => name).sort());
         assert.ok(tools.every(t => t.annotations.readOnlyHint && t.annotations.openWorldHint &&
             t.inputSchema.additionalProperties === false && t.outputSchema.properties.items));
@@ -85,6 +85,9 @@ async function smoke(root, synthetic) {
                     if (operation === "list_device_tenant_policies") assert.equal(items[0].enabled, false);
                     if (operation === "list_device_configuration_policies") assert.deepEqual(items[0], {
                         id: "config-2", name: "Pilot", mode: "Enable", enabled: false,
+                    });
+                    if (operation === "list_ediscovery_case_admins") assert.deepEqual(items[0], {
+                        id: "a1", roleName: "Case Admin", type: "User",
                     });
                     if (operation === "list_role_definitions") assert.deepEqual(items[0], {
                         id: "r1", name: "Case Management", roleType: "RBACRole", isEnabled: true, isBuiltIn: true, isCustom: false,
@@ -149,6 +152,14 @@ async function smoke(root, synthetic) {
                     if (operation === "list_entra_roles") assert.equal(items[0].isAssigned, true);
                 } else {
                     assert.ok(items && !Array.isArray(items));
+                    if (operation === "get_transport_journaling_config") assert.deepEqual(items, {
+                        voicemailJournalingEnabled: false, journalingReportNdrToConfigured: true,
+                    });
+                    if (operation === "get_insider_risk_activity_aggregates") assert.deepEqual(items, { aggregateCount: 2 });
+                    if (operation === "get_insider_risk_agent_risk_aggregates") assert.deepEqual(items, { aggregateCount: 1 });
+                    if (operation === "get_insider_risk_indicator_limits") assert.deepEqual(items, {
+                        variantOverallLimit: 100, variantPerIndicatorLimit: null,
+                    });
                     if (operation === "get_admin_audit_log_config") assert.deepEqual(items, {
                         unifiedAuditLogIngestionEnabled: true, adminAuditLogEnabled: false,
                         adminAuditLogAgeLimit: "90.00:00:00", logLevel: "None",

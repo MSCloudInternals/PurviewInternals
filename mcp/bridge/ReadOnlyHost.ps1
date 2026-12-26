@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Connection.ps1')
 . (Join-Path $PSScriptRoot 'Operations.ps1')
 
-$offsetLists = $metadataLists + @('list_device_configuration_policies', 'list_communication_compliance_settings', 'list_dlp_sit_rule_packages')
+$offsetLists = $validatedPageLists + 'list_device_configuration_policies'
 
 function Test-BoundedInteger {
     param($Value, [int]$Maximum)

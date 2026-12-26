@@ -4,7 +4,7 @@ This optional local stdio server gives one operator bounded, read-only access to
 
 ## Available tools
 
-The server exposes 95 read-only tools.
+The server exposes 100 read-only tools.
 
 | Tool | Scope |
 | --- | --- |
@@ -93,6 +93,11 @@ The server exposes 95 read-only tools.
 | `purview_get_organization_config` | Exchange organization names, audit, OAuth and MailTips flags, and default public folder age limit |
 | `purview_list_compliance_manager_regulation_templates` | Compliance Manager regulation template IDs, names, categories, certifications and premium flags |
 | `purview_list_dlp_edm_schemas` | Exact Data Match schema IDs, names, descriptions, data store names and timestamps |
+| `purview_get_transport_journaling_config` | Voicemail journaling flag and whether a report NDR destination is configured |
+| `purview_list_ediscovery_case_admins` | Case administrator IDs, role names and types when available |
+| `purview_get_insider_risk_activity_aggregates` | Number of sensitive-labeled activity aggregates |
+| `purview_get_insider_risk_agent_risk_aggregates` | Number of agent risk level aggregates |
+| `purview_get_insider_risk_indicator_limits` | Overall and per-indicator variant limits |
 | `purview_list_ediscovery_role_mappings` | eDiscovery role IDs, display names, names, types and role group counts |
 | `purview_get_insider_risk_tenant_status` | Insider Risk onboarding, alert sharing and machine counts |
 | `purview_get_communication_compliance_service_settings` | Communication Compliance service ID, maintenance mode and CCS redirect flag |
@@ -106,7 +111,7 @@ The server exposes 95 read-only tools.
 
 List tools accept integer `page` (1–10) and `pageSize` (1–50). Collection getters use the service's current order and apply filters before slicing. Device reads send the requested page directly to the service. Activity Explorer requires integer `days` (1–30) and `pageSize` (1–50). All `purview_get_*` tools take `{}` and return one `items` object.
 
-Role definitions, file plan authorities, categories, citations, reference IDs and subcategories, data connectors, administrative units, subscribed SKUs, directory roles, service announcement messages, Conditional Access policies, MCAS app connectors, Communication Compliance settings and notice templates, protection compliance policies, Insider Risk tags, SIT rule packages and device configuration policies also accept `limit` (1–50) with an optional zero-based `offset` (default 0) in place of `page` and `pageSize`. The sum of `offset` and `limit` cannot exceed 500. Only device configuration policies support the additional exact `identity` and `name` filters. These accept 1–160 UTF-16 code units each and apply before pagination.
+eDiscovery case administrators, role definitions, file plan authorities, categories, citations, reference IDs and subcategories, data connectors, administrative units, subscribed SKUs, directory roles, service announcement messages, Conditional Access policies, MCAS app connectors, Communication Compliance settings and notice templates, protection compliance policies, Insider Risk tags, SIT rule packages and device configuration policies also accept `limit` (1–50) with an optional zero-based `offset` (default 0) in place of `page` and `pageSize`. The sum of `offset` and `limit` cannot exceed 500. Only device configuration policies support the additional exact `identity` and `name` filters. These accept 1–160 UTF-16 code units each and apply before pagination.
 
 Role definitions omit descriptions and permissions. File plan authorities, categories, citations, reference IDs and subcategories fall back to `UnrestrictedName` when both name and display name are blank. Citation URLs stay private. Each of these lists requires a nonblank ID or name on every row, including rows outside the requested page. Device health returns only the five aggregate counts. Invalid flags, malformed counts and error envelopes return `invalid_response`.
 
@@ -131,6 +136,8 @@ Compliance searches accept `case` as 1–160 characters. Compliance search actio
 Compliance Manager accepts `regulationName`, `groupName` and `serviceName` as 1–160 UTF-16 code units and `actionStatus` as 1–64 UTF-16 code units. Management role assignments accept `role` as 1–160 UTF-16 code units. Each Compliance Manager read filters the first upstream window of up to 500 assessments or 1,000 improvement actions before applying MCP pagination. Improvement action summaries omit assignees. Management role assignment summaries omit assignees and assignment names and IDs.
 
 Transport rules accept optional exact `state` and `mode` filters of 1–64 UTF-16 code units each. The getter applies these filters before MCP pagination.
+
+Transport journaling reports only flags. An empty, null or `<>` destination means unconfigured. The NDR address and domains are omitted. Case administrator pages omit names of people, UPNs, email addresses and membership lists. A row identified only by a principal can have null `id`, `roleName` and `type`. Insider Risk aggregate counts measure entries in the returned arrays. They omit the entries themselves, including file, agent and user details. Missing variant limits are null.
 
 Exact Data Match summaries omit schema XML and field definitions. eDiscovery role mapping summaries omit role group details and membership lists.
 

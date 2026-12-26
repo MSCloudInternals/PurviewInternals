@@ -28,6 +28,8 @@ export function stageFixture(root) {
         "Get-PurviewInsiderRiskCustomIndicator", "Get-PurviewInsiderRiskPolicy",
         "Get-PurviewDataSecurityOverview", "Get-PurviewInsiderRiskPolicyScoringDefault",
         "Get-PurviewInsiderRiskTenantStatus", "Get-PurviewCommunicationComplianceServiceSetting",
+        "Get-PurviewTransportJournalingConfig", "Get-PurviewEDiscoveryCaseAdmin",
+        "Get-PurviewInsiderRiskActivityAggregate", "Get-PurviewInsiderRiskAgentRiskAggregate",
         "Get-PurviewEDiscoveryRoleMapping", "Get-PurviewComplianceManagerPremiumRegulationSummary"]) {
         cpSync(new URL(`../../PurviewInternals/functions/${getter}.ps1`, import.meta.url), join(module, `${getter}.ps1`));
     }
@@ -126,6 +128,11 @@ export const cases = [
     ["get_organization_config", {}],
     ["list_compliance_manager_regulation_templates", page],
     ["list_dlp_edm_schemas", page],
+    ["get_transport_journaling_config", {}],
+    ["list_ediscovery_case_admins", page],
+    ["get_insider_risk_activity_aggregates", {}],
+    ["get_insider_risk_agent_risk_aggregates", {}],
+    ["get_insider_risk_indicator_limits", {}],
     ["list_ediscovery_role_mappings", page],
     ["get_insider_risk_tenant_status", {}],
     ["get_communication_compliance_service_settings", {}],
