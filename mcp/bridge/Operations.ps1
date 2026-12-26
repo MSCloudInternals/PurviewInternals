@@ -487,6 +487,46 @@ function ConvertTo-TenantFilterSummary {
     return @{ filterCategoryCount = $total; categories = $categories.ToArray() }
 }
 
+function Get-InsiderRiskPolicyCount {
+    param($Response)
+
+    $rows = $Response
+    $lastPage = $null
+    $total = $null
+    if ($Response -isnot [array]) {
+        Assert-ResponseObject $Response
+        # Raw bypasses the DataInsights getter's service error check.
+        if (-not [string]::IsNullOrWhiteSpace([string]$Response.ErrorData.ErrorMessage)) { throw 'upstream_failed' }
+        $hasResults = Test-ResponseField $Response 'ResultData'
+        if ($hasResults -eq (Test-ResponseField $Response 'value')) { throw 'invalid_response' }
+        if ($hasResults) {
+            $rows = $Response.ResultData
+        } else {
+            $rows = $Response.value
+            # The proxy also supports a single policy object under value.
+            if ($rows -isnot [array]) { $rows = ,$rows }
+        }
+        if (Test-ResponseField $Response 'LastPage') {
+            $lastPage = $Response.LastPage
+            if ($lastPage -isnot [bool]) { throw 'invalid_response' }
+        }
+        if (Test-ResponseField $Response 'TotalResultCount') {
+            $total = Get-RequiredCount $Response.TotalResultCount
+        }
+    }
+    if ($rows -isnot [array]) { throw 'invalid_response' }
+    foreach ($row in $rows) { Assert-ResponseObject $row }
+
+    # GetInsiderRiskPolicy requests the first 200 records. A full page alone cannot establish the total.
+    if ($lastPage -eq $false) {
+        if ($rows.Length -eq 0 -or $null -eq $total -or $total -le $rows.Length) { throw 'invalid_response' }
+        return $total
+    }
+    if (($null -ne $total -and $total -ne $rows.Length) -or
+        ($null -eq $lastPage -and $null -eq $total -and $rows.Length -ge 200)) { throw 'invalid_response' }
+    return $rows.Length
+}
+
 function ConvertTo-InsiderRiskSummary {
     param($Record)
 
@@ -496,10 +536,12 @@ function ConvertTo-InsiderRiskSummary {
     Assert-ResponseObject $status
     Assert-ResponseObject $raw.McasEnabled
     Assert-ResponseObject $raw.IndicatorLimits
-    $policies = Get-OverviewCollection $raw 'Policies'
+    # The settings getter wraps the nested -Raw result in @(). PolicyCount now counts envelopes.
+    if ($raw.Policies -isnot [array] -or $raw.Policies.Length -ne 1 -or
+        (Get-RequiredCount $Record.PolicyCount) -ne 1) { throw 'invalid_response' }
+    $policyCount = Get-InsiderRiskPolicyCount $raw.Policies[0]
     $indicators = Get-OverviewCollection $raw 'CustomIndicators'
-    if ((Get-RequiredCount $Record.PolicyCount) -ne $policies.Length -or
-        (Get-RequiredCount $Record.CustomIndicatorCount) -ne $indicators.Length) { throw 'invalid_response' }
+    if ((Get-RequiredCount $Record.CustomIndicatorCount) -ne $indicators.Length) { throw 'invalid_response' }
 
     # The status getters cast arbitrary values to bool and silently drop invalid machine counts.
     $flags = @{
@@ -516,7 +558,7 @@ function ConvertTo-InsiderRiskSummary {
     $machines = Get-RequiredCount $status.supportedMachinesCount
     if ((Get-RequiredCount $Record.SupportedMachineCount) -ne $machines) { throw 'invalid_response' }
     return $flags + @{
-        policyCount = $policies.Length
+        policyCount = $policyCount
         customIndicatorCount = $indicators.Length
         supportedMachineCount = $machines
     }
@@ -1024,8 +1066,11 @@ function Invoke-ReadCommand {
                 if ($Name -cin @('Get-PurviewCommunicationComplianceSetting', 'Get-PurviewInformationBarrierAnalyticsSetting',
                         'Get-PurviewComplianceManagerTenantFilter', 'Get-PurviewInsiderRiskSetting')) {
                     $PSDefaultParameterValues = @{ 'Invoke-PurviewRegisteredRoute:PreserveJsonArray' = $true }
-                    if ($Name -ceq 'Get-PurviewCommunicationComplianceSetting') {
+                    if ($Name -cin @('Get-PurviewCommunicationComplianceSetting', 'Get-PurviewComplianceManagerTenantFilter')) {
                         $PSDefaultParameterValues['Invoke-PurviewProxyRequest:PreserveJsonDateStrings'] = $true
+                    } elseif ($Name -ceq 'Get-PurviewInsiderRiskSetting') {
+                        # Preserve paging metadata and null entries in the existing nested read.
+                        $PSDefaultParameterValues['Get-PurviewInsiderRiskPolicy:Raw'] = $true
                     }
                 } elseif ($Name -ceq 'Get-PurviewDlpAlertInsight') {
                     $PSDefaultParameterValues = @{ 'Invoke-PurviewProxyRequest:PreserveJsonDateStrings' = $true }

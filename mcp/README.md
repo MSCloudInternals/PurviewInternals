@@ -90,7 +90,9 @@ Communication Compliance settings, SIT rule packages and device configuration po
 
 Communication Compliance summaries omit setting values and secondary keys. SIT summaries omit rule XML and serialized collections. A blank package name falls back to `RuleCollectionName`, so the built-in Microsoft Rule Package can appear with a null ID.
 
-An empty Information Barriers `ResultData` array yields a null analytics flag. Insider Risk summaries omit tenant IDs, policies and indicator details. Compliance Manager counts every filter category and returns the first 50 in service order. Each entry has a `name` from a fixed set of labels and a `valueCount` when a values array is available. Unknown labels and unavailable counts are null. Filter values and tenant-defined labels stay private.
+An empty Information Barriers `ResultData` array yields a null analytics flag. Insider Risk summaries omit tenant IDs, policies and indicator details. For a partial policy page, the summary uses the service's total only when `LastPage` is false and the total exceeds the number of returned records. Inconsistent paging metadata or a full 200-record page without a total or final-page flag returns `invalid_response`.
+
+Compliance Manager counts every filter category and returns the first 50 in service order. Each entry has a `name` from a fixed set of labels and a `valueCount` when a values array is available. Unknown labels and unavailable counts are null. Filter values and tenant-defined labels stay private.
 
 The DLP, records management and data connector summaries validate the original responses before returning counts and flags. An empty DLP alert report returns zero counts and null timestamps when no interval is supplied. Connector readiness flags default to false and the in-use job count defaults to zero when the corresponding fields are absent. Malformed singleton responses return `invalid_response`. These tools omit paths, printer names, domains, policy and rule details, file evidence, tenant and job names, license details and raw configuration.
 

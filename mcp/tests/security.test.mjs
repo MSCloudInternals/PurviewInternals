@@ -1791,6 +1791,46 @@ test("tenant filters reject malformed groups and bound the category list without
     assert.deepEqual(many.data.categories, Array(50).fill({ name: null, valueCount: 1 }));
 });
 
+test("timestamp-shaped tenant filter strings count without exposing the values", () => {
+    const [reply] = wireResponses("get_compliance_manager_tenant_filters", "GetComplianceManagerTenantFilters",
+        [{ allEligibleFilters: { service: ["2026-01-01T12:00:00Z"] } }]);
+    assert.deepEqual(reply.data, { filterCategoryCount: 1, categories: [{ name: "service", valueCount: 1 }] });
+});
+
+test("Insider Risk counts only validated policy collections and consistent page totals", () => {
+    const op = "get_insider_risk_settings";
+    const route = "GetInsiderRiskPolicy";
+    const row = { Name: "fake-secret" };
+    const page = Array(200).fill(row);
+    const replies = wireResponses(op, route, [
+        [], [row], { value: [row, row] }, { value: row }, { ResultData: [], LastPage: true, TotalResultCount: 0 },
+        { ResultData: page, LastPage: false, TotalResultCount: 213 },
+        { ResultData: page, LastPage: true, TotalResultCount: 200 },
+    ]);
+    assert.deepEqual(replies.map(reply => reply.data?.policyCount), [0, 1, 2, 1, 0, 213, 200]);
+    const [failure] = wireResponses(op, route, [{ ResultData: [], ErrorData: { ErrorMessage: "fake-secret" } }]);
+    assert.equal(failure.error, "upstream_failed");
+});
+
+test("Insider Risk rejects malformed policy envelopes and ambiguous totals before normalization", () => {
+    const row = { Name: "fake-secret" };
+    rejectWireResponses("get_insider_risk_settings", "GetInsiderRiskPolicy", [
+        null, {}, 1, false, "x", [null], { value: false }, { value: null }, { value: [null] },
+        { ResultData: [null] }, { ResultData: [[{}]] }, { ResultData: null }, { ResultData: [row], value: [] },
+        { ResultData: [row], LastPage: false }, { ResultData: [row], LastPage: "true" },
+        { ResultData: [row], LastPage: true, TotalResultCount: 2 }, { value: [row], TotalResultCount: 0 },
+        { ResultData: Array(200).fill(row) },
+        ...[1, 0, -1, 2.5, [2], "2", null, Number.MAX_SAFE_INTEGER + 1]
+            .map(TotalResultCount => ({ ResultData: [row], LastPage: false, TotalResultCount })),
+    ]);
+});
+
+test("Insider Risk maps indicator limit integer cast failures to invalid_response", () => {
+    rejectWireResponses("get_insider_risk_settings", "GetPurviewInsiderRiskIndicatorLimit",
+        ["overallDefLimit", "maxDefLimitPerIndicator"].flatMap(field =>
+            [[1, 2], 1e300].map(value => ({ variantLimits: { [field]: value } }))));
+});
+
 test("Insider Risk validates raw status, flags and counts before casts", () => {
     const op = "get_insider_risk_settings";
     const status = { isComplianceOnboarded: true, isMdatpOnboarded: false, complianceAlertsSharing: false, supportedMachinesCount: 0 };
@@ -1805,7 +1845,6 @@ test("Insider Risk validates raw status, flags and counts before casts", () => {
     rejectWireResponses(op, "GetPurviewInsiderRiskMcasEnabled", [...malformed, ...badFlags.map(value => ({ value }))]);
     rejectWireResponses(op, "GetPurviewInsiderRiskIndicatorLimit", [[], null, false, 1]);
     rejectWireResponses(op, "GetPurviewInsiderRiskCustomIndicator", [[], null, 1, ...[1, null, "x", [1]].map(row => ({ value: [row] }))]);
-    rejectWireResponses(op, "GetInsiderRiskPolicy", [1, false, "x", { ResultData: [[{}]] }]);
 });
 
 test("SIT packages reject malformed identities and structured metadata, even with valid fallbacks", () => {
