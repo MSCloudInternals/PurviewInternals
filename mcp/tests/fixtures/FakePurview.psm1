@@ -431,6 +431,11 @@ function Get-PurviewComplianceManagerOverview {
 }
 # Exercise the public getters and their parsers against synthetic transport responses.
 foreach ($file in 'DomainRecords', 'ComplianceAdmin', 'EndpointDlp', 'Get-PurviewDeviceConfigurationPolicy',
+    'Get-PurviewCommunicationComplianceSetting', 'Get-PurviewInformationBarrierAnalyticsSetting',
+    'Get-PurviewComplianceManagerTenantFilter', 'Get-PurviewDlpSensitiveInformationTypeRulePackage',
+    'Get-PurviewInsiderRiskSetting', 'Get-PurviewInsiderRiskTenantStatus',
+    'Get-PurviewInsiderRiskCloudAppStatus', 'Get-PurviewInsiderRiskIndicatorLimit',
+    'Get-PurviewInsiderRiskCustomIndicator', 'Get-PurviewInsiderRiskPolicy',
     'Get-PurviewDlpSetting', 'Get-PurviewRecordsManagementSetting', 'Get-PurviewDlpAlertInsight', 'Get-PurviewDataConnectorStatus') {
     . (Join-Path $PSScriptRoot "$file.ps1")
 }
@@ -440,6 +445,17 @@ function Get-PurviewPageHeader { @{} }
 function Get-PurviewSpoPolicyHeader { @{} }
 
 $script:responses = @{
+    GetCommunicationCompliancePrivacySetting = '{"SettingType":"Privacy","Id":"privacy","CreatedDateTime":"2026-01-01T12:00:00+01:00","LastModifiedDateTime":"2026-01-02T00:00:00Z","Value":"{\"user\":\"fake-secret\"}","SecondaryKey":"fake-secret"}'
+    GetCommunicationComplianceCrossPolicyRemediationSetting = '{"SettingType":"CrossPolicyRemediation","Id":"remediation"}'
+    GetCommunicationCompliancePolicyMatchPreservationSetting = '{"SettingType":"PolicyMatchPreservation"}'
+    GetPurviewInformationBarrierAnalyticsSetting = '{"ResultData":[{"TenantId":"fake-secret","TenantSettings":"{\"IsRiskSpotlightingAnalyticsEnabled\":false}"}]}'
+    GetComplianceManagerTenantFilters = '{"allEligibleFilters":{"service":["fake-secret"],"fake-secret":[{"user":"fake-secret"},{}]},"tenant":"fake-secret"}'
+    GetPurviewInsiderRiskTenantStatus = '{"isComplianceOnboarded":true,"isMdatpOnboarded":false,"complianceAlertsSharing":true,"supportedMachinesCount":14,"totalMachinesCount":125}'
+    GetPurviewInsiderRiskMcasEnabled = '{"value":false}'
+    GetPurviewInsiderRiskIndicatorLimit = '{"variantLimits":{"overallDefLimit":100}}'
+    GetPurviewInsiderRiskCustomIndicator = '{"value":[{"id":"fake-secret"}]}'
+    GetInsiderRiskPolicy = '{"ResultData":[{"Id":"policy-1","Name":"Policy"}]}'
+    'Get-DlpSensitiveInformationTypeRulePackage' = '{"value":[{"Identity":null,"Name":"","RuleCollectionName":"Microsoft Rule Package","Publisher":"Microsoft Corporation","IsDefault":true},{"Identity":"custom","Name":"Custom","Version":"1.2","RulePackId":"pack-2","IsDefault":false}]}'
     'Get-DeviceConfigurationPolicy' = '{"value":[{"Id":"config-1","Name":"Default"},{"Identity":"config-2","Name":"Pilot","Mode":"Enable","Enabled":false,"Comment":"fake-secret"}]}'
     GetDlpSetting = '{"ResultData":[{"EndpointDlpGlobalSettingsPsws":[{"Setting":"AdvancedClassificationEnabled","Value":"true"},{"Setting":"AuditFileActivity","Value":false},{"Setting":"DailyBandwidthLimitInMB","Value":"42"},{"Setting":"PathExclusion","Value":"fake-secret"}],"DlpPrinterGroupsPsws":[{"groupName":"fake-secret","printers":[]}]}]}'
     GetRecordsManagementAdvancedRecordVersioningDisabled = '{"value":"false"}'
@@ -470,7 +486,13 @@ function Get-FakeResponse ($Name, $DateKind = 'String') {
 
 function Invoke-PurviewAdminApiCommand ($CmdletName) {
     Invoke-FakeRead $CmdletName
-    Get-FakeResponse $CmdletName
+    $response = Get-FakeResponse $CmdletName
+    if ($CmdletName -eq 'Get-DlpSensitiveInformationTypeRulePackage' -and $CmdletName -ne $env:TEST_WIRE_ROUTE) {
+        $xml = '<RulePackage>' + ('fake-secret' * 100000) + '</RulePackage>'
+        $response.value[0] | Add-Member RuleCollection $xml
+        $response.value[0] | Add-Member SerializedClassificationRuleCollection $xml
+    }
+    return ,$response
 }
 
 function Get-PurviewRegisteredRoute ($Name) {
@@ -489,7 +511,8 @@ function Invoke-PurviewProxyRequest {
     $route = ($Path -split '\?')[0]
     if ($script:responses.ContainsKey($route)) {
         if ($route -in 'GetDlpSetting', 'GetDlpAlertAgentPolicyInsight', 'GetRecordsManagementAdvancedRecordVersioningDisabled',
-            'GetPurviewDataConnectorTenantLicense') { Invoke-FakeRead }
+            'GetCommunicationCompliancePrivacySetting', 'GetPurviewInformationBarrierAnalyticsSetting',
+            'GetComplianceManagerTenantFilters', 'GetPurviewInsiderRiskTenantStatus', 'GetPurviewDataConnectorTenantLicense') { Invoke-FakeRead }
         $dateKind = if ($PreserveJsonDateStrings) { 'String' } else { 'Default' }
         Get-FakeResponse $route $dateKind
         return
@@ -512,7 +535,7 @@ function Get-PurviewForAISetting { [CmdletBinding()]param(); [pscustomobject]@{ 
 foreach ($noun in @(
     'SensitivityLabel', 'SensitivityLabelPolicy', 'AutoSensitivityLabelPolicy', 'RetentionLabel',
     'RetentionPolicy', 'RetentionLabelPolicy', 'DlpCompliancePolicy', 'DlpSensitiveInformationType',
-    'AdaptiveScope', 'InsiderRiskPolicy', 'InsiderRiskIndicatorProfile', 'InformationBarrierPolicy',
+    'AdaptiveScope', 'InsiderRiskIndicatorProfile', 'InformationBarrierPolicy',
     'InformationBarrierSegment', 'TrainableClassifier', 'CommunicationCompliancePolicy', 'EDiscoveryCase'
 )) {
     Set-Item -Path "Function:Get-Purview$noun" -Value { [CmdletBinding()]param(); Get-FakeRecord }
@@ -788,18 +811,12 @@ function Get-PurviewEDiscoveryRoleMapping {
         RoleType = @('fake-secret'); RoleGroupCount = @(1); RoleGroups = 'fake-secret' }
 }
 
-function Get-PurviewInsiderRiskTenantStatus {
-    [CmdletBinding()]
-    param()
-    Invoke-FakeRead
-    if ($env:TEST_STATUS_RECORD_JSON) {
+if ($env:TEST_STATUS_RECORD_JSON) {
+    function Get-PurviewInsiderRiskTenantStatus {
+        [CmdletBinding()]
+        param()
+        Invoke-FakeRead
         return (ConvertFrom-Json -InputObject $env:TEST_STATUS_RECORD_JSON -NoEnumerate -AsHashtable)
-    }
-    [pscustomobject]@{
-        TenantId = 'fake-secret'; IsComplianceOnboarded = $true; IsMdatpOnboarded = $false
-        IsComplianceAlertsSharing = $true; SupportedMachineCount = 14; TotalMachineCount = 125
-        Raw = [pscustomobject]@{ isComplianceOnboarded = $true; isMdatpOnboarded = $false
-            complianceAlertsSharing = $true; supportedMachinesCount = 14; totalMachinesCount = 125 }
     }
 }
 

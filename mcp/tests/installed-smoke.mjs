@@ -46,7 +46,7 @@ async function smoke(root, synthetic) {
         await call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke", version: "1" } });
         send({ method: "notifications/initialized" });
         const { tools } = await call("tools/list", {});
-        assert.equal(tools.length, 70);
+        assert.equal(tools.length, 75);
         assert.deepEqual(tools.map(t => t.name).sort(), cases.map(([name]) => name).sort());
         assert.ok(tools.every(t => t.annotations.readOnlyHint && t.annotations.openWorldHint &&
             t.inputSchema.additionalProperties === false && t.outputSchema.properties.items));
@@ -86,6 +86,14 @@ async function smoke(root, synthetic) {
                     if (operation === "list_device_configuration_policies") assert.deepEqual(items[0], {
                         id: "config-2", name: "Pilot", mode: "Enable", enabled: false,
                     });
+                    if (operation === "list_communication_compliance_settings") assert.deepEqual(items[0], {
+                        settingType: "Privacy", id: "privacy", createdDateTime: "2026-01-01T11:00:00.0000000+00:00",
+                        lastModifiedDateTime: "2026-01-02T00:00:00.0000000+00:00",
+                    });
+                    if (operation === "list_dlp_sit_rule_packages") assert.deepEqual(items[0], {
+                        id: null, name: "Microsoft Rule Package", isDefault: true, version: null,
+                        publisher: "Microsoft Corporation", rulePackId: null,
+                    });
                     if (operation === "list_entra_roles") assert.equal(items[0].isAssigned, true);
                 } else {
                     assert.ok(items && !Array.isArray(items));
@@ -98,6 +106,16 @@ async function smoke(root, synthetic) {
                     });
                     if (operation === "get_data_security_overview") assert.deepEqual(items, {
                         cloudCount: 2, totalNotProtectedItemCount: 42, fullyScannedWorkloadCount: 0, sensitiveInformationTypeWorkloadCount: 1,
+                    });
+                    if (operation === "get_information_barrier_analytics_settings") assert.deepEqual(items, {
+                        riskSpotlightingAnalyticsEnabled: false, description: "Information Barriers risk spotlighting analytics is disabled.",
+                    });
+                    if (operation === "get_compliance_manager_tenant_filters") assert.deepEqual(items, {
+                        filterCategoryCount: 2, categories: [{ name: "service", valueCount: 1 }, { name: null, valueCount: 2 }],
+                    });
+                    if (operation === "get_insider_risk_settings") assert.deepEqual(items, {
+                        policyCount: 1, customIndicatorCount: 1, isComplianceOnboarded: true, isMdatpOnboarded: false,
+                        isMcasEnabled: false, isComplianceAlertsSharing: true, supportedMachineCount: 14,
                     });
                     if (operation === "get_dlp_settings") assert.deepEqual(items, {
                         applicationGroupCount: 0, printerGroupCount: 1, fileExtensionGroupCount: 0, removableMediaGroupCount: 0,

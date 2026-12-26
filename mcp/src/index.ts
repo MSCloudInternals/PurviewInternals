@@ -37,6 +37,12 @@ export function createServer(bridge: Bridge): McpServer {
 
     const pageSize = z.number().int().min(1).max(50);
     const page = z.strictObject({ page: z.number().int().min(1).max(10), pageSize });
+    const flexiblePage = page.partial().extend({
+        limit: pageSize.optional(), offset: z.int().min(0).max(499).optional(),
+    });
+    const validPage = (args: z.infer<typeof flexiblePage>) => args.limit !== undefined
+        ? args.page === undefined && args.pageSize === undefined && (args.offset ?? 0) + args.limit <= 500
+        : args.page !== undefined && args.pageSize !== undefined && args.offset === undefined;
     // Keep the advertised length bounds and match PowerShell's UTF-16 length check.
     const exactFilter = (max: number) => z.string().min(1).max(max).refine(value => value.length <= max).optional();
     const rules = page.extend({ policy: exactFilter(160) });
@@ -111,12 +117,12 @@ export function createServer(bridge: Bridge): McpServer {
         list_remote_domains: ["List Exchange remote domains", page],
         list_device_tenant_policies: ["List device tenant policies", page],
         list_device_configuration_policies: ["List device configuration policies by page and pageSize or limit and offset, optionally by exact identity and name",
-            z.strictObject({
-                ...page.partial().shape, limit: pageSize.optional(), offset: z.int().min(0).max(499).optional(),
-                identity: exactFilter(160), name: exactFilter(160),
-            }).refine(args => args.limit !== undefined
-                ? args.page === undefined && args.pageSize === undefined && (args.offset ?? 0) + args.limit <= 500
-                : args.page !== undefined && args.pageSize !== undefined && args.offset === undefined)],
+            flexiblePage.extend({ identity: exactFilter(160), name: exactFilter(160) }).refine(validPage)],
+        list_communication_compliance_settings: ["List Communication Compliance setting types, IDs and timestamps by page/pageSize or limit/offset", flexiblePage.refine(validPage)],
+        list_dlp_sit_rule_packages: ["List DLP sensitive information type rule package metadata by page/pageSize or limit/offset", flexiblePage.refine(validPage)],
+        get_information_barrier_analytics_settings: ["Read Information Barriers risk spotlighting analytics status", empty],
+        get_compliance_manager_tenant_filters: ["Read eligible Compliance Manager filter category counts", empty],
+        get_insider_risk_settings: ["Read Insider Risk policy, indicator and machine counts and onboarding and sharing flags", empty],
         get_dlp_settings: ["Read Endpoint DLP group counts, classification, auditing and bandwidth settings", empty],
         get_records_management_settings: ["Read record versioning, deletion and property editing settings", empty],
         get_dlp_alert_insights: ["Read the DLP alert reporting interval and policy, rule and alert totals", empty],

@@ -306,7 +306,7 @@ test("PowerShell independently rejects invalid framing, operations and arguments
     assert.equal(existsSync(log), false);
 });
 
-test("all 70 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
+test("all 75 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
     for (let pass = 0; pass < 2; pass++) {
         await withStdio({}, async client => {
             const { tools } = await client.listTools();
@@ -421,9 +421,11 @@ test("both validation layers reject invalid arguments for the new tools before s
         ["list_exchange_retention_tags", { ...page, roleType: "Audit" }]);
     for (const args of [{}, { limit: 0 }, { limit: 51 }, { limit: [1] }, { offset: 1 }, { ...page, limit: 1 },
         { ...page, offset: 1 }, ...[-1, 499, 1.5, null, [1], "0"].map(offset => ({ limit: 2, offset }))]) {
-        invalid.push(["list_device_configuration_policies", args]);
+        invalid.push(["list_device_configuration_policies", args], ["list_communication_compliance_settings", args],
+            ["list_dlp_sit_rule_packages", args]);
     }
-    for (const op of ["get_dlp_settings", "get_records_management_settings", "get_dlp_alert_insights", "get_data_connector_status"]) {
+    for (const op of ["get_information_barrier_analytics_settings", "get_compliance_manager_tenant_filters",
+        "get_insider_risk_settings", "get_dlp_settings", "get_records_management_settings", "get_dlp_alert_insights", "get_data_connector_status"]) {
         invalid.push([op, { raw: true }]);
     }
     const hostLog = marker("new-invalid-host");
@@ -823,7 +825,7 @@ test("Exchange Admin getters sanitize wrapped HTTP failures, including the journ
 test("Admin getters map wrapped HTTP errors and preserve the session only after 404", () => {
     const operations = ["list_transport_rules", "get_organization_config", "list_accepted_domains",
         "list_remote_domains", "list_inbound_connectors", "list_outbound_connectors", "list_device_tenant_policies",
-        "list_device_configuration_policies", "list_management_role_assignments",
+        "list_device_configuration_policies", "list_dlp_sit_rule_packages", "list_management_role_assignments",
         "list_role_assignment_policies", "list_case_hold_rules"];
     for (const operation of operations) {
         const [, , args] = cases.find(([, name]) => name === operation);
@@ -907,7 +909,8 @@ test("compliance posture validates JSON arrays from the real premium regulation 
 const wave16Lists = ["list_compliance_manager_regulation_templates", "list_dlp_edm_schemas", "list_ediscovery_role_mappings"];
 const wave16Status = ["get_insider_risk_tenant_status", "get_communication_compliance_service_settings"];
 
-for (const operation of [...wave16Lists, ...wave16Status, "list_insider_risk_policy_scoring_defaults",
+for (const operation of [...wave16Lists, ...wave16Status, "list_communication_compliance_settings",
+    "get_information_barrier_analytics_settings", "get_compliance_manager_tenant_filters", "get_insider_risk_settings", "list_insider_risk_policy_scoring_defaults",
     "get_insider_risk_onboarding_checklist", "get_data_security_overview", "get_dlp_settings",
     "get_records_management_settings", "get_dlp_alert_insights", "get_data_connector_status"]) {
     test(`${operation} maps proxy HTTP failures and preserves the session only after 404`, () => {
@@ -1613,6 +1616,10 @@ test("data connector status validates all four raw routes and rejects boolean co
 
 test("singleton output schemas reject malformed counts, flags, timestamps and extra fields", () => {
     const examples = {
+        get_insider_risk_settings: {
+            policyCount: 1, customIndicatorCount: 2, isComplianceOnboarded: true, isMdatpOnboarded: false,
+            isMcasEnabled: false, isComplianceAlertsSharing: true, supportedMachineCount: 14,
+        },
         get_dlp_settings: {
             applicationGroupCount: 1, printerGroupCount: 0, fileExtensionGroupCount: 3, removableMediaGroupCount: 4,
             advancedClassificationEnabled: false, auditFileActivityEnabled: true, bandwidthLimitEnabled: false, dailyBandwidthLimitInMb: 10,
@@ -1711,8 +1718,132 @@ test("connector status defaults omitted fields to false and zero", () => {
 });
 
 test("an explicit invalid response takes precedence over an earlier captured 404", () => {
-    const [first, next] = runHost([request(1, "get_data_connector_status", {}), request(2, "get_data_connector_status", {})],
-        { TEST_STATUS: "404-then-invalid", TEST_STATUS_ONCE: "1" });
-    assert.equal(first.error, "invalid_response");
-    assert.equal(next.ok, true);
+    for (const operation of ["get_data_connector_status", "get_information_barrier_analytics_settings",
+        "get_compliance_manager_tenant_filters", "get_insider_risk_settings", "list_communication_compliance_settings",
+        "list_dlp_sit_rule_packages"]) {
+        const args = operation.startsWith("list_") ? page : {};
+        const [first, next] = runHost([request(1, operation, args), request(2, operation, args)],
+            { TEST_STATUS: "404-then-invalid", TEST_STATUS_ONCE: "1" });
+        assert.equal(first.error, "invalid_response", operation);
+        assert.equal(next.ok, true, operation);
+    }
+});
+
+test("setting and package pages omit private data and XML in both pagination modes", async () => {
+    await withStdio({}, async client => {
+        for (const [operation, second] of [
+            ["list_communication_compliance_settings", { settingType: "CrossPolicyRemediation", id: "remediation",
+                createdDateTime: null, lastModifiedDateTime: null }],
+            ["list_dlp_sit_rule_packages", { id: "custom", name: "Custom", isDefault: false, version: "1.2",
+                publisher: null, rulePackId: "pack-2" }],
+        ]) {
+            const name = "purview_" + operation;
+            const first = await call(client, name, { limit: 1 });
+            assert.deepEqual(first, await call(client, name, page));
+            assert.ok(Buffer.byteLength(JSON.stringify(first)) < 1024);
+            for (const input of [{ limit: 1, offset: 1 }, { page: 2, pageSize: 1 }]) {
+                const reply = await call(client, name, input);
+                assert.deepEqual(reply.structuredContent, { items: [second], limitReached: true });
+            }
+            assert.deepEqual((await call(client, name, { limit: 1, offset: 499 })).structuredContent,
+                { items: [], limitReached: false });
+        }
+    });
+});
+
+test("Communication Compliance validates raw setting types and ISO timestamps before getter coercions", () => {
+    const inputs = [...malformed, ...[null, " ", ["Privacy"], "[1]", {}, 1, false, " ".repeat(500) + "x"].map(SettingType => ({ SettingType }))];
+    for (const field of ["CreatedDateTime", "LastModifiedDateTime", "Id"]) {
+        for (const value of [[], {}, false, 1, ...(field === "Id" ? [] : ["13:37", "12.5", "2026-02-29T00:00:00Z",
+            "2026-01-01T00:00:00+01:70", "2026-01-01T00:00:00-14:01"])]) {
+            inputs.push({ SettingType: "Privacy", [field]: value });
+        }
+    }
+    rejectWireResponses("list_communication_compliance_settings", "GetCommunicationCompliancePrivacySetting", inputs);
+});
+
+test("Information Barriers distinguishes an empty result from invalid envelopes, settings and flags", () => {
+    const op = "get_information_barrier_analytics_settings";
+    const route = "GetPurviewInformationBarrierAnalyticsSetting";
+    const settings = TenantSettings => ({ ResultData: [{ TenantSettings }] });
+    const flags = IsRiskSpotlightingAnalyticsEnabled => settings({ IsRiskSpotlightingAnalyticsEnabled });
+    rejectWireResponses(op, route, [...malformed, [flags(true)], ...malformed.slice(1).map(ResultData => ({ ResultData })),
+        ...malformed.map(row => ({ ResultData: [row] })), ...[[], null, 1, false, "[]", "[{}]", "{bad"].map(settings),
+        ...[1, "yes", "[true]", [true], [], {}].map(flags), settings('{"IsRiskSpotlightingAnalyticsEnabled":[false]}')]);
+    const [empty, enabled] = wireResponses(op, route, [{ ResultData: [] }, flags(true)]);
+    assert.deepEqual(empty.data, { riskSpotlightingAnalyticsEnabled: null,
+        description: "Information Barriers analytics settings are not available." });
+    assert.equal(enabled.data.riskSpotlightingAnalyticsEnabled, true);
+});
+
+test("tenant filters reject malformed groups and bound the category list without exposing values", () => {
+    const op = "get_compliance_manager_tenant_filters";
+    const route = "GetComplianceManagerTenantFilters";
+    const wrap = allEligibleFilters => ({ allEligibleFilters });
+    rejectWireResponses(op, route, [...malformed, [wrap([])], ...[1, false, "text", null, "[{}]", [1], [null], [[]],
+        ["text"], [{}], [{ values: null }], { service: ["[1]"] }, { service: { values: null } }, { service: false }, { service: [null] }, { service: [[]] }, { service: [1] },
+        [{ name: ["service"] }], [{ values: "[1]" }]].map(wrap)]);
+    const groups = Array.from({ length: 51 }, () => ({ name: "fake-secret", values: ["fake-secret"] }));
+    const [empty, list, many] = wireResponses(op, route, [wrap({}), wrap([]), wrap(groups)]);
+    assert.deepEqual(empty.data, { filterCategoryCount: 0, categories: [] });
+    assert.deepEqual(list.data, empty.data);
+    assert.equal(many.data.filterCategoryCount, 51);
+    assert.deepEqual(many.data.categories, Array(50).fill({ name: null, valueCount: 1 }));
+});
+
+test("Insider Risk validates raw status, flags and counts before casts", () => {
+    const op = "get_insider_risk_settings";
+    const status = { isComplianceOnboarded: true, isMdatpOnboarded: false, complianceAlertsSharing: false, supportedMachinesCount: 0 };
+    const inputs = [...malformed, [status]];
+    const badFlags = [[], [true], "[true]", 1, "yes", "false", {}, null];
+    for (const key of ["isComplianceOnboarded", "isMdatpOnboarded", "complianceAlertsSharing"]) {
+        inputs.push(...badFlags.map(value => ({ ...status, [key]: value })));
+    }
+    inputs.push(...[-1, 1.5, [], [1], "[1]", true, null, {}, Number.MAX_SAFE_INTEGER + 1]
+        .map(supportedMachinesCount => ({ ...status, supportedMachinesCount })));
+    rejectWireResponses(op, "GetPurviewInsiderRiskTenantStatus", inputs);
+    rejectWireResponses(op, "GetPurviewInsiderRiskMcasEnabled", [...malformed, ...badFlags.map(value => ({ value }))]);
+    rejectWireResponses(op, "GetPurviewInsiderRiskIndicatorLimit", [[], null, false, 1]);
+    rejectWireResponses(op, "GetPurviewInsiderRiskCustomIndicator", [[], null, 1, ...[1, null, "x", [1]].map(row => ({ value: [row] }))]);
+    rejectWireResponses(op, "GetInsiderRiskPolicy", [1, false, "x", { ResultData: [[{}]] }]);
+});
+
+test("SIT packages reject malformed identities and structured metadata, even with valid fallbacks", () => {
+    const rows = [...malformed, { Name: " ", RuleCollectionName: "" }, { Name: " ".repeat(500) + "x" },
+        { Name: "Pilot", IsDefault: "yes" }, { Name: "Pilot", IsDefault: "[true]" }];
+    for (const field of ["Id", "RulePackageId", "Identity", "Name", "RuleCollectionName", "IsDefault", "Version", "Publisher", "RulePackId"]) {
+        for (const bad of [["x"], "[1]", {}, 1]) rows.push({ Name: "Pilot", Id: "id", RuleCollectionName: "Fallback", [field]: bad });
+    }
+    rejectWireResponses("list_dlp_sit_rule_packages", "Get-DlpSensitiveInformationTypeRulePackage", rows.map(row => ({ value: [row] })));
+});
+
+test("invalid settings and package metadata cannot hide outside the requested page", () => {
+    rejectWireResponses("list_communication_compliance_settings", "GetCommunicationCompliancePolicyMatchPreservationSetting",
+        [{ SettingType: " " }]);
+    rejectWireResponses("list_dlp_sit_rule_packages", "Get-DlpSensitiveInformationTypeRulePackage",
+        [{ value: [{ Name: "First" }, { Name: "Second", Publisher: ["hidden"] }] }]);
+});
+
+test("Wave 20B output schemas enforce identities, offset bounds and private field exclusions", () => {
+    const validRow = (op, row) => outputs[op].safeParse({ items: [row], limitReached: true }).success;
+    const setting = { settingType: "Privacy", id: null, createdDateTime: null, lastModifiedDateTime: null };
+    const pkg = { id: null, name: "Built-in", isDefault: true, version: null, publisher: null, rulePackId: null };
+    assert.ok(validRow("list_communication_compliance_settings", setting));
+    assert.ok(validRow("list_dlp_sit_rule_packages", pkg));
+    for (const change of [{ settingType: " " }, { createdDateTime: "2026-01-01T00:00:00+14:01" }, { value: "private" }]) {
+        assert.ok(!validRow("list_communication_compliance_settings", { ...setting, ...change }));
+    }
+    for (const change of [{ name: null }, { id: [], name: "ok" }, { name: " " }, { ruleCollection: "xml" }]) {
+        assert.ok(!validRow("list_dlp_sit_rule_packages", { ...pkg, ...change }));
+    }
+    for (const change of [{ riskSpotlightingAnalyticsEnabled: "[true]" }, { description: "x".repeat(501) }, { tenantId: "private" }]) {
+        assert.ok(!outputs.get_information_barrier_analytics_settings.safeParse({
+            items: { riskSpotlightingAnalyticsEnabled: null, description: "Unavailable", ...change },
+        }).success);
+    }
+    for (const categories of [[{ name: "private", valueCount: 1 }], Array(51).fill({ name: null, valueCount: 0 })]) {
+        assert.ok(!outputs.get_compliance_manager_tenant_filters.safeParse({
+            items: { filterCategoryCount: categories.length, categories },
+        }).success);
+    }
 });
