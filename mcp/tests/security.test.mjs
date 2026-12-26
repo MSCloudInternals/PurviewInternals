@@ -29,8 +29,15 @@ const filePlanRoutes = [
     ["list_file_plan_authorities", "Get-FilePlanPropertyAuthority"],
     ["list_file_plan_categories", "Get-FilePlanPropertyCategory"],
     ["list_file_plan_citations", "Get-FilePlanPropertyCitation"],
+    ["list_file_plan_reference_ids", "Get-FilePlanPropertyReferenceId"],
+    ["list_file_plan_subcategories", "Get-FilePlanPropertySubCategory"],
 ];
-const wave22Lists = ["list_role_definitions", ...filePlanRoutes.map(([op]) => op)];
+const proxyMetadataRoutes = [
+    ["list_communication_compliance_notice_templates", "GetCommunicationComplianceNoticeTemplate", "value"],
+    ["list_protection_compliance_policies", "GetProtectionCompliancePolicy", "ResultData"],
+    ["list_insider_risk_tags", "GetInsiderRiskTag", "ResultData"],
+];
+const metadataLists = ["list_role_definitions", ...[...filePlanRoutes, ...proxyMetadataRoutes].map(([op]) => op)];
 const wave21Lists = ["list_data_connectors", "list_administrative_units"];
 const wave21Summaries = ["get_audit_overview", "get_communication_compliance_overview", "get_ocr_settings"];
 const request = (id, op = operation, args = page) => ({ id: String(id), operation: op, args });
@@ -314,7 +321,7 @@ test("PowerShell independently rejects invalid framing, operations and arguments
     assert.equal(existsSync(log), false);
 });
 
-test("all 85 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
+test("all 90 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
     for (let pass = 0; pass < 2; pass++) {
         await withStdio({}, async client => {
             const { tools } = await client.listTools();
@@ -412,7 +419,7 @@ test("both validation layers reject invalid arguments for the new tools before s
         ["list_audit_log_retention_policies", { ...page, raw: true }],
         ["list_audit_log_retention_policies", { page: 11, pageSize: 1 }]);
     invalid.push(["get_insider_risk_tenant_status", page], ["get_communication_compliance_service_settings", page]);
-    for (const operation of [...wave22Lists, "list_compliance_manager_regulation_templates", "list_dlp_edm_schemas",
+    for (const operation of [...metadataLists, "list_compliance_manager_regulation_templates", "list_dlp_edm_schemas",
         "list_ediscovery_role_mappings", "list_dlp_keyword_dictionaries", "list_app_retention_policies", "list_app_retention_rules",
         "list_hold_compliance_policies", "list_supervisory_review_policies", "list_role_groups",
         "list_exchange_retention_policies", "list_exchange_retention_tags", "list_journal_rules", "list_management_roles",
@@ -430,7 +437,7 @@ test("both validation layers reject invalid arguments for the new tools before s
     for (const args of [{}, { limit: 0 }, { limit: 51 }, { limit: [1] }, { offset: 1 }, { ...page, limit: 1 },
         { ...page, offset: 1 }, ...[-1, 499, 1.5, null, [1], "0"].map(offset => ({ limit: 2, offset }))]) {
         invalid.push(["list_device_configuration_policies", args], ["list_communication_compliance_settings", args],
-            ["list_dlp_sit_rule_packages", args], ...[...wave21Lists, ...wave22Lists].map(op => [op, args]));
+            ["list_dlp_sit_rule_packages", args], ...[...wave21Lists, ...metadataLists].map(op => [op, args]));
     }
     for (const op of ["get_device_health", ...wave21Summaries, "get_information_barrier_analytics_settings", "get_compliance_manager_tenant_filters",
         "get_insider_risk_settings", "get_dlp_settings", "get_records_management_settings", "get_dlp_alert_insights", "get_data_connector_status"]) {
@@ -1731,7 +1738,7 @@ test("connector status defaults omitted fields to false and zero", () => {
 });
 
 test("an explicit invalid response takes precedence over an earlier captured 404", () => {
-    for (const operation of [...wave22Lists, "get_device_health", ...wave21Lists, ...wave21Summaries, "get_data_connector_status", "get_information_barrier_analytics_settings",
+    for (const operation of [...metadataLists, "get_device_health", ...wave21Lists, ...wave21Summaries, "get_data_connector_status", "get_information_barrier_analytics_settings",
         "get_compliance_manager_tenant_filters", "get_insider_risk_settings", "list_communication_compliance_settings",
         "list_dlp_sit_rule_packages"]) {
         const args = operation.startsWith("list_") ? page : {};
@@ -1745,6 +1752,10 @@ test("an explicit invalid response takes precedence over an earlier captured 404
 test("metadata pages omit private data and XML in both pagination modes", async () => {
     await withStdio({}, async client => {
         for (const [operation, second] of [
+            ["list_communication_compliance_notice_templates", { id: null, name: "Pilot",
+                createdDateTime: null, lastModifiedDateTime: null }],
+            ["list_protection_compliance_policies", { id: null, name: "Pilot", mode: null, enabled: null }],
+            ["list_insider_risk_tags", { id: null, name: "Pilot", tagType: null, category: null }],
             ["list_role_definitions", { id: null, name: "Pilot", roleType: null, isEnabled: false, isBuiltIn: false, isCustom: true }],
             ...filePlanRoutes.map(([op]) => [op, { id: null, name: "Pilot", readOnly: null, propertyType: null,
                 ...(op === "list_file_plan_citations" ? { jurisdiction: null } : {}) }]),
@@ -2087,6 +2098,7 @@ test("administrative unit continuations validate the destination and preserve HT
 test("raw validation still wins when a getter returns a malformed result after catching a 404", () => {
     for (const [op, route, invalid, valid] of [
         ["list_role_definitions", "GetPurviewRoleDefinition", [{ DisplayName: "x", IsEnabled: "true", IsBuiltIn: false }], []],
+        ...proxyMetadataRoutes.map(([op, route, key]) => [op, route, { [key]: [{ Id: ["x"] }] }, { [key]: [] }]),
         ...filePlanRoutes.map(([op, route]) => [op, route, { value: [{ Name: "x", ReadOnly: [true] }] }, { value: [] }]),
         ["get_device_health", "GetPurviewDeviceUpdatedCountLast1Day", { Count: "1" }, { Count: 1 }],
         ["get_audit_overview", "GetAuditLogSearch", { totalCount: [0], pageResult: [] }, { totalCount: 0, pageResult: [] }],
@@ -2152,6 +2164,7 @@ test("device health checks all five raw count envelopes without accepting string
 
 for (const [op, route, duplicate] of [
     ["list_role_definitions", "GetPurviewRoleDefinition", '[{"DisplayName":"Role","IsEnabled":1,"IsEnabled":true,"IsBuiltIn":false}]'],
+    ...proxyMetadataRoutes.map(([op, route, key]) => [op, route, `{"${key}":[{"Name":"fake-secret","Name":"Pilot"}]}`]),
     ...filePlanRoutes.map(([op, route]) => [op, route, '{"value":[{"Name":"Pilot","ReadOnly":0,"ReadOnly":false}]}']),
     ["get_device_health", "GetPurviewDeviceCountLast30Day", '{"Count":-1,"Count":0}'],
 ]) {
@@ -2228,3 +2241,48 @@ test("File Plan root arrays reject error elements even after a valid first page"
         ]);
     }
 });
+
+for (const [op, route, key] of proxyMetadataRoutes) {
+    test(`${op} validates raw fields, bounded identities and off-page rows`, () => {
+        const first = { Name: "First" };
+        const fields = ["Id", "Name"];
+        const rows = [...malformed, { Id: "\uFEFF", Name: " \t\uFEFF\u2003" }, { Name: " ".repeat(500) + "x" }];
+        if (key === "value") {
+            for (const field of ["CreatedDateTime", "LastModifiedDateTime"]) {
+                for (const value of [[], ["2026-01-01T00:00:00Z"], {}, false, 1, "13:37", "12.5", "2026-02-29T00:00:00Z",
+                    "2026-01-01T00:00:00+01:70", "2026-01-01T00:00:00-14:01"]) {
+                    rows.push({ ...first, [field]: value });
+                }
+            }
+        } else if (op === "list_protection_compliance_policies") {
+            fields.push("DisplayName", "PolicyId", "PolicyGuid", "Mode");
+            for (const flag of ["Enabled", "IsEnabled", "Disabled"]) {
+                rows.push(...invalidFlags.map(value => ({ ...first, [flag]: value })));
+            }
+            rows.push({ ...first, Enabled: true, Disabled: true });
+        } else {
+            fields.push("DisplayName", "TagId", "TagName", "TagType", "Category");
+        }
+        rows.push(...fields.flatMap(field => [["x"], "[1]", {}, 1].map(value => ({ ...first, [field]: value }))));
+        rejectWireResponses(op, route, [...malformed.slice(1), { value: [], ResultData: [] },
+            ...[null, "[]", first, [null], [[first]]].map(value => ({ [key]: value })),
+            ...rows.map(bad => ({ [key]: [first, bad] }))]);
+        const [empty, bounded] = wireResponses(op, route, [{ [key]: [] }, { [key]: [{ Name: "x".repeat(501) }] }]);
+        assert.deepEqual(empty.data, []);
+        assert.equal(bounded.data[0].name.length, 500);
+        if (key === "ResultData") {
+            for (const reply of wireResponses(op, route, [[first], { value: [first] }])) assert.equal(reply.data[0].name, "First");
+        }
+    });
+}
+
+for (const [op, route, key = "value"] of [...proxyMetadataRoutes, ...filePlanRoutes]) {
+    test(`${op} rejects explicit failures in envelopes and array elements`, () => {
+        const first = { Name: "First" };
+        const failures = [{ error: null }, { error: {} }, { ErrorData: { ErrorMessage: "fake-secret" } },
+            { ErrorMessage: "fake-secret" }, { ResultStatus: "Failed" }, { ResultStatus: "PartialFailure" }];
+        rejectWireResponses(op, route, failures.flatMap(fields => [
+            { [key]: [], ...fields }, { [key]: [first, { ...first, ...fields }] }, [first, { ...first, ...fields }],
+        ]));
+    });
+}
