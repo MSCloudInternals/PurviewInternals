@@ -9,8 +9,7 @@ BeforeAll {
         $casts = $ScriptAst.FindAll({
             param($node)
             $node -is [ConvertExpressionAst] -or
-                ($node -is [BinaryExpressionAst] -and $node.Operator -eq [TokenKind]::As -and
-                    $node.Right -is [TypeExpressionAst])
+                ($node -is [BinaryExpressionAst] -and $node.Operator -eq [TokenKind]::As)
         }, $true)
         foreach ($cast in $casts) {
             if ($cast -is [ConvertExpressionAst]) {
@@ -18,7 +17,18 @@ BeforeAll {
                 $operand = $cast.Child
             }
             else {
-                $target = $cast.Right.TypeName.GetReflectionType()
+                $typeExpression = $cast.Right
+                # GetPureExpression unwraps a single command expression without executing a pipeline.
+                while ($typeExpression -is [ParenExpressionAst]) {
+                    $typeExpression = $typeExpression.Pipeline.GetPureExpression()
+                }
+                if ($typeExpression -is [TypeExpressionAst]) {
+                    $target = $typeExpression.TypeName.GetReflectionType()
+                }
+                elseif ($typeExpression -is [StringConstantExpressionAst]) {
+                    $target = [PSTypeName]::new($typeExpression.Value).Type
+                }
+                else { continue }
                 $operand = $cast.Left
             }
             if ($null -eq $target -or ([Nullable]::GetUnderlyingType($target) ?? $target) -notin [bool], [int], [datetime]) {
@@ -266,6 +276,15 @@ Describe 'Guardrail 12 response cast detection' {
         '$response.enabled -as [bool]'
         '$response.count -as [int]'
         '$record.created -as [datetime]'
+        '$response.enabled -as ([bool])'
+        '$response.enabled -as ''bool'''
+        '$response.enabled -as ''System.Boolean'''
+        '$response.count -as ''int'''
+        '$response.count -as ''Int32'''
+        '$record.created -as ''datetime'''
+        '$record.created -as ''System.DateTime'''
+        '$response.enabled -as ''Nullable[bool]'''
+        '$response.count -as (("System.Nullable[System.Int32]"))'
         '[Nullable[bool]]$response.enabled'
         '[Nullable[int]]$response.count'
         '[Nullable[datetime]]$record.created'
@@ -289,6 +308,8 @@ param([bool]$Enabled, [Nullable[int]]$PageSize, [datetime]$Start)
 $PageSize -as [int]
 [string]$response.name
 $response.id -as [guid]
+$response.id -as ('guid')
+$response.name -as $targetType
 [datetime]([datetime]::UtcNow)
 '@
         $errors = $null
