@@ -170,8 +170,17 @@ The local Purview MCP server exposes curated read-only tools for bounded reads. 
 | `Remove-PurviewRoleAssignmentPolicy` | Remove an Exchange role assignment policy. |
 | `Get-PurviewTransportRule`, `New-PurviewTransportRule`, `Set-PurviewTransportRule`, `Enable-PurviewTransportRule`, `Disable-PurviewTransportRule`, `Remove-PurviewTransportRule` | List, create, update, enable, disable, and remove Exchange transport rules. [Endpoint reference](docs/endpoints.md#exchange-admin-api) |
 | `Get-PurviewOrganizationConfig` | Read Exchange organization settings. |
-| `Get-PurviewAcceptedDomain`, `Get-PurviewRemoteDomain` | List accepted and remote domains or filter by identity, name, or domain name. |
-| `Get-PurviewInboundConnector`, `Get-PurviewOutboundConnector` | List mail-flow connectors or filter by identity or name. |
+| `Get-PurviewAcceptedDomain` | List accepted domains or filter by identity, name, or domain name. |
+| `Get-PurviewRemoteDomain`, `New-PurviewRemoteDomain`, `Set-PurviewRemoteDomain`, `Remove-PurviewRemoteDomain` | Manage remote domains and their reply, forwarding, and reporting settings. |
+| `Get-PurviewInboundConnector`, `New-PurviewInboundConnector`, `Set-PurviewInboundConnector`, `Remove-PurviewInboundConnector` | Manage inbound mail-flow connectors, sender restrictions, and TLS requirements. |
+| `Get-PurviewOutboundConnector`, `New-PurviewOutboundConnector`, `Set-PurviewOutboundConnector`, `Remove-PurviewOutboundConnector` | Manage outbound mail-flow connectors, recipient domains, smart hosts, and TLS settings. |
+
+Preview a change by piping a connector or remote domain to its setter with `-WhatIf`. Use `-PassThru` on a create or update to verify the resulting record.
+
+```powershell
+Get-PurviewInboundConnector -Name 'Partner mail' | Set-PurviewInboundConnector -RequireTls $true -WhatIf
+Get-PurviewRemoteDomain -DomainName 'example.org' | Set-PurviewRemoteDomain -AutoForwardEnabled $false -WhatIf
+```
 
 See the [endpoint reference](docs/endpoints.md) for request contracts and filter behavior.
 

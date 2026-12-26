@@ -52,9 +52,22 @@ function ConvertFrom-PurviewDateTimeValue {
         }
         return $Value.ToUniversalTime()
     }
+    if ($Value -isnot [string]) {
+        return $null
+    }
+
+    # TryParse fills missing calendar components from today. Require a complete date before parsing the time and offset.
+    $text = $Value.Trim()
     $parsed = [datetime]::MinValue
+    $culture = [Globalization.CultureInfo]::InvariantCulture
     $styles = [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal
-    if ($Value -is [string] -and [datetime]::TryParse($Value, [Globalization.CultureInfo]::InvariantCulture, $styles, [ref]$parsed)) {
+    if ($text -match '^\d{4}([/-])\d{1,2}\1\d{1,2}(?=$|[TZ\s])' -or
+        $text -match '^\d{1,2}([/-])\d{1,2}\1\d{4}(?=$|[TZ\s])') {
+        if ([datetime]::TryParse($text, $culture, $styles, [ref]$parsed)) {
+            return $parsed
+        }
+    }
+    elseif ([datetime]::TryParseExact($text, 'R', $culture, $styles, [ref]$parsed)) {
         return $parsed
     }
     return $null

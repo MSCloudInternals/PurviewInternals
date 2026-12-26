@@ -12,9 +12,9 @@ function Get-PurviewInboundConnector {
     )
 
     $filters = [ordered]@{
-        Identity = @('Identity', 'Name', 'DisplayName', 'Guid', 'ImmutableId', 'Id')
+        Identity = @('Identity', 'Name', 'DisplayName', 'Guid', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id')
         Name = @('Name')
     }
     Invoke-PurviewComplianceAdminRead -CmdletName 'Get-InboundConnector' -RefererPath '/mailflow/connectors' -ClientPage 'Connectors' `
-        -TenantId $TenantId -Raw:$Raw -BoundParameters $PSBoundParameters -FilterProperties $filters -ScalarFilters -ValidateRecordCollection -ExcludeServiceTypeHeader
+        -TenantId $TenantId -Raw:$Raw -BoundParameters $PSBoundParameters -FilterProperties $filters -ScalarFilters -ValidateRecordCollection -RequireValueArray -ValidateRecordIdentity -IdentityIsDisplayName -ExcludeServiceTypeHeader
 }

@@ -33,8 +33,8 @@ function Get-PurviewCommunicationComplianceSetting {
             ParsedValue          = $parsedValue
             Id                   = [string]$response.Id
             SecondaryKey         = [string]$response.SecondaryKey
-            CreatedDateTime      = if ([string]::IsNullOrWhiteSpace([string]$response.CreatedDateTime)) { $null } else { [datetime]$response.CreatedDateTime }
-            LastModifiedDateTime = if ([string]::IsNullOrWhiteSpace([string]$response.LastModifiedDateTime)) { $null } else { [datetime]$response.LastModifiedDateTime }
+            CreatedDateTime      = ConvertFrom-PurviewDateTimeValue $response.CreatedDateTime
+            LastModifiedDateTime = ConvertFrom-PurviewDateTimeValue $response.LastModifiedDateTime
             Raw                  = $response
         }
     }

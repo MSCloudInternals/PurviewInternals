@@ -105,8 +105,8 @@ Describe 'Wave 14A mail-flow compliance and case hold rules' {
             $records[-1][$field] = @($Record[$field])
         }
         $fixture.DefaultRead = ConvertTo-Json -InputObject @{ value = $records } -Depth 5 -Compress
-        if ($Resource -eq 'TransportRule') {
-            # Transport rules now feed writes. Reject malformed identities before filtering.
+        if ($Resource -in 'TransportRule', 'InboundConnector', 'OutboundConnector', 'RemoteDomain') {
+            # These getters feed writes. Reject malformed identities before filtering.
             { & $command @Filters } | Should -Throw
             $fixture.Requests.Clear()
             $fixture.DefaultRead = ConvertTo-Json -InputObject @{ value = @($Record) } -Compress
