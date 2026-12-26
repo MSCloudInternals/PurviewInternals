@@ -208,33 +208,13 @@ function ConvertTo-PurviewEndpointDlpApplicationGroup {
 
     $hasApplicationFilter = (-not [string]::IsNullOrWhiteSpace($ApplicationName)) -or (-not [string]::IsNullOrWhiteSpace($ExecutableName)) -or $QuarantinedOnly -or $FfeEnabledOnly
 
-    $convertBooleanValue = {
-        param(
-            [object]$Value
-        )
-
-        if ($null -eq $Value -or [string]::IsNullOrWhiteSpace([string]$Value)) {
-            return $null
-        }
-
-        if ($Value -is [bool]) {
-            return $Value
-        }
-
-        if ([string]$Value -match '^(true|false)$') {
-            return [bool]::Parse([string]$Value)
-        }
-
-        return [string]$Value
-    }
-
     $output = foreach ($group in @($state.ApplicationGroups)) {
         $applications = foreach ($application in @($group.Apps)) {
             [pscustomobject][ordered]@{
                 Name                        = if ($application.PSObject.Properties.Name -contains 'Name') { [string]$application.Name } else { $null }
                 ExecutableName              = if ($application.PSObject.Properties.Name -contains 'ExecutableName') { [string]$application.ExecutableName } else { $null }
-                FastFileEnumerationEnabled  = & $convertBooleanValue $application.FfeEnabled
-                Quarantine                  = & $convertBooleanValue $application.Quarantine
+                FastFileEnumerationEnabled  = ConvertFrom-PurviewBooleanValue $application.FfeEnabled
+                Quarantine                  = ConvertFrom-PurviewBooleanValue $application.Quarantine
                 Raw                         = $application
             }
         }
@@ -522,40 +502,20 @@ function ConvertTo-PurviewEndpointDlpPrinterGroup {
         [pscustomobject]$State
     )
 
-    $convertBooleanValue = {
-        param(
-            [object]$Value
-        )
-
-        if ($null -eq $Value -or [string]::IsNullOrWhiteSpace([string]$Value)) {
-            return $null
-        }
-
-        if ($Value -is [bool]) {
-            return $Value
-        }
-
-        if ([string]$Value -match '^(true|false)$') {
-            return [bool]::Parse([string]$Value)
-        }
-
-        return [string]$Value
-    }
-
     $output = foreach ($group in @($state.PrinterGroups)) {
         $printers = foreach ($printer in @($group.printers)) {
             [pscustomobject][ordered]@{
                 Alias                           = [string]$printer.alias
                 FriendlyPrinterName             = if ($printer.PSObject.Properties.Name -contains 'name') { [string]$printer.name } else { $null }
-                UsbPrinter                      = & $convertBooleanValue $printer.usbPrinter
+                UsbPrinter                      = ConvertFrom-PurviewBooleanValue $printer.usbPrinter
                 UsbProductId                    = if ($printer.PSObject.Properties.Name -contains 'usbProductId') { [string]$printer.usbProductId } else { $null }
                 UsbVendorId                     = if ($printer.PSObject.Properties.Name -contains 'usbVendorId') { [string]$printer.usbVendorId } else { $null }
                 From                            = if ($printer.PSObject.Properties.Name -contains 'from') { [string]$printer.from } else { $null }
                 To                              = if ($printer.PSObject.Properties.Name -contains 'to') { [string]$printer.to } else { $null }
-                PrintToFile                     = & $convertBooleanValue $printer.printToFile
-                UniversalPrintDeployedOnPrinter = & $convertBooleanValue $printer.universalPrintDeployedOnPrinter
-                CorporatePrinter                = & $convertBooleanValue $printer.corporatePrinter
-                NonUsbLocalPrinter              = & $convertBooleanValue $printer.nonUsbLocalPrinter
+                PrintToFile                     = ConvertFrom-PurviewBooleanValue $printer.printToFile
+                UniversalPrintDeployedOnPrinter = ConvertFrom-PurviewBooleanValue $printer.universalPrintDeployedOnPrinter
+                CorporatePrinter                = ConvertFrom-PurviewBooleanValue $printer.corporatePrinter
+                NonUsbLocalPrinter              = ConvertFrom-PurviewBooleanValue $printer.nonUsbLocalPrinter
                 Raw                             = $printer
             }
         }
@@ -598,17 +558,22 @@ function ConvertTo-PurviewEndpointDlpSetting {
         }
 
         $normalizedValue = $setting.Value
-        if ($normalizedValue -is [string] -and $settingName -notin 'PathExclusion', 'MacPathExclusion', 'UnallowedApp', 'UnallowedBrowser') {
-            $numericValue = 0
-            if ($normalizedValue -match '^(true|false)$') {
-                $normalizedValue = [bool]::Parse($normalizedValue)
+        # Validate known scalars before JSON parsing or pipeline enumeration can unwrap arrays.
+        if ($settingName -in 'AdvancedClassificationEnabled', 'BandwidthLimitEnabled', 'AuditFileActivity',
+            'serverDlpEnabled', 'DefaultPathExclusionsEnabled', 'MacDefaultPathExclusionsEnabled',
+            'NetworkPathEnforcementEnabled', 'TraceEventMonitoringEnabled') {
+            $normalizedValue = ConvertFrom-PurviewBooleanValue $normalizedValue
+        }
+        elseif ($settingName -in 'DailyBandwidthLimitInMB', 'TraceFolderSizeLimitInMB', 'TraceFileRetentionInDays',
+            'CustomBusinessJustificationNotification') {
+            $normalizedValue = ConvertFrom-PurviewIntegerValue $normalizedValue
+        }
+        elseif ($normalizedValue -is [string] -and $settingName -notin 'PathExclusion', 'MacPathExclusion', 'UnallowedApp', 'UnallowedBrowser') {
+            if ($normalizedValue -match '\A(true|false)\p{Cc}*\z') {
+                $normalizedValue = ConvertFrom-PurviewBooleanValue $normalizedValue
             }
-            elseif ($settingName -in 'DailyBandwidthLimitInMB', 'TraceFolderSizeLimitInMB', 'TraceFileRetentionInDays' -and
-                [int]::TryParse($normalizedValue, [ref]$numericValue)) {
-                $normalizedValue = $numericValue
-            }
-            elseif ($normalizedValue -match '^-?\d+$') {
-                $normalizedValue = [int]$normalizedValue
+            elseif ($normalizedValue -match '\A-?\d+\p{Cc}*\z') {
+                $normalizedValue = ConvertFrom-PurviewIntegerValue $normalizedValue
             }
             else {
                 $normalizedValue = ConvertFrom-PurviewJsonValue -Value $normalizedValue
@@ -1058,22 +1023,14 @@ function Get-PurviewEndpointDlpScalarReadbackExpectation {
         }
 
         $value = $siblings[0].Value
-        $parsed = $null
-        if ($SiblingTypes[$name] -eq [bool]) {
-            $boolean = $false
-            if ([bool]::TryParse([string]$value, [ref]$boolean)) {
-                $parsed = $boolean
-            }
+        $parsed = if ($SiblingTypes[$name] -eq [bool]) {
+            ConvertFrom-PurviewBooleanValue $value
         }
         else {
-            $number = 0
-            if ([int]::TryParse([string]$value, [ref]$number)) {
-                $parsed = $number
-            }
+            ConvertFrom-PurviewIntegerValue $value
         }
 
-        if ($siblings.Count -ne 1 -or $null -eq $parsed -or
-            -not (Test-PurviewEndpointDlpScalarValue -Value $value -Expected $parsed)) {
+        if ($siblings.Count -ne 1 -or $null -eq $parsed) {
             throw 'Purview PolicyConfig did not include a valid scalar value for a setting that must be preserved.'
         }
         $expected[$name] = $parsed
@@ -1512,13 +1469,14 @@ function Test-PurviewEndpointDlpScalarValue {
         [object]$Expected
     )
 
-    if ($Expected -is [bool]) {
-        return ($Value -is [string] -or $Value -is [bool]) -and [string]$Value -eq [string]$Expected
+    $parsed = if ($Expected -is [bool]) {
+        ConvertFrom-PurviewBooleanValue $Value
+    }
+    else {
+        ConvertFrom-PurviewIntegerValue $Value
     }
 
-    $parsed = 0
-    return ($Value -is [string] -or $Value -is [int] -or $Value -is [long]) -and
-        [int]::TryParse([string]$Value, [ref]$parsed) -and $parsed -eq $Expected
+    return $null -ne $parsed -and $parsed -eq $Expected
 }
 
 function Test-PurviewEndpointDlpSettingsRecord {
@@ -1581,10 +1539,9 @@ function Test-PurviewEndpointDlpUnallowedEntryReadback {
             if ($null -eq $actual) {
                 return $false
             }
-            if ($property.Name -eq 'FfeEnabled' -and
-                ($property.Value -is [bool] -or $property.Value -is [string]) -and
-                [string]$property.Value -in 'true', 'false') {
-                if (-not (Test-PurviewEndpointDlpScalarValue -Value $actual.Value -Expected ([bool]::Parse([string]$property.Value)))) {
+            if ($property.Name -eq 'FfeEnabled') {
+                $expectedFlag = ConvertFrom-PurviewBooleanValue $property.Value
+                if ($null -eq $expectedFlag -or -not (Test-PurviewEndpointDlpScalarValue -Value $actual.Value -Expected $expectedFlag)) {
                     return $false
                 }
                 continue

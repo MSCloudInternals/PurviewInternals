@@ -46,8 +46,17 @@ function Add-PurviewAuthCookie {
         $previous = if ($global:Error.Count -gt 0) { $global:Error[0] }
         try {
             $cookie = [Net.Cookie]::new($Name, $Value, $Path, $Domain)
-            $cookie.HttpOnly = [bool]$Metadata.httpOnly
-            $cookie.Secure = [bool]$Metadata.secure
+            # Skip malformed browser cookies instead of silently dropping their restrictions.
+            foreach ($flag in 'httpOnly', 'secure') {
+                if ($Metadata -is [Collections.IDictionary]) {
+                    if (-not ([Collections.IDictionary]$Metadata).Contains($flag)) { continue }
+                }
+                elseif ($null -eq $Metadata -or $null -eq $Metadata.PSObject.Properties[$flag]) { continue }
+
+                $parsed = ConvertFrom-PurviewBooleanValue $Metadata.$flag
+                if ($null -eq $parsed) { return }
+                $cookie.$flag = $parsed
+            }
             $expires = [double]$Metadata.expires
             if ($expires -gt 0) {
                 $cookie.Expires = [DateTimeOffset]::FromUnixTimeSeconds([long][math]::Floor($expires)).UtcDateTime

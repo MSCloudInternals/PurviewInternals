@@ -105,7 +105,7 @@ function ConvertTo-PurviewInsiderRiskCustomIndicatorRecord {
     $isDeleted = $null
     foreach ($propertyName in 'isDeleted', 'IsDeleted', 'deleted', 'Deleted') {
         if ($Indicator.PSObject.Properties[$propertyName]) {
-            $isDeleted = [bool]$Indicator.$propertyName
+            $isDeleted = ConvertFrom-PurviewBooleanValue $Indicator.$propertyName
             break
         }
     }
