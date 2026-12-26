@@ -4,7 +4,7 @@ This optional local stdio server gives one operator bounded, read-only access to
 
 ## Available tools
 
-The server exposes 90 read-only tools.
+The server exposes 95 read-only tools.
 
 | Tool | Scope |
 | --- | --- |
@@ -79,6 +79,11 @@ The server exposes 90 read-only tools.
 | `purview_get_audit_overview` | Audit and unified logging flags, total search count and whether more search pages exist |
 | `purview_get_communication_compliance_overview` | Maintenance and CCS redirect flags, total, system and custom policy counts, notice template and setting counts |
 | `purview_list_data_connectors` | Catalog IDs, display names, categories, publishers, built-in and preview flags |
+| `purview_list_subscribed_skus` | License IDs, SKU IDs and part numbers, capability status, consumed and enabled prepaid units, and applicability |
+| `purview_list_directory_roles` | Directory role IDs, display names and role template IDs |
+| `purview_list_service_announcement_messages` | Message IDs, titles, categories, severity, major change flags, start and last modification times |
+| `purview_list_conditional_access_policies` | Policy IDs, display names, states, creation and modification times |
+| `purview_list_mcas_app_connectors` | MCAS app connector IDs, names, status and app IDs |
 | `purview_list_administrative_units` | Unit IDs, display names, membership types, visibility and member management restrictions |
 | `purview_get_ocr_settings` | OCR mode, enabled and usage blocking flags, estimation and distribution status, and distribution sync status |
 | `purview_get_dlp_settings` | Application, printer, file extension and removable media group counts, advanced classification, file auditing and daily bandwidth limits |
@@ -101,11 +106,15 @@ The server exposes 90 read-only tools.
 
 List tools accept integer `page` (1–10) and `pageSize` (1–50). Collection getters use the service's current order and apply filters before slicing. Device reads send the requested page directly to the service. Activity Explorer requires integer `days` (1–30) and `pageSize` (1–50). All `purview_get_*` tools take `{}` and return one `items` object.
 
-Role definitions, file plan authorities, categories, citations, reference IDs and subcategories, data connectors, administrative units, Communication Compliance settings and notice templates, protection compliance policies, Insider Risk tags, SIT rule packages and device configuration policies also accept `limit` (1–50) with an optional zero-based `offset` (default 0) in place of `page` and `pageSize`. The sum of `offset` and `limit` cannot exceed 500. Only device configuration policies support the additional exact `identity` and `name` filters. These accept 1–160 UTF-16 code units each and apply before pagination.
+Role definitions, file plan authorities, categories, citations, reference IDs and subcategories, data connectors, administrative units, subscribed SKUs, directory roles, service announcement messages, Conditional Access policies, MCAS app connectors, Communication Compliance settings and notice templates, protection compliance policies, Insider Risk tags, SIT rule packages and device configuration policies also accept `limit` (1–50) with an optional zero-based `offset` (default 0) in place of `page` and `pageSize`. The sum of `offset` and `limit` cannot exceed 500. Only device configuration policies support the additional exact `identity` and `name` filters. These accept 1–160 UTF-16 code units each and apply before pagination.
 
 Role definitions omit descriptions and permissions. File plan authorities, categories, citations, reference IDs and subcategories fall back to `UnrestrictedName` when both name and display name are blank. Citation URLs stay private. Each of these lists requires a nonblank ID or name on every row, including rows outside the requested page. Device health returns only the five aggregate counts. Invalid flags, malformed counts and error envelopes return `invalid_response`.
 
 Notice templates, protection compliance policies and Insider Risk tags also require a nonblank ID or name on every row. Notice templates exclude subjects, bodies, HTML and email content. Timestamps must be complete ISO date-times and are returned in UTC. The notice template route requests up to 50 records, so pagination covers only the returned collection. Protection compliance policies omit workloads and comments. Insider Risk tags omit users and members.
+
+Subscribed SKUs require an ID or SKU part number and omit service plans. Directory roles exclude descriptions. Conditional Access policies exclude conditions, assignments and controls. Service announcements require an ID or title and exclude bodies, details, tags and user views. Each announcement read requests 50 messages per Graph page and follows sparse or empty pages until the requested window is full, Graph runs out of pages or ten pages have been read. Announcement and policy timestamps are validated before conversion to UTC.
+
+MCAS pagination covers the returned `data` array. An empty array with `hasNext: false` and `total: 0` returns `items: []` and `limitReached: false`. Connector status and app ID accept bounded strings, safe integers or booleans. Null or missing values return null. Malformed values, including objects and arrays, return `invalid_response`. Credentials and tenant tokens stay private. Each connector, directory role and Conditional Access policy needs a nonblank ID or name.
 
 Communication Compliance summaries omit setting values and secondary keys. SIT summaries omit rule XML and serialized collections. A blank package name falls back to `RuleCollectionName`, so the built-in Microsoft Rule Package can appear with a null ID.
 
@@ -127,7 +136,7 @@ Exact Data Match summaries omit schema XML and field definitions. eDiscovery rol
 
 The audit and Communication Compliance overviews return flags and counts only. They exclude search jobs, users, policies and template content. Counts reflect the collections returned by the getters. OCR omits policy and scope details and allows null status fields. Connector and administrative unit rows require a visible ID or name and exclude descriptions, links and membership rules. Malformed responses fail with `invalid_response`, including invalid rows outside the requested page.
 
-Tools return the same payload in `structuredContent` and JSON text. List and Activity Explorer payloads have an `items` array and `limitReached`. A full page sets `limitReached` to true. Activity Explorer also sets it when the source reports another page. Context, status and posture tools return an `items` object. A null field means the source omitted the value or returned an unsupported shape. Exchange retention policies count linked tags, and role assignment policies count assigned roles. Both counts include non-null collection entries, return zero for an empty collection or explicit null, and return null for an absent field or unsupported shape.
+Tools return the same payload in `structuredContent` and JSON text. List and Activity Explorer payloads have an `items` array and `limitReached`. A full page sets `limitReached` to true. Activity Explorer and MCAS app connectors also set it when the source reports another page, even if the returned page is short. Context, status and posture tools return an `items` object. A null field means the source omitted the value or returned an unsupported shape. Exchange retention policies count linked tags, and role assignment policies count assigned roles. Both counts include non-null collection entries, return zero for an empty collection or explicit null, and return null for an absent field or unsupported shape.
 
 ## Local setup
 
@@ -165,7 +174,7 @@ Keep the passkey in a private file. On Linux and macOS the bridge rejects group 
 
 ## Security and operation
 
-The PowerShell host independently validates the request, authenticates the configured operator, checks session freshness, and requires verified account and resource tenant. It repeats identity verification when refresh or sign-in cookie changes invalidate it. A failed refresh, mismatched identity, or session change during a read blocks the result. HTTP 401 returns `not_connected`. HTTP 403 returns `access_denied`. Both disconnect and require a server restart. HTTP 404 returns `not_found`.
+The PowerShell host independently validates the request, authenticates the configured operator, checks session freshness, and requires verified account and resource tenant. It repeats identity verification when refresh or sign-in cookie changes invalidate it. A failed refresh, mismatched identity, or session change during a read blocks the result. HTTP 401 returns `not_connected`. HTTP 403 returns `access_denied`. Both disconnect and require a server restart. HTTP 404 returns `not_found` and preserves the session. These rules also apply to Graph continuation requests. A malformed result takes precedence over a captured 404 and returns `invalid_response`.
 
 One persistent PowerShell child serializes up to eight outstanding requests. The first authenticated call gets up to 360 seconds including sign-in. Later calls get 60 seconds including queue time. Queued cancellation removes that request. Active cancellation, timeout, or malformed child output ends the session. On supported shutdown paths the bridge terminates the child process tree and removes its temporary browser directory.
 

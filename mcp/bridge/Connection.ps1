@@ -86,8 +86,10 @@ function Get-UpstreamErrorCode {
         $Failure.FullyQualifiedErrorId -ceq 'invalid_response') { return 'invalid_response' }
     if ($Failure.ScriptStackTrace -like 'at Invoke-PurviewProxyRequest,*' -and
         $Failure.Exception.Message -ceq 'Purview apiproxy returned an invalid JSON response.') { return 'invalid_response' }
-    if ($Failure.ScriptStackTrace -like 'at Resolve-PurviewGraphNextLink,*' -and
-        $Failure.ScriptStackTrace -like '*at Get-PurviewAdministrativeUnit,*') { return 'invalid_response' }
+    if ($Failure.ScriptStackTrace -match '^at (?:Resolve-PurviewGraphNextLink|Assert-PurviewCollectionEnvelope|Assert-PurviewObjectCollection),' -and
+        $Failure.ScriptStackTrace -match 'at Get-Purview(?:AdministrativeUnit|SubscribedSku|DirectoryRole|ServiceAnnouncementMessage|ConditionalAccessPolicy|McasAppConnector),') {
+        return 'invalid_response'
+    }
     if ($Failure.ScriptStackTrace -like '*at Get-PurviewAdminAuditLogConfig,*' -and
         $Failure.ScriptStackTrace -like '*at Invoke-PurviewPortalRequest,*' -and
         ($Failure.Exception.Message -cin @('Expected a JSON object.', 'Expected a successful JSON response.', 'Ambiguous JSON property names.') -or

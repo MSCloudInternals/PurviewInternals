@@ -46,7 +46,7 @@ async function smoke(root, synthetic) {
         await call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke", version: "1" } });
         send({ method: "notifications/initialized" });
         const { tools } = await call("tools/list", {});
-        assert.equal(tools.length, 90);
+        assert.equal(tools.length, 95);
         assert.deepEqual(tools.map(t => t.name).sort(), cases.map(([name]) => name).sort());
         assert.ok(tools.every(t => t.annotations.readOnlyHint && t.annotations.openWorldHint &&
             t.inputSchema.additionalProperties === false && t.outputSchema.properties.items));
@@ -116,6 +116,24 @@ async function smoke(root, synthetic) {
                     });
                     if (operation === "list_data_connectors") assert.deepEqual(items[0], {
                         id: "chat", name: "Chat", category: "Messages", publisher: "Example", isBuiltIn: true, isInPreview: false,
+                    });
+                    if (operation === "list_subscribed_skus") assert.deepEqual(items[0], {
+                        id: "s1", skuId: "sku", skuPartNumber: "P1", capabilityStatus: "Enabled",
+                        consumedUnits: 0, prepaidEnabledUnits: 15, appliesTo: "User",
+                    });
+                    if (operation === "list_directory_roles") assert.deepEqual(items[0], {
+                        id: "d1", name: "Reader", roleTemplateId: "template",
+                    });
+                    if (operation === "list_service_announcement_messages") assert.deepEqual(items[0], {
+                        id: "m1", title: "Update", category: "planForChange", severity: "normal", isMajorChange: false,
+                        startDateTime: "2026-01-01T11:00:00.0000000+00:00", lastModifiedDateTime: "2026-01-02T00:00:00.0000000+00:00",
+                    });
+                    if (operation === "list_conditional_access_policies") assert.deepEqual(items[0], {
+                        id: "p1", name: "Require MFA", state: "enabled", createdDateTime: "2026-01-01T11:00:00.0000000+00:00",
+                        modifiedDateTime: "2026-01-02T00:00:00.0000000+00:00",
+                    });
+                    if (operation === "list_mcas_app_connectors") assert.deepEqual(items[0], {
+                        id: "c1", name: "Cloud", status: "Connected", appId: 42,
                     });
                     if (operation === "list_administrative_units") assert.deepEqual(items[0], {
                         id: "au-1", name: "East", membershipType: "Assigned", visibility: "Public", isMemberManagementRestricted: false,
