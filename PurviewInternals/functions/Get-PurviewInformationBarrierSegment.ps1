@@ -21,7 +21,7 @@ function Get-PurviewInformationBarrierSegment {
             if ($InputObject.PSObject.Properties.Name -contains $candidateName) {
                 $candidateValue = $InputObject.$candidateName
                 if ($null -ne $candidateValue -and -not [string]::IsNullOrWhiteSpace([string]$candidateValue)) {
-                    return $candidateValue
+                    return ,$candidateValue
                 }
             }
         }
@@ -29,41 +29,10 @@ function Get-PurviewInformationBarrierSegment {
         return $null
     }
 
-    $resolveBoolean = {
-        param([object]$Value)
-
-        if ($null -eq $Value) {
-            return $null
-        }
-
-        if ($Value -is [bool]) {
-            return $Value
-        }
-
-        $parsedValue = $false
-        if ([bool]::TryParse([string]$Value, [ref]$parsedValue)) {
-            return $parsedValue
-        }
-
-        return $null
-    }
-
-    $resolveDateTime = {
-        param([object]$Value)
-
-        if ($null -eq $Value -or [string]::IsNullOrWhiteSpace([string]$Value)) {
-            return $null
-        }
-
-        return [datetime]$Value
-    }
-
     $output = foreach ($segment in $segments) {
         $segmentName = & $resolveValue $segment @('Name')
         $displayName = & $resolveValue $segment @('DisplayName')
         $segmentId = & $resolveValue $segment @('ImmutableIdentity', 'ExoSegmentId', 'Guid', 'Identity', 'Id')
-        $membersCount = & $resolveValue $segment @('MembersCount')
-        $priority = & $resolveValue $segment @('Priority')
         $guid = & $resolveValue $segment @('Guid')
         $identity = (& $resolveValue $segment @('Identity')) ?? $segmentId
         $exoSegmentId = & $resolveValue $segment @('ExoSegmentId')
@@ -83,18 +52,18 @@ function Get-PurviewInformationBarrierSegment {
             State                  = if ($segment.PSObject.Properties.Name -contains 'State') { [string]$segment.State } else { $null }
             Workload               = if ($segment.PSObject.Properties.Name -contains 'Workload') { [string]$segment.Workload } else { $null }
             Mode                   = if ($segment.PSObject.Properties.Name -contains 'Mode') { [string]$segment.Mode } else { $null }
-            Enabled                = & $resolveBoolean (& $resolveValue $segment @('Enabled'))
-            ReadOnly               = & $resolveBoolean (& $resolveValue $segment @('ReadOnly'))
-            IsValid                = & $resolveBoolean (& $resolveValue $segment @('IsValid'))
-            Priority               = if ($null -ne $priority) { [int]$priority } else { $null }
-            MembersCount           = if ($null -ne $membersCount) { [int]$membersCount } else { $null }
+            Enabled                = ConvertFrom-PurviewBooleanValue (& $resolveValue $segment @('Enabled'))
+            ReadOnly               = ConvertFrom-PurviewBooleanValue (& $resolveValue $segment @('ReadOnly'))
+            IsValid                = ConvertFrom-PurviewBooleanValue (& $resolveValue $segment @('IsValid'))
+            Priority               = ConvertFrom-PurviewIntegerValue $segment.PSObject.Properties['Priority']?.Value
+            MembersCount           = ConvertFrom-PurviewIntegerValue $segment.PSObject.Properties['MembersCount']?.Value
             DistributionStatus     = if ($segment.PSObject.Properties.Name -contains 'DistributionStatus') { [string]$segment.DistributionStatus } else { $null }
             DistributionResults    = $distributionResults
             PolicyConstraints      = $policyConstraints
             CreatedBy              = if ($segment.PSObject.Properties.Name -contains 'CreatedBy') { [string]$segment.CreatedBy } else { $null }
             LastModifiedBy         = if ($segment.PSObject.Properties.Name -contains 'LastModifiedBy') { [string]$segment.LastModifiedBy } else { $null }
-            CreatedDateTime        = & $resolveDateTime (& $resolveValue $segment @('CreatedDateTime', 'CreationTime', 'CreationTimeUtc'))
-            LastModifiedDateTime   = & $resolveDateTime (& $resolveValue $segment @('LastModifiedDateTime', 'ModificationTime', 'ModificationTimeUtc'))
+            CreatedDateTime        = ConvertFrom-PurviewDateTimeValue (& $resolveValue $segment @('CreatedDateTime', 'CreationTime', 'CreationTimeUtc'))
+            LastModifiedDateTime   = ConvertFrom-PurviewDateTimeValue (& $resolveValue $segment @('LastModifiedDateTime', 'ModificationTime', 'ModificationTimeUtc'))
             Raw                    = $segment
         }
     }

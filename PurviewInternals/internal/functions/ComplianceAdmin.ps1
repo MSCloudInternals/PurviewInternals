@@ -140,7 +140,7 @@ function Get-PurviewComplianceStableIdentityField {
 }
 
 function Get-PurviewComplianceAssignedRuleIdentifier {
-    param([object]$Record, [string[]]$StableFields)
+    param([object]$Record, [string[]]$StableFields, [switch]$IdentityIsDisplayName)
 
     $assigned = @{}
     foreach ($field in $StableFields) {
@@ -152,7 +152,7 @@ function Get-PurviewComplianceAssignedRuleIdentifier {
         if (-not $identifier) {
             throw 'A compliance rule contains an invalid assigned identifier.'
         }
-        if ($field -ne 'Identity' -or (Get-PurviewComplianceAssignedGuid -Value $value)) {
+        if ($field -ne 'Identity' -or (-not $IdentityIsDisplayName -and (Get-PurviewComplianceAssignedGuid -Value $value))) {
             $assigned[$field] = $identifier
         }
     }
@@ -263,6 +263,8 @@ function Resolve-PurviewCompliancePipelineIdentity {
 
         [switch]$ValidateRecordIdentity,
 
+        [switch]$IdentityIsDisplayName,
+
         [switch]$AllowScalarResultData
     )
 
@@ -296,7 +298,11 @@ function Resolve-PurviewCompliancePipelineIdentity {
     }
     $opaqueIdOrder = $opaqueIdFields + $identityOrder.Where({ $_ -notin $opaqueIdFields })
     $assignedGuidFields = $stableFields + @('ScopeId', 'SegmentId', 'PolicyId', 'RuleId')
-    if ($PolicyOwnedRule) {
+    if ($IdentityIsDisplayName) {
+        # Only the validated assigned fields below can verify a connector or remote domain.
+        $assignedGuidFields = @()
+    }
+    elseif ($PolicyOwnedRule) {
         $assignedGuidFields = $stableFields
     }
     if ($InputObject -is [System.Collections.IDictionary]) {
@@ -378,13 +384,16 @@ function Resolve-PurviewCompliancePipelineIdentity {
             Assert-PurviewComplianceRecordDisplayField -Record $record
         }
         $ruleIdentifiers = if ($validateIdentifiers) {
-            Get-PurviewComplianceAssignedRuleIdentifier -Record $record -StableFields $stableFields
+            Get-PurviewComplianceAssignedRuleIdentifier -Record $record -StableFields $stableFields -IdentityIsDisplayName:$IdentityIsDisplayName
         }
         $candidateFields = $identityOrder
         if ('RulePackageId' -in $ResourceIdProperty) {
             # Exchange returns the custom package identity as an opaque DN.
             $candidateFields = 'RulePackageId', 'Guid', 'ExchangeObjectId', 'ImmutableIdentity', 'ImmutableId', 'Id',
                 'Identity', 'RuleCollectionName', 'Name', 'DisplayName', 'UnrestrictedName'
+        }
+        elseif ($IdentityIsDisplayName) {
+            $candidateFields = $opaqueIdOrder
         }
         elseif ($PreferAssignedGuid -or $ResourceIdProperty) {
             $guidField = $stableFields.Where({
@@ -929,6 +938,8 @@ function Invoke-PurviewComplianceAdminRead {
 
         [switch]$ValidateRecordIdentity,
 
+        [switch]$IdentityIsDisplayName,
+
         [switch]$ValidateRuleIdentity,
 
         [switch]$SkipNullRecord,
@@ -995,7 +1006,7 @@ function Invoke-PurviewComplianceAdminRead {
     if (($ValidateRuleIdentity -or $ValidateRecordIdentity) -and $records.Count) {
         $null = Resolve-PurviewCompliancePipelineIdentity -InputObject $records -ResourceIdProperty $ResourceIdentityProperties `
             -PreferAssignedGuid -ValidateRuleIdentity:$ValidateRuleIdentity -ValidatePolicyOwnership:$ValidateRuleIdentity `
-            -ValidateRecordIdentity:$ValidateRecordIdentity -AllowScalarResultData:$AllowScalarResultData
+            -ValidateRecordIdentity:$ValidateRecordIdentity -IdentityIsDisplayName:$IdentityIsDisplayName -AllowScalarResultData:$AllowScalarResultData
     }
 
     if ($Raw) {
@@ -1012,6 +1023,9 @@ function Invoke-PurviewComplianceAdminRead {
     $assignedFilterFields = @(
         if ($explicitGuid) {
             $displayFields = Get-PurviewComplianceRecordDisplayField
+            if ($IdentityIsDisplayName) {
+                $displayFields += 'Identity'
+            }
             @($FilterProperties['Identity']).Where({ $_ -notin $displayFields })
         }
     )
@@ -1130,10 +1144,11 @@ function Test-PurviewComplianceChangeTarget {
         [string]$ExpectedName,
         [hashtable]$ExpectedIdentifiers,
         [switch]$RequireCanonicalName,
+        [switch]$IdentityIsDisplayName,
         [switch]$AllowNameOnly
     )
 
-    $assigned = Get-PurviewComplianceAssignedRuleIdentifier -Record $Record -StableFields $StableFields
+    $assigned = Get-PurviewComplianceAssignedRuleIdentifier -Record $Record -StableFields $StableFields -IdentityIsDisplayName:$IdentityIsDisplayName
     $isRulePackage = 'RulePackageId' -in $StableFields
     $actualName = if ($Record.Name -is [string] -and -not [string]::IsNullOrWhiteSpace($Record.Name)) { $Record.Name }
     $allowsEmptyName = $isRulePackage -and $Record.Name -is [string] -and $Record.Name.Length -eq 0
@@ -1161,6 +1176,10 @@ function Test-PurviewComplianceChangeTarget {
     if (-not $ExpectedIdentity) {
         # An assignment with a server-generated name needs an assigned identifier.
         return $assigned.psbase.Count -gt 0
+    }
+    if ($IdentityIsDisplayName -and $actualName) {
+        # A display alias cannot override a conflicting canonical name on a direct lookup.
+        return ($ExpectedIdentity -in $assigned.psbase.Values -or $ExpectedIdentity -eq $actualName)
     }
     if ($ExpectedFallbackField) {
         return ($ExpectedIdentity -eq (Get-PurviewComplianceIdentifier -Value $Record.$ExpectedFallbackField))
@@ -1203,6 +1222,78 @@ function Test-PurviewComplianceAssignmentEvidence {
     return $true
 }
 
+function Get-PurviewMailFlowChange {
+    param(
+        [System.Management.Automation.FunctionInfo]$Command,
+        [System.Collections.IDictionary]$BoundParameters,
+        [hashtable]$ConnectionGuard
+    )
+
+    if ($BoundParameters['Raw'] -and $BoundParameters['PassThru']) {
+        throw '-Raw cannot be combined with -PassThru.'
+    }
+    foreach ($field in 'Name', 'DomainName') {
+        if ($BoundParameters.ContainsKey($field) -and -not (Get-PurviewComplianceIdentifier -Value $BoundParameters[$field])) {
+            throw "Specify a valid Exchange $field."
+        }
+    }
+
+    # Bind the complete pipeline record before choosing an identifier. Only the resolved scalar goes on the wire.
+    $identity = $BoundParameters['Identity']
+    $arguments = @{} + $BoundParameters
+    $arguments.Remove('Identity')
+    $arguments.Remove('Raw')
+    $reserved = @('Guid', 'Id', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'ExcludeServiceTypeHeader', 'Raw')
+    $parameters = Get-PurviewComplianceCommandParameter -Command $Command -BoundParameters $arguments -ReservedParameter $reserved
+    if ($Command.Verb -eq 'Set' -and $parameters.psbase.Count -eq 0) {
+        throw 'Specify at least one update parameter.'
+    }
+    if ($Command.Verb -eq 'Remove') {
+        $parameters.Confirm = $false
+    }
+
+    $create = $Command.Verb -eq 'New'
+    $targets = if ($create) {
+        Resolve-PurviewCompliancePipelineIdentity -Identity $parameters.Name -IncludeSourceField
+    }
+    elseif ($identity -is [string] -or $identity -is [guid]) {
+        Resolve-PurviewCompliancePipelineIdentity -Identity $identity -IncludeSourceField
+    }
+    else {
+        Resolve-PurviewCompliancePipelineIdentity -InputObject $identity -IdentityIsDisplayName -ValidateRecordIdentity -IncludeSourceField
+    }
+
+    $resource = $Command.Noun.Substring('Purview'.Length)
+    $remoteDomain = $resource -eq 'RemoteDomain'
+    foreach ($target in $targets) {
+        $payload = $parameters.Clone()
+        if (-not $create) {
+            $payload.Identity = $target.Identity
+        }
+        # After a rename the old name can no longer verify the record. Keep assigned IDs as independent evidence.
+        $rename = -not $create -and $payload.ContainsKey('Name')
+        $byName = $create -or ($rename -and -not $target.AssignedGuids.psbase.Count -and
+            -not (Get-PurviewComplianceAssignedGuid -Value $target.Identity))
+        @{
+            CmdletName                     = "$($Command.Verb)-$resource"
+            Parameters                     = $payload
+            RefererPath                    = if ($remoteDomain) { '/mailflow/remotedomains' } else { '/mailflow/connectors' }
+            ClientPage                     = if ($remoteDomain) { 'RemoteDomains' } else { 'Connectors' }
+            TenantId                       = $BoundParameters['TenantId']
+            ConnectionGuard                = $ConnectionGuard
+            Raw                            = $BoundParameters['Raw']
+            PassThru                       = $BoundParameters['PassThru']
+            ReadbackGetter                 = "Get-Purview$resource"
+            ReadbackIdentity               = $target.Identity
+            ReadbackInputName              = if ($target.SourceField) { $target.Name }
+            ReadbackAssignedGuids          = $target.AssignedGuids
+            RequireCanonicalName           = $byName
+            RequireVerifiedAcknowledgement = $true
+            MailFlowAcknowledgement        = $true
+        }
+    }
+}
+
 function Invoke-PurviewComplianceAdminChange {
     param(
         [string]$CmdletName,
@@ -1213,7 +1304,12 @@ function Invoke-PurviewComplianceAdminChange {
 
         [string]$ClientPage,
 
+        [Alias('ExcludeServiceTypeHeader')]
         [switch]$UseExchangeAdmin,
+
+        [switch]$Raw,
+
+        [switch]$MailFlowAcknowledgement,
 
         [string]$TenantId,
 
@@ -1363,13 +1459,15 @@ function Invoke-PurviewComplianceAdminChange {
         $target = @{
             StableFields         = $stableFields
             ExpectedIdentity     = $expectedIdentity
+            IdentityIsDisplayName = $MailFlowAcknowledgement
             ExpectedFallbackField = if ('RulePackageId' -in $ResourceIdProperty -and $ReadbackIdentitySource -in 'Identity', 'RuleCollectionName' -and
                 -not $ReadbackAssignedGuids.psbase.Count) { $ReadbackIdentitySource }
-            ExpectedName         = if ($RequireCanonicalName) { $ReadbackIdentity } else { $ReadbackInputName }
+            ExpectedName         = if ($MailFlowAcknowledgement -and $Parameters.ContainsKey('Name')) { $Parameters.Name }
+                                   elseif ($RequireCanonicalName) { $ReadbackIdentity } else { $ReadbackInputName }
             ExpectedIdentifiers  = $ReadbackAssignedGuids.Clone()
             RequireCanonicalName = $RequireCanonicalName
         }
-        $acknowledgement = @(Resolve-PurviewRecordCollection -Response $response -RecordProperties $recordFields -AdditionalEnvelopeIdentityProperties $ownershipFields)
+        $acknowledgement = @(Resolve-PurviewRecordCollection -Response $response -RecordProperties $recordFields -AdditionalEnvelopeIdentityProperties $ownershipFields -RequireValueArray:$MailFlowAcknowledgement)
         foreach ($record in $acknowledgement) {
             Assert-PurviewComplianceRecordDisplayField -Record $record
         }
@@ -1390,20 +1488,29 @@ function Invoke-PurviewComplianceAdminChange {
                 }
             }
         }
-        if ($acknowledgement.Count -ne 1 -or
+        # Exchange may acknowledge a write with an empty result array. Validate any returned record even without PassThru.
+        $emptyResult = $MailFlowAcknowledgement -and $acknowledgement.Count -eq 0 -and (
+            $response -is [System.Collections.IList] -or $response.value -is [System.Collections.IList] -or
+            $response.ResultData -is [System.Collections.IList])
+        if (-not $emptyResult -and ($acknowledgement.Count -ne 1 -or
             -not (Test-PurviewComplianceChangeTarget -Record $acknowledgement[0] @target -AllowNameOnly) -or
-            -not (Test-PurviewComplianceAssignmentEvidence -Record $acknowledgement[0] -ExpectedProperties $ExpectedAssignmentProperties)) {
+            -not (Test-PurviewComplianceAssignmentEvidence -Record $acknowledgement[0] -ExpectedProperties $ExpectedAssignmentProperties))) {
             throw "$CmdletName completed, but the write acknowledgement did not match the requested target."
         }
         if (-not $PassThru) {
+            if ($Raw) {
+                return ,$response
+            }
             return
         }
-        $assigned = Get-PurviewComplianceAssignedRuleIdentifier -Record $acknowledgement[0] -StableFields $stableFields
-        foreach ($field in $assigned.psbase.Keys) {
-            $target.ExpectedIdentifiers[$field] = $assigned[$field]
-        }
-        if ([string]::IsNullOrWhiteSpace($target.ExpectedName)) {
-            $target.ExpectedName = $acknowledgement[0].Name
+        if (-not $emptyResult) {
+            $assigned = Get-PurviewComplianceAssignedRuleIdentifier -Record $acknowledgement[0] -StableFields $stableFields -IdentityIsDisplayName:$MailFlowAcknowledgement
+            foreach ($field in $assigned.psbase.Keys) {
+                $target.ExpectedIdentifiers[$field] = $assigned[$field]
+            }
+            if ([string]::IsNullOrWhiteSpace($target.ExpectedName)) {
+                $target.ExpectedName = $acknowledgement[0].Name
+            }
         }
         $target
     }
@@ -1638,6 +1745,9 @@ function Invoke-PurviewComplianceAdminChange {
         $verifiedRecords = @(
             :candidate foreach ($record in $readbackRecords) {
                 if ($RequireVerifiedAcknowledgement) {
+                    if ($MailFlowAcknowledgement -and $Parameters.ContainsKey('Name') -and $record.Name -ne $Parameters.Name) {
+                        continue
+                    }
                     if ((Test-PurviewComplianceChangeTarget -Record $record @verifiedTarget) -and
                         (Test-PurviewComplianceAssignmentEvidence -Record $record -ExpectedProperties $ExpectedAssignmentProperties)) {
                         $record

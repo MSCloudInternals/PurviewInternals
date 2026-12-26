@@ -76,12 +76,27 @@ These commands use the same Admin API URL and include `x-clientpkgversion`. Exch
 | `Get-PurviewOrganizationConfig` | `Get-OrganizationConfig` | `/settings` | `Settings` | |
 | `Get-PurviewAcceptedDomain` | `Get-AcceptedDomain` | `/mailflow/accepteddomains` | `AcceptedDomains` | `Identity`, `Name`, `DomainName` |
 | `Get-PurviewRemoteDomain` | `Get-RemoteDomain` | `/mailflow/remotedomains` | `RemoteDomains` | `Identity`, `Name`, `DomainName` |
+| `New-PurviewRemoteDomain` | `New-RemoteDomain` | `/mailflow/remotedomains` | `RemoteDomains` | |
+| `Set-PurviewRemoteDomain` | `Set-RemoteDomain` | `/mailflow/remotedomains` | `RemoteDomains` | |
+| `Remove-PurviewRemoteDomain` | `Remove-RemoteDomain` | `/mailflow/remotedomains` | `RemoteDomains` | |
 | `Get-PurviewInboundConnector` | `Get-InboundConnector` | `/mailflow/connectors` | `Connectors` | `Identity`, `Name` |
+| `New-PurviewInboundConnector` | `New-InboundConnector` | `/mailflow/connectors` | `Connectors` | |
+| `Set-PurviewInboundConnector` | `Set-InboundConnector` | `/mailflow/connectors` | `Connectors` | |
+| `Remove-PurviewInboundConnector` | `Remove-InboundConnector` | `/mailflow/connectors` | `Connectors` | |
 | `Get-PurviewOutboundConnector` | `Get-OutboundConnector` | `/mailflow/connectors` | `Connectors` | `Identity`, `Name` |
+| `New-PurviewOutboundConnector` | `New-OutboundConnector` | `/mailflow/connectors` | `Connectors` | |
+| `Set-PurviewOutboundConnector` | `Set-OutboundConnector` | `/mailflow/connectors` | `Connectors` | |
+| `Remove-PurviewOutboundConnector` | `Remove-OutboundConnector` | `/mailflow/connectors` | `Connectors` | |
 | `Set-PurviewTransportJournalingConfig` | `Set-TransportConfig` | `/datagovernance/journaling` | `Journaling` | |
 | `Set-PurviewAdminAuditLogConfig` | `Set-AdminAuditLogConfig` | `/audit` | `Audit` | |
 
 Create a transport rule with `-Name` and optional `-Enabled`. Create and update accept `-Priority`, `-Mode`, `-Comments` and additional conditions or actions through `-AdditionalParameters`. Update requires at least one change. Target existing rules by identity, canonical name or records piped from `Get-PurviewTransportRule`. All five writes support `-WhatIf` and `-Confirm`. Except for removal, `-PassThru` makes up to three reads to verify a unique rule. Enable and disable also verify the requested state.
+
+Create inbound and outbound connectors with `-Name` and an optional `-ConnectorType` of `OnPremises` or `Partner`. Inbound connectors accept sender domains, IP addresses, and certificate restrictions. Outbound connectors accept recipient domains, smart hosts, MX routing, and TLS settings. Create remote domains with both `-Name` and `-DomainName`. Use `Set-PurviewRemoteDomain` to configure automatic replies, forwarding, delivery reports, and TNEF.
+
+For updates and removals, specify `-Identity` or pipe records from the corresponding getter. The getter validates the entire collection before applying filters. Piped records prefer assigned identifiers over display names. An explicit GUID must match an assigned identifier. On update, `-Name` renames the selected record. Supply at least one update field or a nonempty `-AdditionalParameters` hashtable. Additional parameters cannot override typed parameters, object identity, or request controls.
+
+All nine connector and remote domain writes support `-WhatIf` and `-Confirm`. Removal has high confirmation impact. Each write validates the acknowledgement, including any returned identity, even when output is suppressed. Use `-Raw` to return the validated response with its original envelope or array shape. On create and update, `-PassThru` makes up to three reads to verify a unique record. Choose only one output mode.
 
 ShareMyLabs returned 218 management role assignments and one role assignment policy during route verification. The role assignee filter matches `RoleAssignee` or `RoleAssigneeName`.
 

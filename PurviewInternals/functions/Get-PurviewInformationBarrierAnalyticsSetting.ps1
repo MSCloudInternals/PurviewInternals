@@ -32,7 +32,7 @@ function Get-PurviewInformationBarrierAnalyticsSetting {
     }
 
     $riskSpotlightingEnabled = if ($null -ne $tenantSettings -and $tenantSettings.PSObject.Properties.Name -contains 'IsRiskSpotlightingAnalyticsEnabled') {
-        [System.Convert]::ToBoolean([string]$tenantSettings.IsRiskSpotlightingAnalyticsEnabled)
+        ConvertFrom-PurviewBooleanValue $tenantSettings.IsRiskSpotlightingAnalyticsEnabled
     }
     else {
         $null
