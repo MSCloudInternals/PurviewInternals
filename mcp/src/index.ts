@@ -18,7 +18,7 @@ export function createServer(bridge: Bridge): McpServer {
     async function read(operation: Operation, args: Record<string, number | string | boolean>, signal?: AbortSignal) {
         try {
             const data = await bridge.invoke(operation, args, signal);
-            const limit = args.pageSize;
+            const limit = args.pageSize ?? args.limit;
             const resultData = operation === "search_activity_explorer" ? data
                 : Array.isArray(data) ? { items: data, limitReached: data.length === limit } : { items: data };
             const parsed = outputs[operation].safeParse(resultData);
@@ -110,6 +110,17 @@ export function createServer(bridge: Bridge): McpServer {
         list_outbound_connectors: ["List outbound connector IDs, names, types, enabled flags, TLS settings, MX flags and comments", page],
         list_remote_domains: ["List Exchange remote domains", page],
         list_device_tenant_policies: ["List device tenant policies", page],
+        list_device_configuration_policies: ["List device configuration policies by page and pageSize or limit and offset, optionally by exact identity and name",
+            z.strictObject({
+                ...page.partial().shape, limit: pageSize.optional(), offset: z.int().min(0).max(499).optional(),
+                identity: exactFilter(160), name: exactFilter(160),
+            }).refine(args => args.limit !== undefined
+                ? args.page === undefined && args.pageSize === undefined && (args.offset ?? 0) + args.limit <= 500
+                : args.page !== undefined && args.pageSize !== undefined && args.offset === undefined)],
+        get_dlp_settings: ["Read Endpoint DLP group counts, classification, auditing and bandwidth settings", empty],
+        get_records_management_settings: ["Read record versioning, deletion and property editing settings", empty],
+        get_dlp_alert_insights: ["Read the DLP alert reporting interval and policy, rule and alert totals", empty],
+        get_data_connector_status: ["Read data connector license, service and storage readiness and in-use job count", empty],
         get_organization_config: ["Read Exchange organization governance settings", empty],
         list_compliance_manager_regulation_templates: ["List Compliance Manager regulation templates", page],
         list_dlp_edm_schemas: ["List DLP Exact Data Match schema metadata", page],

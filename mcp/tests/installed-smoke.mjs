@@ -46,7 +46,7 @@ async function smoke(root, synthetic) {
         await call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke", version: "1" } });
         send({ method: "notifications/initialized" });
         const { tools } = await call("tools/list", {});
-        assert.equal(tools.length, 65);
+        assert.equal(tools.length, 70);
         assert.deepEqual(tools.map(t => t.name).sort(), cases.map(([name]) => name).sort());
         assert.ok(tools.every(t => t.annotations.readOnlyHint && t.annotations.openWorldHint &&
             t.inputSchema.additionalProperties === false && t.outputSchema.properties.items));
@@ -83,6 +83,9 @@ async function smoke(root, synthetic) {
                     });
                     if (operation === "list_remote_domains") assert.equal(items[0].autoForwardEnabled, false);
                     if (operation === "list_device_tenant_policies") assert.equal(items[0].enabled, false);
+                    if (operation === "list_device_configuration_policies") assert.deepEqual(items[0], {
+                        id: "config-2", name: "Pilot", mode: "Enable", enabled: false,
+                    });
                     if (operation === "list_entra_roles") assert.equal(items[0].isAssigned, true);
                 } else {
                     assert.ok(items && !Array.isArray(items));
@@ -95,6 +98,22 @@ async function smoke(root, synthetic) {
                     });
                     if (operation === "get_data_security_overview") assert.deepEqual(items, {
                         cloudCount: 2, totalNotProtectedItemCount: 42, fullyScannedWorkloadCount: 0, sensitiveInformationTypeWorkloadCount: 1,
+                    });
+                    if (operation === "get_dlp_settings") assert.deepEqual(items, {
+                        applicationGroupCount: 0, printerGroupCount: 1, fileExtensionGroupCount: 0, removableMediaGroupCount: 0,
+                        advancedClassificationEnabled: true, auditFileActivityEnabled: false,
+                        bandwidthLimitEnabled: null, dailyBandwidthLimitInMb: 42,
+                    });
+                    if (operation === "get_records_management_settings") assert.deepEqual(items, {
+                        enableRecordVersioning: true, allowDeletionOnSharePoint: false,
+                        allowDeletionOnOneDrive: true, allowEditingRecordProperties: false,
+                    });
+                    if (operation === "get_dlp_alert_insights") assert.deepEqual(items, {
+                        startTime: "2026-05-23T00:00:00.0000000+00:00", endTime: "2026-05-30T00:00:00.0000000+00:00",
+                        policyCount: 1, ruleCount: 2, totalAlertsGenerated: 3,
+                    });
+                    if (operation === "get_data_connector_status") assert.deepEqual(items, {
+                        hasValidLicense: true, canUseConnectorService: true, hasStorageAccount: false, isReady: false, inUseJobCount: 1,
                     });
                     if (operation === "get_organization_config") assert.deepEqual(items, {
                         name: "Example", displayName: "Example Organization", auditDisabled: false,

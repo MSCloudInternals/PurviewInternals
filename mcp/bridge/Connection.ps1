@@ -83,6 +83,23 @@ function Get-UpstreamErrorCode {
         }
     }
     if ($Failure.FullyQualifiedErrorId -match '^PurviewPortal(?:Disconnected|ConnectionChanged)(?:,|$)') { return 'not_connected' }
-    if ($Failure.FullyQualifiedErrorId -like 'Purview*ResponseInvalid*') { return 'invalid_response' }
+    if ($Failure.FullyQualifiedErrorId -like 'Purview*ResponseInvalid*' -or
+        $Failure.FullyQualifiedErrorId -ceq 'invalid_response') { return 'invalid_response' }
+    # These getters reject malformed wire data before the bridge can inspect Raw.
+    if ($Failure.ScriptStackTrace -like '*at Get-PurviewDlpSetting,*' -and
+        ($Failure.FullyQualifiedErrorId -match '^(ParameterArgumentValidationErrorNullNotAllowed|InvalidCastFromStringToInteger)(,|$)' -or
+            $Failure.Exception.Message -ceq 'Failed to parse a Purview JSON value.')) {
+        return 'invalid_response'
+    }
+    if ($Failure.FullyQualifiedErrorId -match '^PurviewDlpAlertInsightUnavailable(,|$)' -or
+        $Failure.FullyQualifiedErrorId -eq 'NullArray,Get-PurviewDataConnectorStatus' -or
+        ($Failure.FullyQualifiedErrorId -like 'ParameterArgumentValidationErrorNullNotAllowed,*' -and
+            $Failure.ScriptStackTrace -like '*at Get-PurviewDataConnectorStatus,*') -or
+        ($Failure.FullyQualifiedErrorId -like 'NonNumericInputObject,*' -and
+            $Failure.ScriptStackTrace -like 'at Get-PurviewDlpAlertInsight,*') -or
+        $Failure.Exception.Message -cmatch '^Purview PolicyConfig (?:did not include|returned (?:a malformed|an unrecognized)) ' -or
+        $Failure.ScriptStackTrace -match '^at (?:Resolve-PurviewRecordCollection|Resolve-PurviewCompliancePipelineIdentity|Assert-PurviewComplianceRecordDisplayField|Get-PurviewComplianceAssignedRuleIdentifier|ConvertFrom-PurviewComplianceEnvelopeJson),') {
+        return 'invalid_response'
+    }
     return 'upstream_failed'
 }

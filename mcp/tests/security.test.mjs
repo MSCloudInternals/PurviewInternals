@@ -306,7 +306,7 @@ test("PowerShell independently rejects invalid framing, operations and arguments
     assert.equal(existsSync(log), false);
 });
 
-test("all 65 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
+test("all 70 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
     for (let pass = 0; pass < 2; pass++) {
         await withStdio({}, async client => {
             const { tools } = await client.listTools();
@@ -390,6 +390,8 @@ test("both validation layers reject invalid arguments for the new tools before s
         ["list_compliance_manager_improvement_actions", "serviceName", 160],
         ["list_compliance_manager_improvement_actions", "actionStatus", 64],
         ["list_management_role_assignments", "role", 160],
+        ["list_device_configuration_policies", "identity", 160],
+        ["list_device_configuration_policies", "name", 160],
     ];
     const invalid = filters.flatMap(([operation, key, max]) => [null, 1, [], {}, "", "x".repeat(max + 1), "😀".repeat(max / 2) + "x"].map(
         value => [operation, { ...page, [key]: value }],
@@ -417,6 +419,13 @@ test("both validation layers reject invalid arguments for the new tools before s
         ...[null, "true", 1, []].map(assignedOnly => ["list_entra_roles", { ...page, assignedOnly }]),
         ["list_management_roles", { ...page, RoleType: "Audit" }],
         ["list_exchange_retention_tags", { ...page, roleType: "Audit" }]);
+    for (const args of [{}, { limit: 0 }, { limit: 51 }, { limit: [1] }, { offset: 1 }, { ...page, limit: 1 },
+        { ...page, offset: 1 }, ...[-1, 499, 1.5, null, [1], "0"].map(offset => ({ limit: 2, offset }))]) {
+        invalid.push(["list_device_configuration_policies", args]);
+    }
+    for (const op of ["get_dlp_settings", "get_records_management_settings", "get_dlp_alert_insights", "get_data_connector_status"]) {
+        invalid.push([op, { raw: true }]);
+    }
     const hostLog = marker("new-invalid-host");
     const replies = runHost(invalid.map(([op, args], index) => request(index + 1, op, args)), { TEST_MARKER: hostLog });
     assert.ok(replies.every(reply => !reply.ok && reply.error === "invalid_arguments"));
@@ -813,7 +822,8 @@ test("Exchange Admin getters sanitize wrapped HTTP failures, including the journ
 
 test("Admin getters map wrapped HTTP errors and preserve the session only after 404", () => {
     const operations = ["list_transport_rules", "get_organization_config", "list_accepted_domains",
-        "list_remote_domains", "list_inbound_connectors", "list_outbound_connectors", "list_device_tenant_policies", "list_management_role_assignments",
+        "list_remote_domains", "list_inbound_connectors", "list_outbound_connectors", "list_device_tenant_policies",
+        "list_device_configuration_policies", "list_management_role_assignments",
         "list_role_assignment_policies", "list_case_hold_rules"];
     for (const operation of operations) {
         const [, , args] = cases.find(([, name]) => name === operation);
@@ -898,7 +908,8 @@ const wave16Lists = ["list_compliance_manager_regulation_templates", "list_dlp_e
 const wave16Status = ["get_insider_risk_tenant_status", "get_communication_compliance_service_settings"];
 
 for (const operation of [...wave16Lists, ...wave16Status, "list_insider_risk_policy_scoring_defaults",
-    "get_insider_risk_onboarding_checklist", "get_data_security_overview"]) {
+    "get_insider_risk_onboarding_checklist", "get_data_security_overview", "get_dlp_settings",
+    "get_records_management_settings", "get_dlp_alert_insights", "get_data_connector_status"]) {
     test(`${operation} maps proxy HTTP failures and preserves the session only after 404`, () => {
         const args = operation.startsWith("list_") ? page : {};
         for (const [status, code] of [["401", "not_connected"], ["403", "access_denied"], ["404", "not_found"]]) {
@@ -1511,4 +1522,197 @@ test("real scoring getter distinguishes absent, malformed, empty and populated c
         scenario: "mixed", triggerGroupingCategoryCount: 0, indicatorGroupingCategoryCount: 2,
         extensibleIndicatorGroupingCategoryCount: null, extensibleTriggerGroupingCategoryCount: null,
     }]);
+});
+
+test("device configuration policies filter before either form of pagination", async () => {
+    const name = "purview_list_device_configuration_policies";
+    await withStdio({}, async client => {
+        const pilot = { id: "config-2", name: "Pilot", enabled: false, mode: "Enable" };
+        for (const args of [{ limit: 1, offset: 1 }, { ...page, page: 2 }, { ...page, identity: pilot.id }, { limit: 1, name: "pilot" }]) {
+            const result = await call(client, name, args);
+            assert.deepEqual(result.structuredContent, { items: [pilot], limitReached: true });
+        }
+        for (const args of [{ limit: 1, offset: 499 }, { ...page, name: "Pil*" }, { ...page, name: "Pilot", identity: "config-1" }]) {
+            const result = await call(client, name, args);
+            assert.deepEqual(result.structuredContent, { items: [], limitReached: false });
+        }
+    });
+});
+
+function wireResponses(operation, route, inputs) {
+    const args = operation.startsWith("get_") ? {} : page;
+    return runHost(inputs.map((_, i) => request(i + 1, operation, args)), {
+        TEST_WIRE_ROUTE: route, TEST_WIRE_JSON: JSON.stringify(inputs),
+    });
+}
+
+function rejectWireResponses(operation, route, inputs) {
+    const replies = wireResponses(operation, route, inputs);
+    replies.forEach((reply, i) => assert.deepEqual(reply, { id: String(i + 1), ok: false, error: "invalid_response" },
+        `${route} ${JSON.stringify(inputs[i])}`));
+}
+
+const malformed = [[], 1, false, "text", null, {}];
+
+test("device configuration policies reject malformed records and structured identities", () => {
+    rejectWireResponses("list_device_configuration_policies", "Get-DeviceConfigurationPolicy",
+        [...malformed, { PolicyId: "  " }, { PolicyId: null, PolicyGuid: null, Name: "  " },
+            { Name: " ".repeat(500) + "truncated" }, { Identity: ["fake-secret"], Name: "Pilot" }, { Guid: {}, Name: "Pilot" },
+            { Identity: "config", Name: ["fake-secret"] }, { Name: "Pilot", Mode: ["fake-secret"] },
+            { Name: "Pilot", Enabled: [true] }, { Name: "Pilot", PolicyId: ["fake-secret"] }].map(row => ({ value: [row] })));
+});
+
+test("DLP settings reject malformed PolicyConfig records and array-valued endpoint scalars", () => {
+    rejectWireResponses("get_dlp_settings", "GetDlpSetting", [
+        ...malformed, { ResultData: [] }, { value: [false] }, { EndpointDlpGlobalSettingsPsws: 1 },
+        ...["AdvancedClassificationEnabled", "AuditFileActivity", "BandwidthLimitEnabled", "DailyBandwidthLimitInMB"]
+            .map(Setting => ({ EndpointDlpGlobalSettingsPsws: [{ Setting, Value: [true] }] })),
+    ]);
+});
+
+test("records management checks each original value before interpreting disabled or blocking flags", () => {
+    for (const suffix of ["AdvancedRecordVersioningDisabled", "AllowKeepLabelDeletionSharePoint",
+        "AllowKeepLabelDeletionOneDrive", "MetadataEditBlockingEnabled"]) {
+        rejectWireResponses("get_records_management_settings", "GetRecordsManagement" + suffix,
+            [...malformed, ...[[], [false], [true], "no", "1", 0, 1, {}, null].map(value => ({ value }))]);
+    }
+});
+
+test("DLP insights reject invalid reports, dates and per-policy alert counts before aggregation", () => {
+    const report = fields => ({ ResultData: [{ Policies: [], ...fields }] });
+    rejectWireResponses("get_dlp_alert_insights", "GetDlpAlertAgentPolicyInsight", [
+        ...malformed, { ResultData: false }, { ResultData: [false] }, { ResultData: [null] }, { ResultData: [[{}]] },
+        report({ Policies: {} }), report({ Policies: [false] }), report({ Policies: [null] }),
+        ...["StartTime", "EndTime"].flatMap(key => [["2026-05-23T00:00:00Z"], 1, "tomorrow", "2026-02-30T00:00:00Z",
+            "2026-01-01T00:00:00+01:70", "2026-01-01T00:00:00-00:60", "2026-01-01T00:00:00+14:01",
+            "2026-01-01T24:00:00Z", "2026-01-01T00:60:00Z", "2026-01-01T00:00:60Z"]
+            .map(value => report({ [key]: value }))),
+        ...[[], [1], false, -1, 1.5, "2", "text", Number.MAX_SAFE_INTEGER + 1, null].map(AlertsGenerated =>
+            report({ Policies: [{ AlertsGenerated }, { AlertsGenerated: 2 }] })),
+        report({ Policies: [{ AlertsGenerated: Number.MAX_SAFE_INTEGER }, { AlertsGenerated: 1 }] }),
+    ]);
+});
+
+test("data connector status validates all four raw routes and rejects boolean coercion", () => {
+    for (const suffix of ["TenantLicense", "ProvisioningInfo", "LicenseStatus", "Job"]) {
+        const bad = [[], [true], "false", "text", 1, null];
+        const inputs = [[], 1, false, "text", null];
+        if (suffix === "TenantLicense") inputs.push(...[[], false, {}, null].map(License => ({ License })));
+        if (suffix === "Job") inputs.push(...[null, {}, false, "text", [null], [false]].map(Results => ({ Results })));
+        if (suffix === "LicenseStatus") inputs.push(...bad.map(Results => ({ Results })));
+        if (suffix === "ProvisioningInfo") {
+            inputs.push(...bad.map(Results => ({ Results })));
+            for (const key of ["CanUseConnectorService", "HasStorageAccount"]) {
+                inputs.push(...bad.map(value => ({ Results: { CanUseConnectorService: true, HasStorageAccount: true, [key]: value } })));
+            }
+            inputs.push({ Results: { CanUseConnectorService: true, HasStorageAccount: true, AlreadyInUseJobNames: ["fake-secret"] } });
+        }
+        rejectWireResponses("get_data_connector_status", "GetPurviewDataConnector" + suffix, inputs);
+    }
+});
+
+test("singleton output schemas reject malformed counts, flags, timestamps and extra fields", () => {
+    const examples = {
+        get_dlp_settings: {
+            applicationGroupCount: 1, printerGroupCount: 0, fileExtensionGroupCount: 3, removableMediaGroupCount: 4,
+            advancedClassificationEnabled: false, auditFileActivityEnabled: true, bandwidthLimitEnabled: false, dailyBandwidthLimitInMb: 10,
+        },
+        get_records_management_settings: {
+            enableRecordVersioning: false, allowDeletionOnSharePoint: true, allowDeletionOnOneDrive: false, allowEditingRecordProperties: true,
+        },
+        get_dlp_alert_insights: {
+            startTime: "2026-05-23T00:00:00Z", endTime: "2026-05-30T00:00:00Z",
+            policyCount: 0, ruleCount: 0, totalAlertsGenerated: Number.MAX_SAFE_INTEGER,
+        },
+        get_data_connector_status: {
+            hasValidLicense: true, canUseConnectorService: true, hasStorageAccount: true, isReady: true, inUseJobCount: 0,
+        },
+    };
+    for (const [op, items] of Object.entries(examples)) {
+        const schema = outputs[op];
+        assert.ok(schema.safeParse({ items }).success);
+        assert.ok(!schema.safeParse({ items: { ...items, Raw: {} } }).success);
+        for (const [key, value] of Object.entries(items)) {
+            for (const invalid of [[value], {}, "invalid", -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+                assert.ok(!schema.safeParse({ items: { ...items, [key]: invalid } }).success, key);
+            }
+        }
+    }
+});
+
+test("bounded device configuration rows require a visible ID or name", () => {
+    const valid = (id, name) => outputs.list_device_configuration_policies.safeParse({
+        items: [{ id, name, mode: null, enabled: false }], limitReached: false,
+    }).success;
+    assert.equal(valid(null, null), false);
+    assert.equal(valid("  ", null), false);
+    assert.equal(valid(null, "Pilot"), true);
+    assert.equal(valid("id", null), true);
+});
+
+test("DLP group counts reject primitive and nested rows in PSWS and fallback collections", () => {
+    const inputs = [{ DlpAppGroupsPsws: ["{broken"] }, { DlpPrinterGroupsPsws: 1 }];
+    for (const field of ["DlpAppGroups", "DlpPrinterGroups", "DlpExtensionGroups", "DlpRemovableMediaGroups"]) {
+        for (const entry of [1, false, "text", null, [{}], [], "[{}]", "1"]) {
+            inputs.push({ ResultData: [{ [field + "Psws"]: [entry] }] });
+            const fallback = field === "DlpAppGroups" ? [entry] : { groups: [entry] };
+            inputs.push({ ResultData: [{ [field]: JSON.stringify(fallback) }] });
+        }
+    }
+    rejectWireResponses("get_dlp_settings", "GetDlpSetting", inputs);
+});
+
+test("DLP group counts accept native objects, PSWS JSON objects and grouped fallback JSON", () => {
+    const groups = {
+        DlpAppGroupsPsws: ['{"Name":"fake-secret","Apps":[]}'],
+        DlpPrinterGroupsPsws: [{ groupName: "fake-secret", printers: [] }],
+        DlpExtensionGroups: '{"groups":[{"groupName":"fake-secret","extensions":[]}]}',
+        DlpRemovableMediaGroups: '{"groups":[{"groupName":"fake-secret","removableMedia":[]}]}',
+    };
+    const [reply] = wireResponses("get_dlp_settings", "GetDlpSetting", [{ ResultData: [groups] }]);
+    assert.deepEqual(reply.data, {
+        applicationGroupCount: 1, printerGroupCount: 1, fileExtensionGroupCount: 1, removableMediaGroupCount: 1,
+        advancedClassificationEnabled: null, auditFileActivityEnabled: null, bandwidthLimitEnabled: null, dailyBandwidthLimitInMb: null,
+    });
+});
+
+test("DLP projected settings validate original values before JSON decoding and scalar conversion", () => {
+    const inputs = [];
+    for (const Setting of ["AdvancedClassificationEnabled", "AuditFileActivity", "BandwidthLimitEnabled", "DailyBandwidthLimitInMB"]) {
+        const invalid = [null, [true], [1], "[true]", "[1]", {}, "{}", "yes", ""];
+        invalid.push(...(Setting === "DailyBandwidthLimitInMB" ? [true, -1, 1.5, "1.5", "9007199254740992", Number.MAX_SAFE_INTEGER + 1] : [1, "1"]));
+        for (const Value of invalid) inputs.push({ EndpointDlpGlobalSettingsPsws: [{ Setting, Value }] });
+    }
+    rejectWireResponses("get_dlp_settings", "GetDlpSetting", inputs);
+});
+
+test("DLP insights distinguish valid empty reports from malformed upstream responses", () => {
+    const replies = wireResponses("get_dlp_alert_insights", "GetDlpAlertAgentPolicyInsight", [
+        { ResultData: [] }, { ResultData: [{}] }, { ResultData: [{ Policies: null }] }, { ResultData: { Policies: [] } },
+        { ResultData: [{ StartTime: "2026-01-01T01:30:00+01:30", EndTime: "2026-01-01T02:00:00Z" }] },
+    ]);
+    const empty = { startTime: null, endTime: null, policyCount: 0, ruleCount: 0, totalAlertsGenerated: 0 };
+    for (const reply of replies.slice(0, 4)) assert.deepEqual(reply.data, empty);
+    assert.deepEqual(replies[4].data, {
+        ...empty, startTime: "2026-01-01T00:00:00.0000000+00:00", endTime: "2026-01-01T02:00:00.0000000+00:00",
+    });
+});
+
+test("connector status defaults omitted fields to false and zero", () => {
+    const op = "get_data_connector_status";
+    const [empty] = runHost([request(1, op, {})], { TEST_EMPTY_CONNECTORS: "1" });
+    assert.deepEqual(empty.data, {
+        hasValidLicense: false, canUseConnectorService: false, hasStorageAccount: false, isReady: false, inUseJobCount: 0,
+    });
+    const [partial] = wireResponses(op, "GetPurviewDataConnectorProvisioningInfo", [{ Results: { HasStorageAccount: true } }]);
+    assert.deepEqual(partial.data, {
+        hasValidLicense: true, canUseConnectorService: false, hasStorageAccount: true, isReady: false, inUseJobCount: 0,
+    });
+});
+
+test("an explicit invalid response takes precedence over an earlier captured 404", () => {
+    const [first, next] = runHost([request(1, "get_data_connector_status", {}), request(2, "get_data_connector_status", {})],
+        { TEST_STATUS: "404-then-invalid", TEST_STATUS_ONCE: "1" });
+    assert.equal(first.error, "invalid_response");
+    assert.equal(next.ok, true);
 });

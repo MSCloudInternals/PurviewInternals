@@ -3,7 +3,9 @@ import { z } from "zod";
 // Match PowerShell's UTF-16 length check while keeping the advertised maxLength.
 const text = z.string().max(500).refine((value) => value.length <= 500).nullable();
 const flag = z.boolean().nullable();
-const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable();
+const requiredCount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const count = requiredCount.nullable();
+const timestamp = z.iso.datetime({ offset: true }).max(40).nullable();
 const named = { id: text, name: text };
 const policy = { ...named, mode: text, enabled: flag };
 const rule = z.strictObject({ ...policy, policy: text });
@@ -91,6 +93,25 @@ export const outputs = {
         ...named, domainName: text, autoForwardEnabled: flag, autoReplyEnabled: flag,
     })),
     list_device_tenant_policies: page(z.strictObject({ ...policy, comment: text })),
+    list_device_configuration_policies: page(z.strictObject(policy).refine(item => !!(item.id?.trim() || item.name?.trim()))),
+    get_dlp_settings: summary({
+        applicationGroupCount: requiredCount, printerGroupCount: requiredCount,
+        fileExtensionGroupCount: requiredCount, removableMediaGroupCount: requiredCount,
+        advancedClassificationEnabled: flag, auditFileActivityEnabled: flag,
+        bandwidthLimitEnabled: flag, dailyBandwidthLimitInMb: count,
+    }),
+    get_records_management_settings: summary({
+        enableRecordVersioning: z.boolean(), allowDeletionOnSharePoint: z.boolean(),
+        allowDeletionOnOneDrive: z.boolean(), allowEditingRecordProperties: z.boolean(),
+    }),
+    get_dlp_alert_insights: summary({
+        startTime: timestamp, endTime: timestamp, policyCount: requiredCount,
+        ruleCount: requiredCount, totalAlertsGenerated: requiredCount,
+    }),
+    get_data_connector_status: summary({
+        hasValidLicense: z.boolean(), canUseConnectorService: z.boolean(), hasStorageAccount: z.boolean(),
+        isReady: z.boolean(), inUseJobCount: requiredCount,
+    }),
     get_organization_config: summary({
         name: text, displayName: text, auditDisabled: flag, oauth2ClientProfileEnabled: flag,
         mailTipsAllTipsEnabled: flag, defaultPublicFolderAgeLimit: text,

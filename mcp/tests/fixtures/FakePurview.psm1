@@ -94,6 +94,11 @@ function Invoke-FakeRead ($AdminGetter) {
             try { throw "Purview apiproxy request failed for GET. HTTP $($Matches[1])." }
             catch { throw 'fake-secret' }
         }
+        if ($env:TEST_STATUS -eq '404-then-invalid') {
+            try { throw 'Purview apiproxy request failed for GET. HTTP 404.' } catch { $null = $_ }
+            throw [Management.Automation.ErrorRecord]::new(
+                [InvalidOperationException]::new('fake-secret'), 'PurviewTestResponseInvalid', 'InvalidResult', $null)
+        }
         if ($env:TEST_STATUS -eq 'wrapped403') {
             try { throw 'Purview apiproxy request failed for GET. HTTP 403.' } catch { throw 'eDiscovery failed' }
         }
@@ -424,13 +429,71 @@ function Get-PurviewComplianceManagerOverview {
     Invoke-FakeRead
     [pscustomobject]@{ OverallScore = [pscustomobject]@{ aggregatedScorePercentage = 55.34 }; UserInfo = 'fake-secret' }
 }
+# Exercise the public getters and their parsers against synthetic transport responses.
+foreach ($file in 'DomainRecords', 'ComplianceAdmin', 'EndpointDlp', 'Get-PurviewDeviceConfigurationPolicy',
+    'Get-PurviewDlpSetting', 'Get-PurviewRecordsManagementSetting', 'Get-PurviewDlpAlertInsight', 'Get-PurviewDataConnectorStatus') {
+    . (Join-Path $PSScriptRoot "$file.ps1")
+}
+
+function Get-PurviewAccount { [pscustomobject]@{ TenantProperties = @{ displayName = 'fake-secret' } } }
+function Get-PurviewPageHeader { @{} }
+function Get-PurviewSpoPolicyHeader { @{} }
+
+$script:responses = @{
+    'Get-DeviceConfigurationPolicy' = '{"value":[{"Id":"config-1","Name":"Default"},{"Identity":"config-2","Name":"Pilot","Mode":"Enable","Enabled":false,"Comment":"fake-secret"}]}'
+    GetDlpSetting = '{"ResultData":[{"EndpointDlpGlobalSettingsPsws":[{"Setting":"AdvancedClassificationEnabled","Value":"true"},{"Setting":"AuditFileActivity","Value":false},{"Setting":"DailyBandwidthLimitInMB","Value":"42"},{"Setting":"PathExclusion","Value":"fake-secret"}],"DlpPrinterGroupsPsws":[{"groupName":"fake-secret","printers":[]}]}]}'
+    GetRecordsManagementAdvancedRecordVersioningDisabled = '{"value":"false"}'
+    GetRecordsManagementAllowKeepLabelDeletionSharePoint = '{"value":false}'
+    GetRecordsManagementAllowKeepLabelDeletionOneDrive = '{"value":true}'
+    GetRecordsManagementMetadataEditBlockingEnabled = '{"value":"true"}'
+    GetDlpAlertAgentPolicyInsight = '{"ResultData":[{"StartTime":"2026-05-23T00:00:00Z","EndTime":"2026-05-30T00:00:00Z","FullFileEvidenceSettings":"fake-secret","Policies":[{"PolicyName":"fake-secret","AlertsGenerated":3,"Rules":[{},{}]}]}]}'
+    GetPurviewDataConnectorTenantLicense = '{"License":"fake-secret"}'
+    GetPurviewDataConnectorProvisioningInfo = '{"Results":{"CanUseConnectorService":true,"HasStorageAccount":false,"AlreadyInUseJobNames":{"fake-secret":[]}}}'
+    GetPurviewDataConnectorLicenseStatus = '{"Results":true}'
+    GetPurviewDataConnectorJob = '{"Results":[{"Name":"fake-secret"}]}'
+}
+if ($env:TEST_WIRE_JSON) {
+    $script:wire = ConvertFrom-Json $env:TEST_WIRE_JSON -NoEnumerate -DateKind String
+    $script:wireIndex = 0
+}
+
+function Get-FakeResponse ($Name, $DateKind = 'String') {
+    if ($Name -ceq $env:TEST_WIRE_ROUTE) {
+        $response = $script:wire[$script:wireIndex++]
+        if ($DateKind -eq 'String') { return ,$response }
+        $json = ConvertTo-Json -InputObject $response -Depth 50 -Compress
+        return ,(ConvertFrom-Json -InputObject $json -NoEnumerate -DateKind Default)
+    }
+    if ($env:TEST_EMPTY_CONNECTORS -and $Name -like 'GetPurviewDataConnector*') { return [pscustomobject]@{} }
+    ConvertFrom-Json $script:responses[$Name] -DateKind $DateKind
+}
+
+function Invoke-PurviewAdminApiCommand ($CmdletName) {
+    Invoke-FakeRead $CmdletName
+    Get-FakeResponse $CmdletName
+}
+
 function Get-PurviewRegisteredRoute ($Name) {
+    if ($script:responses.ContainsKey($Name)) {
+        return [pscustomobject]@{ surface = 'Proxy'; method = 'Get'; stable = $true; path = $Name }
+    }
     if ($Name -cne 'GetComplianceManagerPremiumRegulationSummary') { throw 'Unexpected fixture route' }
     return [pscustomobject]@{ surface = 'Proxy'; method = 'Get'; stable = $true
         path = '/cpm/v1.0/Regulations/PremiumRegulationSummary' }
 }
 
-function Invoke-PurviewProxyRequest ($Path, $Method, $Headers, $TenantId, [switch]$RawResponse, [switch]$PreserveJsonArray) {
+function Invoke-PurviewProxyRequest {
+    [CmdletBinding()]
+    param($Path, $Method, $Headers, $TenantId, $Body, $ContentType, [switch]$RawResponse,
+        [switch]$PreserveJsonArray, [switch]$PreserveJsonDateStrings)
+    $route = ($Path -split '\?')[0]
+    if ($script:responses.ContainsKey($route)) {
+        if ($route -in 'GetDlpSetting', 'GetDlpAlertAgentPolicyInsight', 'GetRecordsManagementAdvancedRecordVersioningDisabled',
+            'GetPurviewDataConnectorTenantLicense') { Invoke-FakeRead }
+        $dateKind = if ($PreserveJsonDateStrings) { 'String' } else { 'Default' }
+        Get-FakeResponse $route $dateKind
+        return
+    }
     if ($Path -cne '/cpm/v1.0/Regulations/PremiumRegulationSummary' -or $Method -cne 'Get' -or
         $TenantId -ne $env:PURVIEW_MCP_TENANT_ID -or $RawResponse) { throw 'Unexpected fixture request' }
     $json = $env:TEST_PREMIUM_RESPONSE_JSON ?? '{"count":3}'
@@ -817,7 +880,6 @@ function Get-PurviewDataSecurityOverview {
 }
 
 if ($env:TEST_OVERVIEWS_JSON -or $env:TEST_SCORING_JSON) {
-    . (Join-Path $PSScriptRoot 'DomainRecords.ps1')
     . (Join-Path $PSScriptRoot 'Get-PurviewDataSecurityOverview.ps1')
     . (Join-Path $PSScriptRoot 'Get-PurviewInsiderRiskPolicyScoringDefault.ps1')
     function Resolve-PurviewInsiderRiskTenantId ($RequestedTenantId) { return $env:PURVIEW_MCP_TENANT_ID }

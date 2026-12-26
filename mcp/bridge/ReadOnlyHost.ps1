@@ -21,20 +21,37 @@ function Assert-ArgumentSet {
         if ($Arguments.psbase.Count -ne 0) { throw 'invalid_arguments' }
         return
     }
-    $allowed = @('pageSize')
-    if (-not (Test-BoundedInteger $Arguments.pageSize 50)) { throw 'invalid_arguments' }
-    if ($Operation -ceq 'search_activity_explorer') {
-        $allowed += 'days'
-        if (-not (Test-BoundedInteger $Arguments.days 30)) { throw 'invalid_arguments' }
+    if ($Operation -ceq 'list_device_configuration_policies' -and $Arguments.ContainsKey('limit')) {
+        $offset = $Arguments.offset ?? 0
+        if (-not (Test-BoundedInteger $Arguments.limit 50) -or
+            ($Arguments.ContainsKey('offset') -and $null -eq $Arguments.offset) -or
+            ($offset -isnot [int] -and $offset -isnot [long]) -or
+            $offset -lt 0 -or $offset -gt (500 - $Arguments.limit) -or
+            $Arguments.ContainsKey('page') -or $Arguments.ContainsKey('pageSize')) { throw 'invalid_arguments' }
+        $allowed = @('limit', 'offset')
     } else {
-        $allowed += 'page'
-        if (-not (Test-BoundedInteger $Arguments.page 10)) { throw 'invalid_arguments' }
+        $allowed = @('pageSize')
+        if (-not (Test-BoundedInteger $Arguments.pageSize 50)) { throw 'invalid_arguments' }
+        if ($Operation -ceq 'search_activity_explorer') {
+            $allowed += 'days'
+            if (-not (Test-BoundedInteger $Arguments.days 30)) { throw 'invalid_arguments' }
+        } else {
+            $allowed += 'page'
+            if (-not (Test-BoundedInteger $Arguments.page 10)) { throw 'invalid_arguments' }
+        }
     }
     switch -CaseSensitive ($Operation) {
         { $_ -cin $ruleOperations } {
             $allowed += 'policy'
             if ($Arguments.ContainsKey('policy') -and
                 ($Arguments.policy -isnot [string] -or $Arguments.policy.Length -notin 1..160)) { throw 'invalid_arguments' }
+        }
+        'list_device_configuration_policies' {
+            $allowed += @('identity', 'name')
+            foreach ($key in @('identity', 'name')) {
+                if ($Arguments.ContainsKey($key) -and
+                    ($Arguments[$key] -isnot [string] -or $Arguments[$key].Length -notin 1..160)) { throw 'invalid_arguments' }
+            }
         }
         'list_transport_rules' {
             $allowed += @('state', 'mode')
