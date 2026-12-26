@@ -6,6 +6,21 @@ Describe 'Purview surface registry' {
         $result.Issues | Should -BeNullOrEmpty
     }
 
+    It 'registers the verified overview, connector and Graph reads as stable proxy routes' {
+        $routes = Get-PurviewDiscoveryRoute -Surface Proxy -StableOnly
+        foreach ($name in @(
+            'GetPurviewInsiderRiskActivityAggregate', 'GetPurviewInsiderRiskAgentRiskAggregate',
+            'GetPurviewMcasAppConnector', 'GetPurviewSubscribedSku', 'GetPurviewDirectoryRole',
+            'GetPurviewServiceAnnouncementMessage', 'GetPurviewConditionalAccessPolicy'
+        )) {
+            $route = $routes | Where-Object name -eq $name
+            $route.method | Should -BeExactly 'GET'
+            $route.family | Should -BeExactly $route.path.Split('/')[1]
+            $route.confidence | Should -Be 'high'
+            $route.evidence | Should -Be 'nodoc-purview-live-http-200'
+        }
+    }
+
     It 'includes audit, alerts, home, DSI, premium usage, account, catalog, classifier, Communication Compliance, endpoint DLP, device diagnostics, DLP alert aggregation, DLP analytics, DLP email templates, DLP file quarantine, DLP Power Automate, endpoint JIT, Information Barriers, Insider Risk, eDiscovery, Entra roles, permissions, adaptive scopes, administrative units, data connectors, my data connectors, device health, Exchange legacy, retention, records, and information protection capture plans while retaining the AI baseline candidate' {
         $registry = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\build\metadata\purview-surface-registry.json') -Raw | ConvertFrom-Json -Depth 100
         ($registry.playwrightPlans | Where-Object id -eq 'audit-search').groups.requests.name | Should -Contain 'GetAuditLogSearch'

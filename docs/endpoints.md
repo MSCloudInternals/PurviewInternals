@@ -1,6 +1,26 @@
-# Compliance Manager, governance, and Exchange endpoints
+# Purview portal, governance, and Exchange endpoints
 
 See the [Purview endpoint reference](purview-read-endpoints.md) for the other workloads.
+
+## Insider Risk, Cloud Apps and Graph
+
+These read-only commands send GET requests through `https://purview.microsoft.com/apiproxy`. Each accepts `-TenantId`. ShareMyLabs returned HTTP 200 with JSON for all seven endpoints during route verification.
+
+| Cmdlet | Path after `/apiproxy` | Page profile | Local filters |
+| --- | --- | --- | --- |
+| `Get-PurviewInsiderRiskActivityAggregate` | `/insiderrisk/insiderrisk/api/v1.0/{tenantId}/overview/activitySensitiveLabeledAggregate` | InsiderRisk | |
+| `Get-PurviewInsiderRiskAgentRiskAggregate` | `/insiderrisk/insiderrisk/api/v1.0/{tenantId}/overview/agentRiskLevelAggregate` | InsiderRisk | |
+| `Get-PurviewMcasAppConnector` | `/mcas/cas/api/v1/app_connectors/` | InsiderRisk | |
+| `Get-PurviewSubscribedSku` | `/msgraph/v1.0/subscribedSkus` | Home | `SkuPartNumber` |
+| `Get-PurviewDirectoryRole` | `/msgraph/v1.0/directoryRoles` | Permissions | `DisplayName` |
+| `Get-PurviewServiceAnnouncementMessage` | `/msgraph/v1.0/admin/serviceAnnouncement/messages?$top={Top}` | Home | `Category`, `Service`, `MajorChangeOnly` |
+| `Get-PurviewConditionalAccessPolicy` | `/msgraph/beta/identity/conditionalAccess/policies` | Permissions | `DisplayName`, `State` |
+
+The Insider Risk commands use the connected tenant when you omit `-TenantId`. They return `TenantId`, `Aggregates`, `Count` and `Raw`. The connector command returns one page with `Connectors`, `HasNext`, `Total` and `Raw`. For these three commands, `-Raw` returns the original response.
+
+The Graph commands return one record per match. Each includes the source record in `Raw`. Use `-Raw` to return just the matching source records. Text filters accept wildcards, and `-Service` matches any service listed on a message. Policy `-State` accepts `enabled`, `disabled` or `enabledForReportingButNotEnforced`.
+
+Graph continuations must stay on the same collection and API version. Repeated or invalid links fail the read. SKU, role and policy reads allow up to 1,000 pages. Announcements request 50 messages per page by default (`-Top` accepts 1–100) and read one page by default (`-MaxPages` accepts 1–20). Filters apply only to the pages read, so a filtered result can be empty even when later pages contain matches.
 
 ## Compliance Manager
 
