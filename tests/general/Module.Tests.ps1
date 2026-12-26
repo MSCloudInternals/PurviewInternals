@@ -1,6 +1,7 @@
 Describe 'PurviewInternals module' {
     It 'exports the expected public functions' {
         $expectedFunctions = @(
+            'Add-PurviewEDiscoveryCaseAdmin',
             'Add-PurviewRoleGroupMember',
             'Close-PurviewComplianceCase',
             'Connect-PurviewPortal',
@@ -41,6 +42,7 @@ Describe 'PurviewInternals module' {
             'Get-PurviewCommunicationComplianceServiceSetting',
             'Get-PurviewCommunicationComplianceSetting',
             'Get-PurviewCaseHoldRule',
+            'Get-PurviewTransportJournalingConfig',
             'Get-PurviewTransportRule',
             'New-PurviewTransportRule',
             'Set-PurviewTransportRule',
@@ -188,6 +190,7 @@ Describe 'PurviewInternals module' {
             'New-PurviewCaseHoldRule',
             'New-PurviewDeviceConfigurationPolicy',
             'New-PurviewDeviceTenantPolicy',
+            'New-PurviewManagementRole',
             'New-PurviewManagementRoleAssignment',
             'New-PurviewExchangeRetentionPolicy',
             'New-PurviewExchangeRetentionTag',
@@ -234,6 +237,8 @@ Describe 'PurviewInternals module' {
             'Remove-PurviewCaseHoldRule',
             'Remove-PurviewDeviceConfigurationPolicy',
             'Remove-PurviewDeviceTenantPolicy',
+            'Remove-PurviewEDiscoveryCaseAdmin',
+            'Remove-PurviewManagementRole',
             'Remove-PurviewManagementRoleAssignment',
             'Remove-PurviewExchangeRetentionPolicy',
             'Remove-PurviewExchangeRetentionTag',
@@ -340,6 +345,8 @@ Describe 'PurviewInternals module' {
             'Test-PurviewAdaptiveScopePermission',
             'Test-PurviewAdministrativeUnitPermission',
             'Test-PurviewCommunicationComplianceCapability',
+            'Set-PurviewManagementRoleAssignment',
+            'Set-PurviewOrganizationConfig',
             'Set-PurviewTransportJournalingConfig',
             'New-PurviewDlpSensitiveInformationTypeRulePackage',
             'New-PurviewRetentionEvent',

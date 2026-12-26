@@ -113,10 +113,10 @@ The local Purview MCP server exposes curated read-only tools for bounded reads. 
 | `Get-PurviewSupervisoryReviewPolicy`, `New-PurviewSupervisoryReviewPolicy`, `Set-PurviewSupervisoryReviewPolicy`, `Remove-PurviewSupervisoryReviewPolicy` | List and manage supervisory review policies. |
 | `Get-PurviewSupervisoryReviewRule`, `New-PurviewSupervisoryReviewRule`, `Set-PurviewSupervisoryReviewRule`, `Remove-PurviewSupervisoryReviewRule` | List and manage supervisory review rules. |
 | `Get-PurviewJournalRule`, `New-PurviewJournalRule`, `Set-PurviewJournalRule`, `Enable-PurviewJournalRule`, `Disable-PurviewJournalRule`, `Remove-PurviewJournalRule` | List, create, update, enable, disable, and remove Exchange journal rules. |
-| `Set-PurviewTransportJournalingConfig` | Update the journal-report NDR destination and voicemail journaling setting. [Endpoint reference](docs/endpoints.md#exchange-admin-api) |
+| `Get-PurviewTransportJournalingConfig`, `Set-PurviewTransportJournalingConfig` | Read or update the journal-report NDR destination and voicemail journaling setting. [Endpoint reference](docs/endpoints.md#exchange-admin-api) |
 | `Get-PurviewRetentionTagStorage` | List retention tag storage records. |
-| `Get-PurviewEDiscoveryCaseAdmin`, `Update-PurviewEDiscoveryCaseAdmin` | List or replace all eDiscovery case administrators for a tenant. |
-| `Get-PurviewManagementRole` | List management roles. |
+| `Get-PurviewEDiscoveryCaseAdmin`, `Add-PurviewEDiscoveryCaseAdmin`, `Remove-PurviewEDiscoveryCaseAdmin`, `Update-PurviewEDiscoveryCaseAdmin` | List administrators, add or remove one user, or replace the entire list. |
+| `Get-PurviewManagementRole`, `New-PurviewManagementRole`, `Remove-PurviewManagementRole` | List Exchange roles, create a custom role from a parent, or remove a role. |
 | `Get-PurviewAuditSearchResult` | Read one page of audit search history. |
 | `Get-PurviewAuditSearchSummary` | Summarize audit search jobs, including from a page already in memory. |
 | `Get-PurviewCopilotDataShareSetting` | Read the Security Copilot data-sharing settings payload from the Purview portal. |
@@ -163,13 +163,13 @@ The local Purview MCP server exposes curated read-only tools for bounded reads. 
 | `Get-PurviewCaseHoldRule`, `New-PurviewCaseHoldRule`, `Set-PurviewCaseHoldRule`, `Remove-PurviewCaseHoldRule` | List and manage eDiscovery case hold rules. |
 | `Get-PurviewDeviceTenantPolicy`, `New-PurviewDeviceTenantPolicy`, `Set-PurviewDeviceTenantPolicy`, `Remove-PurviewDeviceTenantPolicy` | List and manage device tenant policies. |
 | `Get-PurviewDeviceConfigurationPolicy`, `New-PurviewDeviceConfigurationPolicy`, `Set-PurviewDeviceConfigurationPolicy`, `Remove-PurviewDeviceConfigurationPolicy` | List and manage device configuration policies. |
-| `Get-PurviewManagementRoleAssignment`, `New-PurviewManagementRoleAssignment`, `Remove-PurviewManagementRoleAssignment` | List and manage Exchange management role assignments. |
+| `Get-PurviewManagementRoleAssignment`, `New-PurviewManagementRoleAssignment`, `Set-PurviewManagementRoleAssignment`, `Remove-PurviewManagementRoleAssignment` | List and manage Exchange management role assignments. |
 | `Get-PurviewRoleAssignmentPolicy` | List Exchange role assignment policies or filter by identity or name. |
 | `New-PurviewRoleAssignmentPolicy` | Create an Exchange role assignment policy. |
 | `Set-PurviewRoleAssignmentPolicy` | Update an Exchange role assignment policy. |
 | `Remove-PurviewRoleAssignmentPolicy` | Remove an Exchange role assignment policy. |
 | `Get-PurviewTransportRule`, `New-PurviewTransportRule`, `Set-PurviewTransportRule`, `Enable-PurviewTransportRule`, `Disable-PurviewTransportRule`, `Remove-PurviewTransportRule` | List, create, update, enable, disable, and remove Exchange transport rules. [Endpoint reference](docs/endpoints.md#exchange-admin-api) |
-| `Get-PurviewOrganizationConfig` | Read Exchange organization settings. |
+| `Get-PurviewOrganizationConfig`, `Set-PurviewOrganizationConfig` | Read or update Exchange organization settings, including MailTips and audit settings. |
 | `Get-PurviewAcceptedDomain`, `New-PurviewAcceptedDomain`, `Set-PurviewAcceptedDomain`, `Remove-PurviewAcceptedDomain` | Manage accepted domains, domain types, and the default domain. |
 | `Get-PurviewRemoteDomain`, `New-PurviewRemoteDomain`, `Set-PurviewRemoteDomain`, `Remove-PurviewRemoteDomain` | Manage remote domains and their reply, forwarding, and reporting settings. |
 | `Get-PurviewInboundConnector`, `New-PurviewInboundConnector`, `Set-PurviewInboundConnector`, `Remove-PurviewInboundConnector` | Manage inbound mail-flow connectors, sender restrictions, and TLS requirements. |
@@ -238,6 +238,16 @@ See [Insider Risk, Cloud Apps and Graph endpoints](docs/endpoints.md#insider-ris
 - `Get-PurviewEDiscoveryCase`
 - `Get-PurviewEDiscoveryCaseAdmin`
 - `Get-PurviewEDiscoveryRoleMapping`
+
+### Preview Admin API changes
+
+Use `Add-PurviewEDiscoveryCaseAdmin` or `Remove-PurviewEDiscoveryCaseAdmin` to change one administrator. Reserve `Update-PurviewEDiscoveryCaseAdmin` for replacing the full list. Preview individual changes with `-WhatIf`.
+
+```powershell
+Add-PurviewEDiscoveryCaseAdmin -User admin@example.com -WhatIf
+Get-PurviewManagementRoleAssignment -Name 'Pilot' | Set-PurviewManagementRoleAssignment -Enabled $false -WhatIf
+New-PurviewManagementRole -Name 'Pilot Reader' -Parent 'View-Only Recipients' -WhatIf
+```
 
 List every exported command or open its help from PowerShell:
 

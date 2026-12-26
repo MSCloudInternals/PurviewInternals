@@ -27,10 +27,10 @@ function Get-PurviewEDiscoveryCaseAdmin {
         TenantId                   = $TenantId
         Raw                        = $Raw
         BoundParameters            = $PSBoundParameters
-        ResourceIdentityProperties = 'UserId', 'AdminId'
+        ResourceIdentityProperties = 'UserId', 'AdminId', 'User', 'UserPrincipalName', 'PrimarySmtpAddress'
         FilterProperties           = [ordered]@{
-            Identity = 'Identity', 'Name', 'DisplayName', 'UnrestrictedName', 'Guid', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id', 'UserId', 'AdminId'
+            Identity = 'Identity', 'Name', 'DisplayName', 'UnrestrictedName', 'Guid', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id', 'UserId', 'AdminId', 'User', 'UserPrincipalName', 'PrimarySmtpAddress'
         }
     }
-    Invoke-PurviewComplianceAdminRead @read
+    Invoke-PurviewComplianceAdminRead @read -ValidateRecordCollection -ValidateRecordIdentity -RequireValueArray -ScalarFilters
 }

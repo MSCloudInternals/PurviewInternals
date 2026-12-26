@@ -18,7 +18,6 @@ These commands use an active Purview portal connection. They send Admin API POST
 | `Get-PurviewSupervisoryReviewRule` | `Get-SupervisoryReviewRule` | `-Identity`, `-Policy` |
 | `Get-PurviewRetentionTagStorage` | `Get-ComplianceTagStorage` | `-Identity` |
 | `Get-PurviewEDiscoveryCaseAdmin` | `Get-eDiscoveryCaseAdmin` | `-Identity` |
-| `Get-PurviewManagementRole` | `Get-ManagementRole` | `-Identity`, `-RoleType` |
 
 Filters match complete strings without regard to case. When you supply several filters, a record must match each one. Use `-Raw` by itself or with `-TenantId` to inspect the original Admin API payload, including any response envelope and array shape.
 
@@ -69,6 +68,8 @@ Get-PurviewComplianceCase -Status 'Active'
 | `New-PurviewHoldCompliancePolicy` | `New-HoldCompliancePolicy` |
 | `Set-PurviewHoldCompliancePolicy` | `Set-HoldCompliancePolicy` |
 | `Remove-PurviewHoldCompliancePolicy` | `Remove-HoldCompliancePolicy` |
+| `Add-PurviewEDiscoveryCaseAdmin` | `Add-eDiscoveryCaseAdmin` |
+| `Remove-PurviewEDiscoveryCaseAdmin` | `Remove-eDiscoveryCaseAdmin` |
 | `Update-PurviewEDiscoveryCaseAdmin` | `Update-eDiscoveryCaseAdmin` |
 
 Write commands support `-WhatIf` and `-Confirm`. To target an existing resource, supply an identity or pipe in the record from the corresponding getter. Case updates accept `-Description`, `-ExternalId`, or fields supplied through `-AdditionalParameters`. Search action creation requires `-SearchName` and `-Action` (`Preview`, `Export`, or `Purge`). Use `-PurgeType` with `-Action Purge`.
@@ -132,7 +133,7 @@ App retention rule creation requires the owning policy through `-Policy`. With `
 
 Policy and rule updates require at least one change. Use `-Identity` or pipe records from the corresponding getter to update or remove them. `-AdditionalParameters` accepts extra Admin API parameters. Typed fields and request controls are reserved.
 
-`Update-PurviewEDiscoveryCaseAdmin` replaces the tenant's entire administrator list with the users supplied through `-Users`. Supply at least one user and include every administrator you want to retain. `-PassThru` returns the administrator records after verifying the replacement list in up to three reads.
+To [add or remove one administrator](endpoints.md#purview-ucc-admin-api), specify `-User`. `Update-PurviewEDiscoveryCaseAdmin` replaces the tenant's entire administrator list with the users supplied through `-Users`. Supply at least one user and include every administrator you want to retain. `-PassThru` returns the administrator records after verifying the replacement list in up to three reads.
 
 ```powershell
 New-PurviewAppRetentionRule -Name 'App pilot' -Policy 'Pilot policy' -RetentionDuration 365 -WhatIf

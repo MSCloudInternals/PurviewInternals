@@ -36,5 +36,5 @@ function Get-PurviewManagementRole {
             RoleType = 'RoleType'
         }
     }
-    Invoke-PurviewComplianceAdminRead @read
+    Invoke-PurviewComplianceAdminRead @read -ValidateRecordCollection -ValidateRecordIdentity -RequireValueArray -ScalarFilters -ExcludeServiceTypeHeader
 }

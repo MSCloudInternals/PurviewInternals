@@ -15,6 +15,9 @@ Describe 'DLP keyword dictionaries and Ucc Admin getters' {
             ($supervision + @{ Command = 'Get-PurviewSupervisoryReviewRule'; Backend = 'Get-SupervisoryReviewRule'; Filters = @{ Policy = 'PolicyName' } })
             @{ Command = 'Get-PurviewRetentionTagStorage'; Backend = 'Get-ComplianceTagStorage'; Filters = @{}
                 Path = '/datalifecyclemanagement/microsoft365/labels'; Page = 'datalifecyclemanagementlabels@mip' }
+        )
+        # These two getters now validate entire collections before feeding mutations.
+        $strictGetters = @(
             ($ediscovery + @{ Command = 'Get-PurviewEDiscoveryCaseAdmin'; Backend = 'Get-eDiscoveryCaseAdmin'; Filters = @{} })
             @{ Command = 'Get-PurviewManagementRole'; Backend = 'Get-ManagementRole'; Filters = @{ RoleType = 'RoleType' }
                 Path = '/settings/purviewpermissions'; Page = 'purviewpermissions@permission' }
@@ -202,7 +205,42 @@ Describe 'DLP keyword dictionaries and Ucc Admin getters' {
         }
     }
 
-    It '<Command> rejects Raw with every supported filter before sending a request' -ForEach $getters {
+    It '<Command> rejects placeholders and ambiguous siblings before filtering or returning raw data' -ForEach $strictGetters {
+        foreach ($reply in @(
+            '{}'
+            '{"value":[{},null]}'
+            '{"ResultData":""}'
+            '{"value":"  "}'
+            '{"ResultData":[null,42,true,"plain text",{"Name":"Pilot"}]}'
+            '{"value":[{"Name":"Pilot"}],"ResultData":[{"Name":"Other"}]}'
+            '{"vAlUE":[{"Name":"Pilot"},{"vALue":[],"reSultData":[]}]}'
+            '{"vAlUE":[{"Name":"Pilot"},{"ExchangeObjectId":"other","resultData":[]}]}'
+            '[{"Name":"Pilot","value":"[draft]","ResultData":"{pending}"}]'
+        )) {
+            $streamed = [System.Collections.Generic.List[object]]::new()
+            { & $Command -Identity Pilot | ForEach-Object { $streamed.Add($_) } } | Should -Throw
+            $streamed.Count | Should -Be 0
+            { & $Command -Raw } | Should -Throw
+        }
+    }
+
+    It '<Command> preserves valid array shapes and applies exact string filters to unique records' -ForEach $strictGetters {
+        foreach ($reply in '[]', '[{"Name":"Pilot"}]', '[{"Name":"Pilot"},{"Name":"Other"}]') {
+            $raw = & $Command -Raw
+            $raw.GetType().IsArray | Should -BeTrue
+            ConvertTo-Json -InputObject $raw -Compress | Should -BeExactly $reply
+        }
+        $reply = '{"ResultData":[{"Name":"Pilot","Id":"02","RoleType":"Reader"},{"Name":"Other","Id":2,"RoleType":"Reader Extra"}]}'
+        (& $Command -Identity '02').Name | Should -Be 'Pilot'
+        @(& $Command -Identity '2').Count | Should -Be 0
+        @(& $Command -Identity 'pil').Count | Should -Be 0
+        if ($Filters.ContainsKey('RoleType')) {
+            (& $Command -RoleType reader).Name | Should -Be 'Pilot'
+            @(& $Command -RoleType reader -Identity Other).Count | Should -Be 0
+        }
+    }
+
+    It '<Command> rejects Raw with every supported filter before sending a request' -ForEach ($getters + $strictGetters) {
         foreach ($filter in @('Identity') + @($Filters.Keys)) {
             $filterArguments = @{ $filter = 'Pilot' }
             { & $Command @filterArguments -Raw } | Should -Throw '*-Raw cannot be combined*'
@@ -210,7 +248,7 @@ Describe 'DLP keyword dictionaries and Ucc Admin getters' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
     }
 
-    It '<Command> redacts nested Admin API errors in both output modes' -ForEach $getters {
+    It '<Command> redacts nested Admin API errors in both output modes' -ForEach ($getters + $strictGetters) {
         $reply = '{"ResultData":"[{\"value\":[{\"ErrorData\":{\"Message\":\"private-service-detail\"}}]}]"}'
         foreach ($raw in $false, $true) {
             $caughtError = { & $Command -Raw:$raw } | Should -Throw "Purview reported that $Backend failed." -PassThru

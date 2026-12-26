@@ -39,6 +39,9 @@ These commands POST to `/apiproxy/admin/Beta/{tenantId}/InvokeCommand` with `x-s
 
 | Cmdlet | Admin command | Referer path | Client page | Local filters |
 | --- | --- | --- | --- | --- |
+| `Get-PurviewEDiscoveryCaseAdmin` | `Get-eDiscoveryCaseAdmin` | `/ediscovery` | `ediscovery@scc` | `Identity` |
+| `Add-PurviewEDiscoveryCaseAdmin` | `Add-eDiscoveryCaseAdmin` | `/ediscovery` | `ediscovery@scc` | |
+| `Remove-PurviewEDiscoveryCaseAdmin` | `Remove-eDiscoveryCaseAdmin` | `/ediscovery` | `ediscovery@scc` | |
 | `Get-PurviewCaseHoldRule` | `Get-CaseHoldRule` | `/ediscovery` | `eDiscovery` | `Identity`, `Name`, `Policy` |
 | `Get-PurviewDeviceTenantPolicy` | `Get-DeviceTenantPolicy` | `/informationprotection` | `InformationProtection` | `Identity`, `Name` |
 | `New-PurviewDeviceTenantPolicy` | `New-DeviceTenantPolicy` | `/informationprotection` | `InformationProtection` | |
@@ -53,6 +56,8 @@ These commands POST to `/apiproxy/admin/Beta/{tenantId}/InvokeCommand` with `x-s
 | `Remove-PurviewDlpSensitiveInformationTypeRulePackage` | `Remove-DlpSensitiveInformationTypeRulePackage` | `/dataclassification/classifiers` | `Classifiers` | |
 | `New-PurviewRetentionEvent` | `New-ComplianceRetentionEvent` | `/recordsmanagement/events` | `RecordsManagement` | |
 | `Remove-PurviewRetentionEvent` | `Remove-ComplianceRetentionEvent` | `/recordsmanagement/events` | `RecordsManagement` | |
+
+Add or remove a single eDiscovery case administrator with `-User` or pipe a record from the getter. The getter recognizes user IDs, user principal names, and primary SMTP addresses. Both writes accept `-AdditionalParameters`, support `-WhatIf` and `-Confirm`, and verify the acknowledgement before returning any `-Raw` output. Removal has high confirmation impact. For an addition, choose `-PassThru` instead of `-Raw` to confirm the administrator in up to three reads. Use `Update-PurviewEDiscoveryCaseAdmin` only to replace the entire list.
 
 The case hold rule getter recognizes `RuleId` as an identity and matches `Policy` against the policy name and identifier fields. These getters returned HTTP 200 during ShareMyLabs verification.
 
@@ -80,8 +85,12 @@ These commands use the same Admin API URL and include `x-clientpkgversion`. Exch
 
 | Cmdlet | Admin command | Referer path | Client page | Local filters |
 | --- | --- | --- | --- | --- |
+| `Get-PurviewManagementRole` | `Get-ManagementRole` | `/settings/purviewpermissions` | `purviewpermissions@permission` | `Identity`, `RoleType` |
+| `New-PurviewManagementRole` | `New-ManagementRole` | `/settings/purviewpermissions` | `purviewpermissions@permission` | |
+| `Remove-PurviewManagementRole` | `Remove-ManagementRole` | `/settings/purviewpermissions` | `purviewpermissions@permission` | |
 | `Get-PurviewManagementRoleAssignment` | `Get-ManagementRoleAssignment` | `/permissions` | `Permissions` | `Identity`, `Name`, `Role`, `RoleAssignee` |
 | `New-PurviewManagementRoleAssignment` | `New-ManagementRoleAssignment` | `/permissions` | `Permissions` | |
+| `Set-PurviewManagementRoleAssignment` | `Set-ManagementRoleAssignment` | `/permissions` | `Permissions` | |
 | `Remove-PurviewManagementRoleAssignment` | `Remove-ManagementRoleAssignment` | `/permissions` | `Permissions` | |
 | `Get-PurviewRoleAssignmentPolicy` | `Get-RoleAssignmentPolicy` | `/permissions` | `Permissions` | `Identity`, `Name` |
 | `New-PurviewRoleAssignmentPolicy` | `New-RoleAssignmentPolicy` | `/permissions` | `Permissions` | |
@@ -94,6 +103,7 @@ These commands use the same Admin API URL and include `x-clientpkgversion`. Exch
 | `Disable-PurviewTransportRule` | `Disable-TransportRule` | `/mailflow/rules` | `MailFlowRules` | |
 | `Remove-PurviewTransportRule` | `Remove-TransportRule` | `/mailflow/rules` | `MailFlowRules` | |
 | `Get-PurviewOrganizationConfig` | `Get-OrganizationConfig` | `/settings` | `Settings` | |
+| `Set-PurviewOrganizationConfig` | `Set-OrganizationConfig` | `/settings` | `Settings` | |
 | `Get-PurviewAcceptedDomain` | `Get-AcceptedDomain` | `/mailflow/accepteddomains` | `AcceptedDomains` | `Identity`, `Name`, `DomainName` |
 | `New-PurviewAcceptedDomain` | `New-AcceptedDomain` | `/mailflow/accepteddomains` | `AcceptedDomains` | |
 | `Set-PurviewAcceptedDomain` | `Set-AcceptedDomain` | `/mailflow/accepteddomains` | `AcceptedDomains` | |
@@ -110,6 +120,7 @@ These commands use the same Admin API URL and include `x-clientpkgversion`. Exch
 | `New-PurviewOutboundConnector` | `New-OutboundConnector` | `/mailflow/connectors` | `Connectors` | |
 | `Set-PurviewOutboundConnector` | `Set-OutboundConnector` | `/mailflow/connectors` | `Connectors` | |
 | `Remove-PurviewOutboundConnector` | `Remove-OutboundConnector` | `/mailflow/connectors` | `Connectors` | |
+| `Get-PurviewTransportJournalingConfig` | `Get-TransportConfig` | `/datagovernance/journaling` | `Journaling` | |
 | `Set-PurviewTransportJournalingConfig` | `Set-TransportConfig` | `/datagovernance/journaling` | `Journaling` | |
 | `Set-PurviewAdminAuditLogConfig` | `Set-AdminAuditLogConfig` | `/audit` | `Audit` | |
 
@@ -123,11 +134,17 @@ For updates and removals, specify `-Identity` or pipe records from the correspon
 
 All twelve connector and domain writes support `-WhatIf` and `-Confirm`. Removal has high confirmation impact. Each write validates the acknowledgement, including any returned identity, even when output is suppressed. Use `-Raw` to return the validated response with its original envelope or array shape. On create and update, `-PassThru` makes up to three reads to verify a unique record. Choose only one output mode.
 
+Create a custom management role with `-Name`, a required `-Parent` role, and an optional `-Description`. Remove a role by `-Identity` or pipe the getter into `Remove-PurviewManagementRole`. Removal has high confirmation impact. Specify `-Recurse` to include child roles.
+
 ShareMyLabs returned 218 management role assignments and one role assignment policy during route verification. The role assignee filter matches `RoleAssignee` or `RoleAssigneeName`.
 
-Create a management role assignment with `-Role` and exactly one assignee. Specify it with `-User`, `-SecurityGroup`, `-Policy`, or a supported assignee key in `-AdditionalParameters`. Supply `-Name` to choose the assignment name. An assignment created with a server-generated name requires an assigned identifier in the write acknowledgement. Removal takes `-Identity`, `-Name`, or records piped from `Get-PurviewManagementRoleAssignment`. Both mutators verify the write acknowledgement and support `-WhatIf` and `-Confirm`. Creation with `-PassThru` makes up to three reads through the getter to verify a unique assignment.
+Create a management role assignment with `-Role` and exactly one assignee. Specify it with `-User`, `-SecurityGroup`, `-Policy`, or a supported assignee key in `-AdditionalParameters`. Supply `-Name` to choose the assignment name. An assignment created with a server-generated name requires an assigned identifier in the write acknowledgement. Removal takes `-Identity`, `-Name`, or records piped from `Get-PurviewManagementRoleAssignment`. To update an assignment, supply `-Identity` or pipe a record into `Set-PurviewManagementRoleAssignment`. Use `-Name` to rename it, `-Enabled` to change its state, or set a write scope with `-CustomRecipientWriteScope`, `-CustomConfigWriteScope`, `-RecipientRelativeWriteScope`, `-ExclusiveRecipientWriteScope`, or `-ExclusiveConfigWriteScope`. All three writes verify acknowledgements and support `-WhatIf` and `-Confirm`. Creation and update accept `-PassThru`.
 
-The setter sends the supplied fields in `CmdletInput.Parameters`. Supply `-JournalingReportNdrTo`, `-VoicemailJournalingEnabled`, or a nonempty `-AdditionalParameters` hashtable. The setter supports `-WhatIf` and `-Confirm`. With `-PassThru`, it uses up to three `Get-TransportConfig` reads to confirm a unique configuration record. It verifies the supplied journaling settings, compares identity fields returned by both the write and the readback, and checks the active connection throughout the operation.
+Update the organization with `-AuditDisabled`, `-MailTipsAllTipsEnabled`, `-MailTipsExternalRecipientsTipsEnabled`, `-MailTipsGroupMetricsEnabled`, `-OAuth2ClientProfileEnabled`, or `-SendFromAliasEnabled` using Boolean values. Supply an integer for `-MailTipsLargeAudienceThreshold`.
+
+Role creation and removal, assignment updates, and organization updates accept `-AdditionalParameters`, `-WhatIf`, and `-Confirm`. Updates require at least one setting. Each command validates the write acknowledgement even when output is suppressed. Use `-Raw` to return that response in its original shape. For creation and updates, use `-PassThru` instead to verify one matching record through the corresponding getter in up to three reads.
+
+`Get-PurviewTransportJournalingConfig` reads the transport configuration independently of journal rules. `Set-PurviewTransportJournalingConfig` sends the supplied fields in `CmdletInput.Parameters`. Supply `-JournalingReportNdrTo`, `-VoicemailJournalingEnabled`, or a nonempty `-AdditionalParameters` hashtable. The setter supports `-WhatIf` and `-Confirm`. With `-PassThru`, it uses up to three `Get-TransportConfig` reads to confirm a unique configuration record. It verifies the supplied journaling settings, compares identity fields returned by both the write and the readback, and checks the active connection throughout the operation.
 
 The role assignment policy mutators create policies with `-Name` and optional `-Description`, `-Roles`, and `-IsDefault`. Update accepts `-Description` and `-IsDefault`. Update and remove take `-Identity`, `-Name`, or a record from the policy getter. Create and update accept `-AdditionalParameters` and can verify the result through the policy getter with `-PassThru`.
 

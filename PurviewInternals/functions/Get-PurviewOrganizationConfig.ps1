@@ -8,5 +8,6 @@ function Get-PurviewOrganizationConfig {
     )
 
     Invoke-PurviewComplianceAdminRead -CmdletName 'Get-OrganizationConfig' -RefererPath '/settings' -ClientPage 'Settings' `
-        -TenantId $TenantId -Raw:$Raw -BoundParameters $PSBoundParameters -RecordProperties @('OrganizationId', 'OrganizationGuid', 'IsDehydrated', 'MailTipsAllTipsEnabled', 'OAuth2ClientProfileEnabled', 'AuditDisabled') -ValidateRecordCollection -ExcludeServiceTypeHeader
+        -TenantId $TenantId -Raw:$Raw -BoundParameters $PSBoundParameters `
+        -RecordProperties (Get-PurviewOrganizationConfigField) -ValidateRecordCollection -RequireValueArray -SingletonConfig -ExcludeServiceTypeHeader
 }
