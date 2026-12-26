@@ -79,6 +79,11 @@ $operations = [Collections.Generic.Dictionary[string, string]]::new([StringCompa
     get_audit_overview                    = 'Get-PurviewAuditOverview'
     get_communication_compliance_overview = 'Get-PurviewCommunicationComplianceOverview'
     list_data_connectors                  = 'Get-PurviewDataConnector'
+    list_subscribed_skus                  = 'Get-PurviewSubscribedSku'
+    list_directory_roles                  = 'Get-PurviewDirectoryRole'
+    list_service_announcement_messages    = 'Get-PurviewServiceAnnouncementMessage'
+    list_conditional_access_policies      = 'Get-PurviewConditionalAccessPolicy'
+    list_mcas_app_connectors              = 'Get-PurviewMcasAppConnector'
     list_administrative_units             = 'Get-PurviewAdministrativeUnit'
     get_ocr_settings                      = 'Get-PurviewOcrSetting'
     get_dlp_settings                      = 'Get-PurviewDlpSetting'
@@ -95,7 +100,8 @@ $operations = [Collections.Generic.Dictionary[string, string]]::new([StringCompa
 
 $filePlanLists = @('list_file_plan_authorities', 'list_file_plan_categories', 'list_file_plan_citations',
     'list_file_plan_reference_ids', 'list_file_plan_subcategories')
-$metadataLists = $filePlanLists + @('list_role_definitions', 'list_data_connectors', 'list_administrative_units',
+$graphLists = @('list_subscribed_skus', 'list_directory_roles', 'list_service_announcement_messages', 'list_conditional_access_policies')
+$metadataLists = $filePlanLists + $graphLists + @('list_mcas_app_connectors', 'list_role_definitions', 'list_data_connectors', 'list_administrative_units',
     'list_communication_compliance_notice_templates', 'list_protection_compliance_policies', 'list_insider_risk_tags')
 $ruleOperations = @('list_retention_rules', 'list_dlp_rules', 'list_auto_sensitivity_label_rules', 'list_app_retention_rules', 'list_supervisory_review_rules', 'list_case_hold_rules')
 
@@ -290,6 +296,28 @@ function Get-RequiredCount {
     $count = Limit-Count $Value
     if ($null -eq $count) { throw 'invalid_response' }
     return $count
+}
+
+# Do not accept numeric strings or integral floating-point values from JSON.
+function Get-JsonCount {
+    param($Value, [switch]$Required)
+
+    if ($null -eq $Value -and -not $Required) { return $null }
+    if (($Value -isnot [int] -and $Value -isnot [long]) -or $Value -lt 0 -or $Value -gt 9007199254740991L) {
+        throw 'invalid_response'
+    }
+    return $Value
+}
+
+function Get-ConnectorScalar {
+    param($Value)
+
+    if ($Value -is [string]) { return (Get-SummaryText $Value) }
+    if ($Value -is [bool]) { return $Value }
+    if (($Value -is [int] -or $Value -is [long]) -and $Value -ge -9007199254740991L -and $Value -le 9007199254740991L) {
+        return $Value
+    }
+    return $null
 }
 
 function Get-RecordSetting {
@@ -826,6 +854,50 @@ function ConvertTo-PortalSummary {
     }
 
     switch -CaseSensitive ($Operation) {
+        'list_subscribed_skus' {
+            $identity = Get-SummaryIdentity $Record 'id' 'skuPartNumber'
+            if ($null -ne $Record.prepaidUnits) { Assert-ResponseObject $Record.prepaidUnits }
+            return @{
+                id = $identity.id
+                skuId = Get-SummaryText $Record.skuId
+                skuPartNumber = $identity.name
+                capabilityStatus = Get-SummaryText $Record.capabilityStatus
+                consumedUnits = Get-JsonCount $Record.consumedUnits
+                prepaidEnabledUnits = Get-JsonCount $Record.prepaidUnits.enabled
+                appliesTo = Get-SummaryText $Record.appliesTo
+            }
+        }
+        'list_directory_roles' {
+            $summary = Get-SummaryIdentity $Record 'id' 'displayName'
+            $summary.roleTemplateId = Get-SummaryText $Record.roleTemplateId
+            return $summary
+        }
+        'list_service_announcement_messages' {
+            $identity = Get-SummaryIdentity $Record 'id' 'title'
+            if ($null -ne $Record.isMajorChange -and $Record.isMajorChange -isnot [bool]) { throw 'invalid_response' }
+            return @{
+                id = $identity.id
+                title = $identity.name
+                category = Get-SummaryText $Record.category
+                severity = Get-SummaryText $Record.severity
+                isMajorChange = $Record.isMajorChange
+                startDateTime = Get-ReportTime $Record.startDateTime
+                lastModifiedDateTime = Get-ReportTime $Record.lastModifiedDateTime
+            }
+        }
+        'list_conditional_access_policies' {
+            $summary = Get-SummaryIdentity $Record 'id' 'displayName'
+            $summary.state = Get-SummaryText $Record.state
+            $summary.createdDateTime = Get-ReportTime $Record.createdDateTime
+            $summary.modifiedDateTime = Get-ReportTime $Record.modifiedDateTime
+            return $summary
+        }
+        'list_mcas_app_connectors' {
+            $summary = Get-SummaryIdentity $Record 'id' 'name'
+            $summary.status = Get-ConnectorScalar $Record.status
+            $summary.appId = Get-ConnectorScalar $Record.appId
+            return $summary
+        }
         'list_role_definitions' {
             # The getter casts identity fields to strings and derives IsCustom from IsBuiltIn.
             $raw = $Record.Raw
@@ -1314,6 +1386,8 @@ function Invoke-ReadCommand {
                 param($Name, $ReadOptions, $Errors, $AssertSuccess)
                 $noticeList = $Name -ceq 'Get-PurviewCommunicationComplianceNoticeTemplate'
                 $dataInsightsList = $Name -cin @('Get-PurviewProtectionCompliancePolicy', 'Get-PurviewInsiderRiskTag')
+                $strictCollection = $Name -cin @('Get-PurviewSubscribedSku', 'Get-PurviewDirectoryRole',
+                    'Get-PurviewServiceAnnouncementMessage', 'Get-PurviewConditionalAccessPolicy', 'Get-PurviewMcasAppConnector')
                 # Scope transport defaults to this getter so singleton arrays and invalid offsets survive validation.
                 if ($dataInsightsList) {
                     # Both DataInsights getters already request PreserveJsonArray.
@@ -1373,7 +1447,7 @@ function Invoke-ReadCommand {
                         }
                         return $wire
                     }
-                } elseif ($Name -cin @('Get-PurviewDataConnector', 'Get-PurviewAdministrativeUnit')) {
+                } elseif ($strictCollection -or $Name -cin @('Get-PurviewDataConnector', 'Get-PurviewAdministrativeUnit')) {
                     $PSDefaultParameterValues = @{
                         'Invoke-PurviewRegisteredRoute:PreserveJsonArray' = $true
                         'Invoke-PurviewProxyRequest:PreserveJsonArray' = $true
@@ -1382,7 +1456,19 @@ function Invoke-ReadCommand {
                     }
                     # The catalog and Graph continuation pages use the proxy directly.
                     # Missing collections must not turn into successful empty lists.
-                    $collectionField = if ($Name -ceq 'Get-PurviewDataConnector') { 'Results' } else { 'value' }
+                    $collectionField = switch ($Name) {
+                        'Get-PurviewDataConnector' { 'Results' }
+                        'Get-PurviewMcasAppConnector' { 'data' }
+                        default { 'value' }
+                    }
+                    function Assert-CollectionSuccess {
+                        param($Record)
+                        & $AssertSuccess $Record
+                        foreach ($field in $Record.PSObject.Properties) {
+                            if ($field.Name -match '^(?:Error|InnerError)' -and
+                                (Test-PurviewComplianceAdminErrorData -Value $field.Value)) { throw 'invalid_response' }
+                        }
+                    }
                     $proxyRequest = Get-Command Invoke-PurviewProxyRequest -CommandType Function
                     function Invoke-PurviewProxyRequest {
                         [CmdletBinding()]
@@ -1409,8 +1495,11 @@ function Invoke-ReadCommand {
                             $wire.$collectionField -isnot [array] -or $wire.ErrorMessage -or $null -ne $wire.error) {
                             throw 'invalid_response'
                         }
+                        # Check every Graph page before the getter discards its envelope.
+                        if ($strictCollection) { Assert-CollectionSuccess $wire }
                         foreach ($row in $wire.$collectionField) {
                             if ($row.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) { throw 'invalid_response' }
+                            if ($strictCollection) { Assert-CollectionSuccess $row }
                         }
                         return $wire
                     }
@@ -1542,6 +1631,13 @@ function Invoke-PortalRead {
         $arguments.AsPage = $true
     } elseif ($Operation.StartsWith('list_', [StringComparison]::Ordinal)) {
         $offset = if ($Parameters.ContainsKey('limit')) { $Parameters.offset ?? 0 } else { ($Parameters.page - 1) * $pageSize }
+    }
+
+    # Project original JSON values before the Graph getters coerce counts, flags and dates.
+    if ($Operation -cin $graphLists) { $arguments.Raw = $true }
+    if ($Operation -ceq 'list_service_announcement_messages') {
+        $arguments.Top = 50
+        $arguments.MaxPages = [int][math]::Ceiling(($offset + $pageSize) / $arguments.Top)
     }
 
     $pendingNotFound = $false
@@ -1681,6 +1777,13 @@ function Invoke-PortalRead {
                 items = @($result.Records | ForEach-Object { ConvertTo-PortalSummary $Operation $_ })
                 limitReached = $result.HasMorePages -or $result.Records.Count -eq $Parameters.pageSize
             }
+        }
+        'list_mcas_app_connectors' {
+            if ($records.Count -ne 1) { throw 'invalid_response' }
+            $envelope = $records[0].Raw
+            if ($envelope.data -isnot [array] -or $envelope.hasNext -isnot [bool]) { throw 'invalid_response' }
+            $null = Get-JsonCount $envelope.total -Required
+            $records = $records[0].Connectors
         }
         'list_journal_rules' {
             if ($records.Count -ne 1 -or $null -eq $records[0]) { throw 'invalid_response' }

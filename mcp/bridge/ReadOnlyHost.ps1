@@ -8,6 +8,8 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Connection.ps1')
 . (Join-Path $PSScriptRoot 'Operations.ps1')
 
+$offsetLists = $metadataLists + @('list_device_configuration_policies', 'list_communication_compliance_settings', 'list_dlp_sit_rule_packages')
+
 function Test-BoundedInteger {
     param($Value, [int]$Maximum)
     return ($Value -is [int] -or $Value -is [long]) -and $Value -ge 1 -and $Value -le $Maximum
@@ -21,9 +23,7 @@ function Assert-ArgumentSet {
         if ($Arguments.psbase.Count -ne 0) { throw 'invalid_arguments' }
         return
     }
-    $supportsOffset = $Operation -cin $metadataLists -or $Operation -cin @(
-        'list_device_configuration_policies', 'list_communication_compliance_settings', 'list_dlp_sit_rule_packages')
-    if ($supportsOffset -and $Arguments.ContainsKey('limit')) {
+    if ($Operation -cin $offsetLists -and $Arguments.ContainsKey('limit')) {
         $offset = $Arguments.offset ?? 0
         if (-not (Test-BoundedInteger $Arguments.limit 50) -or
             ($Arguments.ContainsKey('offset') -and $null -eq $Arguments.offset) -or

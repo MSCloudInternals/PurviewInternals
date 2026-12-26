@@ -12,6 +12,7 @@ const filterLabel = z.enum(["regulation", "service", "group", "status", "assessm
 const named = { id: text, name: text };
 const identity = { id: nonblank.nullable(), name: nonblank.nullable() };
 const hasIdentity = (item: { id: string | null, name: string | null }) => item.id !== null || item.name !== null;
+const connectorScalar = z.union([text, z.int(), z.boolean()]);
 const filePlan = z.strictObject({ ...identity, readOnly: flag, propertyType: text });
 const policy = { ...named, mode: text, enabled: flag };
 const rule = z.strictObject({ ...policy, policy: text });
@@ -145,6 +146,21 @@ export const outputs = {
     list_data_connectors: page(z.strictObject({
         id: nonblank.nullable(), name: nonblank.nullable(), category: text, publisher: text, isBuiltIn: z.boolean(), isInPreview: z.boolean(),
     }).refine(item => item.id !== null || item.name !== null)),
+    list_subscribed_skus: page(z.strictObject({
+        id: identity.id, skuId: text, skuPartNumber: nonblank.nullable(), capabilityStatus: text,
+        consumedUnits: count, prepaidEnabledUnits: count, appliesTo: text,
+    }).refine(item => item.id !== null || item.skuPartNumber !== null)),
+    list_directory_roles: page(z.strictObject({ ...identity, roleTemplateId: text }).refine(hasIdentity)),
+    list_service_announcement_messages: page(z.strictObject({
+        id: identity.id, title: nonblank.nullable(), category: text, severity: text, isMajorChange: flag,
+        startDateTime: settingTime, lastModifiedDateTime: settingTime,
+    }).refine(item => item.id !== null || item.title !== null)),
+    list_conditional_access_policies: page(z.strictObject({
+        ...identity, state: text, createdDateTime: settingTime, modifiedDateTime: settingTime,
+    }).refine(hasIdentity)),
+    list_mcas_app_connectors: page(z.strictObject({
+        ...identity, status: connectorScalar, appId: connectorScalar,
+    }).refine(hasIdentity)),
     list_administrative_units: page(z.strictObject({
         id: nonblank.nullable(), name: nonblank.nullable(), membershipType: text, visibility: text, isMemberManagementRestricted: z.boolean(),
     }).refine(item => item.id !== null || item.name !== null)),

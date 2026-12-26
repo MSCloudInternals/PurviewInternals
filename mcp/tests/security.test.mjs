@@ -37,7 +37,16 @@ const proxyMetadataRoutes = [
     ["list_protection_compliance_policies", "GetProtectionCompliancePolicy", "ResultData"],
     ["list_insider_risk_tags", "GetInsiderRiskTag", "ResultData"],
 ];
-const metadataLists = ["list_role_definitions", ...[...filePlanRoutes, ...proxyMetadataRoutes].map(([op]) => op)];
+const graphRoutes = [
+    ["list_subscribed_skus", "GetPurviewSubscribedSku", "skuPartNumber", "v1.0/subscribedSkus"],
+    ["list_directory_roles", "GetPurviewDirectoryRole", "displayName", "v1.0/directoryRoles"],
+    ["list_service_announcement_messages", "GetPurviewServiceAnnouncementMessage", "title", "v1.0/admin/serviceAnnouncement/messages"],
+    ["list_conditional_access_policies", "GetPurviewConditionalAccessPolicy", "displayName", "beta/identity/conditionalAccess/policies"],
+];
+const connectorRoute = ["list_mcas_app_connectors", "GetPurviewMcasAppConnector", "name"];
+const collectionRoutes = [...graphRoutes, connectorRoute];
+const connectorPage = data => ({ data, hasNext: false, total: data?.length ?? 0 });
+const metadataLists = ["list_role_definitions", ...[...filePlanRoutes, ...proxyMetadataRoutes, ...collectionRoutes].map(([op]) => op)];
 const wave21Lists = ["list_data_connectors", "list_administrative_units"];
 const wave21Summaries = ["get_audit_overview", "get_communication_compliance_overview", "get_ocr_settings"];
 const request = (id, op = operation, args = page) => ({ id: String(id), operation: op, args });
@@ -321,7 +330,7 @@ test("PowerShell independently rejects invalid framing, operations and arguments
     assert.equal(existsSync(log), false);
 });
 
-test("all 90 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
+test("all 95 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
     for (let pass = 0; pass < 2; pass++) {
         await withStdio({}, async client => {
             const { tools } = await client.listTools();
@@ -1760,6 +1769,13 @@ test("metadata pages omit private data and XML in both pagination modes", async 
             ...filePlanRoutes.map(([op]) => [op, { id: null, name: "Pilot", readOnly: null, propertyType: null,
                 ...(op === "list_file_plan_citations" ? { jurisdiction: null } : {}) }]),
             ["list_data_connectors", { id: "partner", name: null, category: null, publisher: null, isBuiltIn: false, isInPreview: true }],
+            ["list_subscribed_skus", { id: null, skuId: null, skuPartNumber: "P2", capabilityStatus: null,
+                consumedUnits: null, prepaidEnabledUnits: null, appliesTo: null }],
+            ["list_directory_roles", { id: null, name: "Writer", roleTemplateId: null }],
+            ["list_service_announcement_messages", { id: null, title: "News", category: null, severity: null,
+                isMajorChange: null, startDateTime: null, lastModifiedDateTime: null }],
+            ["list_conditional_access_policies", { id: null, name: "Pilot", state: null, createdDateTime: null, modifiedDateTime: null }],
+            ["list_mcas_app_connectors", { id: null, name: "Other", status: null, appId: null }],
             ["list_administrative_units", { id: null, name: "West", membershipType: null, visibility: null, isMemberManagementRestricted: true }],
             ["list_communication_compliance_settings", { settingType: "CrossPolicyRemediation", id: "remediation",
                 createdDateTime: null, lastModifiedDateTime: null }],
@@ -2098,6 +2114,8 @@ test("administrative unit continuations validate the destination and preserve HT
 test("raw validation still wins when a getter returns a malformed result after catching a 404", () => {
     for (const [op, route, invalid, valid] of [
         ["list_role_definitions", "GetPurviewRoleDefinition", [{ DisplayName: "x", IsEnabled: "true", IsBuiltIn: false }], []],
+        ...graphRoutes.map(([op, route]) => [op, route, { value: [{}] }, { value: [] }]),
+        [connectorRoute[0], connectorRoute[1], connectorPage([{}]), connectorPage([])],
         ...proxyMetadataRoutes.map(([op, route, key]) => [op, route, { [key]: [{ Id: ["x"] }] }, { [key]: [] }]),
         ...filePlanRoutes.map(([op, route]) => [op, route, { value: [{ Name: "x", ReadOnly: [true] }] }, { value: [] }]),
         ["get_device_health", "GetPurviewDeviceUpdatedCountLast1Day", { Count: "1" }, { Count: 1 }],
@@ -2164,6 +2182,8 @@ test("device health checks all five raw count envelopes without accepting string
 
 for (const [op, route, duplicate] of [
     ["list_role_definitions", "GetPurviewRoleDefinition", '[{"DisplayName":"Role","IsEnabled":1,"IsEnabled":true,"IsBuiltIn":false}]'],
+    ...graphRoutes.map(([op, route]) => [op, route, '{"value":[{"id":"fake-secret","id":"x"}]}']),
+    [connectorRoute[0], connectorRoute[1], '{"data":[],"hasNext":false,"total":-1,"total":0}'],
     ...proxyMetadataRoutes.map(([op, route, key]) => [op, route, `{"${key}":[{"Name":"fake-secret","Name":"Pilot"}]}`]),
     ...filePlanRoutes.map(([op, route]) => [op, route, '{"value":[{"Name":"Pilot","ReadOnly":0,"ReadOnly":false}]}']),
     ["get_device_health", "GetPurviewDeviceCountLast30Day", '{"Count":-1,"Count":0}'],
@@ -2171,7 +2191,8 @@ for (const [op, route, duplicate] of [
     const args = op.startsWith("get_") ? {} : page;
     const reads = [1, 2].map(id => request(id, op, args));
     test(`${op} rejects duplicate JSON members and error envelopes through the sibling transport`, () => {
-        for (const body of [duplicate, '{"value":[],"error":{"message":"fake-secret"}}']) {
+        const empty = op === connectorRoute[0] ? connectorPage([]) : { value: [] };
+        for (const body of [duplicate, JSON.stringify({ ...empty, error: { message: "fake-secret" } })]) {
             const [bad, next] = runHost(reads, { TEST_RAW_HTTP_JSON: JSON.stringify({ [route]: body }) });
             assert.deepEqual(bad, { id: "1", ok: false, error: "invalid_response" });
             assert.equal(next.ok, true);
@@ -2328,3 +2349,120 @@ for (const [op, route, key = "value"] of [...proxyMetadataRoutes, ...filePlanRou
         ]));
     });
 }
+
+for (const [op, route, label, path] of collectionRoutes) {
+    test(`${op} validates bounded raw identities, error metadata and off-page rows`, () => {
+        const wrap = path ? value => ({ value }) : connectorPage;
+        const row = { id: "first" };
+        const errors = [{ error: null }, { ErrorData: { ErrorCode: "fake-secret" } },
+            { ErrorMessage: "fake-secret" }, { ResultStatus: "Failure" }, { InnerError: { code: 1 } }];
+        const badRows = [...malformed, [row], ...errors.map(error => ({ ...row, ...error })),
+            ...[" ", "\uFEFF", " ".repeat(499) + "\uFEFFx"].map(value => ({ id: value, [label]: value })),
+            ...[["fake-secret"], "[1]", 1, false, {}].flatMap(value => [{ ...row, [label]: value }, { id: value, [label]: "name" }])];
+        rejectWireResponses(op, route, [...malformed, [wrap([row])], ...[null, 1, "[]", row].map(wrap),
+            ...errors.map(error => ({ ...wrap([]), ...error })), ...badRows.map(bad => wrap([row, bad]))]);
+        const [error] = runHost([request(1, op)], { TEST_RAW_HTTP_JSON: JSON.stringify({
+            [route]: JSON.stringify({ ...wrap([]), ErrorData: { details: [{ reason: "fake-secret" }] } }),
+        }) });
+        assert.equal(error.error, "invalid_response");
+        const [empty, bounded] = wireResponses(op, route, [wrap([]), wrap([{ id: "\uFEFF", [label]: "x".repeat(501) }])]);
+        assert.deepEqual(empty.data, []);
+        const key = label === "displayName" ? "name" : label;
+        const item = bounded.data[0];
+        assert.equal(item[key], "x".repeat(500));
+        for (const change of [{ [key]: null }, { [key]: "\uFEFF" }, { raw: row }]) {
+            assert.equal(outputs[op].safeParse({ items: [{ ...item, ...change }], limitReached: true }).success, false);
+        }
+    });
+}
+
+test("SKU counts and MCAS totals reject coerced numbers, malformed units and non-boolean paging flags", () => {
+    const [op, route] = graphRoutes[0];
+    const sku = fields => ({ value: [{ id: "s", ...fields }] });
+    rejectWireResponses(op, route, [
+        ...invalidCounts.filter(n => n !== null).flatMap(n => [sku({ consumedUnits: n }), sku({ prepaidUnits: { enabled: n } })]),
+        ...[1, [], [{ enabled: 1 }], "1"].map(prepaidUnits => sku({ prepaidUnits })),
+    ]);
+    const [valid] = wireResponses(op, route, [sku({ consumedUnits: Number.MAX_SAFE_INTEGER, prepaidUnits: { enabled: 0 } })]);
+    assert.equal(valid.data[0].consumedUnits, Number.MAX_SAFE_INTEGER);
+    assert.equal(valid.data[0].prepaidEnabledUnits, 0);
+    const [connectors, connector] = connectorRoute;
+    rejectWireResponses(connectors, connector, [{ data: [] }, { data: [], total: 0 }, { data: [], hasNext: false },
+        ...invalidCounts.map(total => ({ ...connectorPage([]), total })),
+        ...invalidFlags.map(hasNext => ({ ...connectorPage([]), hasNext }))]);
+    for (const [operation, name, body] of [
+        [op, route, '{"value":[{"id":"s","consumedUnits":1.0}]}'],
+        [op, route, '{"value":[{"id":"s","prepaidUnits":{"enabled":1e2}}]}'],
+        [connectors, connector, '{"data":[],"total":0.0,"hasNext":false}'],
+    ]) {
+        const [reply] = runHost([request(1, operation)], { TEST_RAW_HTTP_JSON: JSON.stringify({ [name]: body }) });
+        assert.equal(reply.error, "invalid_response");
+    }
+});
+
+test("MCAS empty data returns an empty MCP page", async () => {
+    const [op, route] = connectorRoute;
+    await withStdio({ TEST_WIRE_ROUTE: route, TEST_WIRE_JSON: JSON.stringify([connectorPage([])]) }, async client => {
+        const result = await call(client, "purview_" + op, page);
+        assert.deepEqual(result.structuredContent, { items: [], limitReached: false });
+    });
+});
+
+test("announcements and Conditional Access validate original timestamps and nullable flags", () => {
+    for (const [op, route, fields] of [
+        [...graphRoutes[2].slice(0, 2), ["startDateTime", "lastModifiedDateTime"]],
+        [...graphRoutes[3].slice(0, 2), ["createdDateTime", "modifiedDateTime"]],
+    ]) {
+        const bad = [1, {}, [], "2026-01-01", "2026-02-29T12:00:00Z", "2026-01-01T00:00:00+01:70", "2026-01-01T00:00:00-14:01"];
+        rejectWireResponses(op, route, fields.flatMap(field => bad.map(value => ({ value: [{ id: "x", [field]: value }] }))));
+    }
+    const [op, route] = graphRoutes[2];
+    const message = isMajorChange => ({ value: [{ id: "x", isMajorChange }] });
+    rejectWireResponses(op, route, invalidFlags.filter(flag => flag !== null).map(message));
+    const flags = [true, false, null];
+    assert.deepEqual(wireResponses(op, route, flags.map(message)).map(reply => reply.data[0].isMajorChange), flags);
+});
+
+for (const [op, route, , path] of graphRoutes) {
+    test(`${op} validates Graph continuation pages and preserves HTTP status and session semantics`, () => {
+        const link = "https://graph.microsoft.com/" + path + "?$skiptoken=fake-secret";
+        const first = { value: [{ id: "first" }], "@odata.nextLink": link };
+        rejectWireResponses(op, route, [[], [link], "https://example.test/fake-secret", 1].map(next => ({ ...first, "@odata.nextLink": next })));
+        const [invalid] = runHost([request(1, op)], {
+            TEST_WIRE_ROUTE: route, TEST_STATUS: "caught-404",
+            TEST_WIRE_JSON: JSON.stringify([{ ...first, "@odata.nextLink": "fake-secret" }]),
+        });
+        assert.equal(invalid.error, "invalid_response");
+        const continuation = path.split("/").at(-1);
+        const args = op === "list_service_announcement_messages" ? { limit: 1, offset: 50 } : page;
+        const reads = [request(1, op, args), request(2, op)];
+        const raw = body => JSON.stringify({ [route]: JSON.stringify(first), [continuation]: body });
+        for (const body of ['{"value":null,"value":[]}', '{"value":[],"ErrorData":{"ErrorCode":"fake-secret"}}',
+            '{"value":[],"error":{"code":"fake-secret"}}']) {
+            const [reply, next] = runHost(reads, { TEST_RAW_HTTP_JSON: raw(body) });
+            assert.equal(reply.error, "invalid_response", body);
+            assert.equal(next.ok, true);
+        }
+        for (const [status, code] of [["401", "not_connected"], ["403", "access_denied"], ["404", "not_found"]]) {
+            const [reply, next] = runHost(reads, {
+                TEST_RAW_HTTP_JSON: raw("fake-secret"), TEST_HTTP_ROUTE: continuation, TEST_HTTP_STATUS: status,
+            });
+            assert.equal(reply.error, code);
+            if (status === "404") assert.equal(next.ok, true);
+            else assert.equal(next.error, "not_connected");
+        }
+    });
+}
+
+test("announcement reads fetch only the requested 50-message windows", () => {
+    const [op, route, , path] = graphRoutes[2];
+    const first = { value: Array.from({ length: 50 }, (_, id) => ({ id: String(id) })),
+        "@odata.nextLink": "https://graph.microsoft.com/" + path + "?$skiptoken=fake-secret" };
+    for (const args of [page, { page: 2, pageSize: 50 }, { offset: 50, limit: 1 }]) {
+        const [reply] = runHost([request(1, op, args)], {
+            TEST_RAW_HTTP_JSON: JSON.stringify({ [route]: JSON.stringify(first),
+                messages: args === page ? "fake-secret" : '{"value":[{"id":"next"}]}' }),
+        });
+        assert.equal(reply.data[0].id, args === page ? "0" : "next");
+    }
+});
