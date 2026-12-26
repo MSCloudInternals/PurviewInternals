@@ -46,7 +46,7 @@ async function smoke(root, synthetic) {
         await call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke", version: "1" } });
         send({ method: "notifications/initialized" });
         const { tools } = await call("tools/list", {});
-        assert.equal(tools.length, 85);
+        assert.equal(tools.length, 90);
         assert.deepEqual(tools.map(t => t.name).sort(), cases.map(([name]) => name).sort());
         assert.ok(tools.every(t => t.annotations.readOnlyHint && t.annotations.openWorldHint &&
             t.inputSchema.additionalProperties === false && t.outputSchema.properties.items));
@@ -98,6 +98,22 @@ async function smoke(root, synthetic) {
                     if (operation === "list_file_plan_citations") assert.deepEqual(items[0], {
                         id: "law1", name: "Statute", readOnly: false, propertyType: "Citation", jurisdiction: "US",
                     });
+                    if (operation === "list_file_plan_reference_ids") assert.deepEqual(items[0], {
+                        id: "ref1", name: "Record", readOnly: true, propertyType: "ReferenceId",
+                    });
+                    if (operation === "list_file_plan_subcategories") assert.deepEqual(items[0], {
+                        id: "sc1", name: "Invoices", readOnly: false, propertyType: "SubCategory",
+                    });
+                    if (operation === "list_communication_compliance_notice_templates") assert.deepEqual(items[0], {
+                        id: "notice", name: "Escalation", createdDateTime: "2026-05-30T07:27:08.0000000+00:00",
+                        lastModifiedDateTime: "2026-06-01T00:00:00.0000000+00:00",
+                    });
+                    if (operation === "list_protection_compliance_policies") assert.deepEqual(items[0], {
+                        id: "p1", name: "Protection", mode: "Enforce", enabled: false,
+                    });
+                    if (operation === "list_insider_risk_tags") assert.deepEqual(items[0], {
+                        id: "t1", name: "Review", tagType: "Custom", category: "Case",
+                    });
                     if (operation === "list_data_connectors") assert.deepEqual(items[0], {
                         id: "chat", name: "Chat", category: "Messages", publisher: "Example", isBuiltIn: true, isInPreview: false,
                     });
@@ -140,7 +156,7 @@ async function smoke(root, synthetic) {
                     });
                     if (operation === "get_communication_compliance_overview") assert.deepEqual(items, {
                         isMaintenanceMode: false, shouldRedirectToCcs: true, policyCount: 2, systemPolicyCount: 1,
-                        customPolicyCount: 1, noticeTemplateCount: 1, settingCount: 3,
+                        customPolicyCount: 1, noticeTemplateCount: 2, settingCount: 3,
                     });
                     if (operation === "get_ocr_settings") assert.deepEqual(items, {
                         mode: "Enable", isEnabled: true, isUsageBlocked: false,

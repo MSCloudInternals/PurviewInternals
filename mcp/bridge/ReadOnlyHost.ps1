@@ -21,8 +21,9 @@ function Assert-ArgumentSet {
         if ($Arguments.psbase.Count -ne 0) { throw 'invalid_arguments' }
         return
     }
-    if ($Arguments.ContainsKey('limit') -and ($Operation -cin $metadataLists -or $Operation -cin @(
-                'list_device_configuration_policies', 'list_communication_compliance_settings', 'list_dlp_sit_rule_packages'))) {
+    $supportsOffset = $Operation -cin $metadataLists -or $Operation -cin @(
+        'list_device_configuration_policies', 'list_communication_compliance_settings', 'list_dlp_sit_rule_packages')
+    if ($supportsOffset -and $Arguments.ContainsKey('limit')) {
         $offset = $Arguments.offset ?? 0
         if (-not (Test-BoundedInteger $Arguments.limit 50) -or
             ($Arguments.ContainsKey('offset') -and $null -eq $Arguments.offset) -or

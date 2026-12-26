@@ -428,6 +428,8 @@ function Get-PurviewComplianceManagerOverview {
 foreach ($file in 'DomainRecords', 'ComplianceAdmin', 'EndpointDlp', 'Get-PurviewDeviceConfigurationPolicy',
     'Get-PurviewRoleDefinition', 'Get-PurviewDeviceHealth', 'Get-PurviewFilePlanPropertyAuthority',
     'Get-PurviewFilePlanPropertyCategory', 'Get-PurviewFilePlanPropertyCitation',
+    'Get-PurviewFilePlanPropertyReferenceId', 'Get-PurviewFilePlanPropertySubCategory',
+    'Get-PurviewProtectionCompliancePolicy', 'Get-PurviewInsiderRiskTag',
     'Get-PurviewAuditOverview', 'Get-PurviewAdminAuditLogConfig', 'Get-PurviewAuditStatus', 'Get-PurviewAuditSearchResult',
     'Get-PurviewCommunicationComplianceOverview', 'Get-PurviewCommunicationCompliancePolicy',
     'Get-PurviewCommunicationComplianceNoticeTemplate', 'Test-PurviewCommunicationComplianceCapability',
@@ -461,7 +463,11 @@ $script:responses = @{
     GetAuditLogSearch = '{"pageResult":[{"SearchUser":"fake-secret","Operation":"fake-secret"}],"totalCount":2,"continuationToken":"fake-secret"}'
     GetCommunicationComplianceServiceSetting = '{"Id":"service-settings","IsMaintenanceMode":false,"ShouldRedirectToCcs":true}'
     GetCommunicationCompliancePolicy = '{"value":[{"Id":"system","IsSystemPolicy":true,"Reviewers":["fake-secret"]},{"Id":"custom","IsSystemPolicy":false}]}'
-    GetCommunicationComplianceNoticeTemplate = '{"value":[{"Id":"notice","Description":"fake-secret"}]}'
+    GetCommunicationComplianceNoticeTemplate = '{"value":[{"Id":"notice","Name":"Escalation","CreatedDateTime":"2026-05-30T09:27:08+02:00","LastModifiedDateTime":"2026-06-01T00:00:00Z","Description":"fake-secret","Subject":"fake-secret","Body":"fake-secret","Html":"fake-secret","Email":"fake-secret"},{"Name":"Pilot"}]}'
+    GetProtectionCompliancePolicy = '{"ResultData":[{"PolicyId":"p1","Name":"Protection","Mode":"Enforce","Enabled":false,"Comment":"fake-secret","Workload":["fake-secret"]},{"Name":"Pilot"}]}'
+    GetInsiderRiskTag = '{"ResultData":[{"Id":"t1","Name":"Review","TagType":"Custom","Category":"Case","Users":["fake-secret"],"Members":["fake-secret"],"Raw":"fake-secret"},{"Name":"Pilot"}]}'
+    'Get-FilePlanPropertyReferenceId' = '{"value":[{"Id":"ref1","Name":"Record","ReadOnly":true,"PropertyType":"ReferenceId","UpdatedBy":"fake-secret"},{"UnrestrictedName":"Pilot"}]}'
+    'Get-FilePlanPropertySubCategory' = '{"value":[{"Guid":"sc1","DisplayName":"Invoices","ReadOnly":false,"PropertyType":"SubCategory","Description":"fake-secret"},{"UnrestrictedName":"Pilot"}]}'
     TestCommunicationComplianceCapability = '{"CBACCheckResult":true,"CheckAll":false,"ResultDetails":"fake-secret"}'
     GetPurviewDataConnectorCatalog = '{"Results":[{"Name":"chat","DisplayName":"Chat","Category":"Messages","Publisher":"Example","IsBuiltIn":true,"IsInPreview":false,"Description":"fake-secret","SignInLink":"fake-secret"},{"Name":"partner","IsBuiltIn":false,"IsInPreview":true}]}'
     GetPurviewAdministrativeUnit = '{"value":[{"id":"au-1","displayName":"East","membershipType":"Assigned","visibility":"Public","isMemberManagementRestricted":false,"description":"fake-secret","membershipRule":"fake-secret"},{"displayName":"West","isMemberManagementRestricted":true}]}'
@@ -572,10 +578,10 @@ function Invoke-PurviewProxyRequest {
     if ($script:responses.ContainsKey($route)) {
         if ($route -in 'GetDlpSetting', 'GetDlpAlertAgentPolicyInsight', 'GetRecordsManagementAdvancedRecordVersioningDisabled',
             'GetCommunicationComplianceServiceSetting', 'GetPurviewDataConnectorCatalog', 'GetPurviewAdministrativeUnit',
-            'GetPurviewRoleDefinition', 'GetPurviewDeviceUpdatedCountLast1Day',
+            'GetPurviewRoleDefinition', 'GetPurviewDeviceUpdatedCountLast1Day', 'GetProtectionCompliancePolicy', 'GetInsiderRiskTag',
             'GetPurviewOcrConfiguration', 'GetPurviewInformationBarrierAnalyticsSetting',
             'GetComplianceManagerTenantFilters', 'GetPurviewInsiderRiskTenantStatus', 'GetPurviewDataConnectorTenantLicense') { Invoke-FakeRead }
-        if ($route -in 'GetCommunicationCompliancePrivacySetting', 'GetAuditEnabled' -and
+        if ($route -in 'GetCommunicationCompliancePrivacySetting', 'GetCommunicationComplianceNoticeTemplate', 'GetAuditEnabled' -and
             (Get-PSCallStack).Command -notcontains 'Get-PurviewCommunicationComplianceOverview' -and
             (Get-PSCallStack).Command -notcontains 'Get-PurviewAuditOverview') { Invoke-FakeRead }
         $dateKind = if ($PreserveJsonDateStrings) { 'String' } else { 'Default' }

@@ -48,6 +48,13 @@ export const outputs = {
     list_file_plan_authorities: page(filePlan.refine(hasIdentity)),
     list_file_plan_categories: page(filePlan.refine(hasIdentity)),
     list_file_plan_citations: page(filePlan.extend({ jurisdiction: text }).refine(hasIdentity)),
+    list_file_plan_reference_ids: page(filePlan.refine(hasIdentity)),
+    list_file_plan_subcategories: page(filePlan.refine(hasIdentity)),
+    list_communication_compliance_notice_templates: page(z.strictObject({
+        ...identity, createdDateTime: settingTime, lastModifiedDateTime: settingTime,
+    }).refine(hasIdentity)),
+    list_protection_compliance_policies: page(z.strictObject({ ...identity, mode: text, enabled: flag }).refine(hasIdentity)),
+    list_insider_risk_tags: page(z.strictObject({ ...identity, tagType: text, category: text }).refine(hasIdentity)),
     get_device_health: summary({
         updatedLast1DayCount: requiredCount, last1DayCount: requiredCount, last3DayCount: requiredCount,
         last7DayCount: requiredCount, last30DayCount: requiredCount,

@@ -93,10 +93,10 @@ function Get-UpstreamErrorCode {
         ($Failure.Exception.Message -cin @('Expected a JSON object.', 'Expected a successful JSON response.', 'Ambiguous JSON property names.') -or
             $Failure.Exception.InnerException -is [System.Text.Json.JsonException])) { return 'invalid_response' }
     if ($Failure.FullyQualifiedErrorId -match '^PurviewDeviceHealthInvalidCount(,|$)') { return 'invalid_response' }
-    if ($Failure.ScriptStackTrace -match 'at Get-PurviewFilePlanProperty(Authority|Category|Citation),' -and
+    if ($Failure.ScriptStackTrace -match 'at Get-PurviewFilePlanProperty(Authority|Category|Citation|ReferenceId|SubCategory),' -and
         ($Failure.Exception.InnerException -is [System.Text.Json.JsonException] -or
             $Failure.Exception.Message -ceq 'Ambiguous JSON property names.' -or
-            $Failure.Exception.Message -cmatch '^Purview reported that Get-FilePlanProperty(Authority|Category|Citation) failed\.$')) {
+            $Failure.Exception.Message -cmatch '^Purview reported that Get-FilePlanProperty(Authority|Category|Citation|ReferenceId|SubCategory) failed\.$')) {
         return 'invalid_response'
     }
     # These getters reject malformed wire data before the bridge can inspect Raw.
