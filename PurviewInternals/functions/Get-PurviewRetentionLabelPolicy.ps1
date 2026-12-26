@@ -29,11 +29,7 @@ function Get-PurviewRetentionLabelPolicy {
 
             $ruleTypes = @($_.RetentionRuleTypes)
             $hasDefaultRuleType = @($ruleTypes | Where-Object { [string]$_ -eq 'Default' }).Count -gt 0
-            $hasRules = $false
-
-            if ($_.PSObject.Properties.Name -contains 'HasRules') {
-                $hasRules = [bool]$_.HasRules
-            }
+            $hasRules = ConvertFrom-PurviewBooleanValue $_.HasRules
 
             $hasRules -and -not $hasDefaultRuleType
         }

@@ -8,12 +8,24 @@ function Get-PurviewInsiderRiskIndicatorLimit {
     $resolvedTenantId = Resolve-PurviewInsiderRiskTenantId -RequestedTenantId $TenantId
     $headers = Get-PurviewPageHeader -Page 'InsiderRisk' -TenantId $resolvedTenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewInsiderRiskIndicatorLimit' -Headers $headers -TenantId $resolvedTenantId
-    $variantLimits = if ($response.PSObject.Properties['variantLimits']) { $response.variantLimits } else { $null }
+    $variantLimits = $response.variantLimits
+    $overall = ConvertFrom-PurviewIntegerValue $variantLimits.overallDefLimit
+    $perIndicator = ConvertFrom-PurviewIntegerValue $variantLimits.maxDefLimitPerIndicator
+
+    # Missing limits are optional, but malformed values must fail the combined settings read.
+    if (($null -ne $variantLimits.overallDefLimit -and $null -eq $overall) -or
+        ($null -ne $variantLimits.maxDefLimitPerIndicator -and $null -eq $perIndicator)) {
+        $ErrorActionPreference = 'Stop'
+        throw [System.Management.Automation.ErrorRecord]::new(
+            [System.IO.InvalidDataException]::new('Purview returned an invalid Insider Risk indicator limit.'),
+            'PurviewInsiderRiskIndicatorLimitResponseInvalid', 'InvalidData', $null
+        )
+    }
 
     return [pscustomobject][ordered]@{
         TenantId                 = $resolvedTenantId
-        VariantOverallLimit      = if ($null -ne $variantLimits -and $variantLimits.PSObject.Properties['overallDefLimit']) { [int]$variantLimits.overallDefLimit } else { $null }
-        VariantPerIndicatorLimit = if ($null -ne $variantLimits -and $variantLimits.PSObject.Properties['maxDefLimitPerIndicator']) { [int]$variantLimits.maxDefLimitPerIndicator } else { $null }
+        VariantOverallLimit      = $overall
+        VariantPerIndicatorLimit = $perIndicator
         Raw                      = $response
     }
 }

@@ -110,10 +110,14 @@ function Get-PurviewEndpointDlpJustInTimeProtectionSetting {
     }
 
     $hasIdentity = -not [string]::IsNullOrWhiteSpace($identity) -or -not [string]::IsNullOrWhiteSpace($name)
+    $enabled = ConvertFrom-PurviewBooleanValue $record.Enabled
     $status = if ($mode -eq 'PendingDeletion') {
         'PendingDeletion'
     }
-    elseif ([bool]$record.Enabled -and $hasIdentity -and $scope.Count -gt 0) {
+    elseif ($hasIdentity -and $null -eq $enabled) {
+        'Unknown'
+    }
+    elseif ($enabled -and $hasIdentity -and $scope.Count -gt 0) {
         'Enabled'
     }
     elseif ($hasIdentity) {
@@ -130,21 +134,14 @@ function Get-PurviewEndpointDlpJustInTimeProtectionSetting {
         $null
     }
 
-    $customNotificationEnabled = if ($null -ne $endpointDeviceConfig -and $endpointDeviceConfig.PSObject.Properties.Name -contains 'IsJitCustomNotificationEnabled') {
-        [bool]$endpointDeviceConfig.IsJitCustomNotificationEnabled
-    }
-    else {
-        $null
-    }
-
     return [pscustomobject][ordered]@{
         Name                      = if (-not [string]::IsNullOrWhiteSpace($name)) { $name } elseif (-not [string]::IsNullOrWhiteSpace($identity)) { $identity } else { $null }
         Identity                  = if (-not [string]::IsNullOrWhiteSpace($identity)) { $identity } else { $name }
         Status                    = $status
         Mode                      = $mode
-        Enabled                   = $status -eq 'Enabled'
+        Enabled                   = if ($status -eq 'Unknown') { $null } else { $status -eq 'Enabled' }
         FallbackAction            = $fallbackAction
-        CustomNotificationEnabled = $customNotificationEnabled
+        CustomNotificationEnabled = ConvertFrom-PurviewBooleanValue $endpointDeviceConfig.IsJitCustomNotificationEnabled
         EndpointScope             = @($scope)
         EndpointScopeDisplayName  = @($scopeDisplayName)
         Workload                  = if ($record.PSObject.Properties.Name -contains 'Workload') { [string]$record.Workload } else { $null }
@@ -152,6 +149,7 @@ function Get-PurviewEndpointDlpJustInTimeProtectionSetting {
         Description               = switch ($status) {
             'Enabled' { 'Endpoint DLP just-in-time protection is enabled.' }
             'PendingDeletion' { 'Endpoint DLP just-in-time protection is disabled and pending backend deletion.' }
+            'Unknown' { 'Endpoint DLP just-in-time protection status is unknown.' }
             'Disabled' { 'Endpoint DLP just-in-time protection is disabled.' }
             default { 'Endpoint DLP just-in-time protection is not configured.' }
         }

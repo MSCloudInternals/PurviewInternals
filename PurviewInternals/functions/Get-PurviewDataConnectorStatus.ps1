@@ -121,10 +121,10 @@ function Get-PurviewDataConnectorStatus {
     $jobs = if ($jobResponse.PSObject.Properties['Results']) { @($jobResponse.Results) } else { @() }
     $jobRecords = @($jobs | ForEach-Object { ConvertTo-PurviewDataConnectorStatusJobRecord -Job $_ })
     $inUseJobNames = ConvertTo-PurviewDataConnectorStatusInUseJobName -AlreadyInUseJobNames $provisioningResult.AlreadyInUseJobNames
-    $hasValidLicense = if ($licenseResponse.PSObject.Properties['Results']) { [bool]$licenseResponse.Results } else { $false }
+    $hasValidLicense = $true -eq (ConvertFrom-PurviewBooleanValue $licenseResponse.Results)
     $tenantLicense = if ($tenantLicenseResponse.PSObject.Properties['License']) { [string]$tenantLicenseResponse.License } else { $null }
-    $canUseConnectorService = if ($null -ne $provisioningResult -and $provisioningResult.PSObject.Properties['CanUseConnectorService']) { [bool]$provisioningResult.CanUseConnectorService } else { $false }
-    $hasStorageAccount = if ($null -ne $provisioningResult -and $provisioningResult.PSObject.Properties['HasStorageAccount']) { [bool]$provisioningResult.HasStorageAccount } else { $false }
+    $canUseConnectorService = $true -eq (ConvertFrom-PurviewBooleanValue $provisioningResult.CanUseConnectorService)
+    $hasStorageAccount = $true -eq (ConvertFrom-PurviewBooleanValue $provisioningResult.HasStorageAccount)
 
     return [pscustomobject][ordered]@{
         TenantName              = $resolvedTenantName

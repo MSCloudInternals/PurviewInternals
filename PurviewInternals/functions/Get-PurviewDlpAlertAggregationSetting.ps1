@@ -9,18 +9,15 @@ function Get-PurviewDlpAlertAggregationSetting {
     $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
     $record = $state.Record
 
-    $enabled = [bool]$record.IsUserBaseDlpAlertAggregationEnabled
-    $aggregationWindowMinutes = if ($null -ne $record.AggregationTimeWindowForDlpAlerts -and -not [string]::IsNullOrWhiteSpace([string]$record.AggregationTimeWindowForDlpAlerts)) {
-        [int]$record.AggregationTimeWindowForDlpAlerts
-    }
-    else {
-        $null
-    }
+    $enabled = ConvertFrom-PurviewBooleanValue $record.IsUserBaseDlpAlertAggregationEnabled
 
     return [pscustomobject][ordered]@{
         Enabled                  = $enabled
-        AggregationWindowMinutes = $aggregationWindowMinutes
-        Description              = if ($enabled) {
+        AggregationWindowMinutes = ConvertFrom-PurviewIntegerValue $record.AggregationTimeWindowForDlpAlerts
+        Description              = if ($null -eq $enabled) {
+            $null
+        }
+        elseif ($enabled) {
             'DLP alerts are aggregated per user before new alerts are raised.'
         }
         else {

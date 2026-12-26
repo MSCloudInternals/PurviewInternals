@@ -16,6 +16,6 @@ function Get-PurviewCachedRole {
 
     return [pscustomobject]@{
         Name    = $Name
-        Present = ($response.cachedRoles.PSObject.Properties.Name -contains $Name -and [bool]$response.cachedRoles.$Name)
+        Present = ($response.cachedRoles.PSObject.Properties.Name -contains $Name -and (ConvertFrom-PurviewBooleanValue $response.cachedRoles.$Name))
     }
 }

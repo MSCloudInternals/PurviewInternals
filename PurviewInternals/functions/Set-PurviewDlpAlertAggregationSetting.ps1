@@ -28,19 +28,10 @@ function Set-PurviewDlpAlertAggregationSetting {
         $connectionRevision = $script:purviewConnectionRevision
         $currentSetting = Get-PurviewDlpAlertAggregationSetting -TenantId $TenantId
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-        $desiredWindow = if ($Enabled) {
-            if ($currentSetting.AggregationWindowMinutes) {
-                [int]$currentSetting.AggregationWindowMinutes
-            }
-            else {
-                15
-            }
-        }
-        else {
-            $null
-        }
+        $currentWindow = ConvertFrom-PurviewIntegerValue $currentSetting.AggregationWindowMinutes
+        $desiredWindow = if ($currentWindow) { $currentWindow } else { 15 }
 
-        if ($currentSetting.Enabled -eq $Enabled -and ($Enabled -eq $false -or $currentSetting.AggregationWindowMinutes -eq $desiredWindow)) {
+        if ($currentSetting.Enabled -eq $Enabled -and ($Enabled -eq $false -or $currentWindow -eq $desiredWindow)) {
             if ($PassThru) {
                 return $currentSetting
             }

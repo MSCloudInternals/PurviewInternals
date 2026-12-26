@@ -51,7 +51,7 @@ function Get-PurviewCatalogTypeDefinition {
                 EntityTypes                = if ($item.PSObject.Properties['entityTypes']) { @($item.entityTypes) } else { @() }
                 RelationshipCategory       = if ($item.PSObject.Properties['relationshipCategory']) { $item.relationshipCategory } else { $null }
                 RelationshipLabel          = if ($item.PSObject.Properties['relationshipLabel']) { $item.relationshipLabel } else { $null }
-                Searchable                 = if ($item.PSObject.Properties['searchable']) { [bool]$item.searchable } else { $null }
+                Searchable                 = ConvertFrom-PurviewBooleanValue $item.searchable
                 AttributeCount             = @($item.attributeDefs ?? @()).Count
                 RelationshipAttributeCount = @($item.relationshipAttributeDefs ?? @()).Count
                 BusinessAttributeCount     = @($item.businessAttributeDefs ?? @()).Count
