@@ -46,7 +46,15 @@ const graphRoutes = [
 const connectorRoute = ["list_mcas_app_connectors", "GetPurviewMcasAppConnector", "name"];
 const collectionRoutes = [...graphRoutes, connectorRoute];
 const connectorPage = data => ({ data, hasNext: false, total: data?.length ?? 0 });
-const metadataLists = ["list_role_definitions", ...[...filePlanRoutes, ...proxyMetadataRoutes, ...collectionRoutes].map(([op]) => op)];
+const journaling = ["get_transport_journaling_config", "Get-TransportConfig"];
+const caseAdmins = ["list_ediscovery_case_admins", "Get-eDiscoveryCaseAdmin"];
+const aggregateRoutes = [
+    ["get_insider_risk_activity_aggregates", "GetPurviewInsiderRiskActivityAggregate", "sensitiveLabeledAggregates"],
+    ["get_insider_risk_agent_risk_aggregates", "GetPurviewInsiderRiskAgentRiskAggregate", "agentRiskLevelAggregates"],
+];
+const indicatorLimits = ["get_insider_risk_indicator_limits", "GetPurviewInsiderRiskIndicatorLimit"];
+const postureSummaries = [journaling, ...aggregateRoutes, indicatorLimits].map(([op]) => op);
+const metadataLists = [caseAdmins[0], "list_role_definitions", ...[...filePlanRoutes, ...proxyMetadataRoutes, ...collectionRoutes].map(([op]) => op)];
 const wave21Lists = ["list_data_connectors", "list_administrative_units"];
 const wave21Summaries = ["get_audit_overview", "get_communication_compliance_overview", "get_ocr_settings"];
 const request = (id, op = operation, args = page) => ({ id: String(id), operation: op, args });
@@ -330,7 +338,7 @@ test("PowerShell independently rejects invalid framing, operations and arguments
     assert.equal(existsSync(log), false);
 });
 
-test("all 95 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
+test("all 100 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
     for (let pass = 0; pass < 2; pass++) {
         await withStdio({}, async client => {
             const { tools } = await client.listTools();
@@ -448,7 +456,7 @@ test("both validation layers reject invalid arguments for the new tools before s
         invalid.push(["list_device_configuration_policies", args], ["list_communication_compliance_settings", args],
             ["list_dlp_sit_rule_packages", args], ...[...wave21Lists, ...metadataLists].map(op => [op, args]));
     }
-    for (const op of ["get_device_health", ...wave21Summaries, "get_information_barrier_analytics_settings", "get_compliance_manager_tenant_filters",
+    for (const op of [...postureSummaries, "get_device_health", ...wave21Summaries, "get_information_barrier_analytics_settings", "get_compliance_manager_tenant_filters",
         "get_insider_risk_settings", "get_dlp_settings", "get_records_management_settings", "get_dlp_alert_insights", "get_data_connector_status"]) {
         invalid.push([op, { raw: true }]);
     }
@@ -1747,7 +1755,7 @@ test("connector status defaults omitted fields to false and zero", () => {
 });
 
 test("an explicit invalid response takes precedence over an earlier captured 404", () => {
-    for (const operation of [...metadataLists, "get_device_health", ...wave21Lists, ...wave21Summaries, "get_data_connector_status", "get_information_barrier_analytics_settings",
+    for (const operation of [...metadataLists, ...postureSummaries, "get_device_health", ...wave21Lists, ...wave21Summaries, "get_data_connector_status", "get_information_barrier_analytics_settings",
         "get_compliance_manager_tenant_filters", "get_insider_risk_settings", "list_communication_compliance_settings",
         "list_dlp_sit_rule_packages"]) {
         const args = operation.startsWith("list_") ? page : {};
@@ -1761,6 +1769,7 @@ test("an explicit invalid response takes precedence over an earlier captured 404
 test("metadata pages omit private data and XML in both pagination modes", async () => {
     await withStdio({}, async client => {
         for (const [operation, second] of [
+            [caseAdmins[0], { id: null, roleName: null, type: null }],
             ["list_communication_compliance_notice_templates", { id: null, name: "Pilot",
                 createdDateTime: null, lastModifiedDateTime: null }],
             ["list_protection_compliance_policies", { id: null, name: "Pilot", mode: null, enabled: null }],
@@ -2113,6 +2122,10 @@ test("administrative unit continuations validate the destination and preserve HT
 
 test("raw validation still wins when a getter returns a malformed result after catching a 404", () => {
     for (const [op, route, invalid, valid] of [
+        [...journaling, { value: [] }, { VoicemailJournalingEnabled: false }],
+        [...caseAdmins, [{ Id: "a", Type: [] }], []],
+        ...aggregateRoutes.map(([op, route, field]) => [op, route, { [field]: [{ ResultStatus: "Failed" }] }, { [field]: [] }]),
+        [...indicatorLimits, { variantLimits: { overallDefLimit: "2" } }, {}],
         ["list_role_definitions", "GetPurviewRoleDefinition", [{ DisplayName: "x", IsEnabled: "true", IsBuiltIn: false }], []],
         ...graphRoutes.map(([op, route]) => [op, route, { value: [{}] }, { value: [] }]),
         [connectorRoute[0], connectorRoute[1], connectorPage([{}]), connectorPage([])],
@@ -2181,6 +2194,10 @@ test("device health checks all five raw count envelopes without accepting string
 });
 
 for (const [op, route, duplicate] of [
+    [...journaling, '{"value":[{"VoicemailJournalingEnabled":false,"VoicemailJournalingEnabled":true}]}'],
+    [...caseAdmins, '[{"Id":"fake-secret","Id":"a"}]'],
+    ...aggregateRoutes.map(([op, route, field]) => [op, route, `{"${field}":[{"a":0,"a":1}]}`]),
+    [...indicatorLimits, '{"variantLimits":{"overallDefLimit":0,"overallDefLimit":1}}'],
     ["list_role_definitions", "GetPurviewRoleDefinition", '[{"DisplayName":"Role","IsEnabled":1,"IsEnabled":true,"IsBuiltIn":false}]'],
     ...graphRoutes.map(([op, route]) => [op, route, '{"value":[{"id":"fake-secret","id":"x"}]}']),
     [connectorRoute[0], connectorRoute[1], '{"data":[],"hasNext":false,"total":-1,"total":0}'],
@@ -2542,4 +2559,167 @@ test("announcements follow empty and sparse pages until the window fills or the 
         assert.deepEqual(reply.data.map(item => item.id), expected);
         assert.deepEqual(readFileSync(log, "utf8").trim().split(/\r?\n/), [route, ...messages.map(() => "messages")]);
     }
+});
+
+const failedMetadata = [
+    { error: null }, { error: {} }, { ResultStatus: "PartialFailure" }, { ErrorMessage: "fake-secret" },
+    { ErrorData: { Code: "fake-secret" } }, { InnerError: { details: ["fake-secret"] } },
+    { ResultCode: 403 }, { ResultCode: "InternalServerError" },
+];
+
+for (const [op, route, data] of [
+    [...journaling, { value: [{ VoicemailJournalingEnabled: false }] }],
+    [...caseAdmins, { value: [{ Id: "a1" }] }],
+    ...aggregateRoutes.map(([op, route, field]) => [op, route, { [field]: [{}] }]),
+    [...indicatorLimits, {}],
+]) {
+    test(op + " validates ResultCode independently of HTTP success", () => {
+        const invalid = [199, 300, 400, 403, 500, "InternalServerError", "403", "201", "OK ", "Success\n", "", false, [200], {}];
+        const valid = [null, 200, 204, 201, 299, "OK", "success", "NoContent", "nOcOnTeNt", "200", "204"];
+        // Preserve the floating-point token through the real transport.
+        const failures = invalid.map(ResultCode => JSON.stringify({ ...data, ResultCode }));
+        failures.push(JSON.stringify({ ...data, ResultCode: 200 }).replace('"ResultCode":200', '"ResultCode":200.0'));
+        const bodies = [...failures, ...valid.map(ResultCode => JSON.stringify({ ...data, ResultCode }))];
+        const args = op === caseAdmins[0] ? page : {};
+        const replies = runHost(bodies.map((_, i) => request(i + 1, op, args)), {
+            TEST_RAW_HTTP_JSON: JSON.stringify({ [route]: bodies }),
+        });
+        replies.forEach((reply, i) => {
+            if (i < failures.length) assert.equal(reply.error, "invalid_response", bodies[i]);
+            else assert.equal(reply.ok, true, bodies[i]);
+        });
+    });
+}
+
+test("journaling validates the singleton and emits only flags", () => {
+    const row = { VoicemailJournalingEnabled: true };
+    rejectWireResponses(...journaling, [
+        ...malformed, { value: [] }, { value: row }, { value: [row, row] }, [row, row], [null],
+        { VoicemailJournalingEnabled: "false" }, { VoicemailJournalingEnabled: [false] },
+        ...[false, 1, {}, []].map(JournalingReportNdrTo => ({ ...row, JournalingReportNdrTo })),
+        ...failedMetadata.flatMap(fields => [{ ...fields, value: [row] }, [{ ...row, ...fields }]]),
+    ]);
+    const replies = wireResponses(...journaling, [
+        ...["", "<>", " \uFEFF<> ", "\uFEFF ", null].map(JournalingReportNdrTo => ({ ...row, JournalingReportNdrTo })),
+        [{ JournalingReportNdrTo: "fake-secret@example.test", Domain: "fake-secret" }],
+    ]);
+    for (const reply of replies.slice(0, -1)) {
+        assert.deepEqual(reply.data, { voicemailJournalingEnabled: true, journalingReportNdrToConfigured: false });
+    }
+    assert.deepEqual(replies.at(-1).data, { voicemailJournalingEnabled: null, journalingReportNdrToConfigured: true });
+});
+
+test("case admins validate every row and suppress addresses even beyond the output bound", async () => {
+    const first = { Id: "a1" };
+    rejectWireResponses(...caseAdmins, [
+        null, false, {}, "x", { value: null }, { value: first }, [first, null], [first, []],
+        [first, { UserPrincipalName: " \uFEFF " }], [first, { Id: "\uFEFF" }],
+        [first, { Id: "a2", RoleName: '\uFEFF{"member":"fake-secret"}' }], [first, { Id: "a2", Type: " \uFEFF[1]" }],
+        ...["RoleName", "Type", "RoleType", "User", "UserId", "DisplayName", "Identity", "AdminId", "UserPrincipalName",
+            "PrimarySmtpAddress"].flatMap(key => [[], ["fake-secret"], {}].map(value => [first, { Id: "a2", [key]: value }])),
+        ...failedMetadata.flatMap(fields => [{ ...fields, value: [] }, [first, { Id: "a2", ...fields }],
+            { value: [first, { Id: "a2", ...fields }] }]),
+    ]);
+    const email = "fake-secret@example.test";
+    const redacted = { id: null, roleName: null, type: null };
+    const [reply] = wireResponses(...caseAdmins, [[{
+        Id: email, RoleName: "a".repeat(501) + email, Type: email, User: email, Members: [email],
+    }]]);
+    assert.deepEqual(reply.data, [redacted]);
+    for (const field of Object.keys(redacted)) {
+        assert.equal(outputs[caseAdmins[0]].safeParse({ items: [{ ...redacted, [field]: email }], limitReached: true }).success, false);
+    }
+    await withStdio({ TEST_RAW_HTTP_JSON: JSON.stringify({ [caseAdmins[1]]: ["[]", '{"value":[]}'] }) }, async client => {
+        for (const args of [page, { limit: 1 }]) {
+            const result = await call(client, "purview_" + caseAdmins[0], args);
+            assert.deepEqual(result.structuredContent, { items: [], limitReached: false });
+        }
+    });
+});
+
+test("case admins suppress URL-encoded addresses in both pagination modes and reject them in the schema", async () => {
+    const redacted = { id: null, roleName: null, type: null };
+    const separators = ["%40", "%2540", "%25%34%30", "%EF%BC%A0", "%ef%b9%ab", "%25EF%25BC%25A0", "%2525252540"];
+    const rows = separators.map((separator, i) => {
+        const address = "person" + i + separator + "example.test";
+        for (const field of Object.keys(redacted)) {
+            const item = { ...redacted, [field]: address };
+            assert.equal(outputs[caseAdmins[0]].safeParse({ items: [item], limitReached: true }).success, false, field + separator);
+        }
+        return { Id: address, RoleName: address, Type: address, UserPrincipalName: "person" + i + "@example.test" };
+    });
+    rows.push({ Id: "a".repeat(501) + "%40example.test", RoleName: "Case%20Admin", Type: "User" });
+    const body = JSON.stringify(rows);
+    await withStdio({ TEST_RAW_HTTP_JSON: JSON.stringify({ [caseAdmins[1]]: [body, body] }) }, async client => {
+        for (const args of [{ page: 1, pageSize: 10 }, { offset: 0, limit: 10 }]) {
+            const result = await call(client, "purview_" + caseAdmins[0], args);
+            assert.deepEqual(result.structuredContent, {
+                items: [...separators.map(() => redacted), { id: null, roleName: "Case%20Admin", type: "User" }],
+                limitReached: false,
+            });
+            assert.doesNotMatch(JSON.stringify(result), /person|example\.test/);
+        }
+    });
+});
+
+for (const [op, route, field] of aggregateRoutes) {
+    test(op + " validates object entries and omits all aggregate contents", () => {
+        rejectWireResponses(op, route, [
+            ...malformed, [{ [field]: [] }], ...[1, false, null, {}, "x"].map(value => ({ [field]: value })),
+            ...[null, [], "x", 1, false, ...failedMetadata].map(value => ({ [field]: [{}, value] })),
+            ...failedMetadata.map(fields => ({ ...fields, [field]: [] })),
+        ]);
+        const replies = wireResponses(op, route, [[], [{ Agent: "fake-secret", File: "fake-secret", User: "fake-secret" }]]
+            .map(entries => ({ [field]: entries, TenantId: "fake-secret" })));
+        replies.forEach((reply, aggregateCount) => assert.deepEqual(reply.data, { aggregateCount }));
+    });
+}
+
+test("indicator limits distinguish missing fields from malformed values and exact numeric tokens", () => {
+    rejectWireResponses(...indicatorLimits, [
+        [], [{}], null, "x", false, 1, ...failedMetadata,
+        ...[[], "x", 1, false, ...failedMetadata].map(variantLimits => ({ variantLimits })),
+    ]);
+    const empty = { variantOverallLimit: null, variantPerIndicatorLimit: null };
+    const replies = wireResponses(...indicatorLimits, [
+        {}, { variantLimits: null }, { variantLimits: {} }, { variantLimits: { overallDefLimit: null } },
+        { variantLimits: { maxDefLimitPerIndicator: 0 }, TenantId: "fake-secret" },
+    ]);
+    for (const reply of replies.slice(0, -1)) assert.deepEqual(reply.data, empty);
+    assert.deepEqual(replies.at(-1).data, { ...empty, variantPerIndicatorLimit: 0 });
+    const tokens = ["1.0", "1.0000000000000001", "1e0", "-1e-400", "-1", '"1"', "true", "[1]", "{}"];
+    const bodies = ["overallDefLimit", "maxDefLimitPerIndicator"].flatMap(field =>
+        tokens.map(token => '{"variantLimits":{"' + field + '":' + token + '}}'));
+    const bad = runHost(bodies.map((_, i) => request(i + 1, indicatorLimits[0], {})), {
+        TEST_RAW_HTTP_JSON: JSON.stringify({ [indicatorLimits[1]]: bodies }),
+    });
+    bad.forEach((reply, index) => assert.equal(reply.error, "invalid_response", bodies[index]));
+});
+
+test("aggregate summaries reject missing, coerced or inconsistent getter counts", () => {
+    const result = spawnSync("pwsh", ["-NoProfile", "-NonInteractive", "-Command", `
+        $ErrorActionPreference = 'Stop'
+        . (Join-Path $env:TEST_BRIDGE_DIRECTORY Operations.ps1)
+        $rejected = 0
+        foreach ($route in (ConvertFrom-Json $env:TEST_AGGREGATE_ROUTES)) {
+            $raw = [pscustomobject]@{ ($route[2]) = @([pscustomobject]@{}) }
+            foreach ($count in $null, -1, 0, 2, '1', 1.0) {
+                $record = @{ Raw = $raw }
+                if ($null -ne $count) { $record.Count = $count }
+                try {
+                    ConvertTo-SettingsSummary $route[0] ([pscustomobject]$record)
+                    throw 'Accepted an invalid aggregate count'
+                } catch {
+                    if ($_.Exception.Message -cne 'invalid_response') { throw }
+                    $rejected++
+                }
+            }
+        }
+        Write-Output $rejected
+    `], {
+        encoding: "utf8", timeout: 15_000,
+        env: { ...process.env, TEST_BRIDGE_DIRECTORY: join(staged, "bridge"), TEST_AGGREGATE_ROUTES: JSON.stringify(aggregateRoutes) },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(Number(result.stdout), aggregateRoutes.length * 6);
 });

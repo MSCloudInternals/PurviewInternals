@@ -87,7 +87,7 @@ function Get-UpstreamErrorCode {
     if ($Failure.ScriptStackTrace -like 'at Invoke-PurviewProxyRequest,*' -and
         $Failure.Exception.Message -ceq 'Purview apiproxy returned an invalid JSON response.') { return 'invalid_response' }
     if ($Failure.ScriptStackTrace -match '^at (?:Resolve-PurviewGraphNextLink|Assert-PurviewCollectionEnvelope|Assert-PurviewObjectCollection),' -and
-        $Failure.ScriptStackTrace -match 'at Get-Purview(?:AdministrativeUnit|SubscribedSku|DirectoryRole|ServiceAnnouncementMessage|ConditionalAccessPolicy|McasAppConnector),') {
+        $Failure.ScriptStackTrace -match 'at Get-Purview(?:AdministrativeUnit|SubscribedSku|DirectoryRole|ServiceAnnouncementMessage|ConditionalAccessPolicy|McasAppConnector|InsiderRiskActivityAggregate|InsiderRiskAgentRiskAggregate),') {
         return 'invalid_response'
     }
     if ($Failure.ScriptStackTrace -like '*at Get-PurviewAdminAuditLogConfig,*' -and
@@ -95,6 +95,14 @@ function Get-UpstreamErrorCode {
         ($Failure.Exception.Message -cin @('Expected a JSON object.', 'Expected a successful JSON response.', 'Ambiguous JSON property names.') -or
             $Failure.Exception.InnerException -is [System.Text.Json.JsonException])) { return 'invalid_response' }
     if ($Failure.FullyQualifiedErrorId -match '^PurviewDeviceHealthInvalidCount(,|$)') { return 'invalid_response' }
+    if ($Failure.ScriptStackTrace -match 'at Get-Purview(?:TransportJournalingConfig|EDiscoveryCaseAdmin),' -and
+        ($Failure.Exception.InnerException -is [System.Text.Json.JsonException] -or
+            $Failure.Exception.Message -ceq 'Ambiguous JSON property names.' -or
+            $Failure.ScriptStackTrace -match '^at (?:Assert-PurviewSingletonConfig|Assert-PurviewCaseAdminPrincipal),' -or
+            $Failure.Exception.Message -ceq 'Ambiguous configuration response.' -or
+            $Failure.Exception.Message -cmatch '^Purview reported that Get-(?:TransportConfig|eDiscoveryCaseAdmin) failed\.$')) {
+        return 'invalid_response'
+    }
     if ($Failure.ScriptStackTrace -match 'at Get-PurviewFilePlanProperty(Authority|Category|Citation|ReferenceId|SubCategory),' -and
         ($Failure.Exception.InnerException -is [System.Text.Json.JsonException] -or
             $Failure.Exception.Message -ceq 'Ambiguous JSON property names.' -or

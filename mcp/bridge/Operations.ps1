@@ -57,6 +57,11 @@ $operations = [Collections.Generic.Dictionary[string, string]]::new([StringCompa
     list_devices                          = 'Get-PurviewDevice'
     list_compliance_manager_regulation_templates        = 'Get-PurviewComplianceManagerRegulationTemplate'
     list_dlp_edm_schemas                                = 'Get-PurviewDlpEdmSchema'
+    get_transport_journaling_config                    = 'Get-PurviewTransportJournalingConfig'
+    list_ediscovery_case_admins                         = 'Get-PurviewEDiscoveryCaseAdmin'
+    get_insider_risk_activity_aggregates                = 'Get-PurviewInsiderRiskActivityAggregate'
+    get_insider_risk_agent_risk_aggregates              = 'Get-PurviewInsiderRiskAgentRiskAggregate'
+    get_insider_risk_indicator_limits                   = 'Get-PurviewInsiderRiskIndicatorLimit'
     list_ediscovery_role_mappings                       = 'Get-PurviewEDiscoveryRoleMapping'
     get_insider_risk_tenant_status                      = 'Get-PurviewInsiderRiskTenantStatus'
     get_communication_compliance_service_settings       = 'Get-PurviewCommunicationComplianceServiceSetting'
@@ -101,8 +106,12 @@ $operations = [Collections.Generic.Dictionary[string, string]]::new([StringCompa
 $filePlanLists = @('list_file_plan_authorities', 'list_file_plan_categories', 'list_file_plan_citations',
     'list_file_plan_reference_ids', 'list_file_plan_subcategories')
 $graphLists = @('list_subscribed_skus', 'list_directory_roles', 'list_service_announcement_messages', 'list_conditional_access_policies')
-$metadataLists = $filePlanLists + $graphLists + @('list_mcas_app_connectors', 'list_role_definitions', 'list_data_connectors', 'list_administrative_units',
-    'list_communication_compliance_notice_templates', 'list_protection_compliance_policies', 'list_insider_risk_tags')
+$strictSummaries = @('get_audit_overview', 'get_communication_compliance_overview', 'get_ocr_settings', 'get_device_health',
+    'get_transport_journaling_config', 'get_insider_risk_activity_aggregates', 'get_insider_risk_agent_risk_aggregates',
+    'get_insider_risk_indicator_limits')
+$metadataLists = $filePlanLists + $graphLists + @('list_ediscovery_case_admins', 'list_mcas_app_connectors', 'list_role_definitions', 'list_data_connectors',
+    'list_administrative_units', 'list_communication_compliance_notice_templates', 'list_protection_compliance_policies', 'list_insider_risk_tags')
+$validatedPageLists = $metadataLists + @('list_communication_compliance_settings', 'list_dlp_sit_rule_packages')
 $ruleOperations = @('list_retention_rules', 'list_dlp_rules', 'list_auto_sensitivity_label_rules', 'list_app_retention_rules', 'list_supervisory_review_rules', 'list_case_hold_rules')
 
 function Limit-Text {
@@ -287,6 +296,49 @@ function Assert-SuccessfulResponse {
         ($null -ne $status -and ($status -isnot [string] -or $status.Trim() -notin @('', 'Success', 'OK'))) -or
         -not [string]::IsNullOrWhiteSpace($Record.ErrorMessage) -or
         -not [string]::IsNullOrWhiteSpace($Record.ErrorData.ErrorMessage)) { throw 'invalid_response' }
+}
+
+function Assert-StrictResponse {
+    param($Record)
+
+    Assert-SuccessfulResponse $Record
+    # A successful HTTP request may still carry an application failure.
+    $code = $Record.ResultCode
+    if ($code -is [int] -or $code -is [long]) {
+        if ($code -lt 200 -or $code -gt 299) { throw 'invalid_response' }
+    } elseif ($null -ne $code -and
+        ($code -isnot [string] -or $code -inotmatch '\A(?:OK|Success|NoContent|200|204)\z')) {
+        throw 'invalid_response'
+    }
+    foreach ($field in $Record.PSObject.Properties) {
+        # ErrorData can carry a code without a message. Ignore only empty templates.
+        if ($field.Name -match '^(?:Error|InnerError)' -and
+            (& $module { param($Value) Test-PurviewComplianceAdminErrorData -Value $Value } $field.Value)) {
+            throw 'invalid_response'
+        }
+    }
+}
+
+function Resolve-AdminRead {
+    param($Wire)
+
+    # Both Admin getters preserve root arrays and validate JSON member names even with -Raw.
+    $rows = $Wire
+    if ($Wire -isnot [array]) {
+        Assert-StrictResponse $Wire
+        if (Test-ResponseField $Wire 'ResultData') { throw 'invalid_response' }
+        if (Test-ResponseField $Wire 'value') {
+            $rows = $Wire.value
+            if ($rows -isnot [array]) { throw 'invalid_response' }
+        } else {
+            $rows = @($Wire)
+        }
+    }
+    foreach ($row in $rows) {
+        Assert-StrictResponse $row
+        if ((Test-ResponseField $row 'value') -or (Test-ResponseField $row 'ResultData')) { throw 'invalid_response' }
+    }
+    return ,$rows
 }
 
 function Get-RequiredCount {
@@ -721,6 +773,40 @@ function ConvertTo-SettingsSummary {
 
     Assert-ResponseObject $Record
     switch -CaseSensitive ($Operation) {
+        'get_transport_journaling_config' {
+            $voicemail = $Record.VoicemailJournalingEnabled
+            $ndr = $Record.JournalingReportNdrTo
+            if (($null -eq $voicemail -and $null -eq $ndr) -or
+                ($null -ne $voicemail -and $voicemail -isnot [bool]) -or
+                ($null -ne $ndr -and $ndr -isnot [string])) { throw 'invalid_response' }
+            $destination = $ndr -replace '^[\s\uFEFF]+|[\s\uFEFF]+$', ''
+            return @{
+                voicemailJournalingEnabled = $voicemail
+                journalingReportNdrToConfigured = $destination -notin @('', '<>')
+            }
+        }
+        { $_ -cin @('get_insider_risk_activity_aggregates', 'get_insider_risk_agent_risk_aggregates') } {
+            Assert-StrictResponse $Record.Raw
+            $field = if ($Operation -ceq 'get_insider_risk_activity_aggregates') {
+                'sensitiveLabeledAggregates'
+            } else { 'agentRiskLevelAggregates' }
+            $entries = $Record.Raw.$field
+            if (-not (Test-ResponseField $Record 'Count')) { throw 'invalid_response' }
+            $count = Get-JsonCount $Record.Count -Required
+            if ($entries -isnot [array] -or $entries.Length -ne $count) { throw 'invalid_response' }
+            foreach ($entry in $entries) { Assert-StrictResponse $entry }
+            return @{ aggregateCount = $count }
+        }
+        'get_insider_risk_indicator_limits' {
+            Assert-StrictResponse $Record.Raw
+            $limits = $Record.Raw.variantLimits
+            if ($null -ne $limits) { Assert-StrictResponse $limits }
+            # The getter accepts numeric strings. Require integer tokens on the wire.
+            return @{
+                variantOverallLimit = Get-JsonCount $limits.overallDefLimit
+                variantPerIndicatorLimit = Get-JsonCount $limits.maxDefLimitPerIndicator
+            }
+        }
         'get_device_health' {
             Assert-ResponseObject $Record.Raw
             $summary = @{}
@@ -843,6 +929,18 @@ function Get-SummaryIdentity {
     }
     if (-not $id -and -not $name) { throw 'invalid_response' }
     return @{ id = $id; name = $name }
+}
+
+function Test-AdminAddress {
+    param([string]$Value)
+
+    # Inspect nested URL escapes without changing the returned metadata. Suppress
+    # values still encoded after four passes to bound work on untrusted input.
+    for ($depth = 0; $Value -match '%[0-9a-f]{2}'; $depth++) {
+        if ($depth -ge 4) { return $true }
+        $Value = [uri]::UnescapeDataString($Value)
+    }
+    return $Value -match '[@\uFF20\uFE6B]'
 }
 
 function ConvertTo-PortalSummary {
@@ -1064,6 +1162,35 @@ function ConvertTo-PortalSummary {
                 created = (Limit-Date $Record.Created) ?? (Limit-Date $Record.CreatedDateTime)
                 modified = (Limit-Date $Record.Modified) ?? (Limit-Date $Record.LastModifiedDateTime)
             }
+        }
+        'list_ediscovery_case_admins' {
+            # Principal-only records are valid. Never fall back to member names or addresses.
+            $summary = @{ id = $null; roleName = $null; type = $null }
+            $hasIdentity = $false
+            foreach ($field in 'Id', 'Guid', 'ExchangeObjectId', 'ImmutableId', 'ImmutableIdentity', 'AdminId',
+                'UserId', 'Identity', 'User', 'UserPrincipalName', 'PrimarySmtpAddress', 'Name', 'DisplayName', 'UnrestrictedName',
+                'RoleName', 'Type', 'RoleType') {
+                $value = $Record.$field
+                if ($null -eq $value) { continue }
+                if ($value -isnot [string] -and $value -isnot [guid]) { throw 'invalid_response' }
+                # Encoded arrays and objects can hide member data inside a string.
+                if ($value -match '\A[\s\uFEFF]*[\[{]' -and
+                    (Test-Json -Json $value.Replace([char]0xFEFF, [char]' ') -ErrorAction SilentlyContinue)) {
+                    throw 'invalid_response'
+                }
+                $text = Select-BoundedText (,$value)
+                if ($null -eq $text) { continue }
+                if ($field -notin 'RoleName', 'Type', 'RoleType') { $hasIdentity = $true }
+                # Check the full field before truncation can hide an address separator.
+                if (Test-AdminAddress $value) { continue }
+                if ($field -eq 'RoleName') { $summary.roleName = $text }
+                elseif ($field -in 'Type', 'RoleType') { $summary.type ??= $text }
+                elseif ($field -in 'Id', 'Guid', 'ExchangeObjectId', 'ImmutableId', 'ImmutableIdentity', 'AdminId') {
+                    $summary.id ??= $text
+                }
+            }
+            if (-not $hasIdentity) { throw 'invalid_response' }
+            return $summary
         }
         'list_ediscovery_role_mappings' {
             $id = Select-BoundedText @($Record.RoleId, $Record.Id, $Record.ImmutableId)
@@ -1398,7 +1525,17 @@ function Invoke-ReadCommand {
                 $dataInsightsList = $Name -cin @('Get-PurviewProtectionCompliancePolicy', 'Get-PurviewInsiderRiskTag')
                 $strictCollection = $null -ne $Window -or $Name -ceq 'Get-PurviewMcasAppConnector'
                 # Scope transport defaults to this getter so singleton arrays and invalid offsets survive validation.
-                if ($dataInsightsList) {
+                if ($Name -cin @('Get-PurviewInsiderRiskActivityAggregate', 'Get-PurviewInsiderRiskAgentRiskAggregate',
+                        'Get-PurviewInsiderRiskIndicatorLimit')) {
+                    $PSDefaultParameterValues = @{
+                        'Invoke-PurviewRegisteredRoute:PreserveJsonArray' = $true
+                        'Invoke-PurviewProxyRequest:PreserveJsonArray' = $true
+                        'Invoke-PurviewProxyRequest:PreserveJsonDateStrings' = $true
+                        'Invoke-PurviewProxyRequest:ValidateJsonMemberNames' = $true
+                    }
+                } elseif ($Name -cin @('Get-PurviewTransportJournalingConfig', 'Get-PurviewEDiscoveryCaseAdmin')) {
+                    $PSDefaultParameterValues = @{ 'ConvertFrom-Json:DateKind' = 'String' }
+                } elseif ($dataInsightsList) {
                     # Both DataInsights getters already request PreserveJsonArray.
                     $PSDefaultParameterValues = @{
                         'Invoke-PurviewProxyRequest:PreserveJsonDateStrings' = $true
@@ -1656,8 +1793,9 @@ function Invoke-PortalRead {
     }
 
     $pendingNotFound = $false
-    $strictRead = $Operation -cin $metadataLists -or $Operation -cin @(
-        'get_audit_overview', 'get_communication_compliance_overview', 'get_ocr_settings', 'get_device_health')
+    $rawAdmin = $Operation -cin @('get_transport_journaling_config', 'list_ediscovery_case_admins')
+    if ($rawAdmin) { $arguments.Raw = $true }
+    $strictRead = $Operation -cin $metadataLists -or $Operation -cin $strictSummaries
     $readOptions = @{}
     if ($strictRead) { $readOptions.PendingNotFound = [ref]$pendingNotFound }
     if ($Operation -cin $graphLists) {
@@ -1680,6 +1818,10 @@ function Invoke-PortalRead {
         return ,$window.Items.ToArray()
     }
     $records = @(Invoke-ReadCommand $command $arguments @readOptions)
+    if ($rawAdmin) {
+        if ($records.Count -ne 1) { throw 'invalid_response' }
+        $records = Resolve-AdminRead $records[0]
+    }
     switch -CaseSensitive ($Operation) {
         'get_compliance_posture' {
             $premium = @(Invoke-ReadCommand 'Get-PurviewComplianceManagerPremiumRegulationSummary')
@@ -1694,8 +1836,8 @@ function Invoke-PortalRead {
 
     switch -CaseSensitive ($Operation) {
         { $_ -cin @('get_dlp_settings', 'get_records_management_settings', 'get_dlp_alert_insights', 'get_data_connector_status',
-                'get_information_barrier_analytics_settings', 'get_compliance_manager_tenant_filters', 'get_insider_risk_settings',
-                'get_audit_overview', 'get_communication_compliance_overview', 'get_ocr_settings', 'get_device_health') } {
+                'get_information_barrier_analytics_settings', 'get_compliance_manager_tenant_filters', 'get_insider_risk_settings') -or
+            $_ -cin $strictSummaries } {
             if ($records.Count -ne 1) { throw 'invalid_response' }
             $summary = ConvertTo-SettingsSummary $Operation $records[0]
             if ($pendingNotFound) { throw 'not_found' }
@@ -1866,7 +2008,7 @@ function Invoke-PortalRead {
         }
     }
 
-    if ($Operation -cin $metadataLists -or $Operation -cin @('list_communication_compliance_settings', 'list_dlp_sit_rule_packages')) {
+    if ($Operation -cin $validatedPageLists) {
         # Validate every returned row, even when the caller requested a different page.
         $page = @(for ($index = 0; $index -lt $records.Count; $index++) {
             $summary = ConvertTo-PortalSummary $Operation $records[$index]

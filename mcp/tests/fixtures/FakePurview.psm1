@@ -439,6 +439,8 @@ foreach ($file in 'DomainRecords', 'ComplianceAdmin', 'EndpointDlp', 'Get-Purvie
     'Get-PurviewCommunicationComplianceSetting', 'Get-PurviewInformationBarrierAnalyticsSetting',
     'Get-PurviewComplianceManagerTenantFilter', 'Get-PurviewDlpSensitiveInformationTypeRulePackage',
     'Get-PurviewInsiderRiskSetting', 'Get-PurviewInsiderRiskTenantStatus',
+    'Get-PurviewTransportJournalingConfig', 'Get-PurviewEDiscoveryCaseAdmin',
+    'Get-PurviewInsiderRiskActivityAggregate', 'Get-PurviewInsiderRiskAgentRiskAggregate',
     'Get-PurviewInsiderRiskCloudAppStatus', 'Get-PurviewInsiderRiskIndicatorLimit',
     'Get-PurviewInsiderRiskCustomIndicator', 'Get-PurviewInsiderRiskPolicy',
     'Get-PurviewDlpSetting', 'Get-PurviewRecordsManagementSetting', 'Get-PurviewDlpAlertInsight', 'Get-PurviewDataConnectorStatus') {
@@ -487,6 +489,10 @@ $script:responses = @{
     GetComplianceManagerTenantFilters = '{"allEligibleFilters":{"service":["fake-secret"],"fake-secret":[{"user":"fake-secret"},{}]},"tenant":"fake-secret"}'
     GetPurviewInsiderRiskTenantStatus = '{"isComplianceOnboarded":true,"isMdatpOnboarded":false,"complianceAlertsSharing":true,"supportedMachinesCount":14,"totalMachinesCount":125}'
     GetPurviewInsiderRiskMcasEnabled = '{"value":false}'
+    'Get-TransportConfig' = '{"value":[{"VoicemailJournalingEnabled":false,"JournalingReportNdrTo":"fake-secret@example.test","Domain":"fake-secret"}]}'
+    'Get-eDiscoveryCaseAdmin' = '{"value":[{"Id":"a1","UserPrincipalName":"fake-secret@example.test","DisplayName":"fake-secret","RoleName":"Case Admin","Type":"User"},{"User":"fake-secret@other.test"}]}'
+    GetPurviewInsiderRiskActivityAggregate = '{"sensitiveLabeledAggregates":[{"file":"fake-secret"},{"user":"fake-secret"}]}'
+    GetPurviewInsiderRiskAgentRiskAggregate = '{"agentRiskLevelAggregates":[{"agent":"fake-secret"}]}'
     GetPurviewInsiderRiskIndicatorLimit = '{"variantLimits":{"overallDefLimit":100}}'
     GetPurviewInsiderRiskCustomIndicator = '{"value":[{"id":"fake-secret"}]}'
     GetInsiderRiskPolicy = '{"ResultData":[{"Id":"policy-1","Name":"Policy"}]}'
@@ -587,12 +593,16 @@ function Invoke-PurviewProxyRequest {
             'GetCommunicationComplianceServiceSetting', 'GetPurviewDataConnectorCatalog', 'GetPurviewAdministrativeUnit',
             'GetPurviewSubscribedSku', 'GetPurviewDirectoryRole', 'GetPurviewServiceAnnouncementMessage',
             'GetPurviewConditionalAccessPolicy', 'GetPurviewMcasAppConnector',
+            'GetPurviewInsiderRiskActivityAggregate', 'GetPurviewInsiderRiskAgentRiskAggregate',
             'GetPurviewRoleDefinition', 'GetPurviewDeviceUpdatedCountLast1Day', 'GetProtectionCompliancePolicy', 'GetInsiderRiskTag',
             'GetPurviewOcrConfiguration', 'GetPurviewInformationBarrierAnalyticsSetting',
             'GetComplianceManagerTenantFilters', 'GetPurviewInsiderRiskTenantStatus', 'GetPurviewDataConnectorTenantLicense') { Invoke-FakeRead }
         if ($route -in 'GetCommunicationCompliancePrivacySetting', 'GetCommunicationComplianceNoticeTemplate', 'GetAuditEnabled' -and
             (Get-PSCallStack).Command -notcontains 'Get-PurviewCommunicationComplianceOverview' -and
             (Get-PSCallStack).Command -notcontains 'Get-PurviewAuditOverview') { Invoke-FakeRead }
+        if ($route -eq 'GetPurviewInsiderRiskIndicatorLimit' -and (Get-PSCallStack).Command -notcontains 'Get-PurviewInsiderRiskSetting') {
+            Invoke-FakeRead
+        }
         $dateKind = if ($PreserveJsonDateStrings) { 'String' } else { 'Default' }
         $response = Get-FakeResponse $route $dateKind
         if ($PreserveJsonArray) { return ,$response }
