@@ -83,7 +83,7 @@ List tools accept integer `page` (1–10) and `pageSize` (1–50). Collection ge
 
 Device configuration policies also accept `limit` (1–50) with an optional zero-based `offset` (default 0) in place of `page` and `pageSize`. The sum of `offset` and `limit` cannot exceed 500. Optional exact `identity` and `name` filters accept 1–160 UTF-16 code units each and apply before pagination.
 
-The DLP, records management and data connector summaries validate the original responses before returning counts and flags. Malformed singleton responses return `invalid_response`. These tools omit paths, printer names, domains, policy and rule details, file evidence, tenant and job names, license details and raw configuration.
+The DLP, records management and data connector summaries validate the original responses before returning counts and flags. An empty DLP alert report returns zero counts and null timestamps when no interval is supplied. Connector readiness flags default to false and the in-use job count defaults to zero when the corresponding fields are absent. Malformed singleton responses return `invalid_response`. These tools omit paths, printer names, domains, policy and rule details, file evidence, tenant and job names, license details and raw configuration.
 
 Supply `policy` as 1–160 UTF-16 code units or `nameContains` as 1–100 characters. The name match is case-insensitive and literal. Alert severity accepts `Informational`, `Low`, `Medium` or `High`. Set `enabledOnly` to `true` to restrict results to enabled policies. Management roles accept `roleType` as 1–160 UTF-16 code units. Set `assignedOnly` to `true` to restrict Entra roles to assigned roles. Omit unused filters.
 

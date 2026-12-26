@@ -234,11 +234,11 @@ function ConvertTo-EntraRoleSummary {
     }
 }
 
-function Test-RawField {
-    param($Record)
+function Test-ResponseField {
+    param($Record, [string]$Field)
 
-    return ($Record -is [Collections.IDictionary] -and $Record.psbase.Contains('Raw')) -or
-        $null -ne $Record.PSObject.Properties['Raw']
+    return ($Record -is [Collections.IDictionary] -and $Record.psbase.Contains($Field)) -or
+        $null -ne $Record.PSObject.Properties[$Field]
 }
 
 function Assert-ResponseObject {
@@ -270,7 +270,9 @@ function Get-ReportTime {
     param($Value)
 
     if ($null -eq $Value) { return $null }
-    if ($Value -is [string] -and $Value -cnotmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?(?:Z|[+-]\d\d:\d\d)?\z') {
+    # Require the original ISO text. Limit-Date checks the calendar and converts to UTC.
+    if ($Value -isnot [string] -or $Value -cnotmatch
+        '\A\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,7})?(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))?\z') {
         throw 'invalid_response'
     }
     $time = Limit-Date $Value
@@ -283,15 +285,17 @@ function ConvertTo-AlertInsightSummary {
 
     $report = $Record.Raw.ResultData
     if ($report -is [array]) {
-        if ($report.Length -ne 1) { throw 'invalid_response' }
-        $report = $report[0]
+        if ($report.Length -gt 1) { throw 'invalid_response' }
+        # An empty ResultData array represents a report with no activity.
+        if ($report.Length -eq 0) { $report = @{} } else { $report = $report[0] }
     }
     Assert-ResponseObject $report
     # Measure-Object can coerce an invalid alert count or hide it in a valid total.
-    if ($report.Policies -isnot [array]) { throw 'invalid_response' }
+    $policies = $report.Policies ?? @()
+    if ($policies -isnot [array]) { throw 'invalid_response' }
     $total = 0L
     $rules = 0L
-    foreach ($policy in $report.Policies) {
+    foreach ($policy in $policies) {
         Assert-ResponseObject $policy
         $total += Get-RequiredCount $policy.AlertsGenerated
         if ($null -ne $policy.Rules) {
@@ -303,16 +307,24 @@ function ConvertTo-AlertInsightSummary {
             }
         }
     }
-    if ((Get-RequiredCount $Record.PolicyCount) -ne $report.Policies.Length -or
+    if ((Get-RequiredCount $Record.PolicyCount) -ne $policies.Length -or
         (Get-RequiredCount $Record.RuleCount) -ne $rules -or
         (Get-RequiredCount $Record.TotalAlertsGenerated) -ne $total) { throw 'invalid_response' }
     return @{
         startTime = Get-ReportTime $report.StartTime
         endTime = Get-ReportTime $report.EndTime
-        policyCount = $report.Policies.Length
+        policyCount = $policies.Length
         ruleCount = $rules
         totalAlertsGenerated = $total
     }
+}
+
+function Get-ConnectorFlag {
+    param($Record, [string]$Field)
+
+    if (-not (Test-ResponseField $Record $Field)) { return $false }
+    if ($Record.$Field -isnot [bool]) { throw 'invalid_response' }
+    return $Record.$Field
 }
 
 function ConvertTo-ConnectorSummary {
@@ -320,22 +332,65 @@ function ConvertTo-ConnectorSummary {
 
     $raw = $Record.Raw
     foreach ($key in 'TenantLicense', 'Provisioning', 'License', 'Jobs') { Assert-ResponseObject $raw.$key }
-    $provisioning = $raw.Provisioning.Results
-    Assert-ResponseObject $provisioning
-    if ($raw.TenantLicense.License -isnot [string] -or $raw.License.Results -isnot [bool] -or
-        $provisioning.CanUseConnectorService -isnot [bool] -or $provisioning.HasStorageAccount -isnot [bool] -or
-        $raw.Jobs.Results -isnot [array]) { throw 'invalid_response' }
-    foreach ($job in $raw.Jobs.Results) { Assert-ResponseObject $job }
+    if ((Test-ResponseField $raw.TenantLicense 'License') -and $raw.TenantLicense.License -isnot [string]) {
+        throw 'invalid_response'
+    }
+    $provisioning = @{}
+    if (Test-ResponseField $raw.Provisioning 'Results') {
+        $provisioning = $raw.Provisioning.Results
+        Assert-ResponseObject $provisioning
+    }
+    if (Test-ResponseField $raw.Jobs 'Results') {
+        if ($raw.Jobs.Results -isnot [array]) { throw 'invalid_response' }
+        foreach ($job in $raw.Jobs.Results) { Assert-ResponseObject $job }
+    }
     $names = $provisioning.AlreadyInUseJobNames
     if ($null -ne $names) { Assert-ResponseObject $names }
-    $ready = $raw.License.Results -and $provisioning.CanUseConnectorService -and $provisioning.HasStorageAccount
+    $licensed = Get-ConnectorFlag $raw.License 'Results'
+    $canUse = Get-ConnectorFlag $provisioning 'CanUseConnectorService'
+    $storage = Get-ConnectorFlag $provisioning 'HasStorageAccount'
     return @{
-        hasValidLicense = $raw.License.Results
-        canUseConnectorService = $provisioning.CanUseConnectorService
-        hasStorageAccount = $provisioning.HasStorageAccount
-        isReady = $ready
+        hasValidLicense = $licensed
+        canUseConnectorService = $canUse
+        hasStorageAccount = $storage
+        isReady = $licensed -and $canUse -and $storage
         inUseJobCount = Get-RequiredCount $Record.InUseJobCount
     }
+}
+
+function Get-DlpGroupCount {
+    param($Config, [string]$Field, $Count)
+
+    # PSWS rows can be objects or JSON object strings. The fallback format stores
+    # applications as a list and the other collections in a groups envelope.
+    $groups = $Config."${Field}Psws"
+    if ($null -ne $groups -and $groups -isnot [array]) { throw 'invalid_response' }
+    $usePsws = $groups.Length -gt 0
+    try {
+        if (-not $usePsws) {
+            $groups = $Config.$Field
+            if ($null -eq $groups -or ($groups -is [string] -and [string]::IsNullOrWhiteSpace($groups))) {
+                $groups = @()
+            } else {
+                if ($groups -is [string]) {
+                    $groups = ConvertFrom-Json -InputObject $groups -NoEnumerate -DateKind String
+                }
+                if ($Field -ne 'DlpAppGroups') {
+                    Assert-ResponseObject $groups
+                    $groups = $groups.groups
+                }
+            }
+        }
+        if ($groups -isnot [array]) { throw 'invalid_response' }
+        foreach ($group in $groups) {
+            if ($usePsws -and $group -is [string]) {
+                $group = ConvertFrom-Json -InputObject $group -NoEnumerate -DateKind String
+            }
+            Assert-ResponseObject $group
+        }
+    } catch { throw 'invalid_response' }
+    if ((Get-RequiredCount $Count) -ne $groups.Length) { throw 'invalid_response' }
+    return $groups.Length
 }
 
 function ConvertTo-SettingsSummary {
@@ -343,19 +398,25 @@ function ConvertTo-SettingsSummary {
 
     Assert-ResponseObject $Record
     if ($Operation -ceq 'get_dlp_settings') {
-        Assert-ResponseObject $Record.RawPolicyConfig
+        $config = $Record.RawPolicyConfig
+        Assert-ResponseObject $config
         $endpoint = $Record.EndpointDlpSetting
         Assert-ResponseObject $endpoint
-        # The getter takes the first value after pipeline enumeration. Check the original rows too.
+        # The getter decodes JSON and enumerates values. Validate every projected
+        # setting at its source, including duplicate rows, before using its summary.
         foreach ($row in $endpoint.Settings) {
-            if ($row.Setting -in 'AdvancedClassificationEnabled', 'AuditFileActivity', 'BandwidthLimitEnabled', 'DailyBandwidthLimitInMB' -and
-                ($row.Raw.Value -is [array] -or $row.Value -is [array])) { throw 'invalid_response' }
+            $value = $row.Raw.Value
+            if ($row.Setting -in 'AdvancedClassificationEnabled', 'AuditFileActivity', 'BandwidthLimitEnabled') {
+                if ($null -eq (Limit-Flag $value)) { throw 'invalid_response' }
+            } elseif ($row.Setting -eq 'DailyBandwidthLimitInMB') {
+                if ($null -eq (Limit-Count $value)) { throw 'invalid_response' }
+            }
         }
         return @{
-            applicationGroupCount = Get-RequiredCount $Record.ApplicationGroupCount
-            printerGroupCount = Get-RequiredCount $Record.PrinterGroupCount
-            fileExtensionGroupCount = Get-RequiredCount $Record.FileExtensionGroupCount
-            removableMediaGroupCount = Get-RequiredCount $Record.RemovableMediaGroupCount
+            applicationGroupCount = Get-DlpGroupCount $config 'DlpAppGroups' $Record.ApplicationGroupCount
+            printerGroupCount = Get-DlpGroupCount $config 'DlpPrinterGroups' $Record.PrinterGroupCount
+            fileExtensionGroupCount = Get-DlpGroupCount $config 'DlpExtensionGroups' $Record.FileExtensionGroupCount
+            removableMediaGroupCount = Get-DlpGroupCount $config 'DlpRemovableMediaGroups' $Record.RemovableMediaGroupCount
             advancedClassificationEnabled = Limit-Flag $endpoint.AdvancedClassificationEnabled
             auditFileActivityEnabled = Limit-Flag $endpoint.AuditFileActivityEnabled
             bandwidthLimitEnabled = Limit-Flag $endpoint.BandwidthLimitEnabled
@@ -471,7 +532,7 @@ function ConvertTo-PortalSummary {
             $roleName = Select-BoundedText (,$Record.RoleName)
             if ($null -eq $id -and $null -eq $displayName -and $null -eq $roleName) { throw 'invalid_response' }
             $groups = $Record.RoleGroups
-            if (Test-RawField $Record) { $groups = $Record.Raw.roleGroups }
+            if (Test-ResponseField $Record 'Raw') { $groups = $Record.Raw.roleGroups }
             $groupCount = if ($null -eq $groups) {
                 0
             } elseif ($groups -is [Collections.IList]) {
@@ -491,7 +552,7 @@ function ConvertTo-PortalSummary {
         { $_ -cin @('get_insider_risk_tenant_status', 'get_communication_compliance_service_settings') } {
             # The module casts wire values. Validate and project Raw when the getter retains it.
             $wire = $Record
-            if (Test-RawField $Record) { $wire = $Record.Raw }
+            if (Test-ResponseField $Record 'Raw') { $wire = $Record.Raw }
             if ($null -eq $wire -or $wire -is [Collections.IList] -or
                 ($wire -isnot [Collections.IDictionary] -and
                     $wire.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject])) { throw 'invalid_response' }
@@ -647,7 +708,7 @@ function ConvertTo-PortalSummary {
         $summary.id ??= Select-BoundedText @($Record.Guid, $Record.ExchangeObjectId, $Record.ImmutableIdentity,
             $Record.Identity, $Record.Id, $Record.ImmutableId)
         $summary.name = Select-BoundedText @($Record.Name, $Record.DisplayName, $Record.UnrestrictedName)
-        if ($null -eq $summary.id -and $null -eq $summary.name) { throw 'invalid_response' }
+        if ([string]::IsNullOrWhiteSpace($summary.id) -and [string]::IsNullOrWhiteSpace($summary.name)) { throw 'invalid_response' }
         return $summary
     }
 
@@ -794,6 +855,10 @@ function Invoke-ReadCommand {
     try {
         $result = @(& $module {
                 param($Name, $ReadOptions, $Errors)
+                if ($Name -ceq 'Get-PurviewDlpAlertInsight') {
+                    # Keep the original offsets for validation. Scope this default to this getter call.
+                    $PSDefaultParameterValues = @{ 'Invoke-PurviewProxyRequest:PreserveJsonDateStrings' = $true }
+                }
                 try { & $Name @ReadOptions -ErrorAction Stop -ErrorVariable captured }
                 finally { foreach ($record in $captured) { $Errors.Add($record) } }
             } $Command $Options $readErrors)
@@ -807,8 +872,12 @@ function Invoke-ReadCommand {
     }
     if ($null -ne $failure) {
         $code = Get-UpstreamErrorCode $failure
-        # A getter can replace a transport exception with a generic invalid report error.
-        if (-not $notFound -or $code -cin @('not_connected', 'access_denied')) { throw $code }
+        # The alert getter wraps transport failures as unavailable reports. Preserve
+        # that 404 without masking explicit validation failures from other routes.
+        if ($notFound -and $failure.FullyQualifiedErrorId -match '^PurviewDlpAlertInsightUnavailable(,|$)') {
+            throw 'not_found'
+        }
+        if ($code -cne 'upstream_failed' -or -not $notFound) { throw $code }
     }
     if ($notFound) { throw 'not_found' }
     Assert-Operator -AfterRead

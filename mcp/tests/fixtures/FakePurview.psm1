@@ -94,6 +94,11 @@ function Invoke-FakeRead ($AdminGetter) {
             try { throw "Purview apiproxy request failed for GET. HTTP $($Matches[1])." }
             catch { throw 'fake-secret' }
         }
+        if ($env:TEST_STATUS -eq '404-then-invalid') {
+            try { throw 'Purview apiproxy request failed for GET. HTTP 404.' } catch { $null = $_ }
+            throw [Management.Automation.ErrorRecord]::new(
+                [InvalidOperationException]::new('fake-secret'), 'PurviewTestResponseInvalid', 'InvalidResult', $null)
+        }
         if ($env:TEST_STATUS -eq 'wrapped403') {
             try { throw 'Purview apiproxy request failed for GET. HTTP 403.' } catch { throw 'eDiscovery failed' }
         }
@@ -452,11 +457,15 @@ if ($env:TEST_WIRE_JSON) {
     $script:wireIndex = 0
 }
 
-function Get-FakeResponse ($Name) {
+function Get-FakeResponse ($Name, $DateKind = 'String') {
     if ($Name -ceq $env:TEST_WIRE_ROUTE) {
-        return ,$script:wire[$script:wireIndex++]
+        $response = $script:wire[$script:wireIndex++]
+        if ($DateKind -eq 'String') { return ,$response }
+        $json = ConvertTo-Json -InputObject $response -Depth 50 -Compress
+        return ,(ConvertFrom-Json -InputObject $json -NoEnumerate -DateKind Default)
     }
-    ConvertFrom-Json $script:responses[$Name] -DateKind String
+    if ($env:TEST_EMPTY_CONNECTORS -and $Name -like 'GetPurviewDataConnector*') { return [pscustomobject]@{} }
+    ConvertFrom-Json $script:responses[$Name] -DateKind $DateKind
 }
 
 function Invoke-PurviewAdminApiCommand ($CmdletName) {
@@ -473,12 +482,16 @@ function Get-PurviewRegisteredRoute ($Name) {
         path = '/cpm/v1.0/Regulations/PremiumRegulationSummary' }
 }
 
-function Invoke-PurviewProxyRequest ($Path, $Method, $Headers, $TenantId, [switch]$RawResponse, [switch]$PreserveJsonArray) {
+function Invoke-PurviewProxyRequest {
+    [CmdletBinding()]
+    param($Path, $Method, $Headers, $TenantId, $Body, $ContentType, [switch]$RawResponse,
+        [switch]$PreserveJsonArray, [switch]$PreserveJsonDateStrings)
     $route = ($Path -split '\?')[0]
     if ($script:responses.ContainsKey($route)) {
         if ($route -in 'GetDlpSetting', 'GetDlpAlertAgentPolicyInsight', 'GetRecordsManagementAdvancedRecordVersioningDisabled',
             'GetPurviewDataConnectorTenantLicense') { Invoke-FakeRead }
-        Get-FakeResponse $route
+        $dateKind = if ($PreserveJsonDateStrings) { 'String' } else { 'Default' }
+        Get-FakeResponse $route $dateKind
         return
     }
     if ($Path -cne '/cpm/v1.0/Regulations/PremiumRegulationSummary' -or $Method -cne 'Get' -or

@@ -1539,11 +1539,15 @@ test("device configuration policies filter before either form of pagination", as
     });
 });
 
-function rejectWireResponses(operation, route, inputs) {
+function wireResponses(operation, route, inputs) {
     const args = operation.startsWith("get_") ? {} : page;
-    const replies = runHost(inputs.map((_, i) => request(i + 1, operation, args)), {
+    return runHost(inputs.map((_, i) => request(i + 1, operation, args)), {
         TEST_WIRE_ROUTE: route, TEST_WIRE_JSON: JSON.stringify(inputs),
     });
+}
+
+function rejectWireResponses(operation, route, inputs) {
+    const replies = wireResponses(operation, route, inputs);
     replies.forEach((reply, i) => assert.deepEqual(reply, { id: String(i + 1), ok: false, error: "invalid_response" },
         `${route} ${JSON.stringify(inputs[i])}`));
 }
@@ -1552,7 +1556,8 @@ const malformed = [[], 1, false, "text", null, {}];
 
 test("device configuration policies reject malformed records and structured identities", () => {
     rejectWireResponses("list_device_configuration_policies", "Get-DeviceConfigurationPolicy",
-        [...malformed, { Identity: ["fake-secret"], Name: "Pilot" }, { Guid: {}, Name: "Pilot" },
+        [...malformed, { PolicyId: "  " }, { PolicyId: null, PolicyGuid: null, Name: "  " },
+            { Name: " ".repeat(500) + "truncated" }, { Identity: ["fake-secret"], Name: "Pilot" }, { Guid: {}, Name: "Pilot" },
             { Identity: "config", Name: ["fake-secret"] }, { Name: "Pilot", Mode: ["fake-secret"] },
             { Name: "Pilot", Enabled: [true] }, { Name: "Pilot", PolicyId: ["fake-secret"] }].map(row => ({ value: [row] })));
 });
@@ -1576,8 +1581,11 @@ test("records management checks each original value before interpreting disabled
 test("DLP insights reject invalid reports, dates and per-policy alert counts before aggregation", () => {
     const report = fields => ({ ResultData: [{ Policies: [], ...fields }] });
     rejectWireResponses("get_dlp_alert_insights", "GetDlpAlertAgentPolicyInsight", [
-        ...malformed, { ResultData: [false] }, { ResultData: [null] }, report({ Policies: {} }),
-        ...["StartTime", "EndTime"].flatMap(key => [["2026-05-23T00:00:00Z"], 1, "tomorrow", "2026-02-30T00:00:00Z"]
+        ...malformed, { ResultData: false }, { ResultData: [false] }, { ResultData: [null] }, { ResultData: [[{}]] },
+        report({ Policies: {} }), report({ Policies: [false] }), report({ Policies: [null] }),
+        ...["StartTime", "EndTime"].flatMap(key => [["2026-05-23T00:00:00Z"], 1, "tomorrow", "2026-02-30T00:00:00Z",
+            "2026-01-01T00:00:00+01:70", "2026-01-01T00:00:00-00:60", "2026-01-01T00:00:00+14:01",
+            "2026-01-01T24:00:00Z", "2026-01-01T00:60:00Z", "2026-01-01T00:00:60Z"]
             .map(value => report({ [key]: value }))),
         ...[[], [1], false, -1, 1.5, "2", "text", Number.MAX_SAFE_INTEGER + 1, null].map(AlertsGenerated =>
             report({ Policies: [{ AlertsGenerated }, { AlertsGenerated: 2 }] })),
@@ -1588,10 +1596,12 @@ test("DLP insights reject invalid reports, dates and per-policy alert counts bef
 test("data connector status validates all four raw routes and rejects boolean coercion", () => {
     for (const suffix of ["TenantLicense", "ProvisioningInfo", "LicenseStatus", "Job"]) {
         const bad = [[], [true], "false", "text", 1, null];
-        const inputs = [...malformed];
-        if (suffix === "Job") inputs.push({ Results: [null] }, { Results: [false] });
+        const inputs = [[], 1, false, "text", null];
+        if (suffix === "TenantLicense") inputs.push(...[[], false, {}, null].map(License => ({ License })));
+        if (suffix === "Job") inputs.push(...[null, {}, false, "text", [null], [false]].map(Results => ({ Results })));
         if (suffix === "LicenseStatus") inputs.push(...bad.map(Results => ({ Results })));
         if (suffix === "ProvisioningInfo") {
+            inputs.push(...bad.map(Results => ({ Results })));
             for (const key of ["CanUseConnectorService", "HasStorageAccount"]) {
                 inputs.push(...bad.map(value => ({ Results: { CanUseConnectorService: true, HasStorageAccount: true, [key]: value } })));
             }
@@ -1628,4 +1638,81 @@ test("singleton output schemas reject malformed counts, flags, timestamps and ex
             }
         }
     }
+});
+
+test("bounded device configuration rows require a visible ID or name", () => {
+    const valid = (id, name) => outputs.list_device_configuration_policies.safeParse({
+        items: [{ id, name, mode: null, enabled: false }], limitReached: false,
+    }).success;
+    assert.equal(valid(null, null), false);
+    assert.equal(valid("  ", null), false);
+    assert.equal(valid(null, "Pilot"), true);
+    assert.equal(valid("id", null), true);
+});
+
+test("DLP group counts reject primitive and nested rows in PSWS and fallback collections", () => {
+    const inputs = [{ DlpAppGroupsPsws: ["{broken"] }, { DlpPrinterGroupsPsws: 1 }];
+    for (const field of ["DlpAppGroups", "DlpPrinterGroups", "DlpExtensionGroups", "DlpRemovableMediaGroups"]) {
+        for (const entry of [1, false, "text", null, [{}], [], "[{}]", "1"]) {
+            inputs.push({ ResultData: [{ [field + "Psws"]: [entry] }] });
+            const fallback = field === "DlpAppGroups" ? [entry] : { groups: [entry] };
+            inputs.push({ ResultData: [{ [field]: JSON.stringify(fallback) }] });
+        }
+    }
+    rejectWireResponses("get_dlp_settings", "GetDlpSetting", inputs);
+});
+
+test("DLP group counts accept native objects, PSWS JSON objects and grouped fallback JSON", () => {
+    const groups = {
+        DlpAppGroupsPsws: ['{"Name":"fake-secret","Apps":[]}'],
+        DlpPrinterGroupsPsws: [{ groupName: "fake-secret", printers: [] }],
+        DlpExtensionGroups: '{"groups":[{"groupName":"fake-secret","extensions":[]}]}',
+        DlpRemovableMediaGroups: '{"groups":[{"groupName":"fake-secret","removableMedia":[]}]}',
+    };
+    const [reply] = wireResponses("get_dlp_settings", "GetDlpSetting", [{ ResultData: [groups] }]);
+    assert.deepEqual(reply.data, {
+        applicationGroupCount: 1, printerGroupCount: 1, fileExtensionGroupCount: 1, removableMediaGroupCount: 1,
+        advancedClassificationEnabled: null, auditFileActivityEnabled: null, bandwidthLimitEnabled: null, dailyBandwidthLimitInMb: null,
+    });
+});
+
+test("DLP projected settings validate original values before JSON decoding and scalar conversion", () => {
+    const inputs = [];
+    for (const Setting of ["AdvancedClassificationEnabled", "AuditFileActivity", "BandwidthLimitEnabled", "DailyBandwidthLimitInMB"]) {
+        const invalid = [null, [true], [1], "[true]", "[1]", {}, "{}", "yes", ""];
+        invalid.push(...(Setting === "DailyBandwidthLimitInMB" ? [true, -1, 1.5, "1.5", "9007199254740992", Number.MAX_SAFE_INTEGER + 1] : [1, "1"]));
+        for (const Value of invalid) inputs.push({ EndpointDlpGlobalSettingsPsws: [{ Setting, Value }] });
+    }
+    rejectWireResponses("get_dlp_settings", "GetDlpSetting", inputs);
+});
+
+test("DLP insights distinguish valid empty reports from malformed upstream responses", () => {
+    const replies = wireResponses("get_dlp_alert_insights", "GetDlpAlertAgentPolicyInsight", [
+        { ResultData: [] }, { ResultData: [{}] }, { ResultData: [{ Policies: null }] }, { ResultData: { Policies: [] } },
+        { ResultData: [{ StartTime: "2026-01-01T01:30:00+01:30", EndTime: "2026-01-01T02:00:00Z" }] },
+    ]);
+    const empty = { startTime: null, endTime: null, policyCount: 0, ruleCount: 0, totalAlertsGenerated: 0 };
+    for (const reply of replies.slice(0, 4)) assert.deepEqual(reply.data, empty);
+    assert.deepEqual(replies[4].data, {
+        ...empty, startTime: "2026-01-01T00:00:00.0000000+00:00", endTime: "2026-01-01T02:00:00.0000000+00:00",
+    });
+});
+
+test("connector status defaults omitted fields to false and zero", () => {
+    const op = "get_data_connector_status";
+    const [empty] = runHost([request(1, op, {})], { TEST_EMPTY_CONNECTORS: "1" });
+    assert.deepEqual(empty.data, {
+        hasValidLicense: false, canUseConnectorService: false, hasStorageAccount: false, isReady: false, inUseJobCount: 0,
+    });
+    const [partial] = wireResponses(op, "GetPurviewDataConnectorProvisioningInfo", [{ Results: { HasStorageAccount: true } }]);
+    assert.deepEqual(partial.data, {
+        hasValidLicense: true, canUseConnectorService: false, hasStorageAccount: true, isReady: false, inUseJobCount: 0,
+    });
+});
+
+test("an explicit invalid response takes precedence over an earlier captured 404", () => {
+    const [first, next] = runHost([request(1, "get_data_connector_status", {}), request(2, "get_data_connector_status", {})],
+        { TEST_STATUS: "404-then-invalid", TEST_STATUS_ONCE: "1" });
+    assert.equal(first.error, "invalid_response");
+    assert.equal(next.ok, true);
 });

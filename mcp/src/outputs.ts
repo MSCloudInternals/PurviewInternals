@@ -93,7 +93,7 @@ export const outputs = {
         ...named, domainName: text, autoForwardEnabled: flag, autoReplyEnabled: flag,
     })),
     list_device_tenant_policies: page(z.strictObject({ ...policy, comment: text })),
-    list_device_configuration_policies: page(z.strictObject(policy)),
+    list_device_configuration_policies: page(z.strictObject(policy).refine(item => !!(item.id?.trim() || item.name?.trim()))),
     get_dlp_settings: summary({
         applicationGroupCount: requiredCount, printerGroupCount: requiredCount,
         fileExtensionGroupCount: requiredCount, removableMediaGroupCount: requiredCount,
