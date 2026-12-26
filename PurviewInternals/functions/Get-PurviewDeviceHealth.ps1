@@ -37,10 +37,7 @@ function Get-PurviewDeviceHealth {
         }
 
         $count = ConvertFrom-PurviewIntegerValue $countValue
-        if ($countValue -is [string] -and $countValue -match '\p{Cc}') {
-            $count = $null
-        }
-        elseif ($null -eq $count -and $null -ne $countValue -and [Type]::GetTypeCode($countValue.GetType()) -in $numericTypes) {
+        if ($null -eq $count -and $null -ne $countValue -and [Type]::GetTypeCode($countValue.GetType()) -in $numericTypes) {
             # The report also accepts exact whole numbers such as JSON 3.0. Check before narrowing.
             $number = if ($countValue -is [decimal]) { $countValue } else { [double]$countValue }
             $whole = if ($number -is [decimal]) { [decimal]::Truncate($number) } else { [math]::Truncate($number) }

@@ -1,3 +1,26 @@
+Describe 'Control characters in Purview response strings' {
+    It 'rejects trailing NULs before parsing either boolean value, integers or timestamps' {
+        InModuleScope PurviewInternals {
+            $values = ConvertFrom-Json '{"on":"true\u0000","off":"false\u0000","count":"5\u0000","date":"2026-01-01T00:00:00Z\u0000"}'
+            $null -eq (ConvertFrom-PurviewBooleanValue $values.on) | Should -BeTrue
+            $null -eq (ConvertFrom-PurviewBooleanValue $values.off) | Should -BeTrue
+            $null -eq (ConvertFrom-PurviewIntegerValue $values.count) | Should -BeTrue
+            $null -eq (ConvertFrom-PurviewDateTimeValue $values.date) | Should -BeTrue
+        }
+    }
+
+    It 'rejects control characters before trimming but accepts ordinary spaces' {
+        InModuleScope PurviewInternals {
+            $null -eq (ConvertFrom-PurviewBooleanValue "`ttrue") | Should -BeTrue
+            $null -eq (ConvertFrom-PurviewIntegerValue "5`n") | Should -BeTrue
+            $null -eq (ConvertFrom-PurviewDateTimeValue "2026-01-01`t13:37") | Should -BeTrue
+            ConvertFrom-PurviewBooleanValue ' false ' | Should -BeFalse
+            ConvertFrom-PurviewIntegerValue ' 5 ' | Should -Be 5
+            (ConvertFrom-PurviewDateTimeValue ' 2026-01-01 ').Kind | Should -Be 'Utc'
+        }
+    }
+}
+
 Describe 'Safe conversion of Purview response fields' {
     BeforeEach {
         $fixture = @{}

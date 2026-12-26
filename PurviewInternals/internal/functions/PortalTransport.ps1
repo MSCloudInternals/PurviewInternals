@@ -52,7 +52,7 @@ function ConvertFrom-PurviewDateTimeValue {
         }
         return $Value.ToUniversalTime()
     }
-    if ($Value -isnot [string]) {
+    if ($Value -isnot [string] -or $Value -match '\p{Cc}') {
         return $null
     }
 
@@ -80,9 +80,12 @@ function ConvertFrom-PurviewBooleanValue {
     if ($Value -is [bool]) {
         return $Value
     }
+    if ($Value -isnot [string] -or $Value -match '\p{Cc}') {
+        return $null
+    }
 
     $parsed = $false
-    if ($Value -is [string] -and [bool]::TryParse($Value, [ref]$parsed)) {
+    if ([bool]::TryParse($Value, [ref]$parsed)) {
         return $parsed
     }
     return $null
@@ -94,6 +97,9 @@ function ConvertFrom-PurviewIntegerValue {
 
     if ($Value -is [int]) {
         return $Value
+    }
+    if ($Value -is [string] -and $Value -match '\p{Cc}') {
+        return $null
     }
 
     $parsed = 0
