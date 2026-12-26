@@ -18,6 +18,7 @@
 
     FormatsToProcess  = @('PurviewInternals.Format.ps1xml')
     FunctionsToExport = @(
+        'Add-PurviewEDiscoveryCaseAdmin',
         'Add-PurviewRoleGroupMember',
         'Close-PurviewComplianceCase',
         'Connect-PurviewPortal',
@@ -58,6 +59,7 @@
         'Get-PurviewCommunicationComplianceServiceSetting',
         'Get-PurviewCommunicationComplianceSetting',
         'Get-PurviewCaseHoldRule',
+        'Get-PurviewTransportJournalingConfig',
         'Get-PurviewTransportRule',
         'New-PurviewTransportRule',
         'Set-PurviewTransportRule',
@@ -214,6 +216,7 @@
         'New-PurviewCaseHoldRule',
         'New-PurviewDeviceConfigurationPolicy',
         'New-PurviewDeviceTenantPolicy',
+        'New-PurviewManagementRole',
         'New-PurviewManagementRoleAssignment',
         'New-PurviewExchangeRetentionPolicy',
         'New-PurviewExchangeRetentionTag',
@@ -251,6 +254,8 @@
         'Remove-PurviewCaseHoldRule',
         'Remove-PurviewDeviceConfigurationPolicy',
         'Remove-PurviewDeviceTenantPolicy',
+        'Remove-PurviewEDiscoveryCaseAdmin',
+        'Remove-PurviewManagementRole',
         'Remove-PurviewManagementRoleAssignment',
         'Remove-PurviewExchangeRetentionPolicy',
         'Remove-PurviewExchangeRetentionTag',
@@ -357,6 +362,8 @@
         'Test-PurviewAdaptiveScopePermission',
         'Test-PurviewAdministrativeUnitPermission',
         'Test-PurviewCommunicationComplianceCapability',
+        'Set-PurviewManagementRoleAssignment',
+        'Set-PurviewOrganizationConfig',
         'Set-PurviewTransportJournalingConfig',
         'New-PurviewDlpSensitiveInformationTypeRulePackage',
         'New-PurviewRetentionEvent',

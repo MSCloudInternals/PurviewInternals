@@ -8,6 +8,7 @@ function Get-PurviewManagementRoleAssignment {
 
         [string]$Role,
 
+        [ValidatePattern('^[^\p{Cc}]*\z')]
         [string]$RoleAssignee,
 
         [string]$TenantId,
@@ -22,5 +23,5 @@ function Get-PurviewManagementRoleAssignment {
         RoleAssignee = @('RoleAssignee', 'RoleAssigneeName')
     }
     Invoke-PurviewComplianceAdminRead -CmdletName 'Get-ManagementRoleAssignment' -RefererPath '/permissions' -ClientPage 'Permissions' `
-        -TenantId $TenantId -Raw:$Raw -BoundParameters $PSBoundParameters -FilterProperties $filters -ValidateRecordCollection -ValidateRecordIdentity -ExcludeServiceTypeHeader -ScalarFilters
+        -TenantId $TenantId -Raw:$Raw -BoundParameters $PSBoundParameters -FilterProperties $filters -ValidateRecordCollection -ValidateRecordIdentity -RequireValueArray -ExcludeServiceTypeHeader -ScalarFilters
 }

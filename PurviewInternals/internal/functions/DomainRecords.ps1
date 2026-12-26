@@ -422,6 +422,9 @@ function Resolve-PurviewRecordCollection {
         $envelope = Get-PurviewComplianceEnvelopeInfo -Record $records -StableIdentityField $envelopeIdentityProperties
         $properties = if ($records -is [System.Collections.IDictionary]) { $records.psbase.Keys } else { $records.PSObject.Properties.Name }
         if ($RequireValueArray -and 'value' -in $properties -and $records.value -isnot [System.Collections.IList]) {
+            if (-not $envelope.Fields.Count) {
+                throw 'Invalid record in the Purview collection response.'
+            }
             throw 'Invalid Purview record collection envelope.'
         }
         $hasResultData = 'ResultData' -in $properties -and -not (
