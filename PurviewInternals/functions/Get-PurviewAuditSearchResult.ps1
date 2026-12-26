@@ -48,12 +48,12 @@ function Get-PurviewAuditSearchResult {
     return [pscustomobject]@{
         PSTypeName   = 'PurviewPortal.AuditSearchResult'
         RecordCount             = $records.Count
-        TotalCount              = [int]$response.totalCount
-        PageNumber              = [int]$response.pageNumber
-        TotalPages              = [int]$response.totalPages
-        PageSize                = [int]$response.pageSize
-        CurrentPageResultCount  = if ($null -ne $response.currentPageResultCount) { [int]$response.currentPageResultCount } else { $records.Count }
-        ResultIndexOffset       = [int]$response.resultIndexOffset
+        TotalCount              = ConvertFrom-PurviewIntegerValue ($response.totalCount ?? 0)
+        PageNumber              = ConvertFrom-PurviewIntegerValue ($response.pageNumber ?? 0)
+        TotalPages              = ConvertFrom-PurviewIntegerValue ($response.totalPages ?? 0)
+        PageSize                = ConvertFrom-PurviewIntegerValue ($response.pageSize ?? 0)
+        CurrentPageResultCount  = ConvertFrom-PurviewIntegerValue ($response.currentPageResultCount ?? $records.Count)
+        ResultIndexOffset       = ConvertFrom-PurviewIntegerValue ($response.resultIndexOffset ?? 0)
         HasMorePages            = -not [string]::IsNullOrWhiteSpace([string]$response.continuationToken)
         ContinuationToken       = $response.continuationToken
         AuditSearchRequestMetadata = $response.auditSearchRequestMetadata

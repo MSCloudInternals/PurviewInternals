@@ -23,13 +23,13 @@ function ConvertTo-PurviewAuditSearchSummary {
 
     $records = @($SearchResult.Records | Where-Object { $null -ne $_ })
     $creationTimes = @(
-        $records | ForEach-Object {
-            if (-not [string]::IsNullOrWhiteSpace([string]$_.CreatedTimeUtc)) {
-                [datetime]$_.CreatedTimeUtc
-            } elseif ($_.PSObject.Properties['CreationTime'] -and -not [string]::IsNullOrWhiteSpace([string]$_.CreationTime)) {
-                [datetime]$_.CreationTime
-            } elseif ($_.PSObject.Properties['CreationDate'] -and -not [string]::IsNullOrWhiteSpace([string]$_.CreationDate)) {
-                [datetime]$_.CreationDate
+        foreach ($record in $records) {
+            foreach ($field in 'CreatedTimeUtc', 'CreationTime', 'CreationDate') {
+                $timestamp = ConvertFrom-PurviewDateTimeValue $record.$field
+                if ($null -ne $timestamp) {
+                    $timestamp
+                    break
+                }
             }
         }
     )
@@ -59,7 +59,7 @@ function ConvertTo-PurviewAuditSearchSummary {
         PageSize                = $SearchResult.PageSize
         CurrentPageResultCount  = $SearchResult.CurrentPageResultCount
         ResultIndexOffset       = $SearchResult.ResultIndexOffset
-        HasMorePages            = [bool]$SearchResult.HasMorePages
+        HasMorePages            = $true -eq (ConvertFrom-PurviewBooleanValue $SearchResult.HasMorePages)
         ContinuationToken       = $SearchResult.ContinuationToken
         EarliestCreationTime    = if ($sortedCreationTimes.Count -gt 0) { $sortedCreationTimes[0] } else { $null }
         LatestCreationTime      = if ($sortedCreationTimes.Count -gt 0) { $sortedCreationTimes[-1] } else { $null }
@@ -147,6 +147,7 @@ function ConvertTo-PurviewRoleRecord {
         $RoleIdentifier = $RoleDefinition.RoleIdentifier
     )
 
+    $builtIn = ConvertFrom-PurviewBooleanValue $RoleDefinition.IsBuiltIn
     $allowedActions = @(
         $RoleDefinition.RolePermissions.AllowedResourceActions |
             ForEach-Object { [string]$_ } |
@@ -160,9 +161,9 @@ function ConvertTo-PurviewRoleRecord {
         RoleId             = [string]$RoleIdentifier.RoleId
         RoleType           = [string]$RoleIdentifier.RoleType
         Description        = [string]$RoleDefinition.Description
-        IsEnabled          = [bool]$RoleDefinition.IsEnabled
-        IsBuiltIn          = [bool]$RoleDefinition.IsBuiltIn
-        IsCustom           = -not [bool]$RoleDefinition.IsBuiltIn
+        IsEnabled          = ConvertFrom-PurviewBooleanValue $RoleDefinition.IsEnabled
+        IsBuiltIn          = $true -eq $builtIn
+        IsCustom           = $false -eq $builtIn
         AllowedActionCount = $allowedActions.Count
         AllowedActions     = $allowedActions
         Raw                = $RoleDefinition

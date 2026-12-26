@@ -34,12 +34,11 @@ function Get-PurviewRoleDefinition {
     }
 
     if ($PSBoundParameters.ContainsKey('Type')) {
-        $matchBuiltIn = $Type -eq 'BuiltIn'
-        $output = @($output | Where-Object { $_.IsBuiltIn -eq $matchBuiltIn })
+        $output = @($output | Where-Object -Property "Is$Type")
     }
 
     if ($DisabledOnly) {
-        $output = @($output | Where-Object { -not $_.IsEnabled })
+        $output = @($output | Where-Object { $false -eq $_.IsEnabled })
     }
 
     if (-not [string]::IsNullOrWhiteSpace($Permission)) {

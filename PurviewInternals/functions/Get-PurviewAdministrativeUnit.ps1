@@ -21,12 +21,12 @@ function Get-PurviewAdministrativeUnit {
             DisplayName                 = [string]$AdministrativeUnit.displayName
             Id                          = [string]$AdministrativeUnit.id
             Description                 = [string]$AdministrativeUnit.description
-            IsMemberManagementRestricted = [bool]$AdministrativeUnit.isMemberManagementRestricted
+            IsMemberManagementRestricted = $true -eq (ConvertFrom-PurviewBooleanValue $AdministrativeUnit.isMemberManagementRestricted)
             MembershipType              = [string]$AdministrativeUnit.membershipType
             MembershipRule              = [string]$AdministrativeUnit.membershipRule
             MembershipRuleState         = [string]$AdministrativeUnit.membershipRuleProcessingState
             Visibility                  = [string]$AdministrativeUnit.visibility
-            DeletedDateTime             = if ($AdministrativeUnit.deletedDateTime) { [datetime]$AdministrativeUnit.deletedDateTime } else { $null }
+            DeletedDateTime             = ConvertFrom-PurviewDateTimeValue $AdministrativeUnit.deletedDateTime
             Raw                         = $AdministrativeUnit
         }
     }

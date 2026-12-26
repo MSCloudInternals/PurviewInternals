@@ -75,6 +75,9 @@ These commands use the same Admin API URL and include `x-clientpkgversion`. Exch
 | `Remove-PurviewTransportRule` | `Remove-TransportRule` | `/mailflow/rules` | `MailFlowRules` | |
 | `Get-PurviewOrganizationConfig` | `Get-OrganizationConfig` | `/settings` | `Settings` | |
 | `Get-PurviewAcceptedDomain` | `Get-AcceptedDomain` | `/mailflow/accepteddomains` | `AcceptedDomains` | `Identity`, `Name`, `DomainName` |
+| `New-PurviewAcceptedDomain` | `New-AcceptedDomain` | `/mailflow/accepteddomains` | `AcceptedDomains` | |
+| `Set-PurviewAcceptedDomain` | `Set-AcceptedDomain` | `/mailflow/accepteddomains` | `AcceptedDomains` | |
+| `Remove-PurviewAcceptedDomain` | `Remove-AcceptedDomain` | `/mailflow/accepteddomains` | `AcceptedDomains` | |
 | `Get-PurviewRemoteDomain` | `Get-RemoteDomain` | `/mailflow/remotedomains` | `RemoteDomains` | `Identity`, `Name`, `DomainName` |
 | `New-PurviewRemoteDomain` | `New-RemoteDomain` | `/mailflow/remotedomains` | `RemoteDomains` | |
 | `Set-PurviewRemoteDomain` | `Set-RemoteDomain` | `/mailflow/remotedomains` | `RemoteDomains` | |
@@ -94,9 +97,11 @@ Create a transport rule with `-Name` and optional `-Enabled`. Create and update 
 
 Create inbound and outbound connectors with `-Name` and an optional `-ConnectorType` of `OnPremises` or `Partner`. Inbound connectors accept sender domains, IP addresses, and certificate restrictions. Outbound connectors accept recipient domains, smart hosts, MX routing, and TLS settings. Create remote domains with both `-Name` and `-DomainName`. Use `Set-PurviewRemoteDomain` to configure automatic replies, forwarding, delivery reports, and TNEF.
 
+Create accepted domains with `-Name` and `-DomainName`. On create or update, `-DomainType` accepts `Authoritative`, `InternalRelay`, or `ExternalRelay`. Use `Set-PurviewAcceptedDomain` to select the default domain with `-MakeDefault` or set `-MatchSubDomains` and `-OutboundOnly` to `$true` or `$false`.
+
 For updates and removals, specify `-Identity` or pipe records from the corresponding getter. The getter validates the entire collection before applying filters. Piped records prefer assigned identifiers over display names. An explicit GUID must match an assigned identifier. On update, `-Name` renames the selected record. Supply at least one update field or a nonempty `-AdditionalParameters` hashtable. Additional parameters cannot override typed parameters, object identity, or request controls.
 
-All nine connector and remote domain writes support `-WhatIf` and `-Confirm`. Removal has high confirmation impact. Each write validates the acknowledgement, including any returned identity, even when output is suppressed. Use `-Raw` to return the validated response with its original envelope or array shape. On create and update, `-PassThru` makes up to three reads to verify a unique record. Choose only one output mode.
+All twelve connector and domain writes support `-WhatIf` and `-Confirm`. Removal has high confirmation impact. Each write validates the acknowledgement, including any returned identity, even when output is suppressed. Use `-Raw` to return the validated response with its original envelope or array shape. On create and update, `-PassThru` makes up to three reads to verify a unique record. Choose only one output mode.
 
 ShareMyLabs returned 218 management role assignments and one role assignment policy during route verification. The role assignee filter matches `RoleAssignee` or `RoleAssigneeName`.
 

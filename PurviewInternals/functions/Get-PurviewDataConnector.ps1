@@ -49,11 +49,11 @@ function Get-PurviewDataConnector {
             ConnectorCategory              = $connector.ConnectorCategory
             Category                       = $connector.Category
             Publisher                      = $connector.Publisher
-            IsBuiltIn                      = [bool]$connector.IsBuiltIn
-            IsInPreview                    = [bool]$connector.IsInPreview
-            IsPartnerBuilt                 = [bool]$connector.IsPartnerBuilt
-            IsJobCreationDisabled          = [bool]$connector.IsJobCreationDisabled
-            DefaultAutomaticMappingStatus  = [bool]$connector.DefaultAutomaticMappingStatus
+            IsBuiltIn                      = $true -eq (ConvertFrom-PurviewBooleanValue $connector.IsBuiltIn)
+            IsInPreview                    = $true -eq (ConvertFrom-PurviewBooleanValue $connector.IsInPreview)
+            IsPartnerBuilt                 = $true -eq (ConvertFrom-PurviewBooleanValue $connector.IsPartnerBuilt)
+            IsJobCreationDisabled          = $true -eq (ConvertFrom-PurviewBooleanValue $connector.IsJobCreationDisabled)
+            DefaultAutomaticMappingStatus  = $true -eq (ConvertFrom-PurviewBooleanValue $connector.DefaultAutomaticMappingStatus)
             AutomaticMappingProperty       = $connector.AutomaticMappingProperty
             CustomUserMappingProperty      = $connector.CustomUserMappingProperty
             DocumentationLink              = $connector.DocumentationLink

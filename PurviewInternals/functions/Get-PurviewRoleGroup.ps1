@@ -22,6 +22,7 @@ function Get-PurviewRoleGroup {
             $Raw = $RoleGroup
         )
 
+        $builtIn = ConvertFrom-PurviewBooleanValue $RoleGroup.IsBuiltIn
         $roleIdentifier = $RoleGroup.RoleIdentifier
         $roleIdentifiers = @($RoleGroup.RBACRoleIdentifiers | Where-Object { $null -ne $_ })
         return [pscustomobject][ordered]@{
@@ -29,18 +30,18 @@ function Get-PurviewRoleGroup {
             Name                 = [string]$roleIdentifier.Name
             RoleId               = [string]$roleIdentifier.RoleId
             RoleType             = [string]$roleIdentifier.RoleType
-            IsEnabled            = [bool]$RoleGroup.IsEnabled
-            IsBuiltIn            = [bool]$RoleGroup.IsBuiltIn
-            IsCustom             = -not [bool]$RoleGroup.IsBuiltIn
-            IsUserRole           = [bool]$RoleGroup.IsUserRole
+            IsEnabled            = ConvertFrom-PurviewBooleanValue $RoleGroup.IsEnabled
+            IsBuiltIn            = $true -eq $builtIn
+            IsCustom             = $false -eq $builtIn
+            IsUserRole           = $true -eq (ConvertFrom-PurviewBooleanValue $RoleGroup.IsUserRole)
             Description          = [string]$RoleGroup.Description
             RoleSet              = [string]$RoleGroup.RoleSet
             RoleAudience         = [string]$RoleGroup.RoleAudience
             RoleCount            = $roleIdentifiers.Count
             RoleNames            = @($roleIdentifiers | ForEach-Object { [string]$_.Name } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
             RoleIds              = @($roleIdentifiers | ForEach-Object { [string]$_.RoleId } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-            CreatedDateTime      = if ($RoleGroup.CreationDateTime) { [datetime]$RoleGroup.CreationDateTime } else { $null }
-            LastModifiedDateTime = if ($RoleGroup.LastModifiedDateTime) { [datetime]$RoleGroup.LastModifiedDateTime } else { $null }
+            CreatedDateTime      = ConvertFrom-PurviewDateTimeValue $RoleGroup.CreationDateTime
+            LastModifiedDateTime = ConvertFrom-PurviewDateTimeValue $RoleGroup.LastModifiedDateTime
             Raw                  = $Raw
         }
     }
@@ -63,7 +64,7 @@ function Get-PurviewRoleGroup {
             ScopeResourceType  = [string]$Assignment.ScopeResourceType
             RoleSet            = [string]$Assignment.RoleSet
             RoleAudience       = [string]$Assignment.RoleAudience
-            ValidTillDateTime  = if ($Assignment.ValidTillDatetime) { [datetime]$Assignment.ValidTillDatetime } else { $null }
+            ValidTillDateTime  = ConvertFrom-PurviewDateTimeValue $Assignment.ValidTillDatetime
             Raw                = $Assignment
         }
     }
@@ -86,12 +87,11 @@ function Get-PurviewRoleGroup {
     }
 
     if ($PSBoundParameters.ContainsKey('Type')) {
-        $matchBuiltIn = $Type -eq 'BuiltIn'
-        $filtered = @($filtered | Where-Object { $_.IsBuiltIn -eq $matchBuiltIn })
+        $filtered = @($filtered | Where-Object -Property "Is$Type")
     }
 
     if ($DisabledOnly) {
-        $filtered = @($filtered | Where-Object { -not $_.IsEnabled })
+        $filtered = @($filtered | Where-Object { $false -eq $_.IsEnabled })
     }
 
     if (-not $Detailed) {
@@ -119,6 +119,11 @@ function Get-PurviewRoleGroup {
             RoleIdentifier = $roleIdentifier
         }
         $detail = Invoke-PurviewRegisteredRoute -Name 'GetPurviewRoleGroupDetail' -Headers $headers -TenantId $TenantId -Body $detailBody
+        $detailRecord = ConvertTo-PurviewRoleGroupRecord -RoleGroup $detail -Raw $roleGroup.Raw
+        if (($DisabledOnly -and $false -ne $detailRecord.IsEnabled) -or
+            ($Type -and -not $detailRecord."Is$Type")) {
+            continue
+        }
 
         $assignmentBody = [ordered]@{
             Version           = '1'
@@ -136,7 +141,6 @@ function Get-PurviewRoleGroup {
             ConvertTo-PurviewRoleRecord -RoleDefinition $resolvedRoleDefinition -RoleIdentifier $roleEntry
         }
 
-        $detailRecord = ConvertTo-PurviewRoleGroupRecord -RoleGroup $detail -Raw $roleGroup.Raw
         [pscustomobject][ordered]@{
             DisplayName          = $detailRecord.DisplayName
             Name                 = $detailRecord.Name

@@ -23,8 +23,8 @@ function Get-PurviewCommunicationComplianceNoticeTemplate {
             DisplayName          = [string]$template.DisplayName
             Description          = [string]$template.Description
             SecondaryKey         = [string]$template.SecondaryKey
-            CreatedDateTime      = if ([string]::IsNullOrWhiteSpace([string]$template.CreatedDateTime)) { $null } else { [datetime]$template.CreatedDateTime }
-            LastModifiedDateTime = if ([string]::IsNullOrWhiteSpace([string]$template.LastModifiedDateTime)) { $null } else { [datetime]$template.LastModifiedDateTime }
+            CreatedDateTime      = ConvertFrom-PurviewDateTimeValue $template.CreatedDateTime
+            LastModifiedDateTime = ConvertFrom-PurviewDateTimeValue $template.LastModifiedDateTime
             Raw                  = $template
         }
     }

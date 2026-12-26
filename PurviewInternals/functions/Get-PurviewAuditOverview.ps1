@@ -12,12 +12,12 @@ function Get-PurviewAuditOverview {
 
     return [pscustomobject]@{
         AuditEnabled                  = $auditEnabled
-        UnifiedAuditLogEnabled        = [bool]$config.UnifiedAuditLogIngestionEnabled
+        UnifiedAuditLogEnabled        = $true -eq (ConvertFrom-PurviewBooleanValue $config.UnifiedAuditLogIngestionEnabled)
         UnifiedAuditLogFirstOptInDate = $config.UnifiedAuditLogFirstOptInDate
         SearchTotalCount              = $searchResult.TotalCount
         SearchCurrentPageResultCount  = $searchResult.CurrentPageResultCount
         SearchPageSize                = $searchResult.PageSize
-        SearchHasMorePages            = [bool]$searchResult.HasMorePages
+        SearchHasMorePages            = $true -eq (ConvertFrom-PurviewBooleanValue $searchResult.HasMorePages)
         SearchSummary                 = $searchSummary
         SearchResult                  = $searchResult
         Config                        = $config
