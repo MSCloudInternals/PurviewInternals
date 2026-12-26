@@ -10,14 +10,16 @@ export function stageFixture(root) {
     const module = join(root, "PurviewInternals");
     mkdirSync(module, { recursive: true });
     cpSync(new URL("./fixtures/FakePurview.psm1", import.meta.url), join(module, "FakePurview.psm1"));
-    for (const getter of ["Get-PurviewDataSecurityOverview", "Get-PurviewInsiderRiskPolicyScoringDefault",
+    for (const getter of ["Get-PurviewDeviceConfigurationPolicy", "Get-PurviewDlpSetting",
+        "Get-PurviewRecordsManagementSetting", "Get-PurviewDlpAlertInsight", "Get-PurviewDataConnectorStatus",
+        "Get-PurviewDataSecurityOverview", "Get-PurviewInsiderRiskPolicyScoringDefault",
         "Get-PurviewInsiderRiskTenantStatus", "Get-PurviewCommunicationComplianceServiceSetting",
         "Get-PurviewEDiscoveryRoleMapping", "Get-PurviewComplianceManagerPremiumRegulationSummary"]) {
         cpSync(new URL(`../../PurviewInternals/functions/${getter}.ps1`, import.meta.url), join(module, `${getter}.ps1`));
     }
-    cpSync(new URL("../../PurviewInternals/internal/functions/DomainRecords.ps1", import.meta.url), join(module, "DomainRecords.ps1"));
-    cpSync(new URL("../../PurviewInternals/internal/functions/PortalTransport.ps1", import.meta.url),
-        join(module, "PortalTransport.ps1"));
+    for (const helper of ["DomainRecords", "PortalTransport", "ComplianceAdmin", "EndpointDlp"]) {
+        cpSync(new URL(`../../PurviewInternals/internal/functions/${helper}.ps1`, import.meta.url), join(module, `${helper}.ps1`));
+    }
     writeFileSync(join(module, "PurviewInternals.psd1"), "@{RootModule='FakePurview.psm1';ModuleVersion='1.0.0'}");
     cpSync(new URL("../bridge", import.meta.url), join(root, "mcp/bridge"), { recursive: true });
 }
@@ -76,6 +78,11 @@ export const cases = [
     ["list_outbound_connectors", page],
     ["list_remote_domains", page],
     ["list_device_tenant_policies", page],
+    ["list_device_configuration_policies", { ...page, identity: "config-2", name: "Pilot" }],
+    ["get_dlp_settings", {}],
+    ["get_records_management_settings", {}],
+    ["get_dlp_alert_insights", {}],
+    ["get_data_connector_status", {}],
     ["get_organization_config", {}],
     ["list_compliance_manager_regulation_templates", page],
     ["list_dlp_edm_schemas", page],

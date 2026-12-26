@@ -4,7 +4,7 @@ This optional local stdio server gives one operator bounded, read-only access to
 
 ## Available tools
 
-The server exposes 65 read-only tools.
+The server exposes 70 read-only tools.
 
 | Tool | Scope |
 | --- | --- |
@@ -60,6 +60,11 @@ The server exposes 65 read-only tools.
 | `purview_list_outbound_connectors` | List outbound connector IDs, names, types, enabled flags, TLS settings, MX flags and comments |
 | `purview_list_remote_domains` | Exchange remote domain names, IDs, domain names and auto-forward and auto-reply flags |
 | `purview_list_device_tenant_policies` | Device tenant policy names, IDs, enabled flags, modes and comments |
+| `purview_list_device_configuration_policies` | Device configuration policy IDs, names, modes and enabled flags |
+| `purview_get_dlp_settings` | Application, printer, file extension and removable media group counts, advanced classification, file auditing and daily bandwidth limits |
+| `purview_get_records_management_settings` | Record versioning, SharePoint and OneDrive deletion, and property editing flags |
+| `purview_get_dlp_alert_insights` | UTC reporting interval and aggregate policy, rule and alert counts |
+| `purview_get_data_connector_status` | License, service, storage and overall readiness flags and in-use job count |
 | `purview_get_organization_config` | Exchange organization names, audit, OAuth and MailTips flags, and default public folder age limit |
 | `purview_list_compliance_manager_regulation_templates` | Compliance Manager regulation template IDs, names, categories, certifications and premium flags |
 | `purview_list_dlp_edm_schemas` | Exact Data Match schema IDs, names, descriptions, data store names and timestamps |
@@ -74,7 +79,11 @@ The server exposes 65 read-only tools.
 | `purview_get_tenant_context` | Tenant environment, organization ID, geo region and data center |
 | `purview_get_tenant_posture` | Information protection, SharePoint, Endpoint DLP and Purview for AI settings |
 
-List tools require integer `page` (1–10) and `pageSize` (1–50). Collection getters use the service's current order and apply filters before slicing. Device reads send the requested page directly to the service. Activity Explorer requires integer `days` (1–30) and `pageSize` (1–50). Each context, posture or status tool takes `{}`.
+List tools accept integer `page` (1–10) and `pageSize` (1–50). Collection getters use the service's current order and apply filters before slicing. Device reads send the requested page directly to the service. Activity Explorer requires integer `days` (1–30) and `pageSize` (1–50). All `purview_get_*` tools take `{}` and return one `items` object.
+
+Device configuration policies also accept `limit` (1–50) with an optional zero-based `offset` (default 0) in place of `page` and `pageSize`. The sum of `offset` and `limit` cannot exceed 500. Optional exact `identity` and `name` filters accept 1–160 UTF-16 code units each and apply before pagination.
+
+The DLP, records management and data connector summaries validate the original responses before returning counts and flags. Malformed singleton responses return `invalid_response`. These tools omit paths, printer names, domains, policy and rule details, file evidence, tenant and job names, license details and raw configuration.
 
 Supply `policy` as 1–160 UTF-16 code units or `nameContains` as 1–100 characters. The name match is case-insensitive and literal. Alert severity accepts `Informational`, `Low`, `Medium` or `High`. Set `enabledOnly` to `true` to restrict results to enabled policies. Management roles accept `roleType` as 1–160 UTF-16 code units. Set `assignedOnly` to `true` to restrict Entra roles to assigned roles. Omit unused filters.
 

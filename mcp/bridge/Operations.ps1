@@ -60,6 +60,11 @@ $operations = [Collections.Generic.Dictionary[string, string]]::new([StringCompa
     list_outbound_connectors                         = 'Get-PurviewOutboundConnector'
     list_remote_domains                   = 'Get-PurviewRemoteDomain'
     list_device_tenant_policies           = 'Get-PurviewDeviceTenantPolicy'
+    list_device_configuration_policies    = 'Get-PurviewDeviceConfigurationPolicy'
+    get_dlp_settings                      = 'Get-PurviewDlpSetting'
+    get_records_management_settings       = 'Get-PurviewRecordsManagementSetting'
+    get_dlp_alert_insights                 = 'Get-PurviewDlpAlertInsight'
+    get_data_connector_status             = 'Get-PurviewDataConnectorStatus'
     get_organization_config               = 'Get-PurviewOrganizationConfig'
     get_admin_audit_log_config             = 'Get-PurviewAdminAuditLogConfig'
     get_audit_status                       = 'Get-PurviewAuditStatus'
@@ -236,16 +241,151 @@ function Test-RawField {
         $null -ne $Record.PSObject.Properties['Raw']
 }
 
+function Assert-ResponseObject {
+    param($Value)
+
+    if ($Value -isnot [Collections.IDictionary] -and
+        $Value.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) { throw 'invalid_response' }
+}
+
+function Get-RequiredCount {
+    param($Value)
+
+    if ($null -eq (Limit-Number $Value)) { throw 'invalid_response' }
+    $count = Limit-Count $Value
+    if ($null -eq $count) { throw 'invalid_response' }
+    return $count
+}
+
+function Get-RecordSetting {
+    param($Response, [switch]$Inverted)
+
+    Assert-ResponseObject $Response
+    $value = Limit-Flag $Response.value
+    if ($null -eq $value) { throw 'invalid_response' }
+    return $value -xor $Inverted.IsPresent
+}
+
+function Get-ReportTime {
+    param($Value)
+
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [string] -and $Value -cnotmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?(?:Z|[+-]\d\d:\d\d)?\z') {
+        throw 'invalid_response'
+    }
+    $time = Limit-Date $Value
+    if ($null -eq $time) { throw 'invalid_response' }
+    return $time
+}
+
+function ConvertTo-AlertInsightSummary {
+    param($Record)
+
+    $report = $Record.Raw.ResultData
+    if ($report -is [array]) {
+        if ($report.Length -ne 1) { throw 'invalid_response' }
+        $report = $report[0]
+    }
+    Assert-ResponseObject $report
+    # Measure-Object can coerce an invalid alert count or hide it in a valid total.
+    if ($report.Policies -isnot [array]) { throw 'invalid_response' }
+    $total = 0L
+    $rules = 0L
+    foreach ($policy in $report.Policies) {
+        Assert-ResponseObject $policy
+        $total += Get-RequiredCount $policy.AlertsGenerated
+        if ($null -ne $policy.Rules) {
+            if ($policy.Rules -isnot [array]) { throw 'invalid_response' }
+            foreach ($rule in $policy.Rules) {
+                if ($null -eq $rule) { continue }
+                Assert-ResponseObject $rule
+                $rules++
+            }
+        }
+    }
+    if ((Get-RequiredCount $Record.PolicyCount) -ne $report.Policies.Length -or
+        (Get-RequiredCount $Record.RuleCount) -ne $rules -or
+        (Get-RequiredCount $Record.TotalAlertsGenerated) -ne $total) { throw 'invalid_response' }
+    return @{
+        startTime = Get-ReportTime $report.StartTime
+        endTime = Get-ReportTime $report.EndTime
+        policyCount = $report.Policies.Length
+        ruleCount = $rules
+        totalAlertsGenerated = $total
+    }
+}
+
+function ConvertTo-ConnectorSummary {
+    param($Record)
+
+    $raw = $Record.Raw
+    foreach ($key in 'TenantLicense', 'Provisioning', 'License', 'Jobs') { Assert-ResponseObject $raw.$key }
+    $provisioning = $raw.Provisioning.Results
+    Assert-ResponseObject $provisioning
+    if ($raw.TenantLicense.License -isnot [string] -or $raw.License.Results -isnot [bool] -or
+        $provisioning.CanUseConnectorService -isnot [bool] -or $provisioning.HasStorageAccount -isnot [bool] -or
+        $raw.Jobs.Results -isnot [array]) { throw 'invalid_response' }
+    foreach ($job in $raw.Jobs.Results) { Assert-ResponseObject $job }
+    $names = $provisioning.AlreadyInUseJobNames
+    if ($null -ne $names) { Assert-ResponseObject $names }
+    $ready = $raw.License.Results -and $provisioning.CanUseConnectorService -and $provisioning.HasStorageAccount
+    return @{
+        hasValidLicense = $raw.License.Results
+        canUseConnectorService = $provisioning.CanUseConnectorService
+        hasStorageAccount = $provisioning.HasStorageAccount
+        isReady = $ready
+        inUseJobCount = Get-RequiredCount $Record.InUseJobCount
+    }
+}
+
+function ConvertTo-SettingsSummary {
+    param([string]$Operation, $Record)
+
+    Assert-ResponseObject $Record
+    if ($Operation -ceq 'get_dlp_settings') {
+        Assert-ResponseObject $Record.RawPolicyConfig
+        $endpoint = $Record.EndpointDlpSetting
+        Assert-ResponseObject $endpoint
+        # The getter takes the first value after pipeline enumeration. Check the original rows too.
+        foreach ($row in $endpoint.Settings) {
+            if ($row.Setting -in 'AdvancedClassificationEnabled', 'AuditFileActivity', 'BandwidthLimitEnabled', 'DailyBandwidthLimitInMB' -and
+                ($row.Raw.Value -is [array] -or $row.Value -is [array])) { throw 'invalid_response' }
+        }
+        return @{
+            applicationGroupCount = Get-RequiredCount $Record.ApplicationGroupCount
+            printerGroupCount = Get-RequiredCount $Record.PrinterGroupCount
+            fileExtensionGroupCount = Get-RequiredCount $Record.FileExtensionGroupCount
+            removableMediaGroupCount = Get-RequiredCount $Record.RemovableMediaGroupCount
+            advancedClassificationEnabled = Limit-Flag $endpoint.AdvancedClassificationEnabled
+            auditFileActivityEnabled = Limit-Flag $endpoint.AuditFileActivityEnabled
+            bandwidthLimitEnabled = Limit-Flag $endpoint.BandwidthLimitEnabled
+            dailyBandwidthLimitInMb = Limit-Count $endpoint.DailyBandwidthLimitInMb
+        }
+    }
+    $raw = $Record.Raw
+    Assert-ResponseObject $raw
+    switch -CaseSensitive ($Operation) {
+        'get_records_management_settings' {
+            return @{
+                enableRecordVersioning = Get-RecordSetting $raw.AdvancedRecordVersioningDisabled -Inverted
+                allowDeletionOnSharePoint = Get-RecordSetting $raw.AllowKeepLabelDeletionSharePoint
+                allowDeletionOnOneDrive = Get-RecordSetting $raw.AllowKeepLabelDeletionOneDrive
+                allowEditingRecordProperties = Get-RecordSetting $raw.MetadataEditBlockingEnabled -Inverted
+            }
+        }
+        'get_dlp_alert_insights' { return ConvertTo-AlertInsightSummary $Record }
+        'get_data_connector_status' { return ConvertTo-ConnectorSummary $Record }
+    }
+}
+
 function Get-OverviewCollection {
     param($Response, [string]$Field)
 
-    if ($Response -isnot [Collections.IDictionary] -and
-        $Response.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) { throw 'invalid_response' }
+    Assert-ResponseObject $Response
     $rows = $Response.$Field
     if ($rows -isnot [array]) { throw 'invalid_response' }
     foreach ($row in $rows) {
-        if ($row -isnot [Collections.IDictionary] -and
-            $row.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) { throw 'invalid_response' }
+        Assert-ResponseObject $row
     }
     return ,$rows
 }
@@ -481,6 +621,19 @@ function ConvertTo-PortalSummary {
                 autoReplyEnabled = Limit-Flag $Record.AutoReplyEnabled
             }
         }
+        'list_device_configuration_policies' {
+            if ($Record.Enabled -is [array] -or $Record.IsEnabled -is [array]) { throw 'invalid_response' }
+            foreach ($key in @('PolicyId', 'PolicyGuid', 'Guid', 'ExchangeObjectId', 'ImmutableIdentity', 'Identity',
+                    'Id', 'ImmutableId', 'Name', 'DisplayName', 'UnrestrictedName', 'Mode')) {
+                $value = $Record.$key
+                if ($null -ne $value -and $value -isnot [string] -and $value -isnot [guid]) { throw 'invalid_response' }
+            }
+            @{
+                id = Select-BoundedText @($Record.PolicyId, $Record.PolicyGuid)
+                enabled = (Limit-Flag $Record.Enabled) ?? (Limit-Flag $Record.IsEnabled)
+                mode = Limit-Text $Record.Mode
+            }
+        }
         'list_device_tenant_policies' {
             @{
                 id = Select-BoundedText @($Record.PolicyId, $Record.PolicyGuid)
@@ -654,7 +807,8 @@ function Invoke-ReadCommand {
     }
     if ($null -ne $failure) {
         $code = Get-UpstreamErrorCode $failure
-        if ($code -cne 'upstream_failed' -or -not $notFound) { throw $code }
+        # A getter can replace a transport exception with a generic invalid report error.
+        if (-not $notFound -or $code -cin @('not_connected', 'access_denied')) { throw $code }
     }
     if ($notFound) { throw 'not_found' }
     Assert-Operator -AfterRead
@@ -667,12 +821,13 @@ function Invoke-PortalRead {
     $command = $operations[$Operation]
     $arguments = @{}
     $offset = 0
+    $pageSize = $Parameters.pageSize ?? $Parameters.limit
     if ($Parameters.ContainsKey('policy')) { $arguments.Policy = $Parameters.policy }
     if ($Parameters.ContainsKey('case')) { $arguments.Case = $Parameters.case }
     if ($Parameters.ContainsKey('searchName')) { $arguments.SearchName = $Parameters.searchName }
     if ($Parameters.ContainsKey('action')) { $arguments.Action = $Parameters.action }
     if ($Parameters.ContainsKey('roleType')) { $arguments.RoleType = $Parameters.roleType }
-    foreach ($filter in @('regulationName', 'groupName', 'serviceName', 'actionStatus', 'role', 'state', 'mode')) {
+    foreach ($filter in @('regulationName', 'groupName', 'serviceName', 'actionStatus', 'role', 'state', 'mode', 'identity', 'name')) {
         if ($Parameters.ContainsKey($filter)) { $arguments[$filter] = $Parameters[$filter] }
     }
     # Both getters filter the upstream window before local MCP pagination.
@@ -691,7 +846,7 @@ function Invoke-PortalRead {
         $arguments.PageSize = $Parameters.pageSize
         $arguments.AsPage = $true
     } elseif ($Operation.StartsWith('list_', [StringComparison]::Ordinal)) {
-        $offset = ($Parameters.page - 1) * $Parameters.pageSize
+        $offset = if ($Parameters.ContainsKey('limit')) { $Parameters.offset ?? 0 } else { ($Parameters.page - 1) * $pageSize }
     }
 
     $records = @(Invoke-ReadCommand $command $arguments)
@@ -708,6 +863,10 @@ function Invoke-PortalRead {
     }
 
     switch -CaseSensitive ($Operation) {
+        { $_ -cin @('get_dlp_settings', 'get_records_management_settings', 'get_dlp_alert_insights', 'get_data_connector_status') } {
+            if ($records.Count -ne 1) { throw 'invalid_response' }
+            return ConvertTo-SettingsSummary $Operation $records[0]
+        }
         { $_ -cin @('get_tenant_context', 'get_admin_audit_log_config', 'get_organization_config',
                 'get_insider_risk_onboarding_checklist', 'get_data_security_overview') } {
             if ($records.Count -ne 1) { throw 'invalid_response' }
@@ -866,7 +1025,7 @@ function Invoke-PortalRead {
         }
     }
 
-    return ,@(for ($index = $offset; $index -lt [Math]::Min($records.Count, $offset + $Parameters.pageSize); $index++) {
+    return ,@(for ($index = $offset; $index -lt [Math]::Min($records.Count, $offset + $pageSize); $index++) {
         ConvertTo-PortalSummary $Operation $records[$index]
     })
 }
