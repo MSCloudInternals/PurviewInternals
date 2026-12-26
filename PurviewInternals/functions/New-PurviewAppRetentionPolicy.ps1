@@ -6,6 +6,12 @@ function New-PurviewAppRetentionPolicy {
     .DESCRIPTION
     Runs New-AppRetentionCompliancePolicy through the Purview Admin API. Use WhatIf to preview the operation.
 
+    .PARAMETER ExchangeLocation
+    The Exchange mailbox locations to include in the policy.
+
+    .PARAMETER RestrictiveRetention
+    Specifies whether to enable restrictive retention for the policy. Supply $true or $false to set it explicitly.
+
     .PARAMETER AdditionalParameters
     Extra parameters for New-AppRetentionCompliancePolicy. Use the typed parameters for exposed fields.
 
@@ -29,7 +35,11 @@ function New-PurviewAppRetentionPolicy {
 
         [string]$TenantId,
 
-        [switch]$PassThru
+        [switch]$PassThru,
+
+        [string[]]$ExchangeLocation,
+
+        [Nullable[bool]]$RestrictiveRetention
     )
 
     process {
@@ -44,7 +54,7 @@ function New-PurviewAppRetentionPolicy {
             $change = @{
                 CmdletName           = 'New-AppRetentionCompliancePolicy'
                 Parameters           = $parameters
-                RefererPath          = '/datalifecyclemanagement/microsoft365/retentionpolicies'
+                RefererPath          = '/datalifecyclemanagement/retention'
                 ClientPage           = 'datalifecyclemanagementretentionpolicies@mip'
                 TenantId             = $TenantId
                 ConnectionGuard      = $connectionGuard
