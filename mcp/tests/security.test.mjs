@@ -25,6 +25,12 @@ const env = {
     ...process.env, ...operator, PURVIEW_MCP_AUTH: "browser", PURVIEW_MCP_PASSKEY_FILE: "",
 };
 const [name, operation, page] = cases[0];
+const filePlanRoutes = [
+    ["list_file_plan_authorities", "Get-FilePlanPropertyAuthority"],
+    ["list_file_plan_categories", "Get-FilePlanPropertyCategory"],
+    ["list_file_plan_citations", "Get-FilePlanPropertyCitation"],
+];
+const wave22Lists = ["list_role_definitions", ...filePlanRoutes.map(([op]) => op)];
 const wave21Lists = ["list_data_connectors", "list_administrative_units"];
 const wave21Summaries = ["get_audit_overview", "get_communication_compliance_overview", "get_ocr_settings"];
 const request = (id, op = operation, args = page) => ({ id: String(id), operation: op, args });
@@ -308,7 +314,7 @@ test("PowerShell independently rejects invalid framing, operations and arguments
     assert.equal(existsSync(log), false);
 });
 
-test("all 80 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
+test("all 85 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
     for (let pass = 0; pass < 2; pass++) {
         await withStdio({}, async client => {
             const { tools } = await client.listTools();
@@ -406,7 +412,7 @@ test("both validation layers reject invalid arguments for the new tools before s
         ["list_audit_log_retention_policies", { ...page, raw: true }],
         ["list_audit_log_retention_policies", { page: 11, pageSize: 1 }]);
     invalid.push(["get_insider_risk_tenant_status", page], ["get_communication_compliance_service_settings", page]);
-    for (const operation of ["list_compliance_manager_regulation_templates", "list_dlp_edm_schemas",
+    for (const operation of [...wave22Lists, "list_compliance_manager_regulation_templates", "list_dlp_edm_schemas",
         "list_ediscovery_role_mappings", "list_dlp_keyword_dictionaries", "list_app_retention_policies", "list_app_retention_rules",
         "list_hold_compliance_policies", "list_supervisory_review_policies", "list_role_groups",
         "list_exchange_retention_policies", "list_exchange_retention_tags", "list_journal_rules", "list_management_roles",
@@ -424,9 +430,9 @@ test("both validation layers reject invalid arguments for the new tools before s
     for (const args of [{}, { limit: 0 }, { limit: 51 }, { limit: [1] }, { offset: 1 }, { ...page, limit: 1 },
         { ...page, offset: 1 }, ...[-1, 499, 1.5, null, [1], "0"].map(offset => ({ limit: 2, offset }))]) {
         invalid.push(["list_device_configuration_policies", args], ["list_communication_compliance_settings", args],
-            ["list_dlp_sit_rule_packages", args], ...wave21Lists.map(op => [op, args]));
+            ["list_dlp_sit_rule_packages", args], ...[...wave21Lists, ...wave22Lists].map(op => [op, args]));
     }
-    for (const op of [...wave21Summaries, "get_information_barrier_analytics_settings", "get_compliance_manager_tenant_filters",
+    for (const op of ["get_device_health", ...wave21Summaries, "get_information_barrier_analytics_settings", "get_compliance_manager_tenant_filters",
         "get_insider_risk_settings", "get_dlp_settings", "get_records_management_settings", "get_dlp_alert_insights", "get_data_connector_status"]) {
         invalid.push([op, { raw: true }]);
     }
@@ -1725,7 +1731,7 @@ test("connector status defaults omitted fields to false and zero", () => {
 });
 
 test("an explicit invalid response takes precedence over an earlier captured 404", () => {
-    for (const operation of [...wave21Lists, ...wave21Summaries, "get_data_connector_status", "get_information_barrier_analytics_settings",
+    for (const operation of [...wave22Lists, "get_device_health", ...wave21Lists, ...wave21Summaries, "get_data_connector_status", "get_information_barrier_analytics_settings",
         "get_compliance_manager_tenant_filters", "get_insider_risk_settings", "list_communication_compliance_settings",
         "list_dlp_sit_rule_packages"]) {
         const args = operation.startsWith("list_") ? page : {};
@@ -1739,6 +1745,9 @@ test("an explicit invalid response takes precedence over an earlier captured 404
 test("metadata pages omit private data and XML in both pagination modes", async () => {
     await withStdio({}, async client => {
         for (const [operation, second] of [
+            ["list_role_definitions", { id: null, name: "Pilot", roleType: null, isEnabled: false, isBuiltIn: false, isCustom: true }],
+            ...filePlanRoutes.map(([op]) => [op, { id: null, name: "Pilot", readOnly: null, propertyType: null,
+                ...(op === "list_file_plan_citations" ? { jurisdiction: null } : {}) }]),
             ["list_data_connectors", { id: "partner", name: null, category: null, publisher: null, isBuiltIn: false, isInPreview: true }],
             ["list_administrative_units", { id: null, name: "West", membershipType: null, visibility: null, isMemberManagementRestricted: true }],
             ["list_communication_compliance_settings", { settingType: "CrossPolicyRemediation", id: "remediation",
@@ -2077,6 +2086,9 @@ test("administrative unit continuations validate the destination and preserve HT
 
 test("raw validation still wins when a getter returns a malformed result after catching a 404", () => {
     for (const [op, route, invalid, valid] of [
+        ["list_role_definitions", "GetPurviewRoleDefinition", [{ DisplayName: "x", IsEnabled: "true", IsBuiltIn: false }], []],
+        ...filePlanRoutes.map(([op, route]) => [op, route, { value: [{ Name: "x", ReadOnly: [true] }] }, { value: [] }]),
+        ["get_device_health", "GetPurviewDeviceUpdatedCountLast1Day", { Count: "1" }, { Count: 1 }],
         ["get_audit_overview", "GetAuditLogSearch", { totalCount: [0], pageResult: [] }, { totalCount: 0, pageResult: [] }],
         ["get_communication_compliance_overview", "GetCommunicationCompliancePolicy", { value: [{ IsSystemPolicy: "true" }] }, { value: [] }],
         ["get_ocr_settings", "GetPurviewOcrConfiguration", { ResultData: [{}] }, { ResultData: [{ Mode: "Enable", Enabled: true, IsOcrUsageBlocked: false }] }],
@@ -2087,5 +2099,132 @@ test("raw validation still wins when a getter returns a malformed result after c
             TEST_STATUS: "caught-404", TEST_WIRE_ROUTE: route, TEST_WIRE_JSON: JSON.stringify([invalid, valid]),
         });
         assert.deepEqual(replies.map(reply => reply.error), ["invalid_response", "not_found"], op);
+    }
+});
+
+const roleRow = { DisplayName: "Pilot", RoleIdentifier: { RoleId: "r1" }, IsEnabled: true, IsBuiltIn: false };
+test("role definitions validate raw flags and identities before coercion, including off-page rows", () => {
+    const op = "list_role_definitions";
+    const route = "GetPurviewRoleDefinition";
+    const rows = [
+        ...malformed, [roleRow], { ...roleRow, error: {} }, { ...roleRow, RoleIdentifier: [roleRow.RoleIdentifier] },
+        { ...roleRow, DisplayName: " ", RoleIdentifier: {} }, { ...roleRow, DisplayName: " ".repeat(500) + "x", RoleIdentifier: null },
+        ...["IsEnabled", "IsBuiltIn", "IsCustom"].flatMap(key => invalidFlags.map(value => ({ ...roleRow, [key]: value }))),
+        ...[["x"], "[1]", {}, 1].flatMap(value => [
+            { ...roleRow, DisplayName: value },
+            ...["Name", "RoleId", "RoleType"].map(field => ({ ...roleRow, RoleIdentifier: { [field]: value } })),
+        ]),
+    ];
+    rejectWireResponses(op, route, [...malformed.slice(1), roleRow, { value: [], error: {} }, ...rows.map(row => [roleRow, row])]);
+    const [empty, single] = wireResponses(op, route, [[], [{ ...roleRow, DisplayName: "x".repeat(501) }]]);
+    assert.deepEqual(empty.data, []);
+    assert.equal(single.data[0].name.length, 500);
+});
+
+for (const [op, route] of filePlanRoutes) {
+    test(`${op} validates envelopes, identities, flags and bounded text across all pages`, () => {
+        const row = { Name: "File plan" };
+        const fields = ["Id", "Guid", "Identity", "Name", "DisplayName", "UnrestrictedName", "PropertyType"];
+        if (op === "list_file_plan_citations") fields.push("CitationJurisdiction");
+        const rows = [...malformed, { UnrestrictedName: " " }, { Name: " ".repeat(500) + "x" },
+            ...invalidFlags.map(ReadOnly => ({ ...row, ReadOnly })),
+            ...fields.flatMap(field => [["x"], "[1]", {}, 1].map(value => ({ ...row, [field]: value })))];
+        rejectWireResponses(op, route, [...malformed.slice(1), { value: [], ResultData: [] },
+            { value: [], error: null }, { value: [], error: { message: "fake-secret" } },
+            ...[null, false, "[]", row, [null], [[row]]].map(value => ({ value })),
+            ...rows.map(bad => ({ value: [row, bad] }))]);
+        const [empty, bare, single] = wireResponses(op, route, [[], [row], { value: [{ Id: "id", CitationJurisdiction: "x".repeat(501) }] }]);
+        assert.deepEqual(empty.data, []);
+        assert.equal(bare.data[0].name, row.Name);
+        assert.equal(single.data[0].id, "id");
+        if (op === "list_file_plan_citations") assert.equal(single.data[0].jurisdiction.length, 500);
+    });
+}
+
+test("device health checks all five raw count envelopes without accepting strings or arrays", () => {
+    for (const suffix of ["UpdatedCountLast1Day", "CountLast1Day", "CountLast3Day", "CountLast7Day", "CountLast30Day"]) {
+        rejectWireResponses("get_device_health", "GetPurviewDevice" + suffix, [
+            ...malformed, [{ Count: 1 }], { Count: 0, error: { code: "fake-secret" } }, { value: [], error: {} },
+            ...invalidCounts.map(Count => ({ Count })),
+        ]);
+    }
+});
+
+for (const [op, route, duplicate] of [
+    ["list_role_definitions", "GetPurviewRoleDefinition", '[{"DisplayName":"Role","IsEnabled":1,"IsEnabled":true,"IsBuiltIn":false}]'],
+    ...filePlanRoutes.map(([op, route]) => [op, route, '{"value":[{"Name":"Pilot","ReadOnly":0,"ReadOnly":false}]}']),
+    ["get_device_health", "GetPurviewDeviceCountLast30Day", '{"Count":-1,"Count":0}'],
+]) {
+    const args = op.startsWith("get_") ? {} : page;
+    const reads = [1, 2].map(id => request(id, op, args));
+    test(`${op} rejects duplicate JSON members and error envelopes through the sibling transport`, () => {
+        for (const body of [duplicate, '{"value":[],"error":{"message":"fake-secret"}}']) {
+            const [bad, next] = runHost(reads, { TEST_RAW_HTTP_JSON: JSON.stringify({ [route]: body }) });
+            assert.deepEqual(bad, { id: "1", ok: false, error: "invalid_response" });
+            assert.equal(next.ok, true);
+        }
+    });
+    test(`${op} maps HTTP errors and disconnects only on 401 or 403`, () => {
+        for (const [status, code] of [["401", "not_connected"], ["403", "access_denied"], ["404", "not_found"]]) {
+            const log = marker(op + status);
+            const [first, next] = runHost(reads, {
+                TEST_MARKER: log, TEST_RAW_HTTP_JSON: JSON.stringify({ [route]: "fake-secret" }), TEST_HTTP_STATUS: status,
+            });
+            assert.deepEqual(first, { id: "1", ok: false, error: code });
+            if (status === "404") assert.equal(next.ok, true);
+            else assert.equal(next.error, "not_connected");
+            assert.deepEqual(readFileSync(log, "utf8").trim().split(/\r?\n/),
+                status === "404" ? ["connect", "verify"] : ["connect", "verify", "disconnect"]);
+        }
+    });
+}
+
+test("roles and device health reject explicit failures alongside valid data", () => {
+    const failures = [
+        { ResultStatus: "Failed" }, { ResultStatus: "PartialFailure" }, { ErrorMessage: "fake-secret" },
+        { ResultStatus: "Success", ErrorData: { ErrorMessage: "fake-secret" } },
+    ];
+    const successes = ["Success", "ok", ""].map(ResultStatus => ({ ResultStatus, ErrorMessage: "", ErrorData: { ErrorMessage: null } }));
+    for (const [op, route, envelope] of [
+        ["list_role_definitions", "GetPurviewRoleDefinition", fields => [roleRow, { ...roleRow, ...fields }]],
+        ["get_device_health", "GetPurviewDeviceCountLast7Day", fields => ({ Count: 42, ...fields })],
+    ]) {
+        rejectWireResponses(op, route, failures.map(envelope));
+        for (const reply of wireResponses(op, route, successes.map(envelope))) assert.equal(reply.ok, true, op);
+    }
+});
+
+test("device health accepts only integer tokens before floating-point rounding", () => {
+    // Preserve the original numeric spelling through the sibling JSON transport.
+    for (const token of ["1.0000000000000001", "-1e-400", "1.0", "1e0", "0", "1", "42"]) {
+        const [reply] = runHost([request(1, "get_device_health", {})], {
+            TEST_RAW_HTTP_JSON: JSON.stringify({ GetPurviewDeviceCountLast3Day: `{"Count":${token}}` }),
+        });
+        if (["0", "1", "42"].includes(token)) assert.equal(reply.data.last3DayCount, Number(token));
+        else assert.deepEqual(reply, { id: "1", ok: false, error: "invalid_response" }, token);
+    }
+});
+
+test("BOM-only identities fail outside the requested page and allow name fallbacks", () => {
+    const blank = "\uFEFF";
+    const mixed = " \t\uFEFF\u2003";
+    rejectWireResponses("list_role_definitions", "GetPurviewRoleDefinition", [
+        [roleRow, { ...roleRow, DisplayName: blank, RoleIdentifier: { RoleId: mixed } }],
+    ]);
+    for (const [op, route] of filePlanRoutes) {
+        rejectWireResponses(op, route, [{ value: [{ Name: "First" }, { Name: mixed, Id: blank }] }]);
+        const [reply] = wireResponses(op, route, [{ value: [{ Name: blank, DisplayName: mixed, UnrestrictedName: "Fallback" }] }]);
+        assert.equal(reply.data[0].name, "Fallback");
+    }
+});
+
+test("File Plan root arrays reject error elements even after a valid first page", () => {
+    for (const [op, route] of filePlanRoutes) {
+        const first = { Name: "First" };
+        rejectWireResponses(op, route, [
+            [first, { error: { message: "fake-secret" } }],
+            [first, { Name: "Second", error: null }],
+            [first, { Name: "Second", ErrorData: { ErrorMessage: "fake-secret" } }],
+        ]);
     }
 });

@@ -4,7 +4,7 @@ This optional local stdio server gives one operator bounded, read-only access to
 
 ## Available tools
 
-The server exposes 80 read-only tools.
+The server exposes 85 read-only tools.
 
 | Tool | Scope |
 | --- | --- |
@@ -27,6 +27,11 @@ The server exposes 80 read-only tools.
 | `purview_list_supervisory_review_rules` | Supervisory review rules with an optional exact `policy` name or ID |
 | `purview_list_retention_events` | Retention event summaries with type, status and creation time |
 | `purview_list_file_plan_departments` | File plan departments with names and descriptions |
+| `purview_list_role_definitions` | Purview role IDs, names, role types and enabled, built-in and custom flags |
+| `purview_list_file_plan_authorities` | File plan authority IDs, names, read-only flags and property types |
+| `purview_list_file_plan_categories` | File plan category IDs, names, read-only flags and property types |
+| `purview_list_file_plan_citations` | File plan citation IDs, names, read-only flags, property types and jurisdictions |
+| `purview_get_device_health` | Updated devices in the last day and device counts over 1, 3, 7 and 30 days |
 | `purview_list_entra_roles` | Entra role summaries with assignment status and member counts |
 | `purview_list_role_groups` | Role group names, IDs, built-in and enabled flags, and role counts |
 | `purview_list_dlp_keyword_dictionaries` | DLP keyword dictionary names, IDs and descriptions |
@@ -91,7 +96,9 @@ The server exposes 80 read-only tools.
 
 List tools accept integer `page` (1–10) and `pageSize` (1–50). Collection getters use the service's current order and apply filters before slicing. Device reads send the requested page directly to the service. Activity Explorer requires integer `days` (1–30) and `pageSize` (1–50). All `purview_get_*` tools take `{}` and return one `items` object.
 
-Data connectors, administrative units, Communication Compliance settings, SIT rule packages and device configuration policies also accept `limit` (1–50) with an optional zero-based `offset` (default 0) in place of `page` and `pageSize`. The sum of `offset` and `limit` cannot exceed 500. Only device configuration policies support the additional exact `identity` and `name` filters. These accept 1–160 UTF-16 code units each and apply before pagination.
+Role definitions, file plan authorities, categories and citations, data connectors, administrative units, Communication Compliance settings, SIT rule packages and device configuration policies also accept `limit` (1–50) with an optional zero-based `offset` (default 0) in place of `page` and `pageSize`. The sum of `offset` and `limit` cannot exceed 500. Only device configuration policies support the additional exact `identity` and `name` filters. These accept 1–160 UTF-16 code units each and apply before pagination.
+
+Role definitions omit descriptions and permissions. File plan authorities, categories and citations fall back to `UnrestrictedName` when both name and display name are blank. Citation URLs stay private. Each of these four lists requires a nonblank ID or name on every row, including rows outside the requested page. Device health returns only the five aggregate counts. Invalid flags, malformed counts and error envelopes return `invalid_response`.
 
 Communication Compliance summaries omit setting values and secondary keys. SIT summaries omit rule XML and serialized collections. A blank package name falls back to `RuleCollectionName`, so the built-in Microsoft Rule Package can appear with a null ID.
 
