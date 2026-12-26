@@ -20,8 +20,8 @@ function Get-PurviewOcrSetting {
     return [pscustomobject][ordered]@{
         Mode                   = [string]$setting.Mode
         OcrMode                = [string]$setting.OcrMode
-        IsEnabled              = [bool]$setting.Enabled
-        IsUsageBlocked         = [bool]$setting.IsOcrUsageBlocked
+        IsEnabled              = $true -eq (ConvertFrom-PurviewBooleanValue $setting.Enabled)
+        IsUsageBlocked         = $true -eq (ConvertFrom-PurviewBooleanValue $setting.IsOcrUsageBlocked)
         UsageBlockageReason    = [string]$setting.OcrUsageBlockageReason
         EstimationState        = [string]$setting.OcrEstimationState
         DistributionStatus     = [string]$setting.DistributionStatus

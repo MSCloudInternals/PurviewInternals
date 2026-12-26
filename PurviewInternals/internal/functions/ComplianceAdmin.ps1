@@ -1243,6 +1243,11 @@ function Get-PurviewMailFlowChange {
     $arguments = @{} + $BoundParameters
     $arguments.Remove('Identity')
     $arguments.Remove('Raw')
+    # Serialize the switch as a JSON boolean. An absent switch is not an update.
+    if ($arguments.ContainsKey('MakeDefault')) {
+        if ($arguments.MakeDefault) { $arguments.MakeDefault = $true }
+        else { $arguments.Remove('MakeDefault') }
+    }
     $reserved = @('Guid', 'Id', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'ExcludeServiceTypeHeader', 'Raw')
     $parameters = Get-PurviewComplianceCommandParameter -Command $Command -BoundParameters $arguments -ReservedParameter $reserved
     if ($Command.Verb -eq 'Set' -and $parameters.psbase.Count -eq 0) {
@@ -1264,7 +1269,13 @@ function Get-PurviewMailFlowChange {
     }
 
     $resource = $Command.Noun.Substring('Purview'.Length)
-    $remoteDomain = $resource -eq 'RemoteDomain'
+    $clientPage = switch ($resource) {
+        'AcceptedDomain' { 'AcceptedDomains' }
+        'RemoteDomain'   { 'RemoteDomains' }
+        'InboundConnector' { 'Connectors' }
+        'OutboundConnector' { 'Connectors' }
+        default { throw 'Unsupported Exchange mail-flow resource.' }
+    }
     foreach ($target in $targets) {
         $payload = $parameters.Clone()
         if (-not $create) {
@@ -1277,8 +1288,8 @@ function Get-PurviewMailFlowChange {
         @{
             CmdletName                     = "$($Command.Verb)-$resource"
             Parameters                     = $payload
-            RefererPath                    = if ($remoteDomain) { '/mailflow/remotedomains' } else { '/mailflow/connectors' }
-            ClientPage                     = if ($remoteDomain) { 'RemoteDomains' } else { 'Connectors' }
+            RefererPath                    = "/mailflow/$($clientPage.ToLowerInvariant())"
+            ClientPage                     = $clientPage
             TenantId                       = $BoundParameters['TenantId']
             ConnectionGuard                = $ConnectionGuard
             Raw                            = $BoundParameters['Raw']

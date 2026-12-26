@@ -13,8 +13,8 @@ function Get-PurviewCommunicationComplianceOverview {
 
     return [pscustomobject][ordered]@{
         Id                  = $serviceSetting.Id
-        IsMaintenanceMode   = [bool]$serviceSetting.IsMaintenanceMode
-        ShouldRedirectToCcs = [bool]$serviceSetting.ShouldRedirectToCcs
+        IsMaintenanceMode   = $true -eq (ConvertFrom-PurviewBooleanValue $serviceSetting.IsMaintenanceMode)
+        ShouldRedirectToCcs = $true -eq (ConvertFrom-PurviewBooleanValue $serviceSetting.ShouldRedirectToCcs)
         PolicyCount         = $policies.Count
         SystemPolicyCount   = @($policies | Where-Object IsSystemPolicy).Count
         CustomPolicyCount   = @($policies | Where-Object { -not $_.IsSystemPolicy }).Count
