@@ -149,7 +149,7 @@ function Invoke-PurviewBrowserContextRequest {
         $result = [string]$evaluation.result.value | ConvertFrom-Json -Depth 20
         $response = [pscustomobject]@{
             StatusCode  = [int]$result.statusCode
-            Ok          = [bool]$result.ok
+            Ok          = ConvertFrom-PurviewBooleanValue $result.ok
             ContentType = [string]$result.contentType
             Body        = [string]$result.body
         }

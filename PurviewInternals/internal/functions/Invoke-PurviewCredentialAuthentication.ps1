@@ -103,7 +103,7 @@ function Test-PurviewMfaAuthSucceeded {
         return $true
     }
 
-    if ($Response.Success -eq $true -and $Response.ResultValue -eq 'Success') {
+    if ((ConvertFrom-PurviewBooleanValue $Response.Success) -eq $true -and $Response.ResultValue -eq 'Success') {
         return $true
     }
 
@@ -353,7 +353,7 @@ function Get-PurviewSupportedMfaOption {
         $supportedMethods[$proof.authMethodId] = [pscustomobject]@{
             AuthMethodId = $proof.authMethodId
             Description  = $descriptions[$proof.authMethodId]
-            IsDefault    = [bool]$proof.isDefault
+            IsDefault    = ConvertFrom-PurviewBooleanValue $proof.isDefault
         }
     }
 

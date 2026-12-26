@@ -91,16 +91,17 @@ function Invoke-PurviewSasBeginAuth {
         $beginAuth.Ctx
     )
 
+    $success = ConvertFrom-PurviewBooleanValue $beginAuth.Success
     if ($isPushDuplicateBeginAuth) {
         Write-Verbose "BeginAuth returned UserAuthFailedDuplicateRequest for $FailureLabel. Continuing with polling using the returned continuation state."
         if (-not $beginAuth.SessionId -or $beginAuth.SessionId -eq '00000000-0000-0000-0000-000000000000') {
             $beginAuth.SessionId = $AuthState.sessionId
         }
-    } elseif (-not $beginAuth.Success -and $beginAuth.ErrCode -ne 0) {
+    } elseif (-not $success -and $beginAuth.ErrCode -ne 0) {
         throw "$FailureLabel BeginAuth failed. $(Get-PurviewSafeFailureDetail -ServiceCode $beginAuth.ErrCode)"
     }
 
-    Write-Verbose "BeginAuth completed. Success=$([bool]$beginAuth.Success)."
+    Write-Verbose "BeginAuth completed. Success=$success."
     return $beginAuth
 }
 
@@ -138,7 +139,7 @@ function Invoke-PurviewSasPushNotificationPolling {
     )
 
     $pollCount = 0
-    $useGetForPushPolling = [bool]$AuthState.fSasEndAuthPostToGetSwitch
+    $useGetForPushPolling = ConvertFrom-PurviewBooleanValue $AuthState.fSasEndAuthPostToGetSwitch
     $lastPollStart = $null
     $lastPollEnd = $null
     $processAuthPollStart = $null
@@ -221,7 +222,7 @@ function Invoke-PurviewSasPushNotificationPolling {
         $lastPollStart = $pollStarted
         $lastPollEnd = $pollEnded
 
-        Write-Verbose "Poll ${pollCount}: Success=$([bool]$pollResult.Success)."
+        Write-Verbose "Poll ${pollCount}: Success=$(ConvertFrom-PurviewBooleanValue $pollResult.Success)."
 
         if (Test-PurviewMfaAuthSucceeded -Response $pollResult) {
             return [pscustomobject]@{
@@ -236,7 +237,7 @@ function Invoke-PurviewSasPushNotificationPolling {
             throw "$FailureLabel was denied or failed."
         }
 
-        if (-not $pollResult.Retry) {
+        if (-not (ConvertFrom-PurviewBooleanValue $pollResult.Retry)) {
             throw "$FailureLabel timed out. Retry is false."
         }
     }

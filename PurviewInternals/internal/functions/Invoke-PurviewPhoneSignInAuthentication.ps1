@@ -267,10 +267,10 @@ function Invoke-PurviewPhoneSignInStartRemoteNgcChallenge {
         }
     }
 
-    $state = if ($null -ne $challengeResponse.State -and "$($challengeResponse.State)" -match '^\d+$') {
-        [int]$challengeResponse.State
-    } else {
-        $null
+    # RemoteNGC states are unsigned decimal codes, not arbitrary signed integers.
+    $state = ConvertFrom-PurviewIntegerValue $challengeResponse.State
+    if ($state -lt 0 -or ($challengeResponse.State -is [string] -and $challengeResponse.State -notmatch '\A[0-9]+\z')) {
+        $state = $null
     }
 
     $displayCode = if ($null -ne $challengeResponse.RemoteNgcParams.Entropy) {
@@ -452,10 +452,10 @@ function Test-PurviewPhoneSignInNativeBridgeFlow {
     }
 
     return [bool](
-        $AuthState.fIsPasskey -and (
-            $AuthState.fEnableWebNativeBridgeInterstitialUx -or
-            $AuthState.fEnableWebNativeBridgeLoadFix -or
-            $AuthState.fEnableNativeBridgeErrors -or
+        (ConvertFrom-PurviewBooleanValue $AuthState.fIsPasskey) -and (
+            (ConvertFrom-PurviewBooleanValue $AuthState.fEnableWebNativeBridgeInterstitialUx) -or
+            (ConvertFrom-PurviewBooleanValue $AuthState.fEnableWebNativeBridgeLoadFix) -or
+            (ConvertFrom-PurviewBooleanValue $AuthState.fEnableNativeBridgeErrors) -or
             $AuthState.sCookieDomain -eq 'login.microsoft.com'
         )
     )

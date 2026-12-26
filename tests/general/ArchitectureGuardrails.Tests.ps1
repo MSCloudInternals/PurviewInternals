@@ -207,4 +207,33 @@ Describe 'PurviewInternals architecture guardrails' {
         }
         $violations | Should -BeNullOrEmpty
     }
+
+    It 'uses safe conversions for response properties in public cmdlets' {
+        # These members come from local request metadata and Group-Object respectively.
+        $localCasts = @{
+            'Search-PurviewCatalog' = '[bool]$route.body.enableRankingFunction'
+            'Get-PurviewAuditEventAggregate' = '[int]$_.Count'
+        }
+        $violations = foreach ($scriptFile in $publicScripts) {
+            # Parameter declarations are TypeConstraintAst nodes, not conversions.
+            $casts = $scriptFile.Ast.FindAll({
+                param($node)
+                $node -is [ConvertExpressionAst] -and $node.StaticType -in [bool], [int], [datetime]
+            }, $true)
+            foreach ($cast in $casts) {
+                if ($cast.Extent.Text -eq $localCasts[$scriptFile.File.BaseName]) { continue }
+
+                # Search inside parentheses, pipelines and other wrappers around the field.
+                $field = $cast.Child.Find({
+                    param($node)
+                    $node -is [IndexExpressionAst] -or
+                        ($node -is [MemberExpressionAst] -and -not $node.Static -and $node -isnot [InvokeMemberExpressionAst])
+                }, $true)
+                if ($field) {
+                    '{0}:{1}: {2}' -f $cast.Extent.File, $cast.Extent.StartLineNumber, $cast.Extent.Text
+                }
+            }
+        }
+        $violations | Should -BeNullOrEmpty
+    }
 }
