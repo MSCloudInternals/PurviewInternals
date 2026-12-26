@@ -303,6 +303,20 @@ function Resolve-PurviewDataInsightsResult {
     Resolve-PurviewProxyCollection -Response $Response
 }
 
+function Assert-PurviewObjectCollection {
+    param(
+        [object[]]$Records,
+        [string]$Field
+    )
+
+    foreach ($record in $Records) {
+        if ($record -isnot [System.Collections.IDictionary] -and
+            $record.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) {
+            throw "Invalid Purview response. Expected objects in '$Field'."
+        }
+    }
+}
+
 function Resolve-PurviewProxyCollection {
     param(
         $Response,

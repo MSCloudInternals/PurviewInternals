@@ -809,16 +809,20 @@ function Resolve-PurviewGraphNextLink {
         [object]$NextLink,
 
         [Parameter(Mandatory)]
-        [ValidateSet('directory/administrativeUnits', 'sites')]
+        [ValidateSet('directory/administrativeUnits', 'sites', 'subscribedSkus', 'directoryRoles',
+            'admin/serviceAnnouncement/messages', 'identity/conditionalAccess/policies')]
         [string]$Collection,
 
         [Parameter(Mandatory)]
         [AllowEmptyCollection()]
-        [System.Collections.Generic.HashSet[string]]$SeenLinks
+        [System.Collections.Generic.HashSet[string]]$SeenLinks,
+
+        [string]$FirstPageQuery
     )
 
     # Rebuild the registered route. Only the opaque query comes from the response.
-    $path = "/v1.0/$Collection"
+    $version = if ($Collection -eq 'identity/conditionalAccess/policies') { 'beta' } else { 'v1.0' }
+    $path = "/$version/$Collection"
     $prefix = '^(?:https://graph\.microsoft\.com(?::443)?|(?:https://purview\.microsoft\.com(?::443)?)?/apiproxy/msgraph)'
     if ($NextLink -isnot [string] -or $NextLink -match '[\\#\s\p{Cc}]' -or
         $NextLink -notmatch ($prefix + [regex]::Escape($path) + '(\?.+)\z')) {
@@ -827,11 +831,45 @@ function Resolve-PurviewGraphNextLink {
 
     $uri = "https://purview.microsoft.com/apiproxy/msgraph$path$($Matches[1])"
     # Include the registered first page in the 1,000-page limit.
-    if ($SeenLinks.Count -ge 999 -or -not $SeenLinks.Add($uri)) {
+    if ($Matches[1] -ceq $FirstPageQuery -or $SeenLinks.Count -ge 999 -or -not $SeenLinks.Add($uri)) {
         throw 'Purview Graph continuation repeated a link or exceeded the page limit.'
     }
 
     return $uri
+}
+
+function Resolve-PurviewGraphCollection {
+    param(
+        $Response,
+        [string]$Collection,
+        [hashtable]$Headers,
+        [string]$TenantId,
+        [string]$FirstPageQuery,
+        [int]$MaxPages = 1000
+    )
+
+    $seenLinks = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $records = [System.Collections.Generic.List[object]]::new()
+    for ($page = 1; $page -le $MaxPages; $page++) {
+        if ($Response -is [array] -or $Response.value -isnot [array]) {
+            throw 'Invalid Purview Graph collection response.'
+        }
+        Assert-PurviewObjectCollection -Records $Response.value -Field 'value'
+        $records.AddRange($Response.value)
+
+        $nextLink = $Response.'@odata.nextLink'
+        if ($null -eq $nextLink -or ($nextLink -is [string] -and [string]::IsNullOrWhiteSpace($nextLink))) {
+            break
+        }
+
+        # Validate even the final page's link, but never fetch beyond the caller's budget.
+        $uri = Resolve-PurviewGraphNextLink -NextLink $nextLink -Collection $Collection -SeenLinks $seenLinks -FirstPageQuery $FirstPageQuery
+        if ($page -eq $MaxPages) { break }
+        $Response = Invoke-PurviewProxyRequest -Uri $uri -GraphContinuation -Method Get -Headers $Headers -TenantId $TenantId -PreserveJsonArray
+    }
+
+    # Avoid emitting partial results if a later page is malformed or repeats.
+    return $records
 }
 
 function Set-PurviewWebRequestBody {

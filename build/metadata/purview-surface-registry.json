@@ -4786,6 +4786,79 @@
       "confidence": "high",
       "stable": true,
       "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetPurviewInsiderRiskActivityAggregate",
+      "surface": "Proxy",
+      "family": "insiderrisk",
+      "method": "GET",
+      "path": "/insiderrisk/insiderrisk/api/v1.0/{EncodedTenantId}/overview/activitySensitiveLabeledAggregate",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetPurviewInsiderRiskAgentRiskAggregate",
+      "surface": "Proxy",
+      "family": "insiderrisk",
+      "method": "GET",
+      "path": "/insiderrisk/insiderrisk/api/v1.0/{EncodedTenantId}/overview/agentRiskLevelAggregate",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetPurviewMcasAppConnector",
+      "surface": "Proxy",
+      "family": "mcas",
+      "method": "GET",
+      "path": "/mcas/cas/api/v1/app_connectors/",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetPurviewSubscribedSku",
+      "surface": "Proxy",
+      "family": "msgraph",
+      "method": "GET",
+      "path": "/msgraph/v1.0/subscribedSkus",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetPurviewDirectoryRole",
+      "surface": "Proxy",
+      "family": "msgraph",
+      "method": "GET",
+      "path": "/msgraph/v1.0/directoryRoles",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
+    },
+    {
+      "name": "GetPurviewServiceAnnouncementMessage",
+      "surface": "Proxy",
+      "family": "msgraph",
+      "method": "GET",
+      "path": "/msgraph/v1.0/admin/serviceAnnouncement/messages?$top={Top}",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200",
+      "defaultPlaceholderValues": {
+        "Top": 50
+      }
+    },
+    {
+      "name": "GetPurviewConditionalAccessPolicy",
+      "surface": "Proxy",
+      "family": "msgraph",
+      "method": "GET",
+      "path": "/msgraph/beta/identity/conditionalAccess/policies",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "nodoc-purview-live-http-200"
     }
   ]
 }

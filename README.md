@@ -221,8 +221,17 @@ See the [usage reference](docs/usage-reference.md#live-verified-portal-getters) 
 | `Get-PurviewGetStartedTask` | List get-started tasks. |
 | `Get-PurviewInsiderRiskPolicyMetric` | List Insider Risk policy metrics. |
 | `Get-PurviewInsiderRiskIndicatorProfileCount` | List Insider Risk indicator profiles with counts. |
+| `Get-PurviewInsiderRiskActivityAggregate` | Summarize activity involving sensitivity labels. |
+| `Get-PurviewInsiderRiskAgentRiskAggregate` | Read agent counts by risk level. |
+| `Get-PurviewMcasAppConnector` | Inspect Cloud Apps connectors, the reported total and whether more results exist. |
+| `Get-PurviewSubscribedSku` | Compare consumed and prepaid license units by SKU. |
+| `Get-PurviewDirectoryRole` | List directory roles and their role template IDs. |
+| `Get-PurviewServiceAnnouncementMessage` | Filter service announcements by category, service or major change. |
+| `Get-PurviewConditionalAccessPolicy` | List Conditional Access policies by name or state. |
 
-See the [proxy GET endpoint reference](docs/purview-read-endpoints.md#portal-proxy-get-endpoints) for paths and output shapes.
+Service announcements default to one page of 50 messages. For example, `Get-PurviewServiceAnnouncementMessage -Service 'Exchange*' -MajorChangeOnly -MaxPages 3` checks up to three pages for major Exchange changes.
+
+See [Insider Risk, Cloud Apps and Graph endpoints](docs/endpoints.md#insider-risk-cloud-apps-and-graph) and the [proxy GET endpoint reference](docs/purview-read-endpoints.md#portal-proxy-get-endpoints) for paths and output shapes.
 
 ### eDiscovery read cmdlets
 
