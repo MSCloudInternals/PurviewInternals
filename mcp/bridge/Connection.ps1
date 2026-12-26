@@ -92,6 +92,13 @@ function Get-UpstreamErrorCode {
         $Failure.ScriptStackTrace -like '*at Invoke-PurviewPortalRequest,*' -and
         ($Failure.Exception.Message -cin @('Expected a JSON object.', 'Expected a successful JSON response.', 'Ambiguous JSON property names.') -or
             $Failure.Exception.InnerException -is [System.Text.Json.JsonException])) { return 'invalid_response' }
+    if ($Failure.FullyQualifiedErrorId -match '^PurviewDeviceHealthInvalidCount(,|$)') { return 'invalid_response' }
+    if ($Failure.ScriptStackTrace -match 'at Get-PurviewFilePlanProperty(Authority|Category|Citation),' -and
+        ($Failure.Exception.InnerException -is [System.Text.Json.JsonException] -or
+            $Failure.Exception.Message -ceq 'Ambiguous JSON property names.' -or
+            $Failure.Exception.Message -cmatch '^Purview reported that Get-FilePlanProperty(Authority|Category|Citation) failed\.$')) {
+        return 'invalid_response'
+    }
     # These getters reject malformed wire data before the bridge can inspect Raw.
     if ($Failure.ScriptStackTrace -like '*at Get-PurviewInformationBarrierAnalyticsSetting,*' -and
         $Failure.Exception.Message -ceq 'Failed to parse a Purview JSON value.') { return 'invalid_response' }

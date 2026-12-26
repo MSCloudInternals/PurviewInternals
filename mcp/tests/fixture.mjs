@@ -13,6 +13,8 @@ export function stageFixture(root) {
     for (const getter of ["Get-PurviewAuditOverview", "Get-PurviewAdminAuditLogConfig", "Get-PurviewAuditStatus",
         "Get-PurviewAuditSearchResult", "Get-PurviewCommunicationComplianceOverview", "Get-PurviewCommunicationCompliancePolicy",
         "Get-PurviewCommunicationComplianceNoticeTemplate", "Test-PurviewCommunicationComplianceCapability",
+        "Get-PurviewRoleDefinition", "Get-PurviewDeviceHealth", "Get-PurviewFilePlanPropertyAuthority",
+        "Get-PurviewFilePlanPropertyCategory", "Get-PurviewFilePlanPropertyCitation",
         "Get-PurviewOcrSetting", "Get-PurviewDataConnector", "Get-PurviewAdministrativeUnit",
         "Get-PurviewDeviceConfigurationPolicy", "Get-PurviewDlpSetting",
         "Get-PurviewRecordsManagementSetting", "Get-PurviewDlpAlertInsight", "Get-PurviewDataConnectorStatus",
@@ -26,7 +28,7 @@ export function stageFixture(root) {
         cpSync(new URL(`../../PurviewInternals/functions/${getter}.ps1`, import.meta.url), join(module, `${getter}.ps1`));
     }
     for (const helper of ["DomainRecords", "PortalTransport", "ComplianceAdmin", "EndpointDlp",
-        "Invoke-PurviewPortalRequest", "Invoke-PurviewProxyRequest"]) {
+        "Invoke-PurviewPortalRequest", "Invoke-PurviewProxyRequest", "Invoke-PurviewAdminApiCommand"]) {
         cpSync(new URL(`../../PurviewInternals/internal/functions/${helper}.ps1`, import.meta.url), join(module, `${helper}.ps1`));
     }
     writeFileSync(join(module, "PurviewInternals.psd1"), "@{RootModule='FakePurview.psm1';ModuleVersion='1.0.0'}");
@@ -54,6 +56,11 @@ export const cases = [
     ["list_supervisory_review_rules", { ...page, policy: "policy-id" }],
     ["list_retention_events", page],
     ["list_file_plan_departments", page],
+    ["list_role_definitions", page],
+    ["list_file_plan_authorities", page],
+    ["list_file_plan_categories", page],
+    ["list_file_plan_citations", page],
+    ["get_device_health", {}],
     ["list_entra_roles", { ...page, assignedOnly: true }],
     ["list_role_groups", page],
     ["list_dlp_keyword_dictionaries", page],

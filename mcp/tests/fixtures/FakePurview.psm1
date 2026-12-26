@@ -426,6 +426,8 @@ function Get-PurviewComplianceManagerOverview {
 }
 # Exercise the public getters and their parsers against synthetic transport responses.
 foreach ($file in 'DomainRecords', 'ComplianceAdmin', 'EndpointDlp', 'Get-PurviewDeviceConfigurationPolicy',
+    'Get-PurviewRoleDefinition', 'Get-PurviewDeviceHealth', 'Get-PurviewFilePlanPropertyAuthority',
+    'Get-PurviewFilePlanPropertyCategory', 'Get-PurviewFilePlanPropertyCitation',
     'Get-PurviewAuditOverview', 'Get-PurviewAdminAuditLogConfig', 'Get-PurviewAuditStatus', 'Get-PurviewAuditSearchResult',
     'Get-PurviewCommunicationComplianceOverview', 'Get-PurviewCommunicationCompliancePolicy',
     'Get-PurviewCommunicationComplianceNoticeTemplate', 'Test-PurviewCommunicationComplianceCapability',
@@ -445,6 +447,15 @@ function Get-PurviewPortalRequestHeader { @{} }
 function Get-PurviewSpoPolicyHeader { @{} }
 
 $script:responses = @{
+    GetPurviewRoleDefinition = '[{"DisplayName":"Case Management","RoleIdentifier":{"RoleId":"r1","Name":"CaseManagement","RoleType":"RBACRole"},"IsEnabled":true,"IsBuiltIn":true,"Description":"fake-secret","RolePermissions":{"AllowedResourceActions":["fake-secret"]}},{"RoleIdentifier":{"Name":"Pilot"},"IsEnabled":false,"IsBuiltIn":false}]'
+    'Get-FilePlanPropertyAuthority' = '{"value":[{"Guid":"a1","Name":"Regulator","ReadOnly":false,"PropertyType":"Authority","Description":"fake-secret"},{"UnrestrictedName":"Pilot"}]}'
+    'Get-FilePlanPropertyCategory' = '{"value":[{"Id":"c1","DisplayName":"Contracts","ReadOnly":true,"PropertyType":"Category","CreatedBy":"fake-secret"},{"Name":" ","UnrestrictedName":"Pilot"}]}'
+    'Get-FilePlanPropertyCitation' = '{"value":[{"Identity":"law1","Name":"Statute","ReadOnly":false,"PropertyType":"Citation","CitationJurisdiction":"US","CitationUrl":"fake-secret"},{"UnrestrictedName":"Pilot"}]}'
+    GetPurviewDeviceUpdatedCountLast1Day = '{"Count":0,"Device":"fake-secret"}'
+    GetPurviewDeviceCountLast1Day = '{"Count":1,"TenantId":"fake-secret"}'
+    GetPurviewDeviceCountLast3Day = '{"Count":3}'
+    GetPurviewDeviceCountLast7Day = '{"Count":7}'
+    GetPurviewDeviceCountLast30Day = '{"Count":30}'
     GetAdminAuditLogConfig = '{"UnifiedAuditLogIngestionEnabled":true,"UnifiedAuditLogFirstOptInDate":null,"AdminAuditLogEnabled":false,"AdminAuditLogAgeLimit":"90.00:00:00","LogLevel":"None","AdminAuditLogCmdlets":["fake-secret"]}'
     GetAuditEnabled = 'false'
     GetAuditLogSearch = '{"pageResult":[{"SearchUser":"fake-secret","Operation":"fake-secret"}],"totalCount":2,"continuationToken":"fake-secret"}'
@@ -523,8 +534,11 @@ function Get-PurviewRegisteredRoute ($Name) {
     if ($Name -ceq 'GetAdminAuditLogConfig') {
         return [pscustomobject]@{ surface = 'Portal'; method = 'Get'; stable = $true; path = $Name }
     }
+    if ($Name -eq 'GetPurviewRoleDefinition') {
+        return [pscustomobject]@{ surface = 'Proxy'; method = 'POST'; stable = $true; path = $Name; body = @{ Version = '1' } }
+    }
     if ($script:responses.ContainsKey($Name)) {
-        return [pscustomobject]@{ surface = 'Proxy'; method = 'Get'; stable = $true; path = $Name }
+        return [pscustomobject]@{ surface = 'Proxy'; method = 'GET'; stable = $true; path = $Name }
     }
     if ($Name -cne 'GetComplianceManagerPremiumRegulationSummary') { throw 'Unexpected fixture route' }
     return [pscustomobject]@{ surface = 'Proxy'; method = 'Get'; stable = $true
@@ -558,6 +572,7 @@ function Invoke-PurviewProxyRequest {
     if ($script:responses.ContainsKey($route)) {
         if ($route -in 'GetDlpSetting', 'GetDlpAlertAgentPolicyInsight', 'GetRecordsManagementAdvancedRecordVersioningDisabled',
             'GetCommunicationComplianceServiceSetting', 'GetPurviewDataConnectorCatalog', 'GetPurviewAdministrativeUnit',
+            'GetPurviewRoleDefinition', 'GetPurviewDeviceUpdatedCountLast1Day',
             'GetPurviewOcrConfiguration', 'GetPurviewInformationBarrierAnalyticsSetting',
             'GetComplianceManagerTenantFilters', 'GetPurviewInsiderRiskTenantStatus', 'GetPurviewDataConnectorTenantLicense') { Invoke-FakeRead }
         if ($route -in 'GetCommunicationCompliancePrivacySetting', 'GetAuditEnabled' -and
@@ -988,6 +1003,8 @@ function Get-PurviewOutboundConnector {
 if ($env:TEST_RAW_HTTP_JSON) {
     # Let the sibling transports parse literal JSON, including duplicate keys. Only
     # the HTTP boundary is synthetic. Each override applies to one request.
+    . (Join-Path $PSScriptRoot 'Invoke-PurviewAdminApiCommand.ps1')
+    function Resolve-PurviewSessionTenantId { $env:PURVIEW_MCP_TENANT_ID }
     . (Join-Path $PSScriptRoot 'Invoke-PurviewPortalRequest.ps1')
     . (Join-Path $PSScriptRoot 'Invoke-PurviewProxyRequest.ps1')
     $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
@@ -998,10 +1015,12 @@ if ($env:TEST_RAW_HTTP_JSON) {
     function Invoke-PurviewSessionWebRequest {
         param($Request, $ExcludeDefaultHeaders)
         $route = ([uri]$Request.Uri).Segments[-1]
+        if ($route -eq 'InvokeCommand') { $route = (ConvertFrom-Json $Request.Body).CmdletInput.CmdletName }
+        $status = if ($script:rawResponses.Contains($route) -and $env:TEST_HTTP_STATUS) { [int]$env:TEST_HTTP_STATUS } else { 200 }
         $content = $script:rawResponses[$route] ?? $script:responses[$route]
         $script:rawResponses.Remove($route)
         if ($null -eq $content) { throw 'Unexpected fixture route' }
-        [pscustomobject]@{ StatusCode = 200; Content = $content; Headers = @{ 'Content-Type' = 'application/json' } }
+        [pscustomobject]@{ StatusCode = $status; Content = $content; Headers = @{ 'Content-Type' = 'application/json' } }
     }
 }
 

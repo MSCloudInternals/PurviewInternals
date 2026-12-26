@@ -46,7 +46,7 @@ async function smoke(root, synthetic) {
         await call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke", version: "1" } });
         send({ method: "notifications/initialized" });
         const { tools } = await call("tools/list", {});
-        assert.equal(tools.length, 80);
+        assert.equal(tools.length, 85);
         assert.deepEqual(tools.map(t => t.name).sort(), cases.map(([name]) => name).sort());
         assert.ok(tools.every(t => t.annotations.readOnlyHint && t.annotations.openWorldHint &&
             t.inputSchema.additionalProperties === false && t.outputSchema.properties.items));
@@ -85,6 +85,18 @@ async function smoke(root, synthetic) {
                     if (operation === "list_device_tenant_policies") assert.equal(items[0].enabled, false);
                     if (operation === "list_device_configuration_policies") assert.deepEqual(items[0], {
                         id: "config-2", name: "Pilot", mode: "Enable", enabled: false,
+                    });
+                    if (operation === "list_role_definitions") assert.deepEqual(items[0], {
+                        id: "r1", name: "Case Management", roleType: "RBACRole", isEnabled: true, isBuiltIn: true, isCustom: false,
+                    });
+                    if (operation === "list_file_plan_authorities") assert.deepEqual(items[0], {
+                        id: "a1", name: "Regulator", readOnly: false, propertyType: "Authority",
+                    });
+                    if (operation === "list_file_plan_categories") assert.deepEqual(items[0], {
+                        id: "c1", name: "Contracts", readOnly: true, propertyType: "Category",
+                    });
+                    if (operation === "list_file_plan_citations") assert.deepEqual(items[0], {
+                        id: "law1", name: "Statute", readOnly: false, propertyType: "Citation", jurisdiction: "US",
                     });
                     if (operation === "list_data_connectors") assert.deepEqual(items[0], {
                         id: "chat", name: "Chat", category: "Messages", publisher: "Example", isBuiltIn: true, isInPreview: false,
@@ -138,6 +150,9 @@ async function smoke(root, synthetic) {
                         applicationGroupCount: 0, printerGroupCount: 1, fileExtensionGroupCount: 0, removableMediaGroupCount: 0,
                         advancedClassificationEnabled: true, auditFileActivityEnabled: false,
                         bandwidthLimitEnabled: null, dailyBandwidthLimitInMb: 42,
+                    });
+                    if (operation === "get_device_health") assert.deepEqual(items, {
+                        updatedLast1DayCount: 0, last1DayCount: 1, last3DayCount: 3, last7DayCount: 7, last30DayCount: 30,
                     });
                     if (operation === "get_records_management_settings") assert.deepEqual(items, {
                         enableRecordVersioning: true, allowDeletionOnSharePoint: false,

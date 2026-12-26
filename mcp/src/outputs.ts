@@ -10,6 +10,9 @@ const timestamp = z.iso.datetime({ offset: true }).max(40).nullable();
 const settingTime = timestamp.refine(value => value === null || /(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))$/.test(value));
 const filterLabel = z.enum(["regulation", "service", "group", "status", "assessment", "actionStatus", "category"]);
 const named = { id: text, name: text };
+const identity = { id: nonblank.nullable(), name: nonblank.nullable() };
+const hasIdentity = (item: { id: string | null, name: string | null }) => item.id !== null || item.name !== null;
+const filePlan = z.strictObject({ ...identity, readOnly: flag, propertyType: text });
 const policy = { ...named, mode: text, enabled: flag };
 const rule = z.strictObject({ ...policy, policy: text });
 const page = <T extends z.ZodType>(item: T) =>
@@ -39,6 +42,16 @@ export const outputs = {
     list_supervisory_review_rules: page(rule.extend({ state: text })),
     list_retention_events: page(z.strictObject({ ...named, eventType: text, eventStatus: text, created: text })),
     list_file_plan_departments: page(z.strictObject({ ...named, description: text })),
+    list_role_definitions: page(z.strictObject({
+        ...identity, roleType: text, isEnabled: z.boolean(), isBuiltIn: z.boolean(), isCustom: z.boolean(),
+    }).refine(hasIdentity)),
+    list_file_plan_authorities: page(filePlan.refine(hasIdentity)),
+    list_file_plan_categories: page(filePlan.refine(hasIdentity)),
+    list_file_plan_citations: page(filePlan.extend({ jurisdiction: text }).refine(hasIdentity)),
+    get_device_health: summary({
+        updatedLast1DayCount: requiredCount, last1DayCount: requiredCount, last3DayCount: requiredCount,
+        last7DayCount: requiredCount, last30DayCount: requiredCount,
+    }),
     list_entra_roles: page(z.strictObject({
         id: text, displayName: text, templateId: text, isAssigned: flag, memberCount: count, description: text,
     })),

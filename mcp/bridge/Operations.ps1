@@ -20,6 +20,11 @@ $operations = [Collections.Generic.Dictionary[string, string]]::new([StringCompa
     list_supervisory_review_rules          = 'Get-PurviewSupervisoryReviewRule'
     list_retention_events                  = 'Get-PurviewRetentionEvent'
     list_file_plan_departments             = 'Get-PurviewFilePlanPropertyDepartment'
+    list_role_definitions                  = 'Get-PurviewRoleDefinition'
+    list_file_plan_authorities             = 'Get-PurviewFilePlanPropertyAuthority'
+    list_file_plan_categories              = 'Get-PurviewFilePlanPropertyCategory'
+    list_file_plan_citations               = 'Get-PurviewFilePlanPropertyCitation'
+    get_device_health                      = 'Get-PurviewDeviceHealth'
     list_entra_roles                       = 'Get-PurviewEntraRole'
     list_role_groups                       = 'Get-PurviewRoleGroup'
     list_dlp_keyword_dictionaries          = 'Get-PurviewDlpKeywordDictionary'
@@ -83,6 +88,8 @@ $operations = [Collections.Generic.Dictionary[string, string]]::new([StringCompa
     get_tenant_posture                     = 'Get-PurviewInformationProtectionTenantInfo'
 }.GetEnumerator() | ForEach-Object { $operations.Add($_.Key, $_.Value) }
 
+$filePlanLists = @('list_file_plan_authorities', 'list_file_plan_categories', 'list_file_plan_citations')
+$metadataLists = $filePlanLists + @('list_role_definitions', 'list_data_connectors', 'list_administrative_units')
 $ruleOperations = @('list_retention_rules', 'list_dlp_rules', 'list_auto_sensitivity_label_rules', 'list_app_retention_rules', 'list_supervisory_review_rules', 'list_case_hold_rules')
 
 function Limit-Text {
@@ -661,6 +668,20 @@ function ConvertTo-SettingsSummary {
 
     Assert-ResponseObject $Record
     switch -CaseSensitive ($Operation) {
+        'get_device_health' {
+            Assert-ResponseObject $Record.Raw
+            $summary = @{}
+            foreach ($window in 'updatedLast1Day', 'last1Day', 'last3Day', 'last7Day', 'last30Day') {
+                $raw = $Record.Raw.$window
+                Assert-ResponseObject $raw
+                if ((Test-ResponseField $raw 'error') -or -not (Test-ResponseField $raw 'Count')) { throw 'invalid_response' }
+                $field = "${window}Count"
+                $count = Get-RequiredCount $raw.Count
+                if ($count -ne (Get-RequiredCount $Record.$field)) { throw 'invalid_response' }
+                $summary[$field] = $count
+            }
+            return $summary
+        }
         'get_audit_overview' { return ConvertTo-AuditOverview $Record }
         'get_communication_compliance_overview' { return ConvertTo-CommunicationOverview $Record }
         'get_ocr_settings' {
@@ -771,6 +792,51 @@ function ConvertTo-PortalSummary {
     }
 
     switch -CaseSensitive ($Operation) {
+        'list_role_definitions' {
+            # The getter casts identity fields to strings and derives IsCustom from IsBuiltIn.
+            $raw = $Record.Raw
+            Assert-ResponseObject $raw
+            if ($null -ne $raw.RoleIdentifier) { Assert-ResponseObject $raw.RoleIdentifier }
+            $id = Get-SummaryText $raw.RoleIdentifier.RoleId
+            $name = Get-SummaryText $raw.DisplayName
+            $roleName = Get-SummaryText $raw.RoleIdentifier.Name
+            $name ??= $roleName
+            if (-not $id -and -not $name) { throw 'invalid_response' }
+            $builtIn = Get-RequiredFlag $raw.IsBuiltIn
+            if ((Test-ResponseField $raw 'IsCustom') -and (Get-RequiredFlag $raw.IsCustom) -eq $builtIn) {
+                throw 'invalid_response'
+            }
+            return @{
+                id = $id
+                name = $name
+                roleType = Get-SummaryText $raw.RoleIdentifier.RoleType
+                isEnabled = Get-RequiredFlag $raw.IsEnabled
+                isBuiltIn = $builtIn
+                isCustom = -not $builtIn
+            }
+        }
+        { $_ -cin $filePlanLists } {
+            $id = $name = $null
+            foreach ($field in 'Id', 'Identity', 'Guid', 'ExchangeObjectId', 'ImmutableIdentity', 'ImmutableId') {
+                $candidate = Get-SummaryText $Record.$field
+                $id ??= $candidate
+            }
+            foreach ($field in 'Name', 'DisplayName', 'UnrestrictedName') {
+                $candidate = Get-SummaryText $Record.$field
+                $name ??= $candidate
+            }
+            if ((Test-ResponseField $Record 'error') -or (-not $id -and -not $name)) { throw 'invalid_response' }
+            $summary = @{
+                id = $id
+                name = $name
+                readOnly = if (Test-ResponseField $Record 'ReadOnly') { Get-RequiredFlag $Record.ReadOnly }
+                propertyType = Get-SummaryText $Record.PropertyType
+            }
+            if ($Operation -ceq 'list_file_plan_citations') {
+                $summary.jurisdiction = Get-SummaryText $Record.CitationJurisdiction
+            }
+            return $summary
+        }
         { $_ -cin @('list_data_connectors', 'list_administrative_units') } {
             $raw = $Record.Raw
             Assert-ResponseObject $raw
@@ -1195,7 +1261,8 @@ function Invoke-ReadCommand {
         $result = @(& $module {
                 param($Name, $ReadOptions, $Errors)
                 # Scope transport defaults to this getter so singleton arrays and invalid offsets survive validation.
-                if ($Name -cin @('Get-PurviewAuditOverview', 'Get-PurviewCommunicationComplianceOverview', 'Get-PurviewOcrSetting')) {
+                if ($Name -cin @('Get-PurviewAuditOverview', 'Get-PurviewCommunicationComplianceOverview', 'Get-PurviewOcrSetting',
+                        'Get-PurviewRoleDefinition', 'Get-PurviewDeviceHealth')) {
                     $PSDefaultParameterValues = @{
                         'Invoke-PurviewRegisteredRoute:PreserveJsonArray' = $true
                         'Invoke-PurviewProxyRequest:PreserveJsonDateStrings' = $true
@@ -1213,6 +1280,15 @@ function Invoke-ReadCommand {
                         [CmdletBinding()]
                         param($Name, $Headers, $TenantId, $Body, $PlaceholderValues, [switch]$PreserveJsonArray)
                         $wire = & $registeredRoute @PSBoundParameters
+                        if ($Name -ceq 'GetPurviewRoleDefinition') {
+                            # Only enumerate after validating the top-level array expected by the getter.
+                            if ($wire -isnot [array]) { throw 'invalid_response' }
+                            foreach ($row in $wire) {
+                                if ($row.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject] -or
+                                    $null -ne $row.PSObject.Properties['error']) { throw 'invalid_response' }
+                            }
+                            return $wire
+                        }
                         if ($Name -ceq 'GetAuditEnabled') {
                             if ($wire -isnot [bool]) { throw 'invalid_response' }
                             return $wire
@@ -1286,7 +1362,18 @@ function Invoke-ReadCommand {
                     $PSDefaultParameterValues = @{ 'Invoke-PurviewProxyRequest:PreserveJsonDateStrings' = $true }
                 }
                 try {
-                    if ($Name -ceq 'Get-PurviewDlpSensitiveInformationTypeRulePackage') {
+                    if ($Name -cin @('Get-PurviewFilePlanPropertyAuthority', 'Get-PurviewFilePlanPropertyCategory',
+                            'Get-PurviewFilePlanPropertyCitation')) {
+                        # Admin already preserves arrays and checks duplicate keys. Inspect the envelope
+                        # before the getter can flatten missing collections into an empty page.
+                        $PSDefaultParameterValues = @{ 'ConvertFrom-Json:DateKind' = 'String' }
+                        $wire = & $Name -Raw -ErrorAction Stop -ErrorVariable captured
+                        if ($wire -isnot [array] -and ($wire.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject] -or
+                                $wire.value -isnot [array] -or $null -ne $wire.PSObject.Properties['error'])) { throw 'invalid_response' }
+                        Resolve-PurviewRecordCollection -Response $wire -RecordProperties @(
+                            'Id', 'Identity', 'Guid', 'ExchangeObjectId', 'ImmutableIdentity', 'ImmutableId',
+                            'Name', 'DisplayName', 'UnrestrictedName')
+                    } elseif ($Name -ceq 'Get-PurviewDlpSensitiveInformationTypeRulePackage') {
                         # The public getter skips null rows. Reuse its envelope parser without SkipNullRecord.
                         $packages = & $Name -Raw -ErrorAction Stop -ErrorVariable captured
                         if ($null -eq $packages) { throw 'invalid_response' }
@@ -1302,13 +1389,17 @@ function Invoke-ReadCommand {
     } catch { $failure = $_ }
 
     $notFound = $false
+    $invalidResponse = $false
     foreach ($record in $readErrors) {
         $code = Get-UpstreamErrorCode $record
         if ($code -cin @('not_connected', 'access_denied')) { throw $code }
         if ($code -ceq 'not_found') { $notFound = $true }
+        if ($code -ceq 'invalid_response') { $invalidResponse = $true }
     }
     if ($null -ne $failure) {
         $code = Get-UpstreamErrorCode $failure
+        # The admin transport wraps JSON parse failures in a generic request error.
+        if ($invalidResponse -and $code -ceq 'upstream_failed') { throw 'invalid_response' }
         # The alert getter wraps transport failures as unavailable reports. Preserve
         # that 404 without masking explicit validation failures from other routes.
         if ($notFound -and $failure.FullyQualifiedErrorId -match '^PurviewDlpAlertInsightUnavailable(,|$)') {
@@ -1360,8 +1451,8 @@ function Invoke-PortalRead {
     }
 
     $pendingNotFound = $false
-    $strictRead = $Operation -cin @('get_audit_overview', 'get_communication_compliance_overview', 'get_ocr_settings',
-        'list_data_connectors', 'list_administrative_units')
+    $strictRead = $Operation -cin $metadataLists -or $Operation -cin @(
+        'get_audit_overview', 'get_communication_compliance_overview', 'get_ocr_settings', 'get_device_health')
     $readOptions = @{}
     if ($strictRead) { $readOptions.PendingNotFound = [ref]$pendingNotFound }
     $records = @(Invoke-ReadCommand $command $arguments @readOptions)
@@ -1380,7 +1471,7 @@ function Invoke-PortalRead {
     switch -CaseSensitive ($Operation) {
         { $_ -cin @('get_dlp_settings', 'get_records_management_settings', 'get_dlp_alert_insights', 'get_data_connector_status',
                 'get_information_barrier_analytics_settings', 'get_compliance_manager_tenant_filters', 'get_insider_risk_settings',
-                'get_audit_overview', 'get_communication_compliance_overview', 'get_ocr_settings') } {
+                'get_audit_overview', 'get_communication_compliance_overview', 'get_ocr_settings', 'get_device_health') } {
             if ($records.Count -ne 1) { throw 'invalid_response' }
             $summary = ConvertTo-SettingsSummary $Operation $records[0]
             if ($pendingNotFound) { throw 'not_found' }
@@ -1544,8 +1635,7 @@ function Invoke-PortalRead {
         }
     }
 
-    if ($Operation -cin @('list_communication_compliance_settings', 'list_dlp_sit_rule_packages',
-            'list_data_connectors', 'list_administrative_units')) {
+    if ($Operation -cin $metadataLists -or $Operation -cin @('list_communication_compliance_settings', 'list_dlp_sit_rule_packages')) {
         # Validate every returned row, even when the caller requested a different page.
         $page = @(for ($index = 0; $index -lt $records.Count; $index++) {
             $summary = ConvertTo-PortalSummary $Operation $records[$index]
