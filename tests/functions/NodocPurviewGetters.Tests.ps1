@@ -17,18 +17,53 @@ Describe 'Insider Risk overview and MCAS connectors' {
         [object]::ReferenceEquals($result.Raw, $payload) | Should -BeTrue
         [object]::ReferenceEquals((& $Command -TenantId 'override' -Raw), $payload) | Should -BeTrue
         Should -Invoke Invoke-PurviewProxyRequest -ModuleName PurviewInternals -Times 2 -Exactly -ParameterFilter {
-            $Method -eq 'Get' -and $Headers.Profile -eq 'InsiderRisk' -and $Headers.Tenant -eq $TenantId -and
+            $PreserveJsonArray -and $Method -eq 'Get' -and $Headers.Profile -eq 'InsiderRisk' -and $Headers.Tenant -eq $TenantId -and
             $Path -ceq "/insiderrisk/insiderrisk/api/v1.0/$TenantId/overview/$Endpoint"
         }
         Should -Invoke Invoke-PurviewProxyRequest -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter { $TenantId -eq 'override' }
 
         $payload.$Field = @()
         (& $Command).Count | Should -Be 0
-        $payload.$Field = 'invalid'
-        { & $Command } | Should -Throw '*Expected objects*'
     }
 
-    It 'keeps connector arrays, single objects and the raw MCAS envelope' {
+    It 'rejects malformed <Field> envelopes before projection or raw output' -ForEach @(
+        @{ Command = 'Get-PurviewInsiderRiskActivityAggregate'; Field = 'sensitiveLabeledAggregates' }
+        @{ Command = 'Get-PurviewInsiderRiskAgentRiskAggregate'; Field = 'agentRiskLevelAggregates' }
+        @{ Command = 'Get-PurviewMcasAppConnector'; Field = 'data' }
+    ) {
+        Mock Invoke-PurviewProxyRequest { return ,$payload } -ModuleName PurviewInternals
+        foreach ($payload in @(
+            $null, 'scalar', 1, $false, @(), @([pscustomobject]@{ $Field = @() }),
+            [pscustomobject]@{ other = @() }, @{ $Field.ToUpperInvariant() = @() },
+            @{ $Field = $null }, @{ $Field = 'invalid' }, @{ $Field = [pscustomobject]@{ id = 1 } },
+            @{ $Field = @(@{ id = 1 }, 'bad') }, @{ $Field = @($null) }
+        )) {
+            { & $Command } | Should -Throw "*$Field*"
+            { & $Command -Raw } | Should -Throw "*$Field*"
+        }
+    }
+
+    It 'rejects error metadata alongside valid <Field> arrays' -ForEach @(
+        @{ Command = 'Get-PurviewInsiderRiskActivityAggregate'; Field = 'sensitiveLabeledAggregates' }
+        @{ Command = 'Get-PurviewInsiderRiskAgentRiskAggregate'; Field = 'agentRiskLevelAggregates' }
+        @{ Command = 'Get-PurviewMcasAppConnector'; Field = 'data' }
+    ) {
+        Mock Invoke-PurviewProxyRequest { $payload } -ModuleName PurviewInternals
+        foreach ($metadata in @(
+            @{ error = $null }
+            @{ error = @{ code = 'Denied' } }
+            @{ ErrorData = @{ ErrorMessage = 'Denied' } }
+            @{ ErrorData = @{ ErrorCode = 403 } }
+            @{ ErrorData = @{ details = @(@{ reason = 'Denied' }) } }
+            @{ ErrorMessage = 'Denied' }
+        )) {
+            $payload = @{ $Field = @(@{ id = 1 }) } + $metadata
+            { & $Command } | Should -Throw '*error metadata*'
+            { & $Command -Raw } | Should -Throw '*error metadata*'
+        }
+    }
+
+    It 'keeps connector arrays and the raw MCAS envelope' {
         $payload = [pscustomobject]@{ data = @([pscustomobject]@{ id = 'app' }); hasNext = 'false'; total = '1' }
         Mock Invoke-PurviewProxyRequest { $payload } -ModuleName PurviewInternals
         $result = Get-PurviewMcasAppConnector -TenantId 'requested'
@@ -42,8 +77,7 @@ Describe 'Insider Risk overview and MCAS connectors' {
             $TenantId -eq 'requested' -and $Headers.Profile -eq 'InsiderRisk' -and $Headers.Tenant -eq $TenantId
         }
         [object]::ReferenceEquals((Get-PurviewMcasAppConnector -Raw), $payload) | Should -BeTrue
-        $payload.data = @{ id = 'app' }
-        (Get-PurviewMcasAppConnector).Connectors.Count | Should -Be 1
+        $payload | Add-Member -NotePropertyMembers @{ ErrorData = @{ ErrorCode = $null }; ErrorMessage = ' ' }
         $payload.data = @()
         $payload.total = '2.5'
         $payload.hasNext = 'yes'
@@ -51,13 +85,6 @@ Describe 'Insider Risk overview and MCAS connectors' {
         $empty.Connectors.Count | Should -Be 0
         $empty.Total | Should -BeNullOrEmpty
         $empty.HasNext | Should -BeNullOrEmpty
-    }
-
-    It 'rejects missing, scalar or mixed connector data' {
-        Mock Invoke-PurviewProxyRequest { [pscustomobject]@{ data = $badData } } -ModuleName PurviewInternals
-        foreach ($badData in @($null, 0, 'bad', $false, @(@{ id = 1 }, 'bad'), @($null))) {
-            { Get-PurviewMcasAppConnector } | Should -Throw '*data*'
-        }
     }
 }
 
@@ -117,13 +144,30 @@ Describe 'Graph proxy paging for <Command>' -ForEach @(
         Should -Invoke Invoke-PurviewProxyRequest -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter { $GraphContinuation }
     }
 
+    It 'rejects <Kind> on either page without returning any records' -ForEach @(
+        @{ Kind = 'null error'; Metadata = @{ error = $null } }
+        @{ Kind = 'error'; Metadata = @{ error = @{ code = 'Denied' } } }
+        @{ Kind = 'ErrorData'; Metadata = @{ ErrorData = @{ ErrorCode = 403 } } }
+        @{ Kind = 'ErrorMessage'; Metadata = @{ ErrorMessage = 'Denied' } }
+    ) {
+        $observed = [System.Collections.Generic.List[object]]::new()
+        $second | Add-Member -NotePropertyMembers $Metadata
+        { & $Command -TenantId 'requested' @Options | ForEach-Object { $observed.Add($_) } } | Should -Throw '*error metadata*'
+        { & $Command -TenantId 'requested' -Raw @Options | ForEach-Object { $observed.Add($_) } } | Should -Throw '*error metadata*'
+        $first | Add-Member -NotePropertyMembers $Metadata
+        { & $Command -TenantId 'requested' @Options } | Should -Throw '*error metadata*'
+        { & $Command -TenantId 'requested' -Raw @Options } | Should -Throw '*error metadata*'
+        $observed.Count | Should -Be 0
+        Should -Invoke Invoke-PurviewProxyRequest -ModuleName PurviewInternals -Times 2 -Exactly -ParameterFilter { $GraphContinuation }
+    }
+
     It 'rejects malformed pages without emitting partial records' {
         $observed = [System.Collections.Generic.List[object]]::new()
         $second.value = @('bad')
         { & $Command -TenantId 'requested' @Options | ForEach-Object { $observed.Add($_) } } | Should -Throw '*Expected objects*'
         $observed.Count | Should -Be 0
         $first.value = 'bad'
-        { & $Command -TenantId 'requested' @Options } | Should -Throw '*Invalid Purview Graph collection*'
+        { & $Command -TenantId 'requested' @Options } | Should -Throw "*Expected an array in 'value'*"
     }
 }
 
@@ -216,6 +260,25 @@ Describe 'Graph record projections and local filters' {
         Should -Invoke Invoke-PurviewProxyRequest -ModuleName PurviewInternals -Times 0 -Exactly
     }
 
+    It 'preserves unknown major change flags and only selects explicit true values' {
+        $fixture.value = @(
+            @{ id = 'missing' }
+            @{ id = 'null'; isMajorChange = $null }
+            @{ id = 'invalid'; isMajorChange = 'yes' }
+            @{ id = 'minor'; isMajorChange = 'false' }
+            @{ id = 'major'; isMajorChange = $true }
+        )
+        $messages = @(Get-PurviewServiceAnnouncementMessage)
+        $messages.Count | Should -Be 5
+        foreach ($message in $messages[0..2]) {
+            ($null -eq $message.IsMajorChange) | Should -BeTrue
+        }
+        $messages[3].IsMajorChange | Should -BeFalse
+        $messages[4].IsMajorChange | Should -BeTrue
+        (Get-PurviewServiceAnnouncementMessage -MajorChangeOnly).Id | Should -Be 'major'
+        (Get-PurviewServiceAnnouncementMessage -MajorChangeOnly -Raw).id | Should -Be 'major'
+    }
+
     It 'combines category, service membership and strict major change filtering' {
         $fixture.value = @(
             @{
@@ -240,7 +303,7 @@ Describe 'Graph record projections and local filters' {
         $message.Services | Should -Be @('Teams', 'Exchange Online')
         (Get-PurviewServiceAnnouncementMessage @filters -Raw).id | Should -Be 'one'
         $bad = (Get-PurviewServiceAnnouncementMessage)[4]
-        $bad.IsMajorChange | Should -BeFalse
+        $bad.IsMajorChange | Should -BeNullOrEmpty
         foreach ($field in 'StartDateTime', 'LastModifiedDateTime', 'EndDateTime', 'ActionRequiredByDateTime') {
             $message.$field | Should -BeOfType [datetime]
             $bad.$field | Should -BeNullOrEmpty

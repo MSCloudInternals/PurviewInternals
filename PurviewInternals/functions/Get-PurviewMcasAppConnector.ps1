@@ -9,15 +9,11 @@ function Get-PurviewMcasAppConnector {
 
     $headers = Get-PurviewPageHeader -Page 'InsiderRisk' -TenantId $TenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewMcasAppConnector' -Headers $headers -TenantId $TenantId -PreserveJsonArray
-    if ($response -is [array] -or $null -eq $response.data) {
-        throw "Invalid Purview MCAS response. Expected a 'data' object or array."
-    }
-    $connectors = @($response.data)
-    Assert-PurviewObjectCollection -Records $connectors -Field 'data'
+    Assert-PurviewCollectionEnvelope -Response $response -Field 'data'
     if ($Raw) { return $response }
 
     [pscustomobject][ordered]@{
-        Connectors = $connectors
+        Connectors = $response.data
         HasNext    = ConvertFrom-PurviewBooleanValue $response.hasNext
         Total      = ConvertFrom-PurviewIntegerValue $response.total
         Raw        = $response

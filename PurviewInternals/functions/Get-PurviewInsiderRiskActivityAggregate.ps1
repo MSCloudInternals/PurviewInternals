@@ -9,15 +9,14 @@ function Get-PurviewInsiderRiskActivityAggregate {
 
     $resolvedTenantId = Resolve-PurviewInsiderRiskTenantId -RequestedTenantId $TenantId
     $headers = Get-PurviewPageHeader -Page 'InsiderRisk' -TenantId $resolvedTenantId
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewInsiderRiskActivityAggregate' -Headers $headers -TenantId $resolvedTenantId
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewInsiderRiskActivityAggregate' -Headers $headers -TenantId $resolvedTenantId -PreserveJsonArray
+    Assert-PurviewCollectionEnvelope -Response $response -Field 'sensitiveLabeledAggregates'
     if ($Raw) { return $response }
 
-    $aggregates = @($response.sensitiveLabeledAggregates ?? @())
-    Assert-PurviewObjectCollection -Records $aggregates -Field 'sensitiveLabeledAggregates'
     [pscustomobject][ordered]@{
         TenantId   = $resolvedTenantId
-        Aggregates = $aggregates
-        Count      = $aggregates.Count
+        Aggregates = $response.sensitiveLabeledAggregates
+        Count      = $response.sensitiveLabeledAggregates.Count
         Raw        = $response
     }
 }

@@ -33,8 +33,8 @@ function Get-PurviewServiceAnnouncementMessage {
         if ($Category -and $message.category -notlike $Category) { continue }
         $services = @($message.services ?? @())
         if ($Service -and -not ($services -like $Service)) { continue }
-        $isMajorChange = $true -eq (ConvertFrom-PurviewBooleanValue $message.isMajorChange)
-        if ($MajorChangeOnly -and -not $isMajorChange) { continue }
+        $isMajorChange = ConvertFrom-PurviewBooleanValue $message.isMajorChange
+        if ($MajorChangeOnly -and -not ($true -eq $isMajorChange)) { continue }
         if ($Raw) {
             $message
             continue

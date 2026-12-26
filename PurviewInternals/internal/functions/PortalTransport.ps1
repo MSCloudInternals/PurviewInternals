@@ -851,10 +851,7 @@ function Resolve-PurviewGraphCollection {
     $seenLinks = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $records = [System.Collections.Generic.List[object]]::new()
     for ($page = 1; $page -le $MaxPages; $page++) {
-        if ($Response -is [array] -or $Response.value -isnot [array]) {
-            throw 'Invalid Purview Graph collection response.'
-        }
-        Assert-PurviewObjectCollection -Records $Response.value -Field 'value'
+        Assert-PurviewCollectionEnvelope -Response $Response -Field 'value'
         $records.AddRange($Response.value)
 
         $nextLink = $Response.'@odata.nextLink'
