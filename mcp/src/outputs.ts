@@ -2,10 +2,13 @@ import { z } from "zod";
 
 // Match PowerShell's UTF-16 length check while keeping the advertised maxLength.
 const text = z.string().max(500).refine((value) => value.length <= 500).nullable();
+const nonblank = text.unwrap().refine(value => value.trim().length > 0);
 const flag = z.boolean().nullable();
 const requiredCount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const count = requiredCount.nullable();
 const timestamp = z.iso.datetime({ offset: true }).max(40).nullable();
+const settingTime = timestamp.refine(value => value === null || /(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))$/.test(value));
+const filterLabel = z.enum(["regulation", "service", "group", "status", "assessment", "actionStatus", "category"]);
 const named = { id: text, name: text };
 const policy = { ...named, mode: text, enabled: flag };
 const rule = z.strictObject({ ...policy, policy: text });
@@ -94,6 +97,24 @@ export const outputs = {
     })),
     list_device_tenant_policies: page(z.strictObject({ ...policy, comment: text })),
     list_device_configuration_policies: page(z.strictObject(policy).refine(item => !!(item.id?.trim() || item.name?.trim()))),
+    list_communication_compliance_settings: page(z.strictObject({
+        settingType: nonblank, id: text, createdDateTime: settingTime, lastModifiedDateTime: settingTime,
+    })),
+    list_dlp_sit_rule_packages: page(z.strictObject({
+        id: nonblank.nullable(), name: nonblank.nullable(), isDefault: flag, version: text, publisher: text, rulePackId: text,
+    }).refine(item => item.id !== null || item.name !== null)),
+    get_information_barrier_analytics_settings: summary({
+        riskSpotlightingAnalyticsEnabled: flag, description: nonblank,
+    }),
+    get_compliance_manager_tenant_filters: summary({
+        filterCategoryCount: requiredCount,
+        categories: z.array(z.strictObject({ name: filterLabel.nullable(), valueCount: count })).max(50),
+    }),
+    get_insider_risk_settings: summary({
+        policyCount: requiredCount, customIndicatorCount: requiredCount, isComplianceOnboarded: z.boolean(),
+        isMdatpOnboarded: z.boolean(), isMcasEnabled: z.boolean(), isComplianceAlertsSharing: z.boolean(),
+        supportedMachineCount: requiredCount,
+    }),
     get_dlp_settings: summary({
         applicationGroupCount: requiredCount, printerGroupCount: requiredCount,
         fileExtensionGroupCount: requiredCount, removableMediaGroupCount: requiredCount,

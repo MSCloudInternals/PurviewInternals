@@ -12,6 +12,10 @@ export function stageFixture(root) {
     cpSync(new URL("./fixtures/FakePurview.psm1", import.meta.url), join(module, "FakePurview.psm1"));
     for (const getter of ["Get-PurviewDeviceConfigurationPolicy", "Get-PurviewDlpSetting",
         "Get-PurviewRecordsManagementSetting", "Get-PurviewDlpAlertInsight", "Get-PurviewDataConnectorStatus",
+        "Get-PurviewCommunicationComplianceSetting", "Get-PurviewInformationBarrierAnalyticsSetting",
+        "Get-PurviewComplianceManagerTenantFilter", "Get-PurviewDlpSensitiveInformationTypeRulePackage",
+        "Get-PurviewInsiderRiskSetting", "Get-PurviewInsiderRiskCloudAppStatus", "Get-PurviewInsiderRiskIndicatorLimit",
+        "Get-PurviewInsiderRiskCustomIndicator", "Get-PurviewInsiderRiskPolicy",
         "Get-PurviewDataSecurityOverview", "Get-PurviewInsiderRiskPolicyScoringDefault",
         "Get-PurviewInsiderRiskTenantStatus", "Get-PurviewCommunicationComplianceServiceSetting",
         "Get-PurviewEDiscoveryRoleMapping", "Get-PurviewComplianceManagerPremiumRegulationSummary"]) {
@@ -79,6 +83,11 @@ export const cases = [
     ["list_remote_domains", page],
     ["list_device_tenant_policies", page],
     ["list_device_configuration_policies", { ...page, identity: "config-2", name: "Pilot" }],
+    ["list_communication_compliance_settings", page],
+    ["list_dlp_sit_rule_packages", page],
+    ["get_information_barrier_analytics_settings", {}],
+    ["get_compliance_manager_tenant_filters", {}],
+    ["get_insider_risk_settings", {}],
     ["get_dlp_settings", {}],
     ["get_records_management_settings", {}],
     ["get_dlp_alert_insights", {}],

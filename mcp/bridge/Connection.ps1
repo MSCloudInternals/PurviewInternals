@@ -86,6 +86,18 @@ function Get-UpstreamErrorCode {
     if ($Failure.FullyQualifiedErrorId -like 'Purview*ResponseInvalid*' -or
         $Failure.FullyQualifiedErrorId -ceq 'invalid_response') { return 'invalid_response' }
     # These getters reject malformed wire data before the bridge can inspect Raw.
+    if ($Failure.ScriptStackTrace -like '*at Get-PurviewInformationBarrierAnalyticsSetting,*' -and
+        $Failure.Exception.Message -ceq 'Failed to parse a Purview JSON value.') { return 'invalid_response' }
+    if ($Failure.ScriptStackTrace -like '*at Get-PurviewInsiderRiskSetting,*') {
+        if ($Failure.FullyQualifiedErrorId -match '^(NullArray|ParameterArgumentValidationErrorNullNotAllowed|InvalidCastFromStringToInteger)(,|$)') {
+            return 'invalid_response'
+        }
+        # Restrict generic runtime errors to the indicator getter's integer casts.
+        if ($Failure.ScriptStackTrace -like 'at Get-PurviewInsiderRiskIndicatorLimit,*' -and
+            $Failure.FullyQualifiedErrorId -match '^(CannotConvertArgumentNoMessage|OverflowException|RuntimeException|ConvertToFinalInvalidCastException|InvalidCastIConvertible)(,|$)') {
+            return 'invalid_response'
+        }
+    }
     if ($Failure.ScriptStackTrace -like '*at Get-PurviewDlpSetting,*' -and
         ($Failure.FullyQualifiedErrorId -match '^(ParameterArgumentValidationErrorNullNotAllowed|InvalidCastFromStringToInteger)(,|$)' -or
             $Failure.Exception.Message -ceq 'Failed to parse a Purview JSON value.')) {

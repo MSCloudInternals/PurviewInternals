@@ -4,7 +4,7 @@ This optional local stdio server gives one operator bounded, read-only access to
 
 ## Available tools
 
-The server exposes 70 read-only tools.
+The server exposes 75 read-only tools.
 
 | Tool | Scope |
 | --- | --- |
@@ -61,6 +61,11 @@ The server exposes 70 read-only tools.
 | `purview_list_remote_domains` | Exchange remote domain names, IDs, domain names and auto-forward and auto-reply flags |
 | `purview_list_device_tenant_policies` | Device tenant policy names, IDs, enabled flags, modes and comments |
 | `purview_list_device_configuration_policies` | Device configuration policy IDs, names, modes and enabled flags |
+| `purview_list_communication_compliance_settings` | Setting types, IDs and UTC creation and modification timestamps |
+| `purview_get_information_barrier_analytics_settings` | Risk spotlighting analytics status and description |
+| `purview_get_compliance_manager_tenant_filters` | Eligible filter category count and up to 50 category summaries |
+| `purview_get_insider_risk_settings` | Policy, custom indicator and supported machine counts, onboarding, cloud app and alert sharing flags |
+| `purview_list_dlp_sit_rule_packages` | Sensitive information type rule package IDs, names, default flags, versions, publishers and rule pack IDs |
 | `purview_get_dlp_settings` | Application, printer, file extension and removable media group counts, advanced classification, file auditing and daily bandwidth limits |
 | `purview_get_records_management_settings` | Record versioning, SharePoint and OneDrive deletion, and property editing flags |
 | `purview_get_dlp_alert_insights` | UTC reporting interval and aggregate policy, rule and alert counts |
@@ -81,7 +86,13 @@ The server exposes 70 read-only tools.
 
 List tools accept integer `page` (1–10) and `pageSize` (1–50). Collection getters use the service's current order and apply filters before slicing. Device reads send the requested page directly to the service. Activity Explorer requires integer `days` (1–30) and `pageSize` (1–50). All `purview_get_*` tools take `{}` and return one `items` object.
 
-Device configuration policies also accept `limit` (1–50) with an optional zero-based `offset` (default 0) in place of `page` and `pageSize`. The sum of `offset` and `limit` cannot exceed 500. Optional exact `identity` and `name` filters accept 1–160 UTF-16 code units each and apply before pagination.
+Communication Compliance settings, SIT rule packages and device configuration policies also accept `limit` (1–50) with an optional zero-based `offset` (default 0) in place of `page` and `pageSize`. The sum of `offset` and `limit` cannot exceed 500. Only device configuration policies support the additional exact `identity` and `name` filters. These accept 1–160 UTF-16 code units each and apply before pagination.
+
+Communication Compliance summaries omit setting values and secondary keys. SIT summaries omit rule XML and serialized collections. A blank package name falls back to `RuleCollectionName`, so the built-in Microsoft Rule Package can appear with a null ID.
+
+An empty Information Barriers `ResultData` array yields a null analytics flag. Insider Risk summaries omit tenant IDs, policies and indicator details. For a partial policy page, the summary uses the service's total only when `LastPage` is false and the total exceeds the number of returned records. Inconsistent paging metadata or a full 200-record page without a total or final-page flag returns `invalid_response`.
+
+Compliance Manager counts every filter category and returns the first 50 in service order. Each entry has a `name` from a fixed set of labels and a `valueCount` when a values array is available. Unknown labels and unavailable counts are null. Filter values and tenant-defined labels stay private.
 
 The DLP, records management and data connector summaries validate the original responses before returning counts and flags. An empty DLP alert report returns zero counts and null timestamps when no interval is supplied. Connector readiness flags default to false and the in-use job count defaults to zero when the corresponding fields are absent. Malformed singleton responses return `invalid_response`. These tools omit paths, printer names, domains, policy and rule details, file evidence, tenant and job names, license details and raw configuration.
 

@@ -82,7 +82,7 @@ test("unsigned host validates requests without importing the sibling module", as
     }
 });
 
-test("unsigned MCP starts, lists all 70 tools and returns not_connected for every read", async () => {
+test("unsigned MCP starts, lists all 75 tools and returns not_connected for every read", async () => {
     const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
     const { StdioClientTransport } = await import("@modelcontextprotocol/sdk/client/stdio.js");
     const { cases } = await import("./fixture.mjs");
@@ -96,7 +96,7 @@ test("unsigned MCP starts, lists all 70 tools and returns not_connected for ever
     try {
         await client.connect(transport);
         const { tools } = await client.listTools();
-        assert.equal(tools.length, 70);
+        assert.equal(tools.length, 75);
         assert.deepEqual(tools.map(tool => tool.name).sort(), cases.map(([name]) => name).sort());
         for (const [name, , args] of cases) {
             const result = await client.callTool({ name, arguments: args });
