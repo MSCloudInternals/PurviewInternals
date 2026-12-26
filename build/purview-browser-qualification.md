@@ -287,3 +287,11 @@ The policy and tag envelopes both included `DataType`, `Database`, `WaterMark`, 
 The public general-purpose cmdlets are `Get-PurviewRetentionPolicy` and `Get-PurviewRetentionRule`. They returned one policy and one rule. The general policy had `Applications[0]`. The app-specific `Get-PurviewAppRetentionPolicy` and `Get-PurviewAppRetentionRule` returned zero records, with raw shapes of `ResultData: null` and `value[0]`, respectively.
 
 With no app policy present, `New-PurviewAppRetentionPolicy -Enabled:$false` attempted to create a disposable policy without adding a rule or specifying applications. The create and the exact-name cleanup call to `Remove-PurviewAppRetentionPolicy` both returned HTTP 500. Two independent reads of both app collections each matched the baseline exactly, with zero policies, zero rules, and no disposable policy. The app-retention write lifecycle remains unqualified.
+
+## December 26, 2026 native Purview UI wire-shape qualification
+
+Read-only browser inspection against the signed-in ShareMyLabs Chromium session (`paseo-browser.service`) on `main` (`612bc20`), with zero Graph API permissions and zero writes:
+
+- **Devices inventory:** Both `GET /apiproxy/mtp/ndr/dlpmachines` and `GET /apiproxy/edlp/dlpInternalApi/api/cloud/dlp/machines` sent `pageIndex=1`, `pageSize=50`, `lookingBackInDays=30`, and `lastPolicyUpdateTime`, returning HTTP 200 with **9 records each** in a **top-level JSON array** (no collection key, no continuation header, and no UI Next control because the count is below `pageSize=50`). Second-page and terminal-page behavior (>50 devices) remain unverified.
+- **Audit Search History:** `GET /apiproxy/adtsch/AuditLogSearch` sent `pageSize=150` and returned HTTP 200 with **0 records** in `pageResult`. Confirmed top-level response keys: `pageResult`, `continuationToken`, `pageNumber`, `totalPages`, `pageSize`, `currentPageResultCount`, `resultIndexOffset`, `totalCount`, and `auditSearchRequestMetadata`. `continuationToken` was empty, `x-ms-continuationtoken` was absent in both directions, and no UI Next control appeared.
+- **Communication Compliance notice templates:** The UI displayed “No data available.” The native request returned HTTP 200 with top-level keys `@odata.context` and `value` (**0 templates**), matching the portal cmdlet read.
