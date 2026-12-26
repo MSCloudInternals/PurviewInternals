@@ -1444,6 +1444,13 @@ function Invoke-ReadCommand {
                                     $code = $wire.ResultCode
                                     if (($code -is [string] -and $code.Equals('NoContent', [StringComparison]::OrdinalIgnoreCase)) -or
                                         (($code -is [int] -or $code -is [long]) -and $code -eq 204)) {
+                                        # Errors can lack a message. Ignore only empty error templates.
+                                        foreach ($field in $wire.PSObject.Properties) {
+                                            if ($field.Name -match '^(?:Error|InnerError)' -and
+                                                (Test-PurviewComplianceAdminErrorData -Value $field.Value)) {
+                                                throw 'invalid_response'
+                                            }
+                                        }
                                         $rows = @()
                                     }
                                 }

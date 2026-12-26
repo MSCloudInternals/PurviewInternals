@@ -2300,6 +2300,22 @@ for (const [op, route] of proxyMetadataRoutes.filter(([, , key]) => key === "Res
         });
         assert.equal(fraction.error, "invalid_response");
     });
+
+    test(`${op} rejects populated error details without a message on no-content pages`, () => {
+        const pages = [204, "NoContent"].map(ResultCode => ({ ResultCode, LastPage: true, ResultData: null }));
+        const template = { ErrorCode: null, ErrorType: null, ErrorMessage: null, Errors: [], InnerError: { Code: null } };
+        const valid = pages.map(page => ({ ...page, ...template, ErrorData: template }));
+        for (const reply of wireResponses(op, route, valid)) assert.deepEqual(reply.data, []);
+
+        const failures = [
+            { ErrorCode: "AccessDenied" }, { ErrorType: "Unauthorized" },
+            { Errors: [null, { Code: "fake-secret" }] }, { InnerError: { Details: { Code: "fake-secret" } } },
+            { ErrorDetails: "fake-secret" },
+        ];
+        rejectWireResponses(op, route, pages.flatMap(page => failures.flatMap(fields => [
+            { ...page, ErrorData: fields }, { ...page, ErrorData: {}, ...fields },
+        ])));
+    });
 }
 
 for (const [op, route, key = "value"] of [...proxyMetadataRoutes, ...filePlanRoutes]) {
