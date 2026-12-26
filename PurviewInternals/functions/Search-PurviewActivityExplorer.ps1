@@ -122,7 +122,7 @@ function Search-PurviewActivityExplorer {
             RecordIdentity     = if ($record.PSObject.Properties.Name -contains 'RecordIdentity') { [string]$record.RecordIdentity } else { $null }
             Activity           = if ($record.PSObject.Properties.Name -contains 'Activity') { [string]$record.Activity } else { $null }
             ActivityId         = if ($record.PSObject.Properties.Name -contains 'ActivityId') { [string]$record.ActivityId } else { $null }
-            Happened           = if ($record.PSObject.Properties.Name -contains 'Happened' -and -not [string]::IsNullOrWhiteSpace([string]$record.Happened)) { [datetime]$record.Happened } else { $null }
+            Happened           = ConvertFrom-PurviewDateTimeValue $record.Happened
             User               = if ($record.PSObject.Properties.Name -contains 'User') { [string]$record.User } else { $null }
             Workload           = if ($record.PSObject.Properties.Name -contains 'Workload') { [string]$record.Workload } else { $null }
             ItemName           = if ($record.PSObject.Properties.Name -contains 'ItemName') { [string]$record.ItemName } else { $null }
@@ -134,7 +134,7 @@ function Search-PurviewActivityExplorer {
             DeviceName         = if ($record.PSObject.Properties.Name -contains 'DeviceName') { [string]$record.DeviceName } else { $null }
             Application        = if ($record.PSObject.Properties.Name -contains 'Application') { [string]$record.Application } else { $null }
             EnforcementMode    = if ($record.PSObject.Properties.Name -contains 'EnforcementMode') { [string]$record.EnforcementMode } else { $null }
-            JitTriggered       = if ($record.PSObject.Properties.Name -contains 'JitTriggered') { [bool]$record.JitTriggered } else { $false }
+            JitTriggered       = $true -eq (ConvertFrom-PurviewBooleanValue $record.JitTriggered)
             AssociatedAdminUnits = if ($record.PSObject.Properties.Name -contains 'AssociatedAdminUnits') { @($record.AssociatedAdminUnits) } else { @() }
             Raw                = $record
         }

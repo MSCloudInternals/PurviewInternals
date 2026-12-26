@@ -50,7 +50,7 @@ function Get-PurviewJournalRule {
         HasRules                      = $journalRules.Count -gt 0
         AlternateJournalingMailbox    = $alternateMailbox
         HasAlternateJournalingMailbox = -not [string]::IsNullOrWhiteSpace($alternateMailbox)
-        VoicemailJournalingEnabled    = if ($transportConfig) { [bool]$transportConfig.VoicemailJournalingEnabled } else { $false }
+        VoicemailJournalingEnabled    = $true -eq (ConvertFrom-PurviewBooleanValue $transportConfig.VoicemailJournalingEnabled)
         TransportConfig               = $transportConfig
         Raw                           = [pscustomobject]@{
             JournalRules    = $journalRuleResponse

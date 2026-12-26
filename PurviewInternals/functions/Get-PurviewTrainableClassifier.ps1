@@ -33,13 +33,13 @@ function Get-PurviewTrainableClassifier {
             BusinessFunction = $record.businessFunction
             Applications     = $record.applications
             AllowedLanguages = @($record.allowedLanguages)
-            IsDeprecated     = [bool]$record.isDeprecated
+            IsDeprecated     = $true -eq (ConvertFrom-PurviewBooleanValue $record.isDeprecated)
         }
 
         if ($Detailed) {
             $item['DisplayName'] = if ($detail -and $detail.DisplayName) { $detail.DisplayName } else { $record.name }
-            $item['IsPublished'] = if ($null -ne $detail) { [bool]$detail.IsPublished } else { $false }
-            $item['IsMicrosoftProvided'] = if ($null -ne $detail) { [bool]$detail.IsOOB } else { $record.type -eq 'GlobalOOB' }
+            $item['IsPublished'] = $true -eq (ConvertFrom-PurviewBooleanValue $detail.IsPublished)
+            $item['IsMicrosoftProvided'] = if ($null -ne $detail) { $true -eq (ConvertFrom-PurviewBooleanValue $detail.IsOOB) } else { $record.type -eq 'GlobalOOB' }
             $item['ModelStatus'] = if ($detail) { $detail.ModelStatus } else { $null }
             $item['JobProcessedStatus'] = if ($detail) { $detail.JobProcessedStatus } else { $null }
             $item['CreatedDateTime'] = if ($detail) { $detail.CreatedDateTime } else { $null }

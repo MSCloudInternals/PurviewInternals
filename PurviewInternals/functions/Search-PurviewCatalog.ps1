@@ -35,8 +35,8 @@ function Search-PurviewCatalog {
         Keyword            = $Keyword
         Limit              = $Limit
         Offset             = $Offset
-        TotalCount         = [int]$response.'@search.count'
-        CountApproximate   = [bool]$response.'@search.count.approximate'
+        TotalCount         = ConvertFrom-PurviewIntegerValue $response.'@search.count'
+        CountApproximate   = $true -eq (ConvertFrom-PurviewBooleanValue $response.'@search.count.approximate')
         ReturnedCount      = @($response.value).Count
         ContinuationToken  = $response.continuousToken
         Facets             = $response.'@search.facets'

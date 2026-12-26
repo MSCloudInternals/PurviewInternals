@@ -36,23 +36,18 @@ function Get-PurviewDeviceHealth {
             }
         }
 
-        $count = 0
-        $validCount = $false
-        if ($countValue -is [string]) {
-            $validCount = $countValue -notmatch '\p{Cc}' -and [int]::TryParse($countValue, [ref]$count) -and $count -ge 0
-        }
-        elseif ($null -ne $countValue -and [Type]::GetTypeCode($countValue.GetType()) -in $numericTypes) {
-            # Keep decimal precision. The other numeric types are exact as doubles within the accepted integer range.
+        $count = ConvertFrom-PurviewIntegerValue $countValue
+        if ($null -eq $count -and $null -ne $countValue -and [Type]::GetTypeCode($countValue.GetType()) -in $numericTypes) {
+            # The report also accepts exact whole numbers such as JSON 3.0. Check before narrowing.
             $number = if ($countValue -is [decimal]) { $countValue } else { [double]$countValue }
             $whole = if ($number -is [decimal]) { [decimal]::Truncate($number) } else { [math]::Truncate($number) }
-            $validCount = [double]::IsFinite([double]$number) -and $number -ge 0 -and
-                $number -le [int]::MaxValue -and $number -eq $whole
-            if ($validCount) {
-                $count = [int]$number
+            if ([double]::IsFinite([double]$number) -and $number -ge 0 -and
+                $number -le [int]::MaxValue -and $number -eq $whole) {
+                $count = ConvertFrom-PurviewIntegerValue ([long]$number)
             }
         }
 
-        if (-not $validCount) {
+        if ($null -eq $count -or $count -lt 0) {
             $ErrorActionPreference = 'Stop'
             throw [System.Management.Automation.ErrorRecord]::new(
                 [System.IO.InvalidDataException]::new("Purview device health returned an invalid count for '$window'. Re-run Get-PurviewDeviceHealth to refresh the report."),

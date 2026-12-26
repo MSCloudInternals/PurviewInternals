@@ -38,9 +38,13 @@ function Set-PurviewEndpointDlpOnDemandDiagnosticsSetting {
 
         if ($PassThru) {
             if ($null -ne $response) {
+                $isEnabled = ConvertFrom-PurviewBooleanValue $response.isEnabled
                 return [pscustomobject][ordered]@{
-                    Enabled     = [bool]$response.isEnabled
-                    Description = if ($response.isEnabled) {
+                    Enabled     = $isEnabled
+                    Description = if ($null -eq $isEnabled) {
+                        $null
+                    }
+                    elseif ($isEnabled) {
                         'On-demand diagnostics collection (preview) is enabled for endpoint DLP devices.'
                     }
                     else {

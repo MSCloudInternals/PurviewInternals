@@ -14,8 +14,8 @@ function Test-PurviewCommunicationComplianceCapability {
 
     return [pscustomobject][ordered]@{
         Alias          = [string]$response.CBACAlias
-        CheckResult    = [bool]$response.CBACCheckResult
-        CheckAll       = [bool]$response.CheckAll
+        CheckResult    = $true -eq (ConvertFrom-PurviewBooleanValue $response.CBACCheckResult)
+        CheckAll       = $true -eq (ConvertFrom-PurviewBooleanValue $response.CheckAll)
         ResultDetails  = [string]$response.ResultDetails
         DiagnosticInfo = [string]$response.CBACCheckDiagnosticInfo
         Capabilities   = @($response.Capabilities)

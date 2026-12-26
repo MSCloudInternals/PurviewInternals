@@ -48,20 +48,6 @@ function Get-PurviewDlpPowerAutomateWorkflow {
             $null
         }
 
-        $createdTime = if ($null -ne $properties -and $properties.PSObject.Properties.Name -contains 'createdTime' -and -not [string]::IsNullOrWhiteSpace([string]$properties.createdTime)) {
-            [datetime]$properties.createdTime
-        }
-        else {
-            $null
-        }
-
-        $lastModifiedTime = if ($null -ne $properties -and $properties.PSObject.Properties.Name -contains 'lastModifiedTime' -and -not [string]::IsNullOrWhiteSpace([string]$properties.lastModifiedTime)) {
-            [datetime]$properties.lastModifiedTime
-        }
-        else {
-            $null
-        }
-
         $environmentName = if ($workflow.PSObject.Properties.Name -contains 'id' -and [string]$workflow.id -match '/environments/([^/]+)/') {
             $Matches[1]
         }
@@ -75,8 +61,8 @@ function Get-PurviewDlpPowerAutomateWorkflow {
             EnvironmentName    = $environmentName
             State              = if ($null -ne $properties -and $properties.PSObject.Properties.Name -contains 'state') { [string]$properties.state } else { $null }
             ProvisioningMethod = if ($null -ne $properties -and $properties.PSObject.Properties.Name -contains 'provisioningMethod') { [string]$properties.provisioningMethod } else { $null }
-            CreatedTime        = $createdTime
-            LastModifiedTime   = $lastModifiedTime
+            CreatedTime        = ConvertFrom-PurviewDateTimeValue $properties.createdTime
+            LastModifiedTime   = ConvertFrom-PurviewDateTimeValue $properties.lastModifiedTime
             TriggerApiName     = if ($null -ne $matchingTrigger) { [string]$matchingTrigger.api.name } else { $null }
             TriggerOperationId = if ($null -ne $matchingTrigger) { [string]$matchingTrigger.operationId } else { $null }
             Raw                = $workflow
