@@ -1970,14 +1970,39 @@ test("communication overview distinguishes empty collections from malformed poli
     const op = "get_communication_compliance_overview";
     for (const [route, field] of [["GetCommunicationCompliancePolicy", "policyCount"], ["GetCommunicationComplianceNoticeTemplate", "noticeTemplateCount"]]) {
         const inputs = [...malformed, [{ value: [] }], ...[null, 1, {}, "[]", [null], [1], [{}], [[{}]]].map(value => ({ value }))];
+        inputs.push({ value: [], error: { code: "InternalError", message: "fake-secret" } }, { value: [], error: null });
         if (field === "policyCount") inputs.push(...invalidFlags.map(IsSystemPolicy => ({ value: [{ IsSystemPolicy }] })));
         rejectWireResponses(op, route, inputs);
-        const [empty] = wireResponses(op, route, [{ value: [] }]);
+        const [failed, empty] = wireResponses(op, route, [
+            { value: [], ErrorData: { ErrorMessage: "fake-secret" } }, { value: [] },
+        ]);
+        assert.equal(failed.error, "upstream_failed");
         assert.equal(empty.data[field], 0);
         if (field === "policyCount") {
             assert.equal(empty.data.systemPolicyCount, 0);
             assert.equal(empty.data.customPolicyCount, 0);
         }
+    }
+});
+
+test("all five Wave 21B reads reject duplicate JSON members before the sibling transports normalize them", () => {
+    const graphPage = JSON.stringify({
+        value: [], "@odata.nextLink": "https://graph.microsoft.com/v1.0/directory/administrativeUnits?$skiptoken=fake-secret",
+    });
+    for (const [op, raw] of [
+        ["get_audit_overview", { GetAuditLogSearch: '{"pageResult":[],"totalCount":-1,"totalCount":0}' }],
+        ["get_audit_overview", { GetAdminAuditLogConfig: '{"UnifiedAuditLogIngestionEnabled":1,"UnifiedAuditLogIngestionEnabled":true}' }],
+        ["get_communication_compliance_overview", { GetCommunicationCompliancePolicy: '{"value":null,"value":[]}' }],
+        ["get_communication_compliance_overview", { GetCommunicationComplianceNoticeTemplate: '{"value":[{"Id":"fake-secret","id":"notice"}]}' }],
+        ["list_data_connectors", { GetPurviewDataConnectorCatalog: '{"Results":[{"Name":"fake-secret","Name":"chat","IsBuiltIn":true,"IsInPreview":false}]}' }],
+        ["list_administrative_units", { GetPurviewAdministrativeUnit: '{"value":[{"id":"unit","isMemberManagementRestricted":0,"isMemberManagementRestricted":false}]}' }],
+        ["list_administrative_units", { GetPurviewAdministrativeUnit: graphPage, administrativeUnits: '{"value":null,"value":[]}' }],
+        ["get_ocr_settings", { GetPurviewOcrConfiguration: '{"ResultData":[{"Mode":"Enable","Enabled":1,"Enabled":true,"IsOcrUsageBlocked":false}]}' }],
+    ]) {
+        const args = op.startsWith("get_") ? {} : page;
+        const [rejected, next] = runHost([request(1, op, args), request(2, op, args)], { TEST_RAW_HTTP_JSON: JSON.stringify(raw) });
+        assert.deepEqual(rejected, { id: "1", ok: false, error: "invalid_response" }, Object.keys(raw).join(", "));
+        assert.equal(next.ok, true, op);
     }
 });
 
@@ -2034,6 +2059,19 @@ test("administrative unit continuations validate the destination and preserve HT
         else assert.equal(reply.data[0].id, "next");
         if (status === 401 || status === 403) assert.equal(next.error, "not_connected");
         else assert.deepEqual(next.data, []);
+    }
+    // A later Resolve-PurviewGraphNextLink failure takes precedence over 404 only.
+    for (const [status, code] of [[401, "not_connected"], [403, "access_denied"], [404, "invalid_response"]]) {
+        const log = marker(`graph-invalid-link-${status}`);
+        const [reply, next] = runHost([request(1, op), request(2, op)], {
+            TEST_WIRE_ROUTE: route, TEST_WIRE_JSON: JSON.stringify([first, { value: [] }]), TEST_GRAPH_STATUS: String(status),
+            TEST_GRAPH_INVALID_NEXT_LINK: "1", TEST_MARKER: log,
+        });
+        assert.equal(reply.error, code);
+        if (status === 404) assert.deepEqual(next.data, []);
+        else assert.equal(next.error, "not_connected");
+        assert.deepEqual(readFileSync(log, "utf8").trim().split(/\r?\n/),
+            ["connect", "verify", "read", status === 404 ? "read" : "disconnect"]);
     }
 });
 

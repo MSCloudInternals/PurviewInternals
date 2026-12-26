@@ -32,7 +32,8 @@ function Disconnect-PurviewPortal {
 }
 
 function Test-PurviewConnectionRefreshRequired {
-    param([switch]$RequireXsrfCookie)
+    param([switch]$RequireXsrfCookie, $WebSession)
+    if ($WebSession -and $env:TEST_RAW_HTTP_JSON) { return $false }
     if (-not $RequireXsrfCookie) { throw 'Expected XSRF check' }
     return $script:reads -eq 1 -and $script:revision -eq 0 -and $env:TEST_CHANGE -in @('refresh', 'refresh-fails') -and
         (Test-MarkerForNextRead)
@@ -543,9 +544,13 @@ function Invoke-PurviewProxyRequest {
     param([Parameter(Mandatory, ParameterSetName = 'Path')][string]$Path,
         [Parameter(Mandatory, ParameterSetName = 'Uri')][string]$Uri,
         $Method, $Headers, $TenantId, $Body, $ContentType, [switch]$RawResponse, [switch]$GraphContinuation,
-        [switch]$PreserveJsonArray, [switch]$PreserveJsonDateStrings, $OpaqueJsonProperty)
+        [switch]$PreserveJsonArray, [switch]$PreserveJsonDateStrings, [switch]$ValidateJsonMemberNames, $OpaqueJsonProperty)
     if ($GraphContinuation) {
         $response = Invoke-PurviewSessionWebRequest -Request @{ Uri = $Uri }
+        if ($env:TEST_GRAPH_INVALID_NEXT_LINK) {
+            # Exercise the getter's link validator after the bridge recorded the HTTP status.
+            return [pscustomobject]@{ value = @(); '@odata.nextLink' = 'fake-secret' }
+        }
         if ($response.StatusCode -ne 200) { throw 'Purview Graph continuation request failed.' }
         return [pscustomobject]@{ value = @([pscustomobject]@{ id = 'next'; isMemberManagementRestricted = $true }) }
     }
@@ -977,6 +982,26 @@ function Get-PurviewOutboundConnector {
     [pscustomobject]@{
         ImmutableId = 'out'; Name = @('fake-secret'); UnrestrictedName = 'Outbound'; ConnectorType = @('fake-secret')
         Enabled = @($true); TlsSettings = 'DomainValidation'; UseMXRecord = $false; Comment = @('fake-secret')
+    }
+}
+
+if ($env:TEST_RAW_HTTP_JSON) {
+    # Let the sibling transports parse literal JSON, including duplicate keys. Only
+    # the HTTP boundary is synthetic. Each override applies to one request.
+    . (Join-Path $PSScriptRoot 'Invoke-PurviewPortalRequest.ps1')
+    . (Join-Path $PSScriptRoot 'Invoke-PurviewProxyRequest.ps1')
+    $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+    $script:rawResponses = ConvertFrom-Json $env:TEST_RAW_HTTP_JSON -AsHashtable -DateKind String
+    function Get-PurviewPortalContextHeaders { @{ 'x-xsrf-token' = 'fake-secret' } }
+    function Get-PurviewSessionDefault { @{ Shared = $true } }
+    function Copy-PurviewSessionForSingleAttempt { [Microsoft.PowerShell.Commands.WebRequestSession]::new() }
+    function Invoke-PurviewSessionWebRequest {
+        param($Request, $ExcludeDefaultHeaders)
+        $route = ([uri]$Request.Uri).Segments[-1]
+        $content = $script:rawResponses[$route] ?? $script:responses[$route]
+        $script:rawResponses.Remove($route)
+        if ($null -eq $content) { throw 'Unexpected fixture route' }
+        [pscustomobject]@{ StatusCode = 200; Content = $content; Headers = @{ 'Content-Type' = 'application/json' } }
     }
 }
 

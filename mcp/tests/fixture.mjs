@@ -25,7 +25,8 @@ export function stageFixture(root) {
         "Get-PurviewEDiscoveryRoleMapping", "Get-PurviewComplianceManagerPremiumRegulationSummary"]) {
         cpSync(new URL(`../../PurviewInternals/functions/${getter}.ps1`, import.meta.url), join(module, `${getter}.ps1`));
     }
-    for (const helper of ["DomainRecords", "PortalTransport", "ComplianceAdmin", "EndpointDlp"]) {
+    for (const helper of ["DomainRecords", "PortalTransport", "ComplianceAdmin", "EndpointDlp",
+        "Invoke-PurviewPortalRequest", "Invoke-PurviewProxyRequest"]) {
         cpSync(new URL(`../../PurviewInternals/internal/functions/${helper}.ps1`, import.meta.url), join(module, `${helper}.ps1`));
     }
     writeFileSync(join(module, "PurviewInternals.psd1"), "@{RootModule='FakePurview.psm1';ModuleVersion='1.0.0'}");

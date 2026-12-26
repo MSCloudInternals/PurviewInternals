@@ -1199,6 +1199,7 @@ function Invoke-ReadCommand {
                     $PSDefaultParameterValues = @{
                         'Invoke-PurviewRegisteredRoute:PreserveJsonArray' = $true
                         'Invoke-PurviewProxyRequest:PreserveJsonDateStrings' = $true
+                        'Invoke-PurviewProxyRequest:ValidateJsonMemberNames' = $true
                     }
                     if ($Name -ceq 'Get-PurviewAuditOverview') {
                         # Config uses the portal transport, which otherwise enumerates singleton arrays.
@@ -1218,7 +1219,9 @@ function Invoke-ReadCommand {
                         }
                         if ($wire.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) { throw 'invalid_response' }
                         if ($Name -cin @('GetCommunicationCompliancePolicy', 'GetCommunicationComplianceNoticeTemplate')) {
-                            if ($wire.value -isnot [array]) { throw 'invalid_response' }
+                            # A service error can accompany an otherwise valid empty collection.
+                            if (-not [string]::IsNullOrWhiteSpace([string]$wire.ErrorData.ErrorMessage)) { throw 'upstream_failed' }
+                            if ($null -ne $wire.PSObject.Properties['error'] -or $wire.value -isnot [array]) { throw 'invalid_response' }
                             foreach ($row in $wire.value) {
                                 if ($row.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) { throw 'invalid_response' }
                             }
@@ -1234,6 +1237,7 @@ function Invoke-ReadCommand {
                         'Invoke-PurviewRegisteredRoute:PreserveJsonArray' = $true
                         'Invoke-PurviewProxyRequest:PreserveJsonArray' = $true
                         'Invoke-PurviewProxyRequest:PreserveJsonDateStrings' = $true
+                        'Invoke-PurviewProxyRequest:ValidateJsonMemberNames' = $true
                     }
                     # The catalog and Graph continuation pages use the proxy directly.
                     # Missing collections must not turn into successful empty lists.
@@ -1242,7 +1246,7 @@ function Invoke-ReadCommand {
                     function Invoke-PurviewProxyRequest {
                         [CmdletBinding()]
                         param($Path, $Uri, $Method, $Headers, $TenantId, [switch]$RawResponse, [switch]$GraphContinuation,
-                            [switch]$PreserveJsonArray, [switch]$PreserveJsonDateStrings)
+                            [switch]$PreserveJsonArray, [switch]$PreserveJsonDateStrings, [switch]$ValidateJsonMemberNames)
                         if ($GraphContinuation) {
                             # The proxy replaces continuation errors with a generic message.
                             # Retain only the status for the existing error mapper.

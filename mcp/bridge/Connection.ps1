@@ -84,6 +84,8 @@ function Get-UpstreamErrorCode {
     if ($Failure.FullyQualifiedErrorId -match '^PurviewPortal(?:Disconnected|ConnectionChanged)(?:,|$)') { return 'not_connected' }
     if ($Failure.FullyQualifiedErrorId -like 'Purview*ResponseInvalid*' -or
         $Failure.FullyQualifiedErrorId -ceq 'invalid_response') { return 'invalid_response' }
+    if ($Failure.ScriptStackTrace -like 'at Invoke-PurviewProxyRequest,*' -and
+        $Failure.Exception.Message -ceq 'Purview apiproxy returned an invalid JSON response.') { return 'invalid_response' }
     if ($Failure.ScriptStackTrace -like 'at Resolve-PurviewGraphNextLink,*' -and
         $Failure.ScriptStackTrace -like '*at Get-PurviewAdministrativeUnit,*') { return 'invalid_response' }
     if ($Failure.ScriptStackTrace -like '*at Get-PurviewAdminAuditLogConfig,*' -and
