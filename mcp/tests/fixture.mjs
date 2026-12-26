@@ -10,7 +10,11 @@ export function stageFixture(root) {
     const module = join(root, "PurviewInternals");
     mkdirSync(module, { recursive: true });
     cpSync(new URL("./fixtures/FakePurview.psm1", import.meta.url), join(module, "FakePurview.psm1"));
-    for (const getter of ["Get-PurviewDeviceConfigurationPolicy", "Get-PurviewDlpSetting",
+    for (const getter of ["Get-PurviewAuditOverview", "Get-PurviewAdminAuditLogConfig", "Get-PurviewAuditStatus",
+        "Get-PurviewAuditSearchResult", "Get-PurviewCommunicationComplianceOverview", "Get-PurviewCommunicationCompliancePolicy",
+        "Get-PurviewCommunicationComplianceNoticeTemplate", "Test-PurviewCommunicationComplianceCapability",
+        "Get-PurviewOcrSetting", "Get-PurviewDataConnector", "Get-PurviewAdministrativeUnit",
+        "Get-PurviewDeviceConfigurationPolicy", "Get-PurviewDlpSetting",
         "Get-PurviewRecordsManagementSetting", "Get-PurviewDlpAlertInsight", "Get-PurviewDataConnectorStatus",
         "Get-PurviewCommunicationComplianceSetting", "Get-PurviewInformationBarrierAnalyticsSetting",
         "Get-PurviewComplianceManagerTenantFilter", "Get-PurviewDlpSensitiveInformationTypeRulePackage",
@@ -21,7 +25,8 @@ export function stageFixture(root) {
         "Get-PurviewEDiscoveryRoleMapping", "Get-PurviewComplianceManagerPremiumRegulationSummary"]) {
         cpSync(new URL(`../../PurviewInternals/functions/${getter}.ps1`, import.meta.url), join(module, `${getter}.ps1`));
     }
-    for (const helper of ["DomainRecords", "PortalTransport", "ComplianceAdmin", "EndpointDlp"]) {
+    for (const helper of ["DomainRecords", "PortalTransport", "ComplianceAdmin", "EndpointDlp",
+        "Invoke-PurviewPortalRequest", "Invoke-PurviewProxyRequest"]) {
         cpSync(new URL(`../../PurviewInternals/internal/functions/${helper}.ps1`, import.meta.url), join(module, `${helper}.ps1`));
     }
     writeFileSync(join(module, "PurviewInternals.psd1"), "@{RootModule='FakePurview.psm1';ModuleVersion='1.0.0'}");
@@ -88,6 +93,11 @@ export const cases = [
     ["get_information_barrier_analytics_settings", {}],
     ["get_compliance_manager_tenant_filters", {}],
     ["get_insider_risk_settings", {}],
+    ["get_audit_overview", {}],
+    ["get_communication_compliance_overview", {}],
+    ["list_data_connectors", page],
+    ["list_administrative_units", page],
+    ["get_ocr_settings", {}],
     ["get_dlp_settings", {}],
     ["get_records_management_settings", {}],
     ["get_dlp_alert_insights", {}],

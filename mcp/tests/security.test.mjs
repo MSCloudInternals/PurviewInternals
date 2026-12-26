@@ -25,6 +25,8 @@ const env = {
     ...process.env, ...operator, PURVIEW_MCP_AUTH: "browser", PURVIEW_MCP_PASSKEY_FILE: "",
 };
 const [name, operation, page] = cases[0];
+const wave21Lists = ["list_data_connectors", "list_administrative_units"];
+const wave21Summaries = ["get_audit_overview", "get_communication_compliance_overview", "get_ocr_settings"];
 const request = (id, op = operation, args = page) => ({ id: String(id), operation: op, args });
 const pwshArgs = ["-NoProfile", "-NonInteractive", "-File", host];
 const marker = label => join(root, label + ".marker");
@@ -306,7 +308,7 @@ test("PowerShell independently rejects invalid framing, operations and arguments
     assert.equal(existsSync(log), false);
 });
 
-test("all 75 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
+test("all 80 tools advertise strict schemas and return bounded projections in two fresh sessions", async () => {
     for (let pass = 0; pass < 2; pass++) {
         await withStdio({}, async client => {
             const { tools } = await client.listTools();
@@ -422,9 +424,9 @@ test("both validation layers reject invalid arguments for the new tools before s
     for (const args of [{}, { limit: 0 }, { limit: 51 }, { limit: [1] }, { offset: 1 }, { ...page, limit: 1 },
         { ...page, offset: 1 }, ...[-1, 499, 1.5, null, [1], "0"].map(offset => ({ limit: 2, offset }))]) {
         invalid.push(["list_device_configuration_policies", args], ["list_communication_compliance_settings", args],
-            ["list_dlp_sit_rule_packages", args]);
+            ["list_dlp_sit_rule_packages", args], ...wave21Lists.map(op => [op, args]));
     }
-    for (const op of ["get_information_barrier_analytics_settings", "get_compliance_manager_tenant_filters",
+    for (const op of [...wave21Summaries, "get_information_barrier_analytics_settings", "get_compliance_manager_tenant_filters",
         "get_insider_risk_settings", "get_dlp_settings", "get_records_management_settings", "get_dlp_alert_insights", "get_data_connector_status"]) {
         invalid.push([op, { raw: true }]);
     }
@@ -909,7 +911,7 @@ test("compliance posture validates JSON arrays from the real premium regulation 
 const wave16Lists = ["list_compliance_manager_regulation_templates", "list_dlp_edm_schemas", "list_ediscovery_role_mappings"];
 const wave16Status = ["get_insider_risk_tenant_status", "get_communication_compliance_service_settings"];
 
-for (const operation of [...wave16Lists, ...wave16Status, "list_communication_compliance_settings",
+for (const operation of [...wave21Lists, ...wave21Summaries, ...wave16Lists, ...wave16Status, "list_communication_compliance_settings",
     "get_information_barrier_analytics_settings", "get_compliance_manager_tenant_filters", "get_insider_risk_settings", "list_insider_risk_policy_scoring_defaults",
     "get_insider_risk_onboarding_checklist", "get_data_security_overview", "get_dlp_settings",
     "get_records_management_settings", "get_dlp_alert_insights", "get_data_connector_status"]) {
@@ -1616,6 +1618,11 @@ test("data connector status validates all four raw routes and rejects boolean co
 
 test("singleton output schemas reject malformed counts, flags, timestamps and extra fields", () => {
     const examples = {
+        get_audit_overview: { auditEnabled: true, unifiedAuditLogEnabled: false, searchTotalCount: 0, searchHasMorePages: false },
+        get_communication_compliance_overview: {
+            isMaintenanceMode: false, shouldRedirectToCcs: true, policyCount: 0, systemPolicyCount: 0,
+            customPolicyCount: 0, noticeTemplateCount: 0, settingCount: 0,
+        },
         get_insider_risk_settings: {
             policyCount: 1, customIndicatorCount: 2, isComplianceOnboarded: true, isMdatpOnboarded: false,
             isMcasEnabled: false, isComplianceAlertsSharing: true, supportedMachineCount: 14,
@@ -1718,7 +1725,7 @@ test("connector status defaults omitted fields to false and zero", () => {
 });
 
 test("an explicit invalid response takes precedence over an earlier captured 404", () => {
-    for (const operation of ["get_data_connector_status", "get_information_barrier_analytics_settings",
+    for (const operation of [...wave21Lists, ...wave21Summaries, "get_data_connector_status", "get_information_barrier_analytics_settings",
         "get_compliance_manager_tenant_filters", "get_insider_risk_settings", "list_communication_compliance_settings",
         "list_dlp_sit_rule_packages"]) {
         const args = operation.startsWith("list_") ? page : {};
@@ -1729,9 +1736,11 @@ test("an explicit invalid response takes precedence over an earlier captured 404
     }
 });
 
-test("setting and package pages omit private data and XML in both pagination modes", async () => {
+test("metadata pages omit private data and XML in both pagination modes", async () => {
     await withStdio({}, async client => {
         for (const [operation, second] of [
+            ["list_data_connectors", { id: "partner", name: null, category: null, publisher: null, isBuiltIn: false, isInPreview: true }],
+            ["list_administrative_units", { id: null, name: "West", membershipType: null, visibility: null, isMemberManagementRestricted: true }],
             ["list_communication_compliance_settings", { settingType: "CrossPolicyRemediation", id: "remediation",
                 createdDateTime: null, lastModifiedDateTime: null }],
             ["list_dlp_sit_rule_packages", { id: "custom", name: "Custom", isDefault: false, version: "1.2",
@@ -1908,5 +1917,175 @@ test("Wave 20B output schemas enforce identities, offset bounds and private fiel
         assert.ok(!outputs.get_compliance_manager_tenant_filters.safeParse({
             items: { filterCategoryCount: categories.length, categories },
         }).success);
+    }
+});
+
+const invalidFlags = [[], [true], "[true]", "[1]", "true", "false", 0, 1, {}, null];
+const invalidCounts = [[], [1], "[1]", "1", true, false, {}, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, null];
+
+test("audit overview validates the portal config, boolean endpoint and raw search page before coercion", () => {
+    const op = "get_audit_overview";
+    const config = { UnifiedAuditLogIngestionEnabled: true, UnifiedAuditLogFirstOptInDate: null };
+    rejectWireResponses(op, "GetAdminAuditLogConfig", [...malformed, [config],
+        ...invalidFlags.map(UnifiedAuditLogIngestionEnabled => ({ UnifiedAuditLogIngestionEnabled })),
+        ...[[], 1, "yesterday", "2026-01-01T00:00:00+01:70"].map(UnifiedAuditLogFirstOptInDate => ({ ...config, UnifiedAuditLogFirstOptInDate }))]);
+    rejectWireResponses(op, "GetAuditEnabled", invalidFlags);
+    const empty = { pageResult: [], totalCount: 0, continuationToken: null };
+    rejectWireResponses(op, "GetAuditLogSearch", [...malformed, [empty], { pageResult: [] }, { totalCount: 1 },
+        { ...empty, pageResult: [null] }, { ...empty, continuationToken: [true] }, { ...empty, hasMorePages: "false" },
+        ...invalidCounts.map(totalCount => ({ ...empty, totalCount })),
+        ...["pageNumber", "pageSize", "totalPages", "currentPageResultCount", "resultIndexOffset"].map(key => ({ ...empty, [key]: [1] }))]);
+    for (const reply of wireResponses(op, "GetAuditLogSearch", [empty, { ...empty, pageResult: null }])) {
+        assert.deepEqual(reply.data, { auditEnabled: false, unifiedAuditLogEnabled: true, searchTotalCount: 0, searchHasMorePages: false });
+    }
+    const [dated] = wireResponses(op, "GetAdminAuditLogConfig", [{ ...config, UnifiedAuditLogFirstOptInDate: "2023-02-08T05:41:03.181563Z" }]);
+    assert.equal(dated.data.searchTotalCount, 2);
+});
+
+test("audit overview handles portal HTTP errors like proxy errors", () => {
+    for (const [status, code] of [["401", "not_connected"], ["403", "access_denied"], ["404", "not_found"]]) {
+        const [first, next] = runHost([1, 2].map(id => request(id, "get_audit_overview", {})), {
+            TEST_STATUS: "portal" + status, TEST_STATUS_ONCE: "1",
+        });
+        assert.equal(first.error, code);
+        if (status === "404") assert.equal(next.ok, true);
+        else assert.equal(next.error, "not_connected");
+    }
+});
+
+test("communication overview checks service, capability and setting responses before counting", () => {
+    const op = "get_communication_compliance_overview";
+    const service = { IsMaintenanceMode: false, ShouldRedirectToCcs: true };
+    rejectWireResponses(op, "GetCommunicationComplianceServiceSetting", [...malformed, [service],
+        ...Object.keys(service).flatMap(key => invalidFlags.map(value => ({ ...service, [key]: value })))]);
+    rejectWireResponses(op, "TestCommunicationComplianceCapability", [...malformed, [{ CBACCheckResult: true }],
+        ...invalidFlags.map(CBACCheckResult => ({ CBACCheckResult }))]);
+    for (const type of ["Privacy", "CrossPolicyRemediation", "PolicyMatchPreservation"]) {
+        rejectWireResponses(op, "GetCommunicationCompliance" + type + "Setting", [...malformed, [{ SettingType: type }],
+            { SettingType: [type] }, { SettingType: type, CreatedDateTime: "2026-01-01T00:00:00+01:70" }]);
+    }
+});
+
+test("communication overview distinguishes empty collections from malformed policy and template envelopes", () => {
+    const op = "get_communication_compliance_overview";
+    for (const [route, field] of [["GetCommunicationCompliancePolicy", "policyCount"], ["GetCommunicationComplianceNoticeTemplate", "noticeTemplateCount"]]) {
+        const inputs = [...malformed, [{ value: [] }], ...[null, 1, {}, "[]", [null], [1], [{}], [[{}]]].map(value => ({ value }))];
+        inputs.push({ value: [], error: { code: "InternalError", message: "fake-secret" } }, { value: [], error: null });
+        if (field === "policyCount") inputs.push(...invalidFlags.map(IsSystemPolicy => ({ value: [{ IsSystemPolicy }] })));
+        rejectWireResponses(op, route, inputs);
+        const [failed, empty] = wireResponses(op, route, [
+            { value: [], ErrorData: { ErrorMessage: "fake-secret" } }, { value: [] },
+        ]);
+        assert.equal(failed.error, "upstream_failed");
+        assert.equal(empty.data[field], 0);
+        if (field === "policyCount") {
+            assert.equal(empty.data.systemPolicyCount, 0);
+            assert.equal(empty.data.customPolicyCount, 0);
+        }
+    }
+});
+
+test("all five Wave 21B reads reject duplicate JSON members before the sibling transports normalize them", () => {
+    const graphPage = JSON.stringify({
+        value: [], "@odata.nextLink": "https://graph.microsoft.com/v1.0/directory/administrativeUnits?$skiptoken=fake-secret",
+    });
+    for (const [op, raw] of [
+        ["get_audit_overview", { GetAuditLogSearch: '{"pageResult":[],"totalCount":-1,"totalCount":0}' }],
+        ["get_audit_overview", { GetAdminAuditLogConfig: '{"UnifiedAuditLogIngestionEnabled":1,"UnifiedAuditLogIngestionEnabled":true}' }],
+        ["get_communication_compliance_overview", { GetCommunicationCompliancePolicy: '{"value":null,"value":[]}' }],
+        ["get_communication_compliance_overview", { GetCommunicationComplianceNoticeTemplate: '{"value":[{"Id":"fake-secret","id":"notice"}]}' }],
+        ["list_data_connectors", { GetPurviewDataConnectorCatalog: '{"Results":[{"Name":"fake-secret","Name":"chat","IsBuiltIn":true,"IsInPreview":false}]}' }],
+        ["list_administrative_units", { GetPurviewAdministrativeUnit: '{"value":[{"id":"unit","isMemberManagementRestricted":0,"isMemberManagementRestricted":false}]}' }],
+        ["list_administrative_units", { GetPurviewAdministrativeUnit: graphPage, administrativeUnits: '{"value":null,"value":[]}' }],
+        ["get_ocr_settings", { GetPurviewOcrConfiguration: '{"ResultData":[{"Mode":"Enable","Enabled":1,"Enabled":true,"IsOcrUsageBlocked":false}]}' }],
+    ]) {
+        const args = op.startsWith("get_") ? {} : page;
+        const [rejected, next] = runHost([request(1, op, args), request(2, op, args)], { TEST_RAW_HTTP_JSON: JSON.stringify(raw) });
+        assert.deepEqual(rejected, { id: "1", ok: false, error: "invalid_response" }, Object.keys(raw).join(", "));
+        assert.equal(next.ok, true, op);
+    }
+});
+
+for (const [op, route, field, row, strings, flags] of [
+    ["list_data_connectors", "GetPurviewDataConnectorCatalog", "Results",
+        { Name: "connector", IsBuiltIn: true, IsInPreview: false }, ["Name", "DisplayName", "Category", "Publisher"], ["IsBuiltIn", "IsInPreview"]],
+    ["list_administrative_units", "GetPurviewAdministrativeUnit", "value",
+        { id: "unit", isMemberManagementRestricted: true }, ["id", "displayName", "membershipType", "visibility"], ["isMemberManagementRestricted"]],
+]) {
+    test(op + " validates the collection and every raw row, including after the requested page", () => {
+        const collection = value => ({ [field]: value });
+        const badRows = [...malformed, ...[" ", null, " ".repeat(500) + "x"].map(value => ({ ...row, [strings[0]]: value })),
+            ...strings.flatMap(key => [["fake-secret"], "[1]", 1, {}].map(value => ({ ...row, [key]: value }))),
+            ...flags.flatMap(key => invalidFlags.map(value => ({ ...row, [key]: value })))];
+        rejectWireResponses(op, route, [...malformed, [collection([row])], ...[null, false, row, "[]"].map(collection),
+            ...badRows.map(bad => collection([row, bad]))]);
+        const [empty, bounded] = wireResponses(op, route, [collection([]), collection([{ ...row, [strings[1]]: "x".repeat(501) }])]);
+        assert.deepEqual(empty.data, []);
+        assert.equal(bounded.data[0].name, "x".repeat(500));
+        for (const change of [{ id: null, name: null }, { id: " ", name: null }, { name: ["x"] }, { Raw: row }]) {
+            assert.ok(!outputs[op].safeParse({ items: [{ ...bounded.data[0], ...change }], limitReached: true }).success);
+        }
+    });
+}
+
+test("OCR validates the entire singleton envelope and original values, with nullable status strings", () => {
+    const op = "get_ocr_settings";
+    const route = "GetPurviewOcrConfiguration";
+    const setting = { Mode: "Enable", Enabled: false, IsOcrUsageBlocked: true };
+    const wrap = row => ({ ResultData: [row] });
+    rejectWireResponses(op, route, [...malformed, [wrap(setting)], ...[[], null, 1, setting, [setting, setting]].map(ResultData => ({ ResultData })),
+        ...malformed.map(wrap), wrap({ ...setting, Mode: " " }),
+        ...["Mode", "OcrEstimationState", "DistributionStatus", "DistributionSyncStatus"].flatMap(key =>
+            [["secret"], "[true]", "[1]", {}, 1, false].map(value => wrap({ ...setting, [key]: value }))),
+        ...["Enabled", "IsOcrUsageBlocked"].flatMap(key => invalidFlags.map(value => wrap({ ...setting, [key]: value })))]);
+    const [valid] = wireResponses(op, route, [wrap({ ...setting, DistributionStatus: null, DistributionSyncStatus: "Unknown" })]);
+    assert.deepEqual(valid.data, { mode: "Enable", isEnabled: false, isUsageBlocked: true,
+        estimationState: null, distributionStatus: null, distributionSyncStatus: "Unknown" });
+    for (const change of [{ mode: "" }, { isEnabled: 1 }, { estimationState: [] }, { Scope: "secret" }]) {
+        assert.ok(!outputs[op].safeParse({ items: { ...valid.data, ...change } }).success);
+    }
+});
+
+test("administrative unit continuations validate the destination and preserve HTTP status without disclosing links", () => {
+    const op = "list_administrative_units";
+    const route = "GetPurviewAdministrativeUnit";
+    const first = { value: [], "@odata.nextLink": "https://graph.microsoft.com/v1.0/directory/administrativeUnits?$skiptoken=fake-secret" };
+    rejectWireResponses(op, route, [{ ...first, "@odata.nextLink": ["fake-secret"] }]);
+    for (const [status, code] of [[200, null], [401, "not_connected"], [403, "access_denied"], [404, "not_found"]]) {
+        const [reply, next] = runHost([request(1, op), request(2, op)], {
+            TEST_WIRE_ROUTE: route, TEST_WIRE_JSON: JSON.stringify([first, { value: [] }]), TEST_GRAPH_STATUS: String(status),
+        });
+        if (code) assert.equal(reply.error, code);
+        else assert.equal(reply.data[0].id, "next");
+        if (status === 401 || status === 403) assert.equal(next.error, "not_connected");
+        else assert.deepEqual(next.data, []);
+    }
+    // A later Resolve-PurviewGraphNextLink failure takes precedence over 404 only.
+    for (const [status, code] of [[401, "not_connected"], [403, "access_denied"], [404, "invalid_response"]]) {
+        const log = marker(`graph-invalid-link-${status}`);
+        const [reply, next] = runHost([request(1, op), request(2, op)], {
+            TEST_WIRE_ROUTE: route, TEST_WIRE_JSON: JSON.stringify([first, { value: [] }]), TEST_GRAPH_STATUS: String(status),
+            TEST_GRAPH_INVALID_NEXT_LINK: "1", TEST_MARKER: log,
+        });
+        assert.equal(reply.error, code);
+        if (status === 404) assert.deepEqual(next.data, []);
+        else assert.equal(next.error, "not_connected");
+        assert.deepEqual(readFileSync(log, "utf8").trim().split(/\r?\n/),
+            ["connect", "verify", "read", status === 404 ? "read" : "disconnect"]);
+    }
+});
+
+test("raw validation still wins when a getter returns a malformed result after catching a 404", () => {
+    for (const [op, route, invalid, valid] of [
+        ["get_audit_overview", "GetAuditLogSearch", { totalCount: [0], pageResult: [] }, { totalCount: 0, pageResult: [] }],
+        ["get_communication_compliance_overview", "GetCommunicationCompliancePolicy", { value: [{ IsSystemPolicy: "true" }] }, { value: [] }],
+        ["get_ocr_settings", "GetPurviewOcrConfiguration", { ResultData: [{}] }, { ResultData: [{ Mode: "Enable", Enabled: true, IsOcrUsageBlocked: false }] }],
+        ["list_data_connectors", "GetPurviewDataConnectorCatalog", { Results: [{}] }, { Results: [] }],
+        ["list_administrative_units", "GetPurviewAdministrativeUnit", { value: [{}] }, { value: [] }],
+    ]) {
+        const replies = runHost([1, 2].map(id => request(id, op, op.startsWith("get_") ? {} : page)), {
+            TEST_STATUS: "caught-404", TEST_WIRE_ROUTE: route, TEST_WIRE_JSON: JSON.stringify([invalid, valid]),
+        });
+        assert.deepEqual(replies.map(reply => reply.error), ["invalid_response", "not_found"], op);
     }
 });

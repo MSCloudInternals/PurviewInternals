@@ -22,7 +22,7 @@ function Assert-ArgumentSet {
         return
     }
     if ($Operation -cin @('list_device_configuration_policies', 'list_communication_compliance_settings',
-            'list_dlp_sit_rule_packages') -and $Arguments.ContainsKey('limit')) {
+            'list_dlp_sit_rule_packages', 'list_data_connectors', 'list_administrative_units') -and $Arguments.ContainsKey('limit')) {
         $offset = $Arguments.offset ?? 0
         if (-not (Test-BoundedInteger $Arguments.limit 50) -or
             ($Arguments.ContainsKey('offset') -and $null -eq $Arguments.offset) -or

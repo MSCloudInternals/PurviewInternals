@@ -66,9 +66,8 @@ function Get-UpstreamErrorCode {
                 $statusCode = $exception.StatusCode ?? $statusCode
             }
         }
-        # Registered routes including scoring defaults, onboarding and all three overview
-        # reads use the same path-free proxy error. Match only the complete transport message.
-        if ($null -eq $statusCode -and $exception.Message -cmatch '\APurview apiproxy request failed for (?:GET|POST)\. HTTP (401|403|404)\.\z') {
+        # Audit config uses the portal transport. Match only complete, path-free transport errors.
+        if ($null -eq $statusCode -and $exception.Message -cmatch '\APurview (?:apiproxy|portal) request failed for (?:GET|POST)\. HTTP (401|403|404)\.\z') {
             $statusCode = [int]$Matches[1]
         }
         # Exchange Admin transport includes the backend cmdlet name.
@@ -85,6 +84,14 @@ function Get-UpstreamErrorCode {
     if ($Failure.FullyQualifiedErrorId -match '^PurviewPortal(?:Disconnected|ConnectionChanged)(?:,|$)') { return 'not_connected' }
     if ($Failure.FullyQualifiedErrorId -like 'Purview*ResponseInvalid*' -or
         $Failure.FullyQualifiedErrorId -ceq 'invalid_response') { return 'invalid_response' }
+    if ($Failure.ScriptStackTrace -like 'at Invoke-PurviewProxyRequest,*' -and
+        $Failure.Exception.Message -ceq 'Purview apiproxy returned an invalid JSON response.') { return 'invalid_response' }
+    if ($Failure.ScriptStackTrace -like 'at Resolve-PurviewGraphNextLink,*' -and
+        $Failure.ScriptStackTrace -like '*at Get-PurviewAdministrativeUnit,*') { return 'invalid_response' }
+    if ($Failure.ScriptStackTrace -like '*at Get-PurviewAdminAuditLogConfig,*' -and
+        $Failure.ScriptStackTrace -like '*at Invoke-PurviewPortalRequest,*' -and
+        ($Failure.Exception.Message -cin @('Expected a JSON object.', 'Expected a successful JSON response.', 'Ambiguous JSON property names.') -or
+            $Failure.Exception.InnerException -is [System.Text.Json.JsonException])) { return 'invalid_response' }
     # These getters reject malformed wire data before the bridge can inspect Raw.
     if ($Failure.ScriptStackTrace -like '*at Get-PurviewInformationBarrierAnalyticsSetting,*' -and
         $Failure.Exception.Message -ceq 'Failed to parse a Purview JSON value.') { return 'invalid_response' }
