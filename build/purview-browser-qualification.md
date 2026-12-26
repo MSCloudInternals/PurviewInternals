@@ -295,3 +295,18 @@ Read-only browser inspection against the signed-in ShareMyLabs Chromium session 
 - **Devices inventory:** Both `GET /apiproxy/mtp/ndr/dlpmachines` and `GET /apiproxy/edlp/dlpInternalApi/api/cloud/dlp/machines` sent `pageIndex=1`, `pageSize=50`, `lookingBackInDays=30`, and `lastPolicyUpdateTime`, returning HTTP 200 with **9 records each** in a **top-level JSON array** (no collection key, no continuation header, and no UI Next control because the count is below `pageSize=50`). Second-page and terminal-page behavior (>50 devices) remain unverified.
 - **Audit Search History:** `GET /apiproxy/adtsch/AuditLogSearch` sent `pageSize=150` and returned HTTP 200 with **0 records** in `pageResult`. Confirmed top-level response keys: `pageResult`, `continuationToken`, `pageNumber`, `totalPages`, `pageSize`, `currentPageResultCount`, `resultIndexOffset`, `totalCount`, and `auditSearchRequestMetadata`. `continuationToken` was empty, `x-ms-continuationtoken` was absent in both directions, and no UI Next control appeared.
 - **Communication Compliance notice templates:** The UI displayed “No data available.” The native request returned HTTP 200 with top-level keys `@odata.context` and `value` (**0 templates**), matching the portal cmdlet read.
+
+## December 26, 2026 seeded ShareMyLabs fixtures and app retention qualification
+
+Created three persistent lab fixtures in ShareMyLabs through the signed-in Purview Chromium UI (`9a7ee76`, zero Graph API permissions) and verified populated reads and App Retention CRUD through the portal-only PowerShell cmdlets:
+
+- **Communication Compliance notice template (`PurviewInternals Lab Notice Template`):**
+  - Native UI `POST /apiproxy/gws/CommsComplianceService/api/v1/Supervision/CommunicationTemplate` and `GET /apiproxy/gws/CommsComplianceService/api//v1/Supervision/CommunicationTemplate?$top=...` both returned HTTP 200.
+  - `Get-PurviewCommunicationComplianceNoticeTemplate` returned **1 template** matching the fixture (`Id`, `Name`, `DisplayName`, `Description`, `SecondaryKey` strings; `CreatedDateTime`, `LastModifiedDateTime` `DateTime`; `Raw` includes `IssuanceSubject`, `IssuanceContent`, `IssuingOfficer`, `CcRecipients`, `BccRecipients`).
+- **Audit Search job (`PurviewInternals Lab Audit Search`):**
+  - One-day `SensitivityLabelApplied` search completed cleanly with 0 matching events.
+  - `Get-PurviewAuditSearchResult` and `Get-PurviewAuditSearchSummary` each returned **1 history record** with integer counts and `DateTime` bounds.
+- **App Retention policy (`PurviewInternals Lab App Retention`) and module CRUD:**
+  - Native UI dispatched `New-AppRetentionCompliancePolicy` (`Name`, `Comment`, `Applications`, `ExchangeLocation`, `Enabled`, `RestrictiveRetention`) and `New-AppRetentionComplianceRule` (`Name`, `Policy`, `ExpirationDateOption`, `RetentionDuration`, `RetentionComplianceAction`) to `/apiproxy/admin/Beta/{tenant}/InvokeCommand` (both HTTP 200).
+  - `Get-PurviewAppRetentionPolicy` returned **1 policy** matching the fixture (`Applications` = `User:MicrosoftPlanner`, `ExchangeLocation` array, `Enabled` = `true`, `HasRules` = `true`).
+  - Live module CRUD verified on `9a7ee76`: disposable `New-PurviewAppRetentionPolicy -PassThru` with `-Applications @('User:MicrosoftPlanner')` and `-AdditionalParameters @{ ExchangeLocation = @('<lab-account>'); RestrictiveRetention = $false }` succeeded with verified readback, and `Remove-PurviewAppRetentionPolicy` transitioned the disposable policy cleanly to `Mode=PendingDeletion` while leaving the persistent lab fixture intact (`Mode=Enforce`, `Status=Success`).

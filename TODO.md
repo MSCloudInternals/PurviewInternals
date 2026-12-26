@@ -43,13 +43,15 @@ This file tracks the remaining follow-up work that benefits from live tenant int
 - [x] Record the Communication Compliance portal reads, eDiscovery role mappings, and Insider Risk live shapes and counts. [ShareMyLabs receipt][sparse-lab]
 - [x] Qualify disposable eDiscovery case create, readback, and removal. Two independent reads matched the empty baseline. [ShareMyLabs receipt][sparse-lab]
 - [x] Record app retention policy and rule response shapes and verify the baseline after the disposable create attempt. [ShareMyLabs receipt][sparse-lab]
-- [ ] Capture a populated Communication Compliance notice-template response when one is available. The lab returned an empty template list and the module exposes no reversible template write pair.
+- [x] Capture a populated Communication Compliance notice-template response. Seeded persistent `PurviewInternals Lab Notice Template` via the Purview portal and verified populated readback through `Get-PurviewCommunicationComplianceNoticeTemplate` (1 template) plus native POST/GET wire shapes. [Lab fixtures receipt][lab-fixtures]
+- [x] Seed a populated Audit Search job (`PurviewInternals Lab Audit Search`) via the Purview portal and verify populated readback through `Get-PurviewAuditSearchResult` and `Get-PurviewAuditSearchSummary` (1 history record). [Lab fixtures receipt][lab-fixtures]
 - [ ] Qualify per-case eDiscovery membership when a portal read surface is available. This revision does not export `Get-PurviewComplianceCaseMember`.
 - [ ] Qualify the live eDiscovery MCP projection with portal-only operator verification. The current bridge operator guard returned `not_connected`. [ShareMyLabs receipt][sparse-lab]
-- [ ] Qualify app retention policy create, readback, and removal. The disabled create and exact-name cleanup returned HTTP 500. Two independent policy and rule reads matched baseline. [ShareMyLabs receipt][sparse-lab]
+- [x] Qualify app retention policy create, readback, and removal. Seeded persistent `PurviewInternals Lab App Retention` via the Purview portal, verified `Get-PurviewAppRetentionPolicy` (1 policy), and live-qualified disposable `New-PurviewAppRetentionPolicy -PassThru` (with `-Applications` and `-AdditionalParameters @{ ExchangeLocation = @(...); RestrictiveRetention = $false }`) plus `Remove-PurviewAppRetentionPolicy` (`Mode=PendingDeletion`). [Lab fixtures receipt][lab-fixtures]
 - [x] Reconciled Endpoint DLP lab state against the verified baseline after lifting the write freeze; all disposable qualification artifacts were removed and confirmed absent across two consecutive full `PolicyConfig` reads (`de96f10`).
 
 [sparse-lab]: build/purview-browser-qualification.md#december-26-2026-sharemylabs-sparse-workload-qualification
+[lab-fixtures]: build/purview-browser-qualification.md#december-26-2026-seeded-sharemylabs-fixtures-and-app-retention-qualification
 
 ## Non-interactive follow-up
 
