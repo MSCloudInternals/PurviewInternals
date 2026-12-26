@@ -2276,6 +2276,32 @@ for (const [op, route, key] of proxyMetadataRoutes) {
     });
 }
 
+for (const [op, route] of proxyMetadataRoutes.filter(([, , key]) => key === "ResultData")) {
+    test(`${op} accepts null ResultData only on a successful final no-content page`, () => {
+        const empty = {
+            DataType: route.slice(3), LastPage: true, TotalResultCount: -1, RecordCount: -1,
+            ErrorData: {}, ResultData: null,
+        };
+        const valid = ["NoContent", 204, "nocontent"].map(ResultCode => ({ ...empty, ResultCode }));
+        for (const reply of wireResponses(op, route, valid)) assert.deepEqual(reply.data, []);
+
+        rejectWireResponses(op, route, [
+            empty,
+            ...[200, "204", "NoContent ", null, [204], ["NoContent"]].map(ResultCode => ({ ...empty, ResultCode })),
+            ...valid.flatMap(page => [
+                ...[undefined, false, "true", 1, [true]].map(LastPage => ({ ...page, LastPage })),
+                { ...page, ErrorData: { ErrorMessage: "fake-secret" } }, { ...page, error: {} },
+                { ...page, ResultStatus: "Failed" }, { ...page, ResultData: undefined }, { ...page, value: [] },
+            ]),
+        ]);
+        // JSON.stringify would turn a floating-point 204.0 into an integer token.
+        const [fraction] = runHost([request(1, op)], {
+            TEST_RAW_HTTP_JSON: JSON.stringify({ [route]: '{"LastPage":true,"ResultCode":204.0,"ResultData":null}' }),
+        });
+        assert.equal(fraction.error, "invalid_response");
+    });
+}
+
 for (const [op, route, key = "value"] of [...proxyMetadataRoutes, ...filePlanRoutes]) {
     test(`${op} rejects explicit failures in envelopes and array elements`, () => {
         const first = { Name: "First" };

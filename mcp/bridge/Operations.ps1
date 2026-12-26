@@ -1439,6 +1439,14 @@ function Invoke-ReadCommand {
                             if ($null -ne $wire.PSObject.Properties['ResultData']) {
                                 if (-not $dataInsightsList -or $null -ne $wire.PSObject.Properties['value']) { throw 'invalid_response' }
                                 $rows = $wire.ResultData
+                                # DataInsights can signal an empty final page with null instead of an array.
+                                if ($null -eq $rows -and $wire.LastPage -is [bool] -and $wire.LastPage) {
+                                    $code = $wire.ResultCode
+                                    if (($code -is [string] -and $code.Equals('NoContent', [StringComparison]::OrdinalIgnoreCase)) -or
+                                        (($code -is [int] -or $code -is [long]) -and $code -eq 204)) {
+                                        $rows = @()
+                                    }
+                                }
                             }
                             if ($rows -isnot [array]) { throw 'invalid_response' }
                         }
