@@ -7,7 +7,9 @@ Describe 'App retention, hold policy, and eDiscovery administrator writes' {
             @{
                 Resource = 'AppRetentionPolicy'; Remote = 'AppRetentionCompliancePolicy'; IdField = 'PolicyId'
                 Fields = @{ Comment = ''; Enabled = $false; Applications = @('AppOne', 'AppTwo') }
-                CreateFields = @{}; Page = 'datalifecyclemanagementretentionpolicies@mip'
+                CreateFields = @{ ExchangeLocation = @('first@example.test', 'second@example.test'); RestrictiveRetention = $false }
+                CreateRoute = '/datalifecyclemanagement/retention'
+                Page = 'datalifecyclemanagementretentionpolicies@mip'
                 Route = '/datalifecyclemanagement/microsoft365/retentionpolicies'
             }
             @{
@@ -28,7 +30,11 @@ Describe 'App retention, hold policy, and eDiscovery administrator writes' {
         $operations = @(
             foreach ($resource in $resources) {
                 foreach ($verb in 'New', 'Set', 'Remove') {
-                    $resource + @{ Command = "${verb}-Purview$($resource.Resource)"; Backend = "${verb}-$($resource.Remote)"; Verb = $verb }
+                    $operation = $resource + @{ Command = "${verb}-Purview$($resource.Resource)"; Backend = "${verb}-$($resource.Remote)"; Verb = $verb }
+                    if ($verb -eq 'New' -and $resource.ContainsKey('CreateRoute')) {
+                        $operation.Route = $resource.CreateRoute
+                    }
+                    $operation
                 }
             }
             @{
@@ -140,6 +146,18 @@ Describe 'App retention, hold policy, and eDiscovery administrator writes' {
 
     It '<Command> requires at least one update' -ForEach $updates {
         { & $Command -Identity 'Pilot' -PassThru -AdditionalParameters @{} -Confirm:$false } | Should -Throw '*at least one update parameter*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It 'New-PurviewAppRetentionPolicy rejects <Field> in AdditionalParameters' -ForEach @(
+        @{ Field = 'exchangeLocation'; Override = @('other@example.test') }
+        @{ Field = 'restrictiveRetention'; Override = $true }
+    ) {
+        $additional = @{ $Field = $Override }
+        { New-PurviewAppRetentionPolicy -Name Pilot -ExchangeLocation 'first@example.test' -RestrictiveRetention $false -AdditionalParameters $additional -Confirm:$false } |
+            Should -Throw '*reserved parameter*'
+        { New-PurviewAppRetentionPolicy -Name Pilot -AdditionalParameters $additional -Confirm:$false } |
+            Should -Throw '*reserved parameter*'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
     }
 
