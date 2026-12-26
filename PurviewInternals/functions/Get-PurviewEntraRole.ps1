@@ -50,20 +50,70 @@ function Get-PurviewEntraRole {
         }
     }
 
+    function ConvertTo-OrderedPagingValue ($Value) {
+        if ($Value -is [System.Collections.IList]) {
+            return ,@(foreach ($item in $Value) {
+                ,(ConvertTo-OrderedPagingValue $item)
+            })
+        }
+
+        $dictionary = $Value -is [System.Collections.IDictionary]
+        if ($dictionary -or $Value.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]) {
+            [string[]]$names = @(if ($dictionary) { $Value.psbase.Keys } else { $Value.PSObject.Properties.Name })
+            [array]::Sort($names, [StringComparer]::Ordinal)
+            $ordered = [System.Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
+            foreach ($key in $names) {
+                $ordered[$key] = ConvertTo-OrderedPagingValue $Value.$key
+            }
+            return $ordered
+        }
+        return $Value
+    }
+
     $headers = Get-PurviewPageHeader -Page 'EntraRole' -TenantId $TenantId
     $requestBody = @{
         filter = @{}
     }
 
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewEntraRole' -Headers $headers -TenantId $TenantId -Body $requestBody
-    $responseData = $response.data
-    if ($responseData.MorePagesAvailable) {
-        $pagingContext = $responseData.PagingContext | ConvertTo-Json -Depth 20 -Compress
-        throw "Purview Entra role paging is not yet implemented for this tenant. PagingContext: $pagingContext"
+    $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $maxPages = 50
+    $roles = for ($page = 1; $page -le $maxPages; $page++) {
+        try {
+            $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewEntraRole' -Headers $headers -TenantId $TenantId -Body $requestBody -ErrorAction Stop
+            $data = $response.data
+            if ($data.MorePagesAvailable -isnot [bool]) {
+                throw 'Invalid paging flag.'
+            }
+            if ($data.CurrentPage -isnot [System.Collections.IList]) {
+                throw 'Invalid role collection.'
+            }
+            foreach ($role in $data.CurrentPage) {
+                if ($role -isnot [System.Collections.IDictionary] -and
+                    $role.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) {
+                    throw 'Invalid role record.'
+                }
+                $role
+            }
+            if (-not $data.MorePagesAvailable) {
+                break
+            }
+            $context = $data.PagingContext
+            if ($page -eq $maxPages -or $null -eq $context -or ($context -is [string] -and [string]::IsNullOrWhiteSpace($context))) {
+                throw 'Invalid continuation or page limit exceeded.'
+            }
+            $key = ConvertTo-Json -InputObject (ConvertTo-OrderedPagingValue $context) -Depth 100 -Compress -WarningAction Stop
+            if ($key -in '{}', '[]' -or -not $seen.Add($key)) {
+                throw 'Empty or repeated paging context.'
+            }
+            $requestBody = @{ filter = @{}; pagingContext = $context }
+        }
+        catch {
+            Remove-PurviewRequestErrorRecord -Record $_
+            throw "Purview Entra role paging failed on page $page."
+        }
     }
 
-    $output = @($responseData.CurrentPage |
-        Where-Object { $null -ne $_ } |
+    $output = @($roles |
         ForEach-Object { ConvertTo-PurviewEntraRoleRecord -Role $_ })
 
     if (-not [string]::IsNullOrWhiteSpace($Name)) {

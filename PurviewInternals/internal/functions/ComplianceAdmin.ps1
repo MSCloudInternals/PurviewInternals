@@ -233,7 +233,7 @@ function Assert-PurviewComplianceRecordDisplayField {
     param([object]$Record)
 
     foreach ($field in (Get-PurviewComplianceRecordDisplayField)) {
-        if ($null -ne $Record.$field -and $Record.$field -isnot [string]) {
+        if ($null -ne $Record.$field -and ($Record.$field -isnot [string] -or $Record.$field -match '\p{Cc}')) {
             throw 'A compliance record contains an invalid name or display identity.'
         }
     }
@@ -923,6 +923,8 @@ function Invoke-PurviewComplianceAdminRead {
 
         [switch]$ValidateRecordCollection,
 
+        [switch]$RequireValueArray,
+
         [switch]$ScalarFilters,
 
         [switch]$ValidateRecordIdentity,
@@ -976,7 +978,7 @@ function Invoke-PurviewComplianceAdminRead {
             @('Policy', 'PolicyId', 'PolicyGuid', 'PolicyName')
         }
         $records = @(Resolve-PurviewRecordCollection -Response $response -RecordProperties $RecordProperties `
-                -AdditionalEnvelopeIdentityProperties $envelopeIdentityProperties -SkipNullRecord:$SkipNullRecord `
+                -AdditionalEnvelopeIdentityProperties $envelopeIdentityProperties -SkipNullRecord:$SkipNullRecord -RequireValueArray:$RequireValueArray `
                 -AllowScalarResultData:$AllowScalarResultData -AllowNestedResultData:$AllowNestedResultData)
     }
     elseif (-not $Raw) {
@@ -1226,6 +1228,9 @@ function Invoke-PurviewComplianceAdminChange {
         [switch]$ReadbackAuditConfig,
 
         [object]$ReadbackGetter,
+
+        [ValidateSet('Enabled', 'Disabled')]
+        [string]$ExpectedReadbackState,
 
         [switch]$ReadbackIdentityFromAcknowledgement,
 
@@ -1754,6 +1759,10 @@ function Invoke-PurviewComplianceAdminChange {
             throw $readbackFailure
         }
         if ($verifiedRecords.Count -eq 1) {
+            if ($ExpectedReadbackState -and ($verifiedRecords[0].State -isnot [string] -or
+                    $verifiedRecords[0].State -ne $ExpectedReadbackState)) {
+                continue
+            }
             return $verifiedRecords[0]
         }
     }

@@ -168,7 +168,7 @@ The local Purview MCP server exposes curated read-only tools for bounded reads. 
 | `New-PurviewRoleAssignmentPolicy` | Create an Exchange role assignment policy. |
 | `Set-PurviewRoleAssignmentPolicy` | Update an Exchange role assignment policy. |
 | `Remove-PurviewRoleAssignmentPolicy` | Remove an Exchange role assignment policy. |
-| `Get-PurviewTransportRule` | List Exchange transport rules or filter by identity, name, state, or mode. |
+| `Get-PurviewTransportRule`, `New-PurviewTransportRule`, `Set-PurviewTransportRule`, `Enable-PurviewTransportRule`, `Disable-PurviewTransportRule`, `Remove-PurviewTransportRule` | List, create, update, enable, disable, and remove Exchange transport rules. [Endpoint reference](docs/endpoints.md#exchange-admin-api) |
 | `Get-PurviewOrganizationConfig` | Read Exchange organization settings. |
 | `Get-PurviewAcceptedDomain`, `Get-PurviewRemoteDomain` | List accepted and remote domains or filter by identity, name, or domain name. |
 | `Get-PurviewInboundConnector`, `Get-PurviewOutboundConnector` | List mail-flow connectors or filter by identity or name. |

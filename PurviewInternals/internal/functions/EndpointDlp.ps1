@@ -692,8 +692,8 @@ function ConvertTo-PurviewEndpointDlpSetting {
             }
         })
         EvidenceStoreSettings            = & $getSingleSettingValue 'EvidenceStoreSettings'
-        EvidenceCollectionEnabled        = if (($null -ne (& $getSingleSettingValue 'EvidenceStoreSettings')) -and ($null -ne (& $getSingleSettingValue 'EvidenceStoreSettings').FileEvidenceIsEnabled)) { [bool](& $getSingleSettingValue 'EvidenceStoreSettings').FileEvidenceIsEnabled } else { $null }
-        EvidenceRetentionInDays          = if (($null -ne (& $getSingleSettingValue 'EvidenceStoreSettings')) -and ($null -ne (& $getSingleSettingValue 'EvidenceStoreSettings').NumberOfDaysToRetain)) { [int](& $getSingleSettingValue 'EvidenceStoreSettings').NumberOfDaysToRetain } else { $null }
+        EvidenceCollectionEnabled        = ConvertFrom-PurviewBooleanValue -Value (& $getSingleSettingValue 'EvidenceStoreSettings').FileEvidenceIsEnabled
+        EvidenceRetentionInDays          = ConvertFrom-PurviewIntegerValue -Value (& $getSingleSettingValue 'EvidenceStoreSettings').NumberOfDaysToRetain
         EvidenceStoreType                = if ($null -ne (& $getSingleSettingValue 'EvidenceStoreSettings')) { [string](& $getSingleSettingValue 'EvidenceStoreSettings').Store } else { $null }
         EvidenceStorageAccounts          = if (($null -ne (& $getSingleSettingValue 'EvidenceStoreSettings')) -and ($null -ne (& $getSingleSettingValue 'EvidenceStoreSettings').StorageAccounts)) { @((& $getSingleSettingValue 'EvidenceStoreSettings').StorageAccounts) } else { @() }
         Settings                         = @($allSettings)

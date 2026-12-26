@@ -188,6 +188,16 @@ Describe 'PurviewInternals architecture guardrails' {
         $internalFiles.Count | Should -BeLessOrEqual 21
     }
 
+    It 'routes public HTTP calls through internal transport helpers' {
+        $violations = foreach ($scriptFile in $publicScripts) {
+            $scriptFile.Ast.FindAll({
+                param($node)
+                $node -is [CommandAst] -and $node.GetCommandName() -match '(^|\\)(Invoke-RestMethod|Invoke-WebRequest|irm|iwr)$'
+            }, $true) | ForEach-Object { '{0}:{1}: {2}' -f $_.Extent.File, $_.Extent.StartLineNumber, $_.Extent.Text }
+        }
+        $violations | Should -BeNullOrEmpty
+    }
+
     It 'passes PSScriptAnalyzer without errors or warnings' -Skip:($env:CI -ne 'true' -and -not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
         Get-Module -Name PSScriptAnalyzer -All | Where-Object Version -ne '1.25.0' | Remove-Module -Force -ErrorAction Stop
         Import-Module -Name PSScriptAnalyzer -RequiredVersion '1.25.0' -Force -ErrorAction Stop

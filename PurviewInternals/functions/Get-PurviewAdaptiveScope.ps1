@@ -34,16 +34,6 @@ function Get-PurviewAdaptiveScope {
         return $null
     }
 
-    $resolveDateTime = {
-        param([object]$Value)
-
-        if ($null -eq $Value -or [string]::IsNullOrWhiteSpace([string]$Value)) {
-            return $null
-        }
-
-        return [datetime]$Value
-    }
-
     $headers = Get-PurviewPageHeader -Page 'AdaptiveScope' -TenantId $TenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewAdaptiveScope' -Headers $headers -TenantId $TenantId
     $scopes = @(${response}?.ResultData | Where-Object { $null -ne $_ })
@@ -83,8 +73,8 @@ function Get-PurviewAdaptiveScope {
             Priority               = ConvertFrom-PurviewIntegerValue $scope.PSObject.Properties['Priority']?.Value
             CreatedBy              = if ($scope.PSObject.Properties.Name -contains 'CreatedBy') { [string]$scope.CreatedBy } else { $null }
             LastModifiedBy         = if ($scope.PSObject.Properties.Name -contains 'LastModifiedBy') { [string]$scope.LastModifiedBy } else { $null }
-            CreatedDateTime        = & $resolveDateTime (& $resolveValue $scope @('WhenCreatedUTC', 'WhenCreated'))
-            LastModifiedDateTime   = & $resolveDateTime (& $resolveValue $scope @('WhenChangedUTC', 'WhenChanged'))
+            CreatedDateTime        = ConvertFrom-PurviewDateTimeValue (& $resolveValue $scope @('WhenCreatedUTC', 'WhenCreated'))
+            LastModifiedDateTime   = ConvertFrom-PurviewDateTimeValue (& $resolveValue $scope @('WhenChangedUTC', 'WhenChanged'))
             Raw                    = $scope
         }
     }

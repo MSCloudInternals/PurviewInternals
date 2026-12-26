@@ -50,6 +50,10 @@ Supply rule package bytes with `-FileData` on create and update. The request sen
 
 Create a retention event with `-Name` and `-EventType`, and optionally supply `-EventDateTime` and `-AssetIdQuery`. With `-PassThru`, creation verifies the event through the Data Insights retention event getter. Both removal cmdlets accept `-Identity`, `-Name`, or a record piped from the corresponding getter.
 
+## Entra role paging
+
+`Get-PurviewEntraRole` posts an empty filter to `/api/m365/platform/permissions/GetAll`. For each additional page it sends the returned `PagingContext` alongside the filter. The command buffers roles before filtering and fails without returning partial results if the continuation is missing, repeats, or requires more than 50 pages.
+
 ## Exchange Admin API
 
 These commands use the same Admin API URL and include `x-clientpkgversion`. Exchange requests omit `x-servicetype`, including headers inherited from the session.
@@ -64,6 +68,11 @@ These commands use the same Admin API URL and include `x-clientpkgversion`. Exch
 | `Set-PurviewRoleAssignmentPolicy` | `Set-RoleAssignmentPolicy` | `/permissions` | `Permissions` | |
 | `Remove-PurviewRoleAssignmentPolicy` | `Remove-RoleAssignmentPolicy` | `/permissions` | `Permissions` | |
 | `Get-PurviewTransportRule` | `Get-TransportRule` | `/mailflow/rules` | `MailFlowRules` | `Identity`, `Name`, `State`, `Mode` |
+| `New-PurviewTransportRule` | `New-TransportRule` | `/mailflow/rules` | `MailFlowRules` | |
+| `Set-PurviewTransportRule` | `Set-TransportRule` | `/mailflow/rules` | `MailFlowRules` | |
+| `Enable-PurviewTransportRule` | `Enable-TransportRule` | `/mailflow/rules` | `MailFlowRules` | |
+| `Disable-PurviewTransportRule` | `Disable-TransportRule` | `/mailflow/rules` | `MailFlowRules` | |
+| `Remove-PurviewTransportRule` | `Remove-TransportRule` | `/mailflow/rules` | `MailFlowRules` | |
 | `Get-PurviewOrganizationConfig` | `Get-OrganizationConfig` | `/settings` | `Settings` | |
 | `Get-PurviewAcceptedDomain` | `Get-AcceptedDomain` | `/mailflow/accepteddomains` | `AcceptedDomains` | `Identity`, `Name`, `DomainName` |
 | `Get-PurviewRemoteDomain` | `Get-RemoteDomain` | `/mailflow/remotedomains` | `RemoteDomains` | `Identity`, `Name`, `DomainName` |
@@ -71,6 +80,8 @@ These commands use the same Admin API URL and include `x-clientpkgversion`. Exch
 | `Get-PurviewOutboundConnector` | `Get-OutboundConnector` | `/mailflow/connectors` | `Connectors` | `Identity`, `Name` |
 | `Set-PurviewTransportJournalingConfig` | `Set-TransportConfig` | `/datagovernance/journaling` | `Journaling` | |
 | `Set-PurviewAdminAuditLogConfig` | `Set-AdminAuditLogConfig` | `/audit` | `Audit` | |
+
+Create a transport rule with `-Name` and optional `-Enabled`. Create and update accept `-Priority`, `-Mode`, `-Comments` and additional conditions or actions through `-AdditionalParameters`. Update requires at least one change. Target existing rules by identity, canonical name or records piped from `Get-PurviewTransportRule`. All five writes support `-WhatIf` and `-Confirm`. Except for removal, `-PassThru` makes up to three reads to verify a unique rule. Enable and disable also verify the requested state.
 
 ShareMyLabs returned 218 management role assignments and one role assignment policy during route verification. The role assignee filter matches `RoleAssignee` or `RoleAssigneeName`.
 

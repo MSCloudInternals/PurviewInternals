@@ -22,5 +22,5 @@ function Get-PurviewTransportRule {
         Mode = @('Mode')
     }
     Invoke-PurviewComplianceAdminRead -CmdletName 'Get-TransportRule' -RefererPath '/mailflow/rules' -ClientPage 'MailFlowRules' `
-        -TenantId $TenantId -Raw:$Raw -BoundParameters $PSBoundParameters -FilterProperties $filters -ScalarFilters -ResourceIdentityProperties @('RuleId') -ValidateRecordCollection -ExcludeServiceTypeHeader
+        -TenantId $TenantId -Raw:$Raw -BoundParameters $PSBoundParameters -FilterProperties $filters -ScalarFilters -ResourceIdentityProperties @('RuleId') -ValidateRecordCollection -RequireValueArray -ValidateRecordIdentity -ExcludeServiceTypeHeader
 }
