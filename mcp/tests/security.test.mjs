@@ -2366,9 +2366,9 @@ for (const [op, route, label, path] of collectionRoutes) {
         }) });
         assert.equal(error.error, "invalid_response");
         const [empty, bounded] = wireResponses(op, route, [wrap([]), wrap([{ id: "\uFEFF", [label]: "x".repeat(501) }])]);
-        assert.deepEqual(empty.data, []);
+        assert.deepEqual(empty.data, path ? [] : { items: [], limitReached: false });
         const key = label === "displayName" ? "name" : label;
-        const item = bounded.data[0];
+        const item = path ? bounded.data[0] : bounded.data.items[0];
         assert.equal(item[key], "x".repeat(500));
         for (const change of [{ [key]: null }, { [key]: "\uFEFF" }, { raw: row }]) {
             assert.equal(outputs[op].safeParse({ items: [{ ...item, ...change }], limitReached: true }).success, false);
@@ -2400,6 +2400,46 @@ test("SKU counts and MCAS totals reject coerced numbers, malformed units and non
     }
 });
 
+test("MCAS rejects malformed connector scalars even outside the requested slice", () => {
+    const [op, route] = connectorRoute;
+    const invalid = [{ secret: "fake-secret" }, [], ["fake-secret"], 1.5, Number.MAX_SAFE_INTEGER + 1,
+        Number.MIN_SAFE_INTEGER - 1, "", " ", "\uFEFF", " ".repeat(500) + "x", "[1]", "\uFEFF [1] "];
+    rejectWireResponses(op, route, ["status", "appId"].flatMap(field => invalid.map(value =>
+        connectorPage([{ id: "ok" }, { id: "bad", [field]: value }]))));
+    const [float] = runHost([request(1, op)], { TEST_RAW_HTTP_JSON: JSON.stringify({
+        [route]: '{"data":[{"id":"bad","status":1.0}],"hasNext":false,"total":1}',
+    }) });
+    assert.equal(float.error, "invalid_response");
+    const valid = [null, true, false, 0, Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, "Connected", "x".repeat(501)];
+    const replies = wireResponses(op, route, valid.map(value => connectorPage([{ id: "ok", status: value, appId: value }])));
+    replies.forEach(({ data }, index) => {
+        const value = typeof valid[index] === "string" ? valid[index].slice(0, 500) : valid[index];
+        assert.deepEqual(data.items[0], { id: "ok", name: null, status: value, appId: value });
+    });
+    for (const value of invalid) {
+        const item = { ...replies[0].data.items[0], status: value };
+        assert.equal(outputs[op].safeParse({ items: [item], limitReached: false }).success, false);
+    }
+});
+
+test("MCAS limitReached reflects upstream hasNext and full local slices", async () => {
+    const [op, route] = connectorRoute;
+    const rows = connectorPage([{ id: "first" }, { id: "second" }]);
+    const pages = [{ ...rows, hasNext: true }, { ...rows, hasNext: true }, rows, rows];
+    await withStdio({ TEST_WIRE_ROUTE: route, TEST_WIRE_JSON: JSON.stringify(pages) }, async client => {
+        for (const [args, ids, more] of [
+            [{ page: 1, pageSize: 50 }, ["first", "second"], true],
+            [{ limit: 50, offset: 1 }, ["second"], true],
+            [{ limit: 50 }, ["first", "second"], false],
+            [{ page: 2, pageSize: 1 }, ["second"], true],
+        ]) {
+            const reply = await call(client, "purview_" + op, args);
+            assert.equal(reply.structuredContent.limitReached, more);
+            assert.deepEqual(reply.structuredContent.items.map(item => item.id), ids);
+        }
+    });
+});
+
 test("MCAS empty data returns an empty MCP page", async () => {
     const [op, route] = connectorRoute;
     await withStdio({ TEST_WIRE_ROUTE: route, TEST_WIRE_JSON: JSON.stringify([connectorPage([])]) }, async client => {
@@ -2424,6 +2464,19 @@ test("announcements and Conditional Access validate original timestamps and null
 });
 
 for (const [op, route, , path] of graphRoutes) {
+    test(`${op} rejects bad rows before requesting a continuation that would return 404`, () => {
+        const next = "https://graph.microsoft.com/" + path + "?$skiptoken=fake-secret";
+        const continuation = path.split("/").at(-1);
+        const log = marker(op + "-bad-first-page");
+        const first = { value: [{ id: "valid" }, { id: "\uFEFF" }], "@odata.nextLink": next };
+        const [reply] = runHost([request(1, op, { limit: 1, offset: 2 })], {
+            TEST_RAW_HTTP_JSON: JSON.stringify({ [route]: JSON.stringify(first), [continuation]: "fake-secret" }),
+            TEST_HTTP_ROUTE: continuation, TEST_HTTP_STATUS: "404", TEST_HTTP_MARKER: log,
+        });
+        assert.equal(reply.error, "invalid_response");
+        assert.deepEqual(readFileSync(log, "utf8").trim().split(/\r?\n/), [route]);
+    });
+
     test(`${op} validates Graph continuation pages and preserves HTTP status and session semantics`, () => {
         const link = "https://graph.microsoft.com/" + path + "?$skiptoken=fake-secret";
         const first = { value: [{ id: "first" }], "@odata.nextLink": link };
@@ -2464,5 +2517,29 @@ test("announcement reads fetch only the requested 50-message windows", () => {
                 messages: args === page ? "fake-secret" : '{"value":[{"id":"next"}]}' }),
         });
         assert.equal(reply.data[0].id, args === page ? "0" : "next");
+    }
+});
+
+test("announcements follow empty and sparse pages until the window fills or the ten-page cap applies", () => {
+    const [op, route, , path] = graphRoutes[2];
+    const body = (count, index) => JSON.stringify({
+        value: Array.from({ length: count }, (_, row) => ({ id: `${index}-${row}` })),
+        "@odata.nextLink": `https://graph.microsoft.com/${path}?$skiptoken=${index + 1}`,
+    });
+    for (const [sizes, args, expected] of [
+        [[0, 1], page, ["1-0"]],
+        [[1, 1], { limit: 1, offset: 1 }, ["1-0"]],
+        [[49, 1], { page: 1, pageSize: 50 }, [...Array.from({ length: 49 }, (_, i) => `0-${i}`), "1-0"]],
+        [[1, 0, 49, 1], { limit: 2, offset: 49 }, ["2-48", "3-0"]],
+        [Array(10).fill(0), page, []],
+    ]) {
+        const [first, ...messages] = sizes.map(body);
+        const log = marker("sparse-" + sizes.join("-"));
+        const [reply] = runHost([request(1, op, args)], {
+            TEST_RAW_HTTP_JSON: JSON.stringify({ [route]: first, messages }), TEST_HTTP_MARKER: log,
+        });
+        assert.equal(reply.ok, true);
+        assert.deepEqual(reply.data.map(item => item.id), expected);
+        assert.deepEqual(readFileSync(log, "utf8").trim().split(/\r?\n/), [route, ...messages.map(() => "messages")]);
     }
 });

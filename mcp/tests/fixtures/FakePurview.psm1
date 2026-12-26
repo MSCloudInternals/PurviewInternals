@@ -476,7 +476,7 @@ $script:responses = @{
     GetPurviewDirectoryRole = '{"value":[{"id":"d1","displayName":"Reader","roleTemplateId":"template","description":"fake-secret"},{"displayName":"Writer"}]}'
     GetPurviewServiceAnnouncementMessage = '{"value":[{"id":"m1","title":"Update","category":"planForChange","severity":"normal","isMajorChange":false,"startDateTime":"2026-01-01T12:00:00+01:00","lastModifiedDateTime":"2026-01-02T00:00:00Z","body":{"content":"fake-secret"},"details":["fake-secret"],"tags":["fake-secret"],"viewPoint":"fake-secret"},{"title":"News"}]}'
     GetPurviewConditionalAccessPolicy = '{"value":[{"id":"p1","displayName":"Require MFA","state":"enabled","createdDateTime":"2026-01-01T12:00:00+01:00","modifiedDateTime":"2026-01-02T00:00:00Z","conditions":{"users":["fake-secret"]},"grantControls":"fake-secret","sessionControls":"fake-secret"},{"displayName":"Pilot"}]}'
-    GetPurviewMcasAppConnector = '{"data":[{"id":"c1","name":"Cloud","status":"Connected","appId":42,"credentials":"fake-secret","tenantToken":"fake-secret","raw":"fake-secret"},{"name":"Other","status":{"secret":"fake-secret"},"appId":["fake-secret"]}],"hasNext":false,"total":2}'
+    GetPurviewMcasAppConnector = '{"data":[{"id":"c1","name":"Cloud","status":"Connected","appId":42,"credentials":"fake-secret","tenantToken":"fake-secret","raw":"fake-secret"},{"name":"Other","status":null,"appId":null}],"hasNext":false,"total":2}'
     GetPurviewAdministrativeUnit = '{"value":[{"id":"au-1","displayName":"East","membershipType":"Assigned","visibility":"Public","isMemberManagementRestricted":false,"description":"fake-secret","membershipRule":"fake-secret"},{"displayName":"West","isMemberManagementRestricted":true}]}'
     GetPurviewOcrConfiguration = '{"ResultData":[{"Mode":"Enable","Enabled":true,"IsOcrUsageBlocked":false,"OcrEstimationState":"NotStarted","DistributionStatus":"Pending","DistributionSyncStatus":null,"PolicyCategory":"fake-secret","Scope":"fake-secret"}]}'
 
@@ -1031,10 +1031,17 @@ if ($env:TEST_RAW_HTTP_JSON) {
         param($Request, $ExcludeDefaultHeaders)
         $route = ([uri]$Request.Uri).Segments[-1]
         if ($route -eq 'InvokeCommand') { $route = (ConvertFrom-Json $Request.Body).CmdletInput.CmdletName }
+        if ($env:TEST_HTTP_MARKER) { Add-Content -LiteralPath $env:TEST_HTTP_MARKER -Value $route }
         $status = if ($script:rawResponses.Contains($route) -and $env:TEST_HTTP_STATUS -and
             (-not $env:TEST_HTTP_ROUTE -or $env:TEST_HTTP_ROUTE -ceq $route)) { [int]$env:TEST_HTTP_STATUS } else { 200 }
         $content = $script:rawResponses[$route] ?? $script:responses[$route]
-        $script:rawResponses.Remove($route)
+        if ($content -is [array]) {
+            # Consecutive Graph pages share the same route.
+            $script:rawResponses[$route] = @($content | Select-Object -Skip 1)
+            $content = $content[0]
+        } else {
+            $script:rawResponses.Remove($route)
+        }
         if ($null -eq $content) { throw 'Unexpected fixture route' }
         [pscustomobject]@{ StatusCode = $status; Content = $content; Headers = @{ 'Content-Type' = 'application/json' } }
     }

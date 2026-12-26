@@ -19,7 +19,7 @@ export function createServer(bridge: Bridge): McpServer {
         try {
             const data = await bridge.invoke(operation, args, signal);
             const limit = args.pageSize ?? args.limit;
-            const resultData = operation === "search_activity_explorer" ? data
+            const resultData = operation === "search_activity_explorer" || operation === "list_mcas_app_connectors" ? data
                 : Array.isArray(data) ? { items: data, limitReached: data.length === limit } : { items: data };
             const parsed = outputs[operation].safeParse(resultData);
             if (parsed.success && Array.isArray(parsed.data.items) &&

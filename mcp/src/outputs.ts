@@ -12,7 +12,10 @@ const filterLabel = z.enum(["regulation", "service", "group", "status", "assessm
 const named = { id: text, name: text };
 const identity = { id: nonblank.nullable(), name: nonblank.nullable() };
 const hasIdentity = (item: { id: string | null, name: string | null }) => item.id !== null || item.name !== null;
-const connectorScalar = z.union([text, z.int(), z.boolean()]);
+const connectorScalar = z.union([nonblank.refine(value => {
+    if (!value.trimStart().startsWith("[")) return true;
+    try { return !Array.isArray(JSON.parse(value.trim())); } catch { return true; }
+}), z.int(), z.boolean()]).nullable();
 const filePlan = z.strictObject({ ...identity, readOnly: flag, propertyType: text });
 const policy = { ...named, mode: text, enabled: flag };
 const rule = z.strictObject({ ...policy, policy: text });

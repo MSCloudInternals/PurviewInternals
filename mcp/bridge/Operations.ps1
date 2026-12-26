@@ -312,12 +312,22 @@ function Get-JsonCount {
 function Get-ConnectorScalar {
     param($Value)
 
-    if ($Value -is [string]) { return (Get-SummaryText $Value) }
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [string]) {
+        # Treat BOM padding like JavaScript trim when checking for encoded arrays.
+        if ($Value -match '\A[\s\uFEFF]*\[') {
+            $json = $Value.Replace([char]0xFEFF, [char]' ')
+            if (Test-Json -Json $json -ErrorAction SilentlyContinue) { throw 'invalid_response' }
+        }
+        $text = Select-BoundedText (,$Value)
+        if ($null -eq $text) { throw 'invalid_response' }
+        return $text
+    }
     if ($Value -is [bool]) { return $Value }
     if (($Value -is [int] -or $Value -is [long]) -and $Value -ge -9007199254740991L -and $Value -le 9007199254740991L) {
         return $Value
     }
-    return $null
+    throw 'invalid_response'
 }
 
 function Get-RecordSetting {
@@ -1376,18 +1386,17 @@ function ConvertTo-PortalSummary {
 }
 
 function Invoke-ReadCommand {
-    param([string]$Command, [hashtable]$Options = @{}, [ref]$PendingNotFound)
+    param([string]$Command, [hashtable]$Options = @{}, [ref]$PendingNotFound, [hashtable]$GraphWindow)
 
     # Capture nested transport failures even when a public getter wraps the error.
     $readErrors = [Collections.Generic.List[object]]::new()
     $failure = $null
     try {
         $result = @(& $module {
-                param($Name, $ReadOptions, $Errors, $AssertSuccess)
+                param($Name, $ReadOptions, $Errors, $AssertSuccess, $Window)
                 $noticeList = $Name -ceq 'Get-PurviewCommunicationComplianceNoticeTemplate'
                 $dataInsightsList = $Name -cin @('Get-PurviewProtectionCompliancePolicy', 'Get-PurviewInsiderRiskTag')
-                $strictCollection = $Name -cin @('Get-PurviewSubscribedSku', 'Get-PurviewDirectoryRole',
-                    'Get-PurviewServiceAnnouncementMessage', 'Get-PurviewConditionalAccessPolicy', 'Get-PurviewMcasAppConnector')
+                $strictCollection = $null -ne $Window -or $Name -ceq 'Get-PurviewMcasAppConnector'
                 # Scope transport defaults to this getter so singleton arrays and invalid offsets survive validation.
                 if ($dataInsightsList) {
                     # Both DataInsights getters already request PreserveJsonArray.
@@ -1475,6 +1484,11 @@ function Invoke-ReadCommand {
                         param($Path, $Uri, $Method, $Headers, $TenantId, [switch]$RawResponse, [switch]$GraphContinuation,
                             [switch]$PreserveJsonArray, [switch]$PreserveJsonDateStrings, [switch]$ValidateJsonMemberNames)
                         if ($GraphContinuation) {
+                            # The getter has already validated the link. End its loop locally once
+                            # enough actual messages have arrived, even across sparse Graph pages.
+                            if ($Window.Operation -ceq 'list_service_announcement_messages' -and $Window.Seen -ge $Window.End) {
+                                return [pscustomobject]@{ value = @() }
+                            }
                             # The proxy replaces continuation errors with a generic message.
                             # Retain only the status for the existing error mapper.
                             $sessionRequest = Get-Command Invoke-PurviewSessionWebRequest -CommandType Function
@@ -1500,6 +1514,14 @@ function Invoke-ReadCommand {
                         foreach ($row in $wire.$collectionField) {
                             if ($row.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) { throw 'invalid_response' }
                             if ($strictCollection) { Assert-CollectionSuccess $row }
+                            if ($null -ne $Window) {
+                                # Validate the entire page before any later HTTP error can mask a bad row.
+                                $summary = & $Window.Project $Window.Operation $row
+                                if ($Window.Seen -ge $Window.Start -and $Window.Seen -lt $Window.End) {
+                                    $Window.Items.Add($summary)
+                                }
+                                $Window.Seen++
+                            }
                         }
                         return $wire
                     }
@@ -1568,7 +1590,7 @@ function Invoke-ReadCommand {
                     }
                 }
                 finally { foreach ($record in $captured) { $Errors.Add($record) } }
-            } $Command $Options $readErrors ${function:Assert-SuccessfulResponse})
+            } $Command $Options $readErrors ${function:Assert-SuccessfulResponse} $GraphWindow)
     } catch { $failure = $_ }
 
     $notFound = $false
@@ -1633,18 +1655,30 @@ function Invoke-PortalRead {
         $offset = if ($Parameters.ContainsKey('limit')) { $Parameters.offset ?? 0 } else { ($Parameters.page - 1) * $pageSize }
     }
 
-    # Project original JSON values before the Graph getters coerce counts, flags and dates.
-    if ($Operation -cin $graphLists) { $arguments.Raw = $true }
-    if ($Operation -ceq 'list_service_announcement_messages') {
-        $arguments.Top = 50
-        $arguments.MaxPages = [int][math]::Ceiling(($offset + $pageSize) / $arguments.Top)
-    }
-
     $pendingNotFound = $false
     $strictRead = $Operation -cin $metadataLists -or $Operation -cin @(
         'get_audit_overview', 'get_communication_compliance_overview', 'get_ocr_settings', 'get_device_health')
     $readOptions = @{}
     if ($strictRead) { $readOptions.PendingNotFound = [ref]$pendingNotFound }
+    if ($Operation -cin $graphLists) {
+        $arguments.Raw = $true
+        if ($Operation -ceq 'list_service_announcement_messages') {
+            $arguments.Top = 50
+            $arguments.MaxPages = 10
+        }
+        $window = @{
+            Operation = $Operation
+            Project = ${function:ConvertTo-PortalSummary}
+            Start = $offset
+            End = $offset + $pageSize
+            Seen = 0
+            Items = [Collections.Generic.List[object]]::new()
+        }
+        $records = @(Invoke-ReadCommand $command $arguments -GraphWindow $window @readOptions)
+        if ($records.Count -ne $window.Seen) { throw 'invalid_response' }
+        if ($pendingNotFound) { throw 'not_found' }
+        return ,$window.Items.ToArray()
+    }
     $records = @(Invoke-ReadCommand $command $arguments @readOptions)
     switch -CaseSensitive ($Operation) {
         'get_compliance_posture' {
@@ -1839,6 +1873,9 @@ function Invoke-PortalRead {
             if ($index -ge $offset -and $index -lt $offset + $pageSize) { $summary }
         })
         if ($pendingNotFound) { throw 'not_found' }
+        if ($Operation -ceq 'list_mcas_app_connectors') {
+            return @{ items = $page; limitReached = $envelope.hasNext -or $page.Count -eq $pageSize }
+        }
         return ,$page
     }
     return ,@(for ($index = $offset; $index -lt [Math]::Min($records.Count, $offset + $pageSize); $index++) {
