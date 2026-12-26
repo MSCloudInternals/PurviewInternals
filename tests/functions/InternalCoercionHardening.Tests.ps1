@@ -85,6 +85,7 @@ Describe 'Internal response record conversions' {
         InModuleScope PurviewInternals {
             foreach ($invalid in "1`0", @('1'), '2147483648') {
                 Test-PurviewEndpointDlpScalarValue -Value $invalid -Expected 1 | Should -BeFalse
+                Test-PurviewEndpointDlpScalarValue -Value $invalid -Expected $null | Should -BeFalse
                 $row = [pscustomobject]@{ Setting = 'Cap'; Value = $invalid }
                 { Get-PurviewEndpointDlpScalarReadbackExpectation -Rows @($row) -Changes @{} -SiblingTypes @{ Cap = [int] } } |
                     Should -Throw -ExpectedMessage '*valid scalar value*'
@@ -103,6 +104,23 @@ Describe 'Internal response record conversions' {
 }
 
 Describe 'Internal authentication response conversions' {
+    It 'skips cookies with explicit null restrictions but accepts missing restrictions' {
+        InModuleScope PurviewInternals {
+            $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $cookie = @{ WebSession = $session; Name = 'fixture'; Value = 'test'; Domain = 'example.test' }
+            foreach ($flag in 'secure', 'httpOnly') {
+                $fields = @{ $flag = $null }
+                foreach ($metadata in $fields, ([pscustomobject]$fields)) {
+                    Add-PurviewAuthCookie @cookie -Metadata $metadata
+                    $session.Cookies.Count | Should -Be 0 -Because "$flag is explicitly null"
+                }
+            }
+            Add-PurviewAuthCookie @cookie -Metadata ([pscustomobject]@{})
+            Add-PurviewAuthCookie -WebSession $session -Name 'manual' -Value 'test' -Domain 'example.test'
+            $session.Cookies.Count | Should -Be 2
+        }
+    }
+
     It 'skips a browser cookie with an unreadable restriction and preserves valid flags' {
         InModuleScope PurviewInternals {
             $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()

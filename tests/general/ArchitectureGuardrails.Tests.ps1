@@ -1,6 +1,40 @@
 using namespace System.Management.Automation
 using namespace System.Management.Automation.Language
 
+BeforeAll {
+    function Find-PurviewResponseCast {
+        param([Ast]$ScriptAst)
+
+        # Parameter types are declarations. Only inspect explicit casts and -as expressions.
+        $casts = $ScriptAst.FindAll({
+            param($node)
+            $node -is [ConvertExpressionAst] -or
+                ($node -is [BinaryExpressionAst] -and $node.Operator -eq [TokenKind]::As -and
+                    $node.Right -is [TypeExpressionAst])
+        }, $true)
+        foreach ($cast in $casts) {
+            if ($cast -is [ConvertExpressionAst]) {
+                $target = $cast.StaticType
+                $operand = $cast.Child
+            }
+            else {
+                $target = $cast.Right.TypeName.GetReflectionType()
+                $operand = $cast.Left
+            }
+            if ($null -eq $target -or ([Nullable]::GetUnderlyingType($target) ?? $target) -notin [bool], [int], [datetime]) {
+                continue
+            }
+
+            # MemberExpressionAst includes method calls. Find also descends into interpolated subexpressions.
+            $field = $operand.Find({
+                param($node)
+                $node -is [IndexExpressionAst] -or ($node -is [MemberExpressionAst] -and -not $node.Static)
+            }, $true)
+            if ($field) { $cast }
+        }
+    }
+}
+
 Describe 'PurviewInternals architecture guardrails' {
     BeforeAll {
         $moduleRoot = Join-Path $PSScriptRoot '../../PurviewInternals'
@@ -215,25 +249,51 @@ Describe 'PurviewInternals architecture guardrails' {
             'Get-PurviewAuditEventAggregate' = '[int]$_.Count'
         }
         $violations = foreach ($scriptFile in $publicScripts) {
-            # Parameter declarations are TypeConstraintAst nodes, not conversions.
-            $casts = $scriptFile.Ast.FindAll({
-                param($node)
-                $node -is [ConvertExpressionAst] -and $node.StaticType -in [bool], [int], [datetime]
-            }, $true)
-            foreach ($cast in $casts) {
+            foreach ($cast in Find-PurviewResponseCast -ScriptAst $scriptFile.Ast) {
                 if ($cast.Extent.Text -eq $localCasts[$scriptFile.File.BaseName]) { continue }
-
-                # Search inside parentheses, pipelines and other wrappers around the field.
-                $field = $cast.Child.Find({
-                    param($node)
-                    $node -is [IndexExpressionAst] -or
-                        ($node -is [MemberExpressionAst] -and -not $node.Static -and $node -isnot [InvokeMemberExpressionAst])
-                }, $true)
-                if ($field) {
-                    '{0}:{1}: {2}' -f $cast.Extent.File, $cast.Extent.StartLineNumber, $cast.Extent.Text
-                }
+                '{0}:{1}: {2}' -f $cast.Extent.File, $cast.Extent.StartLineNumber, $cast.Extent.Text
             }
         }
         $violations | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Guardrail 12 response cast detection' {
+    It 'detects <_>' -ForEach @(
+        '[bool]$response.enabled'
+        '[int](($response.count))'
+        '[datetime]$record.created'
+        '$response.enabled -as [bool]'
+        '$response.count -as [int]'
+        '$record.created -as [datetime]'
+        '[Nullable[bool]]$response.enabled'
+        '[Nullable[int]]$response.count'
+        '[Nullable[datetime]]$record.created'
+        '$response["count"] -as [System.Nullable[System.Int32]]'
+        '[bool]$response.Item(''enabled'')'
+        '[bool]("$($response.ok)")'
+    ) {
+        $errors = $null
+        $ast = [Parser]::ParseInput($_, [ref]$null, [ref]$errors)
+        $errors | Should -BeNullOrEmpty
+        $casts = @(Find-PurviewResponseCast -ScriptAst $ast)
+        $casts | Should -HaveCount 1
+        $casts[0].Extent.Text | Should -BeExactly $_
+    }
+
+    It 'allows parameter types, local scalars and unrelated target types' {
+        $source = @'
+param([bool]$Enabled, [Nullable[int]]$PageSize, [datetime]$Start)
+[int]$httpStatus
+[bool]$Name
+$PageSize -as [int]
+[string]$response.name
+$response.id -as [guid]
+[datetime]([datetime]::UtcNow)
+'@
+        $errors = $null
+        $ast = [Parser]::ParseInput($source, [ref]$null, [ref]$errors)
+        $errors | Should -BeNullOrEmpty
+        Find-PurviewResponseCast -ScriptAst $ast | Should -BeNullOrEmpty
     }
 }

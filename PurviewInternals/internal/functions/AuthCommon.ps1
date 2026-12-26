@@ -47,12 +47,15 @@ function Add-PurviewAuthCookie {
         try {
             $cookie = [Net.Cookie]::new($Name, $Value, $Path, $Domain)
             # Skip malformed browser cookies instead of silently dropping their restrictions.
-            foreach ($flag in 'HttpOnly', 'Secure') {
-                if ($null -ne $Metadata.$flag) {
-                    $parsed = ConvertFrom-PurviewBooleanValue $Metadata.$flag
-                    if ($null -eq $parsed) { return }
-                    $cookie.$flag = $parsed
+            foreach ($flag in 'httpOnly', 'secure') {
+                if ($Metadata -is [Collections.IDictionary]) {
+                    if (-not ([Collections.IDictionary]$Metadata).Contains($flag)) { continue }
                 }
+                elseif ($null -eq $Metadata -or $null -eq $Metadata.PSObject.Properties[$flag]) { continue }
+
+                $parsed = ConvertFrom-PurviewBooleanValue $Metadata.$flag
+                if ($null -eq $parsed) { return }
+                $cookie.$flag = $parsed
             }
             $expires = [double]$Metadata.expires
             if ($expires -gt 0) {

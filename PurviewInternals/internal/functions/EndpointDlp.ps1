@@ -1469,11 +1469,14 @@ function Test-PurviewEndpointDlpScalarValue {
         [object]$Expected
     )
 
-    if ($Expected -is [bool]) {
-        return (ConvertFrom-PurviewBooleanValue $Value) -eq $Expected
+    $parsed = if ($Expected -is [bool]) {
+        ConvertFrom-PurviewBooleanValue $Value
+    }
+    else {
+        ConvertFrom-PurviewIntegerValue $Value
     }
 
-    return (ConvertFrom-PurviewIntegerValue $Value) -eq $Expected
+    return $null -ne $parsed -and $parsed -eq $Expected
 }
 
 function Test-PurviewEndpointDlpSettingsRecord {
