@@ -66,6 +66,11 @@ $operations = [Collections.Generic.Dictionary[string, string]]::new([StringCompa
     get_information_barrier_analytics_settings = 'Get-PurviewInformationBarrierAnalyticsSetting'
     get_compliance_manager_tenant_filters      = 'Get-PurviewComplianceManagerTenantFilter'
     get_insider_risk_settings                  = 'Get-PurviewInsiderRiskSetting'
+    get_audit_overview                    = 'Get-PurviewAuditOverview'
+    get_communication_compliance_overview = 'Get-PurviewCommunicationComplianceOverview'
+    list_data_connectors                  = 'Get-PurviewDataConnector'
+    list_administrative_units             = 'Get-PurviewAdministrativeUnit'
+    get_ocr_settings                      = 'Get-PurviewOcrSetting'
     get_dlp_settings                      = 'Get-PurviewDlpSetting'
     get_records_management_settings       = 'Get-PurviewRecordsManagementSetting'
     get_dlp_alert_insights                 = 'Get-PurviewDlpAlertInsight'
@@ -573,11 +578,103 @@ function ConvertTo-InsiderRiskSummary {
     }
 }
 
+function Get-RequiredFlag {
+    param($Value)
+    if ($Value -isnot [bool]) { throw 'invalid_response' }
+    return $Value
+}
+
+function ConvertTo-AuditOverview {
+    param($Record)
+
+    $config = $Record.Config
+    $search = $Record.SearchResult.Raw
+    Assert-ResponseObject $config
+    Assert-ResponseObject $search
+    $null = Get-ReportTime $config.UnifiedAuditLogFirstOptInDate
+    # The audit getter explicitly supports a null pageResult for an empty history.
+    if ($null -ne $search.pageResult) { $null = Get-OverviewCollection $search 'pageResult' }
+    if (Test-ResponseField $search 'hasMorePages') { $null = Get-RequiredFlag $search.hasMorePages }
+    $total = Get-RequiredCount $search.totalCount
+    foreach ($field in 'pageNumber', 'totalPages', 'pageSize', 'currentPageResultCount', 'resultIndexOffset') {
+        if (Test-ResponseField $search $field) { $null = Get-RequiredCount $search.$field }
+    }
+    $enabled = Get-RequiredFlag $config.UnifiedAuditLogIngestionEnabled
+    if ($total -ne (Get-RequiredCount $Record.SearchTotalCount) -or
+        $enabled -ne (Get-RequiredFlag $Record.UnifiedAuditLogEnabled)) { throw 'invalid_response' }
+    return @{
+        auditEnabled = Get-RequiredFlag $Record.AuditEnabled
+        unifiedAuditLogEnabled = $enabled
+        searchTotalCount = $total
+        searchHasMorePages = Get-RequiredFlag $Record.SearchHasMorePages
+    }
+}
+
+function ConvertTo-CommunicationOverview {
+    param($Record)
+
+    $service = $Record.ServiceSetting.Raw
+    Assert-ResponseObject $service
+    $maintenance = Get-RequiredFlag $service.IsMaintenanceMode
+    $redirect = Get-RequiredFlag $service.ShouldRedirectToCcs
+    $capability = $Record.Capability.Raw
+    Assert-ResponseObject $capability
+    $null = Get-RequiredFlag $capability.CBACCheckResult
+    if (Test-ResponseField $capability 'CheckAll') { $null = Get-RequiredFlag $capability.CheckAll }
+
+    $policies = Get-OverviewCollection $Record 'Policies'
+    $templates = Get-OverviewCollection $Record 'NoticeTemplates'
+    $settings = Get-OverviewCollection $Record 'Settings'
+    $system = 0
+    foreach ($policy in $policies) {
+        Assert-ResponseObject $policy.Raw
+        if (Get-RequiredFlag $policy.Raw.IsSystemPolicy) { $system++ }
+    }
+    foreach ($template in $templates) {
+        Assert-ResponseObject $template.Raw
+        if (-not (Get-SummaryText $template.Raw.Id) -and -not (Get-SummaryText $template.Raw.Name)) { throw 'invalid_response' }
+    }
+    foreach ($setting in $settings) {
+        Assert-ResponseObject $setting.Raw
+        $null = Get-SummaryText $setting.Raw.SettingType -Required
+        $null = Get-ReportTime $setting.Raw.CreatedDateTime
+        $null = Get-ReportTime $setting.Raw.LastModifiedDateTime
+    }
+    $summary = @{
+        isMaintenanceMode = $maintenance
+        shouldRedirectToCcs = $redirect
+        policyCount = $policies.Length
+        systemPolicyCount = $system
+        customPolicyCount = $policies.Length - $system
+        noticeTemplateCount = $templates.Length
+        settingCount = $settings.Length
+    }
+    foreach ($field in $summary.Keys) {
+        $value = if ($summary[$field] -is [bool]) { Get-RequiredFlag $Record.$field } else { Get-RequiredCount $Record.$field }
+        if ($summary[$field] -ne $value) { throw 'invalid_response' }
+    }
+    return $summary
+}
+
 function ConvertTo-SettingsSummary {
     param([string]$Operation, $Record)
 
     Assert-ResponseObject $Record
     switch -CaseSensitive ($Operation) {
+        'get_audit_overview' { return ConvertTo-AuditOverview $Record }
+        'get_communication_compliance_overview' { return ConvertTo-CommunicationOverview $Record }
+        'get_ocr_settings' {
+            $raw = $Record.Raw
+            Assert-ResponseObject $raw
+            return @{
+                mode = Get-SummaryText $raw.Mode -Required
+                isEnabled = Get-RequiredFlag $raw.Enabled
+                isUsageBlocked = Get-RequiredFlag $raw.IsOcrUsageBlocked
+                estimationState = Get-SummaryText $raw.OcrEstimationState
+                distributionStatus = Get-SummaryText $raw.DistributionStatus
+                distributionSyncStatus = Get-SummaryText $raw.DistributionSyncStatus
+            }
+        }
         'get_information_barrier_analytics_settings' { return ConvertTo-BarrierAnalyticsSummary $Record }
         'get_compliance_manager_tenant_filters' { return ConvertTo-TenantFilterSummary $Record.allEligibleFilters }
         'get_insider_risk_settings' { return ConvertTo-InsiderRiskSummary $Record }
@@ -674,6 +771,32 @@ function ConvertTo-PortalSummary {
     }
 
     switch -CaseSensitive ($Operation) {
+        { $_ -cin @('list_data_connectors', 'list_administrative_units') } {
+            $raw = $Record.Raw
+            Assert-ResponseObject $raw
+            $name = Get-SummaryText $raw.DisplayName
+            if ($Operation -ceq 'list_data_connectors') {
+                $id = Get-SummaryText $raw.Name
+                if (-not $id -and -not $name) { throw 'invalid_response' }
+                return @{
+                    id = $id
+                    name = $name
+                    category = Get-SummaryText $raw.Category
+                    publisher = Get-SummaryText $raw.Publisher
+                    isBuiltIn = Get-RequiredFlag $raw.IsBuiltIn
+                    isInPreview = Get-RequiredFlag $raw.IsInPreview
+                }
+            }
+            $id = Get-SummaryText $raw.Id
+            if (-not $id -and -not $name) { throw 'invalid_response' }
+            return @{
+                id = $id
+                name = $name
+                membershipType = Get-SummaryText $raw.MembershipType
+                visibility = Get-SummaryText $raw.Visibility
+                isMemberManagementRestricted = Get-RequiredFlag $raw.IsMemberManagementRestricted
+            }
+        }
         'list_communication_compliance_settings' {
             # The getter supplies a default setting type and parses dates permissively.
             $raw = $Record.Raw
@@ -1063,7 +1186,7 @@ function ConvertTo-PortalSummary {
 }
 
 function Invoke-ReadCommand {
-    param([string]$Command, [hashtable]$Options = @{})
+    param([string]$Command, [hashtable]$Options = @{}, [ref]$PendingNotFound)
 
     # Capture nested transport failures even when a public getter wraps the error.
     $readErrors = [Collections.Generic.List[object]]::new()
@@ -1072,7 +1195,81 @@ function Invoke-ReadCommand {
         $result = @(& $module {
                 param($Name, $ReadOptions, $Errors)
                 # Scope transport defaults to this getter so singleton arrays and invalid offsets survive validation.
-                if ($Name -cin @('Get-PurviewCommunicationComplianceSetting', 'Get-PurviewInformationBarrierAnalyticsSetting',
+                if ($Name -cin @('Get-PurviewAuditOverview', 'Get-PurviewCommunicationComplianceOverview', 'Get-PurviewOcrSetting')) {
+                    $PSDefaultParameterValues = @{
+                        'Invoke-PurviewRegisteredRoute:PreserveJsonArray' = $true
+                        'Invoke-PurviewProxyRequest:PreserveJsonDateStrings' = $true
+                    }
+                    if ($Name -ceq 'Get-PurviewAuditOverview') {
+                        # Config uses the portal transport, which otherwise enumerates singleton arrays.
+                        $PSDefaultParameterValues['Invoke-PurviewPortalRequest:RequireJsonObject'] = $true
+                        $PSDefaultParameterValues['ConvertFrom-Json:DateKind'] = 'String'
+                    }
+                    # These getters discard the outer envelope or coerce a primitive. Check it
+                    # before forwarding the same result, without another request or module edits.
+                    $registeredRoute = Get-Command Invoke-PurviewRegisteredRoute -CommandType Function
+                    function Invoke-PurviewRegisteredRoute {
+                        [CmdletBinding()]
+                        param($Name, $Headers, $TenantId, $Body, $PlaceholderValues, [switch]$PreserveJsonArray)
+                        $wire = & $registeredRoute @PSBoundParameters
+                        if ($Name -ceq 'GetAuditEnabled') {
+                            if ($wire -isnot [bool]) { throw 'invalid_response' }
+                            return $wire
+                        }
+                        if ($wire.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) { throw 'invalid_response' }
+                        if ($Name -cin @('GetCommunicationCompliancePolicy', 'GetCommunicationComplianceNoticeTemplate')) {
+                            if ($wire.value -isnot [array]) { throw 'invalid_response' }
+                            foreach ($row in $wire.value) {
+                                if ($row.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) { throw 'invalid_response' }
+                            }
+                        }
+                        if ($Name -ceq 'GetPurviewOcrConfiguration' -and
+                            ($wire.ResultData -isnot [array] -or $wire.ResultData.Length -ne 1 -or $wire.ErrorData.ErrorMessage)) {
+                            throw 'invalid_response'
+                        }
+                        return $wire
+                    }
+                } elseif ($Name -cin @('Get-PurviewDataConnector', 'Get-PurviewAdministrativeUnit')) {
+                    $PSDefaultParameterValues = @{
+                        'Invoke-PurviewRegisteredRoute:PreserveJsonArray' = $true
+                        'Invoke-PurviewProxyRequest:PreserveJsonArray' = $true
+                        'Invoke-PurviewProxyRequest:PreserveJsonDateStrings' = $true
+                    }
+                    # The catalog and Graph continuation pages use the proxy directly.
+                    # Missing collections must not turn into successful empty lists.
+                    $collectionField = if ($Name -ceq 'Get-PurviewDataConnector') { 'Results' } else { 'value' }
+                    $proxyRequest = Get-Command Invoke-PurviewProxyRequest -CommandType Function
+                    function Invoke-PurviewProxyRequest {
+                        [CmdletBinding()]
+                        param($Path, $Uri, $Method, $Headers, $TenantId, [switch]$RawResponse, [switch]$GraphContinuation,
+                            [switch]$PreserveJsonArray, [switch]$PreserveJsonDateStrings)
+                        if ($GraphContinuation) {
+                            # The proxy replaces continuation errors with a generic message.
+                            # Retain only the status for the existing error mapper.
+                            $sessionRequest = Get-Command Invoke-PurviewSessionWebRequest -CommandType Function
+                            function Invoke-PurviewSessionWebRequest {
+                                param($Request, $ExcludeDefaultHeaders)
+                                $response = & $sessionRequest @PSBoundParameters
+                                if ($response.StatusCode -in 401, 403, 404) {
+                                    $exception = [InvalidOperationException]::new()
+                                    $exception.Data['StatusCode'] = [int]$response.StatusCode
+                                    $Errors.Add([Management.Automation.ErrorRecord]::new(
+                                        $exception, 'PurviewContinuationFailed', 'InvalidResult', $null))
+                                }
+                                return $response
+                            }
+                        }
+                        $wire = & $proxyRequest @PSBoundParameters
+                        if ($wire.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject] -or
+                            $wire.$collectionField -isnot [array] -or $wire.ErrorMessage -or $null -ne $wire.error) {
+                            throw 'invalid_response'
+                        }
+                        foreach ($row in $wire.$collectionField) {
+                            if ($row.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) { throw 'invalid_response' }
+                        }
+                        return $wire
+                    }
+                } elseif ($Name -cin @('Get-PurviewCommunicationComplianceSetting', 'Get-PurviewInformationBarrierAnalyticsSetting',
                         'Get-PurviewComplianceManagerTenantFilter', 'Get-PurviewInsiderRiskSetting')) {
                     $PSDefaultParameterValues = @{ 'Invoke-PurviewRegisteredRoute:PreserveJsonArray' = $true }
                     if ($Name -cin @('Get-PurviewCommunicationComplianceSetting', 'Get-PurviewComplianceManagerTenantFilter')) {
@@ -1115,7 +1312,11 @@ function Invoke-ReadCommand {
         }
         if ($code -cne 'upstream_failed' -or -not $notFound) { throw $code }
     }
-    if ($notFound) { throw 'not_found' }
+    if ($notFound) {
+        if ($null -ne $failure -or $null -eq $PendingNotFound) { throw 'not_found' }
+        # A getter can catch a 404 and still supply data. Validate it before reporting the 404.
+        $PendingNotFound.Value = $true
+    }
     Assert-Operator -AfterRead
     return $result
 }
@@ -1154,7 +1355,12 @@ function Invoke-PortalRead {
         $offset = if ($Parameters.ContainsKey('limit')) { $Parameters.offset ?? 0 } else { ($Parameters.page - 1) * $pageSize }
     }
 
-    $records = @(Invoke-ReadCommand $command $arguments)
+    $pendingNotFound = $false
+    $strictRead = $Operation -cin @('get_audit_overview', 'get_communication_compliance_overview', 'get_ocr_settings',
+        'list_data_connectors', 'list_administrative_units')
+    $readOptions = @{}
+    if ($strictRead) { $readOptions.PendingNotFound = [ref]$pendingNotFound }
+    $records = @(Invoke-ReadCommand $command $arguments @readOptions)
     switch -CaseSensitive ($Operation) {
         'get_compliance_posture' {
             $premium = @(Invoke-ReadCommand 'Get-PurviewComplianceManagerPremiumRegulationSummary')
@@ -1169,9 +1375,12 @@ function Invoke-PortalRead {
 
     switch -CaseSensitive ($Operation) {
         { $_ -cin @('get_dlp_settings', 'get_records_management_settings', 'get_dlp_alert_insights', 'get_data_connector_status',
-                'get_information_barrier_analytics_settings', 'get_compliance_manager_tenant_filters', 'get_insider_risk_settings') } {
+                'get_information_barrier_analytics_settings', 'get_compliance_manager_tenant_filters', 'get_insider_risk_settings',
+                'get_audit_overview', 'get_communication_compliance_overview', 'get_ocr_settings') } {
             if ($records.Count -ne 1) { throw 'invalid_response' }
-            return ConvertTo-SettingsSummary $Operation $records[0]
+            $summary = ConvertTo-SettingsSummary $Operation $records[0]
+            if ($pendingNotFound) { throw 'not_found' }
+            return $summary
         }
         { $_ -cin @('get_tenant_context', 'get_admin_audit_log_config', 'get_organization_config',
                 'get_insider_risk_onboarding_checklist', 'get_data_security_overview') } {
@@ -1331,12 +1540,15 @@ function Invoke-PortalRead {
         }
     }
 
-    if ($Operation -cin @('list_communication_compliance_settings', 'list_dlp_sit_rule_packages')) {
+    if ($Operation -cin @('list_communication_compliance_settings', 'list_dlp_sit_rule_packages',
+            'list_data_connectors', 'list_administrative_units')) {
         # Validate every returned row, even when the caller requested a different page.
-        return ,@(for ($index = 0; $index -lt $records.Count; $index++) {
+        $page = @(for ($index = 0; $index -lt $records.Count; $index++) {
             $summary = ConvertTo-PortalSummary $Operation $records[$index]
             if ($index -ge $offset -and $index -lt $offset + $pageSize) { $summary }
         })
+        if ($pendingNotFound) { throw 'not_found' }
+        return ,$page
     }
     return ,@(for ($index = $offset; $index -lt [Math]::Min($records.Count, $offset + $pageSize); $index++) {
         ConvertTo-PortalSummary $Operation $records[$index]

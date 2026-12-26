@@ -115,6 +115,23 @@ export const outputs = {
         isMdatpOnboarded: z.boolean(), isMcasEnabled: z.boolean(), isComplianceAlertsSharing: z.boolean(),
         supportedMachineCount: requiredCount,
     }),
+    get_audit_overview: summary({
+        auditEnabled: z.boolean(), unifiedAuditLogEnabled: z.boolean(), searchTotalCount: requiredCount, searchHasMorePages: z.boolean(),
+    }),
+    get_communication_compliance_overview: summary({
+        isMaintenanceMode: z.boolean(), shouldRedirectToCcs: z.boolean(), policyCount: requiredCount,
+        systemPolicyCount: requiredCount, customPolicyCount: requiredCount, noticeTemplateCount: requiredCount, settingCount: requiredCount,
+    }),
+    list_data_connectors: page(z.strictObject({
+        id: nonblank.nullable(), name: nonblank.nullable(), category: text, publisher: text, isBuiltIn: z.boolean(), isInPreview: z.boolean(),
+    }).refine(item => item.id !== null || item.name !== null)),
+    list_administrative_units: page(z.strictObject({
+        id: nonblank.nullable(), name: nonblank.nullable(), membershipType: text, visibility: text, isMemberManagementRestricted: z.boolean(),
+    }).refine(item => item.id !== null || item.name !== null)),
+    get_ocr_settings: summary({
+        mode: nonblank, isEnabled: z.boolean(), isUsageBlocked: z.boolean(),
+        estimationState: text, distributionStatus: text, distributionSyncStatus: text,
+    }),
     get_dlp_settings: summary({
         applicationGroupCount: requiredCount, printerGroupCount: requiredCount,
         fileExtensionGroupCount: requiredCount, removableMediaGroupCount: requiredCount,

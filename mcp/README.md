@@ -4,7 +4,7 @@ This optional local stdio server gives one operator bounded, read-only access to
 
 ## Available tools
 
-The server exposes 75 read-only tools.
+The server exposes 80 read-only tools.
 
 | Tool | Scope |
 | --- | --- |
@@ -66,6 +66,11 @@ The server exposes 75 read-only tools.
 | `purview_get_compliance_manager_tenant_filters` | Eligible filter category count and up to 50 category summaries |
 | `purview_get_insider_risk_settings` | Policy, custom indicator and supported machine counts, onboarding, cloud app and alert sharing flags |
 | `purview_list_dlp_sit_rule_packages` | Sensitive information type rule package IDs, names, default flags, versions, publishers and rule pack IDs |
+| `purview_get_audit_overview` | Audit and unified logging flags, total search count and whether more search pages exist |
+| `purview_get_communication_compliance_overview` | Maintenance and CCS redirect flags, total, system and custom policy counts, notice template and setting counts |
+| `purview_list_data_connectors` | Catalog IDs, display names, categories, publishers, built-in and preview flags |
+| `purview_list_administrative_units` | Unit IDs, display names, membership types, visibility and member management restrictions |
+| `purview_get_ocr_settings` | OCR mode, enabled and usage blocking flags, estimation and distribution status, and distribution sync status |
 | `purview_get_dlp_settings` | Application, printer, file extension and removable media group counts, advanced classification, file auditing and daily bandwidth limits |
 | `purview_get_records_management_settings` | Record versioning, SharePoint and OneDrive deletion, and property editing flags |
 | `purview_get_dlp_alert_insights` | UTC reporting interval and aggregate policy, rule and alert counts |
@@ -86,7 +91,7 @@ The server exposes 75 read-only tools.
 
 List tools accept integer `page` (1–10) and `pageSize` (1–50). Collection getters use the service's current order and apply filters before slicing. Device reads send the requested page directly to the service. Activity Explorer requires integer `days` (1–30) and `pageSize` (1–50). All `purview_get_*` tools take `{}` and return one `items` object.
 
-Communication Compliance settings, SIT rule packages and device configuration policies also accept `limit` (1–50) with an optional zero-based `offset` (default 0) in place of `page` and `pageSize`. The sum of `offset` and `limit` cannot exceed 500. Only device configuration policies support the additional exact `identity` and `name` filters. These accept 1–160 UTF-16 code units each and apply before pagination.
+Data connectors, administrative units, Communication Compliance settings, SIT rule packages and device configuration policies also accept `limit` (1–50) with an optional zero-based `offset` (default 0) in place of `page` and `pageSize`. The sum of `offset` and `limit` cannot exceed 500. Only device configuration policies support the additional exact `identity` and `name` filters. These accept 1–160 UTF-16 code units each and apply before pagination.
 
 Communication Compliance summaries omit setting values and secondary keys. SIT summaries omit rule XML and serialized collections. A blank package name falls back to `RuleCollectionName`, so the built-in Microsoft Rule Package can appear with a null ID.
 
@@ -105,6 +110,8 @@ Compliance Manager accepts `regulationName`, `groupName` and `serviceName` as 1�
 Transport rules accept optional exact `state` and `mode` filters of 1–64 UTF-16 code units each. The getter applies these filters before MCP pagination.
 
 Exact Data Match summaries omit schema XML and field definitions. eDiscovery role mapping summaries omit role group details and membership lists.
+
+The audit and Communication Compliance overviews return flags and counts only. They exclude search jobs, users, policies and template content. Counts reflect the collections returned by the getters. OCR omits policy and scope details and allows null status fields. Connector and administrative unit rows require a visible ID or name and exclude descriptions, links and membership rules. Malformed responses fail with `invalid_response`, including invalid rows outside the requested page.
 
 Tools return the same payload in `structuredContent` and JSON text. List and Activity Explorer payloads have an `items` array and `limitReached`. A full page sets `limitReached` to true. Activity Explorer also sets it when the source reports another page. Context, status and posture tools return an `items` object. A null field means the source omitted the value or returned an unsupported shape. Exchange retention policies count linked tags, and role assignment policies count assigned roles. Both counts include non-null collection entries, return zero for an empty collection or explicit null, and return null for an absent field or unsupported shape.
 

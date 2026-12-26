@@ -46,7 +46,7 @@ async function smoke(root, synthetic) {
         await call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke", version: "1" } });
         send({ method: "notifications/initialized" });
         const { tools } = await call("tools/list", {});
-        assert.equal(tools.length, 75);
+        assert.equal(tools.length, 80);
         assert.deepEqual(tools.map(t => t.name).sort(), cases.map(([name]) => name).sort());
         assert.ok(tools.every(t => t.annotations.readOnlyHint && t.annotations.openWorldHint &&
             t.inputSchema.additionalProperties === false && t.outputSchema.properties.items));
@@ -86,6 +86,12 @@ async function smoke(root, synthetic) {
                     if (operation === "list_device_configuration_policies") assert.deepEqual(items[0], {
                         id: "config-2", name: "Pilot", mode: "Enable", enabled: false,
                     });
+                    if (operation === "list_data_connectors") assert.deepEqual(items[0], {
+                        id: "chat", name: "Chat", category: "Messages", publisher: "Example", isBuiltIn: true, isInPreview: false,
+                    });
+                    if (operation === "list_administrative_units") assert.deepEqual(items[0], {
+                        id: "au-1", name: "East", membershipType: "Assigned", visibility: "Public", isMemberManagementRestricted: false,
+                    });
                     if (operation === "list_communication_compliance_settings") assert.deepEqual(items[0], {
                         settingType: "Privacy", id: "privacy", createdDateTime: "2026-01-01T11:00:00.0000000+00:00",
                         lastModifiedDateTime: "2026-01-02T00:00:00.0000000+00:00",
@@ -116,6 +122,17 @@ async function smoke(root, synthetic) {
                     if (operation === "get_insider_risk_settings") assert.deepEqual(items, {
                         policyCount: 1, customIndicatorCount: 1, isComplianceOnboarded: true, isMdatpOnboarded: false,
                         isMcasEnabled: false, isComplianceAlertsSharing: true, supportedMachineCount: 14,
+                    });
+                    if (operation === "get_audit_overview") assert.deepEqual(items, {
+                        auditEnabled: false, unifiedAuditLogEnabled: true, searchTotalCount: 2, searchHasMorePages: true,
+                    });
+                    if (operation === "get_communication_compliance_overview") assert.deepEqual(items, {
+                        isMaintenanceMode: false, shouldRedirectToCcs: true, policyCount: 2, systemPolicyCount: 1,
+                        customPolicyCount: 1, noticeTemplateCount: 1, settingCount: 3,
+                    });
+                    if (operation === "get_ocr_settings") assert.deepEqual(items, {
+                        mode: "Enable", isEnabled: true, isUsageBlocked: false,
+                        estimationState: "NotStarted", distributionStatus: "Pending", distributionSyncStatus: null,
                     });
                     if (operation === "get_dlp_settings") assert.deepEqual(items, {
                         applicationGroupCount: 0, printerGroupCount: 1, fileExtensionGroupCount: 0, removableMediaGroupCount: 0,

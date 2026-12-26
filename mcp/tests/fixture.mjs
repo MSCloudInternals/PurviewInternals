@@ -10,7 +10,11 @@ export function stageFixture(root) {
     const module = join(root, "PurviewInternals");
     mkdirSync(module, { recursive: true });
     cpSync(new URL("./fixtures/FakePurview.psm1", import.meta.url), join(module, "FakePurview.psm1"));
-    for (const getter of ["Get-PurviewDeviceConfigurationPolicy", "Get-PurviewDlpSetting",
+    for (const getter of ["Get-PurviewAuditOverview", "Get-PurviewAdminAuditLogConfig", "Get-PurviewAuditStatus",
+        "Get-PurviewAuditSearchResult", "Get-PurviewCommunicationComplianceOverview", "Get-PurviewCommunicationCompliancePolicy",
+        "Get-PurviewCommunicationComplianceNoticeTemplate", "Test-PurviewCommunicationComplianceCapability",
+        "Get-PurviewOcrSetting", "Get-PurviewDataConnector", "Get-PurviewAdministrativeUnit",
+        "Get-PurviewDeviceConfigurationPolicy", "Get-PurviewDlpSetting",
         "Get-PurviewRecordsManagementSetting", "Get-PurviewDlpAlertInsight", "Get-PurviewDataConnectorStatus",
         "Get-PurviewCommunicationComplianceSetting", "Get-PurviewInformationBarrierAnalyticsSetting",
         "Get-PurviewComplianceManagerTenantFilter", "Get-PurviewDlpSensitiveInformationTypeRulePackage",
@@ -88,6 +92,11 @@ export const cases = [
     ["get_information_barrier_analytics_settings", {}],
     ["get_compliance_manager_tenant_filters", {}],
     ["get_insider_risk_settings", {}],
+    ["get_audit_overview", {}],
+    ["get_communication_compliance_overview", {}],
+    ["list_data_connectors", page],
+    ["list_administrative_units", page],
+    ["get_ocr_settings", {}],
     ["get_dlp_settings", {}],
     ["get_records_management_settings", {}],
     ["get_dlp_alert_insights", {}],

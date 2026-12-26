@@ -90,9 +90,16 @@ function Invoke-FakeRead ($AdminGetter) {
             try { throw "Purview admin InvokeCommand request failed for ${AdminGetter}. HTTP $($Matches[1])." }
             catch { throw 'fake-secret' }
         }
+        if ($env:TEST_STATUS -match '^portal(401|403|404)$') {
+            try { throw "Purview portal request failed for GET. HTTP $($Matches[1])." }
+            catch { throw 'fake-secret' }
+        }
         if ($env:TEST_STATUS -match '^proxy(401|403|404)$') {
             try { throw "Purview apiproxy request failed for GET. HTTP $($Matches[1])." }
             catch { throw 'fake-secret' }
+        }
+        if ($env:TEST_STATUS -eq 'caught-404') {
+            try { throw 'Purview apiproxy request failed for GET. HTTP 404.' } catch { return }
         }
         if ($env:TEST_STATUS -eq '404-then-invalid') {
             try { throw 'Purview apiproxy request failed for GET. HTTP 404.' } catch { $null = $_ }
@@ -295,18 +302,6 @@ function Get-PurviewEntraRole {
     }
 }
 
-function Get-PurviewAdminAuditLogConfig {
-    [CmdletBinding()]
-    param()
-    Invoke-FakeRead
-    if ($env:TEST_ADMIN_AUDIT_LOG_CONFIG_JSON) {
-        return ($env:TEST_ADMIN_AUDIT_LOG_CONFIG_JSON | ConvertFrom-Json -Depth 50)
-    }
-    [pscustomobject]@{
-        UnifiedAuditLogIngestionEnabled = $true; AdminAuditLogEnabled = $false
-        AdminAuditLogAgeLimit = '90.00:00:00'; LogLevel = 'None'; AdminAuditLogCmdlets = @('fake-secret')
-    }
-}
 
 function Get-PurviewRoleGroup {
     [CmdletBinding()]
@@ -423,7 +418,6 @@ function Search-PurviewActivityExplorer {
     }
 }
 
-function Get-PurviewAuditStatus { [CmdletBinding()]param(); Invoke-FakeRead; $false }
 function Get-PurviewComplianceManagerOverview {
     [CmdletBinding()]param()
     Invoke-FakeRead
@@ -431,6 +425,10 @@ function Get-PurviewComplianceManagerOverview {
 }
 # Exercise the public getters and their parsers against synthetic transport responses.
 foreach ($file in 'DomainRecords', 'ComplianceAdmin', 'EndpointDlp', 'Get-PurviewDeviceConfigurationPolicy',
+    'Get-PurviewAuditOverview', 'Get-PurviewAdminAuditLogConfig', 'Get-PurviewAuditStatus', 'Get-PurviewAuditSearchResult',
+    'Get-PurviewCommunicationComplianceOverview', 'Get-PurviewCommunicationCompliancePolicy',
+    'Get-PurviewCommunicationComplianceNoticeTemplate', 'Test-PurviewCommunicationComplianceCapability',
+    'Get-PurviewCommunicationComplianceServiceSetting', 'Get-PurviewDataConnector', 'Get-PurviewAdministrativeUnit', 'Get-PurviewOcrSetting',
     'Get-PurviewCommunicationComplianceSetting', 'Get-PurviewInformationBarrierAnalyticsSetting',
     'Get-PurviewComplianceManagerTenantFilter', 'Get-PurviewDlpSensitiveInformationTypeRulePackage',
     'Get-PurviewInsiderRiskSetting', 'Get-PurviewInsiderRiskTenantStatus',
@@ -442,9 +440,21 @@ foreach ($file in 'DomainRecords', 'ComplianceAdmin', 'EndpointDlp', 'Get-Purvie
 
 function Get-PurviewAccount { [pscustomobject]@{ TenantProperties = @{ displayName = 'fake-secret' } } }
 function Get-PurviewPageHeader { @{} }
+function Get-PurviewPortalRequestHeader { @{} }
 function Get-PurviewSpoPolicyHeader { @{} }
 
 $script:responses = @{
+    GetAdminAuditLogConfig = '{"UnifiedAuditLogIngestionEnabled":true,"UnifiedAuditLogFirstOptInDate":null,"AdminAuditLogEnabled":false,"AdminAuditLogAgeLimit":"90.00:00:00","LogLevel":"None","AdminAuditLogCmdlets":["fake-secret"]}'
+    GetAuditEnabled = 'false'
+    GetAuditLogSearch = '{"pageResult":[{"SearchUser":"fake-secret","Operation":"fake-secret"}],"totalCount":2,"continuationToken":"fake-secret"}'
+    GetCommunicationComplianceServiceSetting = '{"Id":"service-settings","IsMaintenanceMode":false,"ShouldRedirectToCcs":true}'
+    GetCommunicationCompliancePolicy = '{"value":[{"Id":"system","IsSystemPolicy":true,"Reviewers":["fake-secret"]},{"Id":"custom","IsSystemPolicy":false}]}'
+    GetCommunicationComplianceNoticeTemplate = '{"value":[{"Id":"notice","Description":"fake-secret"}]}'
+    TestCommunicationComplianceCapability = '{"CBACCheckResult":true,"CheckAll":false,"ResultDetails":"fake-secret"}'
+    GetPurviewDataConnectorCatalog = '{"Results":[{"Name":"chat","DisplayName":"Chat","Category":"Messages","Publisher":"Example","IsBuiltIn":true,"IsInPreview":false,"Description":"fake-secret","SignInLink":"fake-secret"},{"Name":"partner","IsBuiltIn":false,"IsInPreview":true}]}'
+    GetPurviewAdministrativeUnit = '{"value":[{"id":"au-1","displayName":"East","membershipType":"Assigned","visibility":"Public","isMemberManagementRestricted":false,"description":"fake-secret","membershipRule":"fake-secret"},{"displayName":"West","isMemberManagementRestricted":true}]}'
+    GetPurviewOcrConfiguration = '{"ResultData":[{"Mode":"Enable","Enabled":true,"IsOcrUsageBlocked":false,"OcrEstimationState":"NotStarted","DistributionStatus":"Pending","DistributionSyncStatus":null,"PolicyCategory":"fake-secret","Scope":"fake-secret"}]}'
+
     GetCommunicationCompliancePrivacySetting = '{"SettingType":"Privacy","Id":"privacy","CreatedDateTime":"2026-01-01T12:00:00+01:00","LastModifiedDateTime":"2026-01-02T00:00:00Z","Value":"{\"user\":\"fake-secret\"}","SecondaryKey":"fake-secret"}'
     GetCommunicationComplianceCrossPolicyRemediationSetting = '{"SettingType":"CrossPolicyRemediation","Id":"remediation"}'
     GetCommunicationCompliancePolicyMatchPreservationSetting = '{"SettingType":"PolicyMatchPreservation"}'
@@ -495,7 +505,23 @@ function Invoke-PurviewAdminApiCommand ($CmdletName) {
     return ,$response
 }
 
+function Invoke-PurviewPortalRequest {
+    [CmdletBinding()]
+    param($Path, $Method, $Headers, $TenantId, [switch]$RawResponse, [switch]$RequireJsonObject)
+    Invoke-FakeRead
+    if ($env:TEST_ADMIN_AUDIT_LOG_CONFIG_JSON) { return ($env:TEST_ADMIN_AUDIT_LOG_CONFIG_JSON | ConvertFrom-Json -Depth 50) }
+    $response = Get-FakeResponse $Path
+    if ($RequireJsonObject -and $response.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) {
+        throw 'Expected a JSON object.'
+    }
+    $json = ConvertTo-Json -InputObject $response -Depth 50 -Compress
+    ConvertFrom-Json -InputObject $json
+}
+
 function Get-PurviewRegisteredRoute ($Name) {
+    if ($Name -ceq 'GetAdminAuditLogConfig') {
+        return [pscustomobject]@{ surface = 'Portal'; method = 'Get'; stable = $true; path = $Name }
+    }
     if ($script:responses.ContainsKey($Name)) {
         return [pscustomobject]@{ surface = 'Proxy'; method = 'Get'; stable = $true; path = $Name }
     }
@@ -504,18 +530,38 @@ function Get-PurviewRegisteredRoute ($Name) {
         path = '/cpm/v1.0/Regulations/PremiumRegulationSummary' }
 }
 
+function Invoke-PurviewSessionWebRequest {
+    param($Request)
+    if ($Request.Uri -cne 'https://purview.microsoft.com/apiproxy/msgraph/v1.0/directory/administrativeUnits?$skiptoken=fake-secret') {
+        throw 'Unexpected continuation'
+    }
+    [pscustomobject]@{ StatusCode = [int]$env:TEST_GRAPH_STATUS }
+}
+
 function Invoke-PurviewProxyRequest {
-    [CmdletBinding()]
-    param($Path, $Method, $Headers, $TenantId, $Body, $ContentType, [switch]$RawResponse,
-        [switch]$PreserveJsonArray, [switch]$PreserveJsonDateStrings)
+    [CmdletBinding(DefaultParameterSetName = 'Path')]
+    param([Parameter(Mandatory, ParameterSetName = 'Path')][string]$Path,
+        [Parameter(Mandatory, ParameterSetName = 'Uri')][string]$Uri,
+        $Method, $Headers, $TenantId, $Body, $ContentType, [switch]$RawResponse, [switch]$GraphContinuation,
+        [switch]$PreserveJsonArray, [switch]$PreserveJsonDateStrings, $OpaqueJsonProperty)
+    if ($GraphContinuation) {
+        $response = Invoke-PurviewSessionWebRequest -Request @{ Uri = $Uri }
+        if ($response.StatusCode -ne 200) { throw 'Purview Graph continuation request failed.' }
+        return [pscustomobject]@{ value = @([pscustomobject]@{ id = 'next'; isMemberManagementRestricted = $true }) }
+    }
     $route = ($Path -split '\?')[0]
     if ($script:responses.ContainsKey($route)) {
         if ($route -in 'GetDlpSetting', 'GetDlpAlertAgentPolicyInsight', 'GetRecordsManagementAdvancedRecordVersioningDisabled',
-            'GetCommunicationCompliancePrivacySetting', 'GetPurviewInformationBarrierAnalyticsSetting',
+            'GetCommunicationComplianceServiceSetting', 'GetPurviewDataConnectorCatalog', 'GetPurviewAdministrativeUnit',
+            'GetPurviewOcrConfiguration', 'GetPurviewInformationBarrierAnalyticsSetting',
             'GetComplianceManagerTenantFilters', 'GetPurviewInsiderRiskTenantStatus', 'GetPurviewDataConnectorTenantLicense') { Invoke-FakeRead }
+        if ($route -in 'GetCommunicationCompliancePrivacySetting', 'GetAuditEnabled' -and
+            (Get-PSCallStack).Command -notcontains 'Get-PurviewCommunicationComplianceOverview' -and
+            (Get-PSCallStack).Command -notcontains 'Get-PurviewAuditOverview') { Invoke-FakeRead }
         $dateKind = if ($PreserveJsonDateStrings) { 'String' } else { 'Default' }
-        Get-FakeResponse $route $dateKind
-        return
+        $response = Get-FakeResponse $route $dateKind
+        if ($PreserveJsonArray) { return ,$response }
+        return $response
     }
     if ($Path -cne '/cpm/v1.0/Regulations/PremiumRegulationSummary' -or $Method -cne 'Get' -or
         $TenantId -ne $env:PURVIEW_MCP_TENANT_ID -or $RawResponse) { throw 'Unexpected fixture request' }
@@ -536,7 +582,7 @@ foreach ($noun in @(
     'SensitivityLabel', 'SensitivityLabelPolicy', 'AutoSensitivityLabelPolicy', 'RetentionLabel',
     'RetentionPolicy', 'RetentionLabelPolicy', 'DlpCompliancePolicy', 'DlpSensitiveInformationType',
     'AdaptiveScope', 'InsiderRiskIndicatorProfile', 'InformationBarrierPolicy',
-    'InformationBarrierSegment', 'TrainableClassifier', 'CommunicationCompliancePolicy', 'EDiscoveryCase'
+    'InformationBarrierSegment', 'TrainableClassifier', 'EDiscoveryCase'
 )) {
     Set-Item -Path "Function:Get-Purview$noun" -Value { [CmdletBinding()]param(); Get-FakeRecord }
 }
@@ -818,18 +864,11 @@ if ($env:TEST_STATUS_RECORD_JSON) {
         Invoke-FakeRead
         return (ConvertFrom-Json -InputObject $env:TEST_STATUS_RECORD_JSON -NoEnumerate -AsHashtable)
     }
-}
-
-function Get-PurviewCommunicationComplianceServiceSetting {
-    [CmdletBinding()]
-    param()
-    Invoke-FakeRead
-    if ($env:TEST_STATUS_RECORD_JSON) {
+    function Get-PurviewCommunicationComplianceServiceSetting {
+        [CmdletBinding()]
+        param()
+        Invoke-FakeRead
         return (ConvertFrom-Json -InputObject $env:TEST_STATUS_RECORD_JSON -NoEnumerate -AsHashtable)
-    }
-    [pscustomobject]@{
-        Id = 'service-settings'; IsMaintenanceMode = $false; ShouldRedirectToCcs = $true
-        Raw = [pscustomobject]@{ Id = 'service-settings'; IsMaintenanceMode = $false; ShouldRedirectToCcs = $true }
     }
 }
 
