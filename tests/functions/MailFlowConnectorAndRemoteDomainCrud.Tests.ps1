@@ -270,6 +270,47 @@ Describe 'Mail-flow wave safe getter projections' {
         $fixture = @{}
     }
 
+    It 'projects <Stamp> consistently across segment, application and communication dates' -ForEach @(
+        @{ Stamp = '13:37'; Expected = $null }
+        @{ Stamp = '12.5'; Expected = $null }
+        @{ Stamp = '01/15'; Expected = $null }
+        @{ Stamp = '01/15/26 10:20:30'; Expected = $null }
+        @{ Stamp = '2026-01'; Expected = $null }
+        @{ Stamp = '2026-02-29'; Expected = $null }
+        @{ Stamp = '2026-01-15'; Expected = '2026-01-15T00:00:00.0000000Z' }
+        @{ Stamp = '2026-01-15T10:20:30.123Z'; Expected = '2026-01-15T10:20:30.1230000Z' }
+        @{ Stamp = '2026-01-15T10:20:30+02:00'; Expected = '2026-01-15T08:20:30.0000000Z' }
+        @{ Stamp = '01/15/2026 10:20:30'; Expected = '2026-01-15T10:20:30.0000000Z' }
+        @{ Stamp = '2026/01/15 10:20:30'; Expected = '2026-01-15T10:20:30.0000000Z' }
+        @{ Stamp = 'Thu, 15 Jan 2026 10:20:30 GMT'; Expected = '2026-01-15T10:20:30.0000000Z' }
+    ) {
+        $record = [pscustomobject]@{
+            CreatedDateTime = $Stamp
+            LastModifiedDateTime = $Stamp
+            CreationTime = $Stamp
+            StartTime = $Stamp
+            EndTime = $Stamp
+        }
+        $fixture.Response = @{ ResultData = @($record) }
+        $segment = Get-PurviewInformationBarrierSegment
+        $application = Get-PurviewInformationBarrierPolicyApplication
+        $fixture.Response = $record
+        $setting = Get-PurviewCommunicationComplianceSetting -SettingType Privacy
+
+        foreach ($date in @(
+            $segment.CreatedDateTime, $segment.LastModifiedDateTime,
+            $application.CreationTime, $application.StartTime, $application.EndTime,
+            $setting.CreatedDateTime, $setting.LastModifiedDateTime
+        )) {
+            if ($null -eq $Expected) {
+                $date | Should -Be $null
+            }
+            else {
+                $date.ToString('o') | Should -BeExactly $Expected
+            }
+        }
+    }
+
     It 'rejects invalid dates and out-of-range or structured segment counts while preserving good records' {
         $fixture.Response = @{ ResultData = @(
             [pscustomobject]@{ Name = 'Bad'; CreatedDateTime = 'bad'; ModificationTime = @('2025-01-01'); Priority = '2147483648'; MembersCount = @(1) }
