@@ -64,7 +64,7 @@ This file tracks the remaining follow-up work that benefits from live tenant int
 - [x] Close the Graph v1.0 audit-history comparison follow-up. PurviewInternals intentionally uses portal-only authentication and does not require Graph API permissions. [Authentication scope](docs/usage-reference.md#graph-v10-audit-history-transport)
 - [x] Select copied-profile capture tabs by portal origin so restored Edge helper tabs stay out of capture. [Merged PR #66](https://github.com/MSCloudInternals/PurviewInternals/pull/66)
 - [x] Report actionable copied-profile launch diagnostics for explicit Playwright Chromium singleton failures. Verified with a disposable Chromium user data directory on Linux. [Capture runbook](docs/usage-reference.md#maintainer-discovery-workflow)
-- [ ] Revisit module versioning / release notes when the Settings write scope is finalized.
+- [x] Revisit module versioning / release notes when the Settings write scope is finalized. [Changelog](CHANGELOG.md)
 
 ## Sign-in follow-up
 

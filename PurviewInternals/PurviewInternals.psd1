@@ -2,7 +2,7 @@
 
     RootModule        = 'PurviewInternals.psm1'
 
-    ModuleVersion     = '0.0.1'
+    ModuleVersion     = '0.1.0'
 
     GUID              = '8c262f7d-75cb-48d4-8869-f8fc1d4313fc'
 
@@ -390,7 +390,7 @@
 
             ProjectUri   = 'https://github.com/MSCloudInternals/PurviewInternals'
 
-            ReleaseNotes = 'Initial private PurviewInternals build with portal authentication, route discovery metadata, nodoc spec normalization helpers, generic request wrappers, discovery tooling, stable administrative unit inventory and permission probing, adaptive scope permission probing, Communication Compliance overview, service setting, notice template, policy, setting, and capability coverage, data connector catalog and status with tenant license, device inventory, device filters, device health, and package access, Entra role, OCR settings, Purview account, alert policy, audit configuration plus search summary and event aggregation, Data Catalog type definition and search, Compliance Manager, DLP Activity Explorer search, alert aggregation, custom email template inventory, file quarantine, Power Automate workflow inventory, endpoint just-in-time protection read/write/remove lifecycle support, and Information Barriers analytics, segment, policy, policy-application, create, disable, remove, and apply support, endpoint DLP settings plus advanced classification, always-on diagnostics read/write, audit-file-activity, business justification, default path exclusions, evidence collection, network share coverage, on-demand diagnostics collection, onboarded-server support, path exclusion read/write, application group read/write, cloud service domain read/write, unallowed application read/write, unallowed browser read/write, removable media, printer group, and file extension group coverage, DSI investigation, eDiscovery, home insights, Information Protection, Insider Risk policy plus tenant status, cloud app status, indicator, indicator limit, scoring-default, and settings coverage, premium usage, role definitions and role group permissions, retention, Exchange legacy, records management, and trainable classifier cmdlets, plus preview adaptive scope, AI recommendation, AI setting, AI baseline, and app retention discovery.'
+            ReleaseNotes = 'See https://github.com/MSCloudInternals/PurviewInternals/blob/main/CHANGELOG.md for release notes.'
         }
     }
 }
