@@ -1776,6 +1776,17 @@ test("Information Barriers distinguishes an empty result from invalid envelopes,
     assert.equal(enabled.data.riskSpotlightingAnalyticsEnabled, true);
 });
 
+test("Information Barriers parses strict boolean strings from tenant settings", () => {
+    const op = "get_information_barrier_analytics_settings";
+    const route = "GetPurviewInformationBarrierAnalyticsSetting";
+    const response = IsRiskSpotlightingAnalyticsEnabled => ({
+        ResultData: [{ TenantSettings: { IsRiskSpotlightingAnalyticsEnabled } }],
+    });
+    const replies = wireResponses(op, route, ["true", "false", "TRUE", "FaLsE", true, false].map(response));
+    assert.deepEqual(replies.map(reply => reply.data?.riskSpotlightingAnalyticsEnabled), [true, false, true, false, true, false]);
+    rejectWireResponses(op, route, [" true", "false ", "true\n", "", "1", "yes", "[true]", 1, ["true"], null].map(response));
+});
+
 test("tenant filters reject malformed groups and bound the category list without exposing values", () => {
     const op = "get_compliance_manager_tenant_filters";
     const route = "GetComplianceManagerTenantFilters";
@@ -1810,6 +1821,19 @@ test("Insider Risk counts only validated policy collections and consistent page 
     assert.deepEqual(replies.map(reply => reply.data?.policyCount), [0, 1, 2, 1, 0, 213, 200]);
     const [failure] = wireResponses(op, route, [{ ResultData: [], ErrorData: { ErrorMessage: "fake-secret" } }]);
     assert.equal(failure.error, "upstream_failed");
+});
+
+test("Insider Risk accepts the DataInsights integer -1 sentinel only on the last page", () => {
+    const op = "get_insider_risk_settings";
+    const route = "GetInsiderRiskPolicy";
+    const page = { LastPage: true, TotalResultCount: -1, RecordCount: 1, ResultData: [{ Name: "fake-secret" }] };
+    const [single, empty] = wireResponses(op, route, [page, { ...page, RecordCount: 0, ResultData: [] }]);
+    assert.equal(single.data?.policyCount, 1);
+    assert.equal(empty.data?.policyCount, 0);
+    rejectWireResponses(op, route, [
+        { ...page, LastPage: false }, { ...page, LastPage: undefined }, { ...page, LastPage: "true" },
+        ...[-2, "-1", [-1], JSON.rawJSON("-1.0")].map(TotalResultCount => ({ ...page, TotalResultCount })),
+    ]);
 });
 
 test("Insider Risk rejects malformed policy envelopes and ambiguous totals before normalization", () => {

@@ -427,9 +427,15 @@ function ConvertTo-BarrierAnalyticsSummary {
             Assert-ResponseObject $source
         }
         Assert-ResponseObject $Record.RawTenantSettings
-        $enabled = $Record.RawTenantSettings.IsRiskSpotlightingAnalyticsEnabled
-        if ($null -ne $enabled -and $enabled -isnot [bool]) { throw 'invalid_response' }
+        if (Test-ResponseField $Record.RawTenantSettings 'IsRiskSpotlightingAnalyticsEnabled') {
+            $flag = $Record.RawTenantSettings.IsRiskSpotlightingAnalyticsEnabled
+            # TryParse alone also accepts surrounding whitespace.
+            if ($flag -is [string] -and $flag -notmatch '\A(true|false)\z') { throw 'invalid_response' }
+            $enabled = Limit-Flag $flag
+            if ($null -eq $enabled) { throw 'invalid_response' }
+        }
     }
+    if (-not [object]::Equals($Record.RiskSpotlightingAnalyticsEnabled, $enabled)) { throw 'invalid_response' }
     return @{
         riskSpotlightingAnalyticsEnabled = $enabled
         description = Get-SummaryText $Record.Description -Required
@@ -511,7 +517,10 @@ function Get-InsiderRiskPolicyCount {
             if ($lastPage -isnot [bool]) { throw 'invalid_response' }
         }
         if (Test-ResponseField $Response 'TotalResultCount') {
-            $total = Get-RequiredCount $Response.TotalResultCount
+            # DataInsights uses integer -1 for an unset total on the final page only.
+            $reported = $Response.TotalResultCount
+            $unset = $lastPage -eq $true -and ($reported -is [int] -or $reported -is [long]) -and $reported -eq -1
+            if (-not $unset) { $total = Get-RequiredCount $reported }
         }
     }
     if ($rows -isnot [array]) { throw 'invalid_response' }
