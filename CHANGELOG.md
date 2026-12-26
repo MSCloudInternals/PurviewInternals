@@ -1,0 +1,17 @@
+# Changelog
+
+## [0.1.0] - 2026-12-26
+
+### Added
+
+- 360 public cmdlets for administering Microsoft Purview from PowerShell 7.6 or later.
+- Portal-native authentication through `Connect-PurviewPortal` using a software passkey, browser sign-in, or an existing PowerShell web session. No separate Microsoft Graph API permission grants are required.
+- Read and update Endpoint Data Loss Prevention (DLP) settings, and create, read, update, and delete DLP policies and rules.
+- Inspect Information Protection settings and manage sensitivity labels, label policies, and auto-labeling policies and rules.
+- Manage Data Lifecycle Management and App Retention policies and rules, eDiscovery cases and holds, audit log retention policies, mail flow rules and connectors, Information Barriers policies and segments, and role groups and membership.
+- Inspect Communication Compliance policies and settings, Insider Risk Management policies and indicators, Audit search history, and Compliance Manager assessments and improvement actions.
+- Optional local [read-only MCP server](mcp/README.md) with 100 tools, fail-closed response validation, bounded pagination, and strict output schemas.
+
+### Security
+
+- Write cmdlets use fail-closed parsing and PowerShell `ShouldProcess` for `-WhatIf` previews and confirmation. Bounded readback verifies supported changes.
