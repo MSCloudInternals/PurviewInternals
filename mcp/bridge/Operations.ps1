@@ -302,6 +302,14 @@ function Assert-StrictResponse {
     param($Record)
 
     Assert-SuccessfulResponse $Record
+    # A successful HTTP request may still carry an application failure.
+    $code = $Record.ResultCode
+    if ($code -is [int] -or $code -is [long]) {
+        if ($code -lt 200 -or $code -gt 299) { throw 'invalid_response' }
+    } elseif ($null -ne $code -and
+        ($code -isnot [string] -or $code -inotmatch '\A(?:OK|Success|NoContent|200|204)\z')) {
+        throw 'invalid_response'
+    }
     foreach ($field in $Record.PSObject.Properties) {
         # ErrorData can carry a code without a message. Ignore only empty templates.
         if ($field.Name -match '^(?:Error|InnerError)' -and
@@ -923,6 +931,18 @@ function Get-SummaryIdentity {
     return @{ id = $id; name = $name }
 }
 
+function Test-AdminAddress {
+    param([string]$Value)
+
+    # Inspect nested URL escapes without changing the returned metadata. Suppress
+    # values still encoded after four passes to bound work on untrusted input.
+    for ($depth = 0; $Value -match '%[0-9a-f]{2}'; $depth++) {
+        if ($depth -ge 4) { return $true }
+        $Value = [uri]::UnescapeDataString($Value)
+    }
+    return $Value -match '[@\uFF20\uFE6B]'
+}
+
 function ConvertTo-PortalSummary {
     param([string]$Operation, $Record)
 
@@ -1162,7 +1182,7 @@ function ConvertTo-PortalSummary {
                 if ($null -eq $text) { continue }
                 if ($field -notin 'RoleName', 'Type', 'RoleType') { $hasIdentity = $true }
                 # Check the full field before truncation can hide an address separator.
-                if ($value -match '[@\uFF20\uFE6B]') { continue }
+                if (Test-AdminAddress $value) { continue }
                 if ($field -eq 'RoleName') { $summary.roleName = $text }
                 elseif ($field -in 'Type', 'RoleType') { $summary.type ??= $text }
                 elseif ($field -in 'Id', 'Guid', 'ExchangeObjectId', 'ImmutableId', 'ImmutableIdentity', 'AdminId') {

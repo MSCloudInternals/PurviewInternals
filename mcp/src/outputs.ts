@@ -4,7 +4,13 @@ import { z } from "zod";
 const text = z.string().max(500).refine((value) => value.length <= 500).nullable();
 const nonblank = text.unwrap().refine(value => value.trim().length > 0);
 const adminMetadata = nonblank.refine(value => {
-    if (/[@\uFF20\uFE6B]/u.test(value)) return false;
+    // Match Test-AdminAddress in the bridge, including its decoding bound.
+    let decoded = value;
+    for (let depth = 0; /%[0-9a-f]{2}/i.test(decoded); depth++) {
+        if (depth >= 4) return false;
+        try { decoded = decodeURIComponent(decoded); } catch { return false; }
+    }
+    if (/[@\uFF20\uFE6B]/u.test(decoded)) return false;
     if (!/^[\[{]/.test(value.trimStart())) return true;
     try { JSON.parse(value.trim()); return false; } catch { return true; }
 }).nullable();

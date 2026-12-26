@@ -2564,7 +2564,32 @@ test("announcements follow empty and sparse pages until the window fills or the 
 const failedMetadata = [
     { error: null }, { error: {} }, { ResultStatus: "PartialFailure" }, { ErrorMessage: "fake-secret" },
     { ErrorData: { Code: "fake-secret" } }, { InnerError: { details: ["fake-secret"] } },
+    { ResultCode: 403 }, { ResultCode: "InternalServerError" },
 ];
+
+for (const [op, route, data] of [
+    [...journaling, { value: [{ VoicemailJournalingEnabled: false }] }],
+    [...caseAdmins, { value: [{ Id: "a1" }] }],
+    ...aggregateRoutes.map(([op, route, field]) => [op, route, { [field]: [{}] }]),
+    [...indicatorLimits, {}],
+]) {
+    test(op + " validates ResultCode independently of HTTP success", () => {
+        const invalid = [199, 300, 400, 403, 500, "InternalServerError", "403", "201", "OK ", "Success\n", "", false, [200], {}];
+        const valid = [null, 200, 204, 201, 299, "OK", "success", "NoContent", "nOcOnTeNt", "200", "204"];
+        // Preserve the floating-point token through the real transport.
+        const failures = invalid.map(ResultCode => JSON.stringify({ ...data, ResultCode }));
+        failures.push(JSON.stringify({ ...data, ResultCode: 200 }).replace('"ResultCode":200', '"ResultCode":200.0'));
+        const bodies = [...failures, ...valid.map(ResultCode => JSON.stringify({ ...data, ResultCode }))];
+        const args = op === caseAdmins[0] ? page : {};
+        const replies = runHost(bodies.map((_, i) => request(i + 1, op, args)), {
+            TEST_RAW_HTTP_JSON: JSON.stringify({ [route]: bodies }),
+        });
+        replies.forEach((reply, i) => {
+            if (i < failures.length) assert.equal(reply.error, "invalid_response", bodies[i]);
+            else assert.equal(reply.ok, true, bodies[i]);
+        });
+    });
+}
 
 test("journaling validates the singleton and emits only flags", () => {
     const row = { VoicemailJournalingEnabled: true };
@@ -2608,6 +2633,31 @@ test("case admins validate every row and suppress addresses even beyond the outp
         for (const args of [page, { limit: 1 }]) {
             const result = await call(client, "purview_" + caseAdmins[0], args);
             assert.deepEqual(result.structuredContent, { items: [], limitReached: false });
+        }
+    });
+});
+
+test("case admins suppress URL-encoded addresses in both pagination modes and reject them in the schema", async () => {
+    const redacted = { id: null, roleName: null, type: null };
+    const separators = ["%40", "%2540", "%25%34%30", "%EF%BC%A0", "%ef%b9%ab", "%25EF%25BC%25A0", "%2525252540"];
+    const rows = separators.map((separator, i) => {
+        const address = "person" + i + separator + "example.test";
+        for (const field of Object.keys(redacted)) {
+            const item = { ...redacted, [field]: address };
+            assert.equal(outputs[caseAdmins[0]].safeParse({ items: [item], limitReached: true }).success, false, field + separator);
+        }
+        return { Id: address, RoleName: address, Type: address, UserPrincipalName: "person" + i + "@example.test" };
+    });
+    rows.push({ Id: "a".repeat(501) + "%40example.test", RoleName: "Case%20Admin", Type: "User" });
+    const body = JSON.stringify(rows);
+    await withStdio({ TEST_RAW_HTTP_JSON: JSON.stringify({ [caseAdmins[1]]: [body, body] }) }, async client => {
+        for (const args of [{ page: 1, pageSize: 10 }, { offset: 0, limit: 10 }]) {
+            const result = await call(client, "purview_" + caseAdmins[0], args);
+            assert.deepEqual(result.structuredContent, {
+                items: [...separators.map(() => redacted), { id: null, roleName: "Case%20Admin", type: "User" }],
+                limitReached: false,
+            });
+            assert.doesNotMatch(JSON.stringify(result), /person|example\.test/);
         }
     });
 });
