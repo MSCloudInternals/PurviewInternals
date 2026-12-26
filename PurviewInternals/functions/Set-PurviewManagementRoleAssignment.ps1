@@ -53,12 +53,18 @@ function Set-PurviewManagementRoleAssignment {
     )
 
     begin {
+        # Validate every pipeline record before dispatching the first write.
+        $pending = [System.Collections.Generic.List[object]]::new()
         $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -TrackActiveTenant
     }
 
     process {
         $changes = Get-PurviewAdminResourceChange -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $PSBoundParameters -ConnectionGuard $connectionGuard
-        foreach ($change in $changes) {
+        foreach ($change in $changes) { $pending.Add($change) }
+    }
+
+    end {
+        foreach ($change in $pending) {
             if ($PSCmdlet.ShouldProcess($change.ReadbackIdentity, 'Update Exchange management role assignment')) {
                 Invoke-PurviewComplianceAdminChange @change -ExcludeServiceTypeHeader
             }

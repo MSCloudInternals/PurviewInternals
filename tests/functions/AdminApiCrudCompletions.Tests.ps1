@@ -308,4 +308,73 @@ Describe 'Wave 24A Admin API CRUD completions' {
         $fixture.DefaultRead = '[{"Name":"Pilot","RoleId":"b","Parent":"Reader"}]'
         { New-PurviewManagementRole -Name Pilot -Parent Reader -PassThru } | Should -Throw '*could not confirm*'
     }
+
+    It 'rejects malformed assignment <Field> across filtered getters, raw output and direct pipelines before any write' -ForEach @(
+        @{ Field = 'User' }
+        @{ Field = 'RoleAssignee' }
+        @{ Field = 'RoleAssigneeName' }
+    ) {
+        $good = [pscustomobject]@{ Name = 'Pilot'; RoleAssignee = 'Reader' }
+        foreach ($invalid in "bad`nuser", "bad`u{0085}", @('user'), @{ Name = 'user' }) {
+            $bad = [pscustomobject]@{ Name = 'Other'; $Field = $invalid }
+            $fixture.DefaultRead = ConvertTo-Json -InputObject @{ value = @($good, $bad) } -Depth 5
+            foreach ($filter in @{ Identity = 'Pilot' }, @{ Name = 'Pilot' }, @{ RoleAssignee = 'Reader' }) {
+                { Get-PurviewManagementRoleAssignment @filter | Set-PurviewManagementRoleAssignment -Enabled $false } | Should -Throw '*assignment principal*'
+            }
+            { Get-PurviewManagementRoleAssignment -Raw } | Should -Throw '*assignment principal*'
+            { $bad | Set-PurviewManagementRoleAssignment -Enabled $false } | Should -Throw '*assignment principal*'
+            { $good, $bad | Set-PurviewManagementRoleAssignment -Enabled $false } | Should -Throw '*assignment principal*'
+            { $good, $bad | Remove-PurviewManagementRoleAssignment -Confirm:$false } | Should -Throw '*assignment principal*'
+            { Set-PurviewManagementRoleAssignment -Identity @{ value = @($good, $bad) } -Enabled $false } | Should -Throw '*assignment principal*'
+        }
+        $fixture.Requests.Where({ $_.Command -notlike 'Get-*' }).Count | Should -Be 0
+    }
+
+    It 'rejects malformed <Field> in assignment acknowledgements and anywhere in PassThru readback' -ForEach @(
+        @{ Field = 'User' }
+        @{ Field = 'RoleAssignee' }
+        @{ Field = 'RoleAssigneeName' }
+    ) {
+        foreach ($invalid in "bad`tuser", @('user'), @{ Name = 'user' }) {
+            $bad = @{ Name = 'Pilot'; Enabled = $true; $Field = $invalid }
+            $fixture.WriteReply = ConvertTo-Json -InputObject @($bad) -Depth 5
+            foreach ($mode in @{}, @{ Raw = $true }, @{ PassThru = $true }) {
+                $fixture.Requests.Clear()
+                { Set-PurviewManagementRoleAssignment Pilot -Enabled $true @mode } | Should -Throw '*write acknowledgement*'
+                $fixture.Requests.Command | Should -Be @('Set-ManagementRoleAssignment')
+            }
+            $fixture.Requests.Clear()
+            { Remove-PurviewManagementRoleAssignment Pilot -Confirm:$false } | Should -Throw '*write acknowledgement*'
+            $fixture.Requests.Command | Should -Be @('Remove-ManagementRoleAssignment')
+
+            $good = @{ Name = 'Pilot'; Enabled = $true }
+            $fixture.WriteReply = ConvertTo-Json -InputObject @($good)
+            foreach ($name in 'Pilot', 'Other') {
+                $fixture.Requests.Clear()
+                $bad.Name = $name
+                $records = if ($name -eq 'Pilot') { $bad } else { $good, $bad }
+                $fixture.DefaultRead = ConvertTo-Json -InputObject @($records) -Depth 5
+                { Set-PurviewManagementRoleAssignment Pilot -Enabled $true -PassThru } | Should -Throw '*could not confirm*'
+                $fixture.Requests.Command | Should -Be @('Set-ManagementRoleAssignment', 'Get-ManagementRoleAssignment')
+            }
+        }
+    }
+
+    It 'requires the requested canonical name even when the new role matches by <Field>' -ForEach @(
+        @{ Field = 'RoleId'; Identifier = 'role-1' }
+        @{ Field = 'Identity'; Identifier = '11111111-1111-1111-1111-111111111111' }
+    ) {
+        $role = @{ Name = 'RoleA'; Parent = 'Reader'; $Field = $Identifier }
+        $fixture.WriteReply = ConvertTo-Json -InputObject @($role)
+        foreach ($otherName in 'RoleB', $null, "Role`u{00ad}A") {
+            $fixture.Requests.Clear()
+            $role.Name = $otherName
+            $fixture.DefaultRead = ConvertTo-Json -InputObject @(@{ Name = 'Unrelated' }, $role)
+            { New-PurviewManagementRole -Name RoleA -Parent Reader -PassThru } | Should -Throw '*could not confirm*'
+            $fixture.Requests.Where({ $_.Command -eq 'New-ManagementRole' }).Count | Should -Be 1
+        }
+        $role.Name = 'ROLEA'
+        $fixture.DefaultRead = ConvertTo-Json -InputObject @($role)
+        (New-PurviewManagementRole -Name RoleA -Parent Reader -PassThru).Name | Should -BeExactly 'ROLEA'
+    }
 }

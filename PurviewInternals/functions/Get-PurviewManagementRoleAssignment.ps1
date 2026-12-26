@@ -8,6 +8,7 @@ function Get-PurviewManagementRoleAssignment {
 
         [string]$Role,
 
+        [ValidatePattern('^[^\p{Cc}]*\z')]
         [string]$RoleAssignee,
 
         [string]$TenantId,

@@ -298,7 +298,9 @@ Describe 'Wave 15A device policies and management role assignments' {
                 $fixture.DefaultRead = $badReply
                 { New-PurviewManagementRoleAssignment @arguments -PassThru } | Should -Throw '*could not confirm a unique record*'
                 @($fixture.Requests.Where({ $_.Command -eq 'New-ManagementRoleAssignment' })).Count | Should -Be 1
-                @($fixture.Requests.Where({ $_.Command -eq 'Get-ManagementRoleAssignment' })).Count | Should -Be 3
+                # Malformed principals fail on the first read. Valid but stale evidence can be retried.
+                $reads = if ($wrong -is [array] -and $field -in 'User', 'RoleAssignee', 'RoleAssigneeName') { 1 } else { 3 }
+                @($fixture.Requests.Where({ $_.Command -eq 'Get-ManagementRoleAssignment' })).Count | Should -Be $reads
             }
         }
 
@@ -350,7 +352,8 @@ Describe 'Wave 15A device policies and management role assignments' {
             $fixture.DefaultRead = $badReply
             { New-PurviewManagementRoleAssignment @arguments -PassThru } | Should -Throw '*could not confirm a unique record*'
             @($fixture.Requests.Where({ $_.Command -eq 'New-ManagementRoleAssignment' })).Count | Should -Be 1
-            @($fixture.Requests.Where({ $_.Command -eq 'Get-ManagementRoleAssignment' })).Count | Should -Be 3
+            $reads = if ($null -ne $evidence.User -and $evidence.User -isnot [string]) { 1 } else { 3 }
+            @($fixture.Requests.Where({ $_.Command -eq 'Get-ManagementRoleAssignment' })).Count | Should -Be $reads
         }
     }
 

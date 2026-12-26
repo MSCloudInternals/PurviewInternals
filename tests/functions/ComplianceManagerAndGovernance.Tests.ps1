@@ -312,9 +312,12 @@ Describe 'Wave 13A Compliance Manager and governance cmdlets' {
         $result[0].$Field | Should -BeExactly $dateString
     }
 
-    It 'matches only scalar string roles and assignees' {
+    It 'rejects non-scalar assignment principals before matching scalar roles and assignees' {
         $fixture.Response = '[{"Name":"ArrayRole","Role":["a"],"RoleAssignee":"b"},{"Name":"ArrayAssignee","Role":"A","RoleAssigneeName":["b"]},{"Name":"Scalar","Role":"A","RoleAssigneeName":"B"}]'
-        @(Get-PurviewManagementRoleAssignment -Role a).Name | Should -Be @('ArrayAssignee', 'Scalar')
+        { Get-PurviewManagementRoleAssignment -Role a } | Should -Throw '*assignment principal*'
+        { Get-PurviewManagementRoleAssignment -Role a -RoleAssignee b } | Should -Throw '*assignment principal*'
+        $fixture.Response = '[{"Name":"ArrayRole","Role":["a"],"RoleAssignee":"b"},{"Name":"Other","Role":"A","RoleAssignee":"Other"},{"Name":"Scalar","Role":"A","RoleAssigneeName":"B"}]'
+        @(Get-PurviewManagementRoleAssignment -Role a).Name | Should -Be @('Other', 'Scalar')
         @(Get-PurviewManagementRoleAssignment -Role a -RoleAssignee b).Name | Should -Be @('Scalar')
     }
 

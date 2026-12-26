@@ -248,6 +248,19 @@ function Assert-PurviewComplianceRecordDisplayField {
     }
 }
 
+function Test-PurviewAssignmentPrincipal {
+    param([object]$Record)
+
+    # Unused principal fields may be absent, null or blank.
+    foreach ($field in 'User', 'RoleAssignee', 'RoleAssigneeName') {
+        $value = $Record.$field
+        if ($null -ne $value -and ($value -isnot [string] -or $value -match '\p{Cc}')) {
+            return $false
+        }
+    }
+    return $true
+}
+
 function Resolve-PurviewCompliancePipelineIdentity {
     [CmdletBinding(DefaultParameterSetName = 'Identity')]
     [OutputType([string], [pscustomobject])]
@@ -269,6 +282,8 @@ function Resolve-PurviewCompliancePipelineIdentity {
         [switch]$ValidateRuleIdentity,
 
         [switch]$IncludeSourceField,
+
+        [switch]$ValidateAssignmentPrincipal,
 
         [switch]$ValidateRecordIdentity,
 
@@ -394,6 +409,9 @@ function Resolve-PurviewCompliancePipelineIdentity {
 
         if ($ValidateRecordIdentity) {
             Assert-PurviewComplianceRecordDisplayField -Record $record -ValidateDomainName:$ValidateDomainName
+        }
+        if ($ValidateAssignmentPrincipal -and -not (Test-PurviewAssignmentPrincipal -Record $record)) {
+            throw 'Invalid management role assignment principal.'
         }
         if ('UserPrincipalName' -in $ResourceIdProperty) {
             Assert-PurviewCaseAdminPrincipal -Record $record
@@ -1038,6 +1056,7 @@ function Invoke-PurviewComplianceAdminRead {
     if (($ValidateRuleIdentity -or $ValidateRecordIdentity) -and $records.Count) {
         $null = Resolve-PurviewCompliancePipelineIdentity -InputObject $records -ResourceIdProperty $ResourceIdentityProperties `
             -PreferAssignedGuid -ValidateRuleIdentity:$ValidateRuleIdentity -ValidatePolicyOwnership:$ValidateRuleIdentity `
+            -ValidateAssignmentPrincipal:($CmdletName -eq 'Get-ManagementRoleAssignment') `
             -ValidateRecordIdentity:$ValidateRecordIdentity -ValidateDomainName:$ValidateDomainName `
             -IdentityIsDisplayName:$IdentityIsDisplayName -AllowScalarResultData:$AllowScalarResultData
     }
@@ -1193,9 +1212,12 @@ function Test-PurviewComplianceChangeTarget {
             -not [string]::Equals($ExpectedDomainName, $Record.DomainName, [StringComparison]::OrdinalIgnoreCase))) {
         return $false
     }
+    # An assigned ID cannot substitute for a required canonical name.
+    if ($RequireCanonicalName -and ([string]::IsNullOrWhiteSpace($ExpectedName) -or -not $actualName)) {
+        return $false
+    }
     if (($null -ne $Record.Name -and -not $actualName -and -not $allowsEmptyName) -or
-        ($ExpectedName -and $actualName -and $ExpectedName -ne $actualName) -or
-        ($RequireCanonicalName -and $ExpectedName -ne $actualName)) {
+        ($ExpectedName -and $actualName -and -not [string]::Equals($ExpectedName, $actualName, [StringComparison]::OrdinalIgnoreCase))) {
         return $false
     }
     if (($RequireAssignedIdentity -or -not $RequireCanonicalName) -and (Get-PurviewComplianceAssignedGuid -Value $ExpectedIdentity) -and
@@ -1397,7 +1419,8 @@ function Get-PurviewAdminResourceChange {
         Resolve-PurviewCompliancePipelineIdentity -Identity $identity -IncludeSourceField
     }
     else {
-        Resolve-PurviewCompliancePipelineIdentity -InputObject $identity -ResourceIdProperty $resourceIds -PreferAssignedGuid -ValidateRecordIdentity -IncludeSourceField
+        Resolve-PurviewCompliancePipelineIdentity -InputObject $identity -ResourceIdProperty $resourceIds -PreferAssignedGuid `
+            -ValidateRecordIdentity -ValidateAssignmentPrincipal:($resource -eq 'ManagementRoleAssignment') -IncludeSourceField
     }
 
     $settings = @{}
@@ -1775,6 +1798,7 @@ function Invoke-PurviewComplianceAdminChange {
             $response -is [System.Collections.IList] -or $response.value -is [System.Collections.IList] -or
             $response.ResultData -is [System.Collections.IList])
         if (-not $emptyResult -and ($acknowledgement.Count -ne 1 -or
+            ($CmdletName -like '*-ManagementRoleAssignment' -and -not (Test-PurviewAssignmentPrincipal -Record $acknowledgement[0])) -or
             ($null -ne $ExpectedSettings -and -not (Test-PurviewAdminSettingEvidence -Record $acknowledgement[0] -Settings $ExpectedSettings -Acknowledgement)) -or
             -not (Test-PurviewComplianceChangeTarget -Record $acknowledgement[0] @target -AllowNameOnly) -or
             -not (Test-PurviewComplianceAssignmentEvidence -Record $acknowledgement[0] -ExpectedProperties $ExpectedAssignmentProperties))) {

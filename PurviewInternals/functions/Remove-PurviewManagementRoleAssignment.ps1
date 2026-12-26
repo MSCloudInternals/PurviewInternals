@@ -35,19 +35,25 @@ function Remove-PurviewManagementRoleAssignment {
     )
 
     begin {
+        # Validate every pipeline record before dispatching the first write.
+        $pending = [System.Collections.Generic.List[object]]::new()
         $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -TrackActiveTenant
     }
 
     process {
         $identities = if ($PSCmdlet.ParameterSetName -eq 'ByInputObject') {
-            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -PreferAssignedGuid -ValidateRecordIdentity -IncludeSourceField
+            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -PreferAssignedGuid -ValidateRecordIdentity -ValidateAssignmentPrincipal -IncludeSourceField
         }
         else {
             $directIdentity = if ($PSCmdlet.ParameterSetName -eq 'ByName') { $Name } else { $Identity }
             Resolve-PurviewCompliancePipelineIdentity -Identity $directIdentity -IncludeSourceField
         }
 
-        foreach ($target in $identities) {
+        foreach ($target in $identities) { $pending.Add($target) }
+    }
+
+    end {
+        foreach ($target in $pending) {
             $parameters = @{ Identity = $target.Identity; Confirm = $false }
             if ($PSCmdlet.ShouldProcess($target.Identity, 'Remove Purview management role assignment')) {
                 $change = @{
