@@ -230,11 +230,18 @@ function Get-PurviewComplianceRecordDisplayField {
 }
 
 function Assert-PurviewComplianceRecordDisplayField {
-    param([object]$Record)
+    param([object]$Record, [switch]$ValidateDomainName)
 
     foreach ($field in (Get-PurviewComplianceRecordDisplayField)) {
         if ($null -ne $Record.$field -and ($Record.$field -isnot [string] -or $Record.$field -match '\p{Cc}')) {
             throw 'A compliance record contains an invalid name or display identity.'
+        }
+    }
+    if ($ValidateDomainName) {
+        $properties = if ($Record -is [System.Collections.IDictionary]) { $Record.psbase.Keys } else { $Record.PSObject.Properties.Name }
+        if ('DomainName' -in $properties -and ($Record.DomainName -isnot [string] -or
+            -not (Get-PurviewComplianceIdentifier -Value $Record.DomainName))) {
+            throw 'An accepted domain record contains an invalid DomainName.'
         }
     }
 }
@@ -262,6 +269,8 @@ function Resolve-PurviewCompliancePipelineIdentity {
         [switch]$IncludeSourceField,
 
         [switch]$ValidateRecordIdentity,
+
+        [switch]$ValidateDomainName,
 
         [switch]$IdentityIsDisplayName,
 
@@ -314,6 +323,7 @@ function Resolve-PurviewCompliancePipelineIdentity {
     $envelopeIdentityFields = $stableFields
     if ($ValidateRecordIdentity) {
         $envelopeIdentityFields = $stableFields + @(Get-PurviewComplianceRecordDisplayField) + @(Get-PurviewComplianceRecordOwnershipField)
+        if ($ValidateDomainName) { $envelopeIdentityFields += 'DomainName' }
     }
     elseif ($ValidateRuleIdentity) {
         $envelopeIdentityFields += 'Policy', 'PolicyId', 'PolicyGuid', 'PolicyName'
@@ -381,7 +391,7 @@ function Resolve-PurviewCompliancePipelineIdentity {
         }
 
         if ($ValidateRecordIdentity) {
-            Assert-PurviewComplianceRecordDisplayField -Record $record
+            Assert-PurviewComplianceRecordDisplayField -Record $record -ValidateDomainName:$ValidateDomainName
         }
         $ruleIdentifiers = if ($validateIdentifiers) {
             Get-PurviewComplianceAssignedRuleIdentifier -Record $record -StableFields $stableFields -IdentityIsDisplayName:$IdentityIsDisplayName
@@ -938,6 +948,8 @@ function Invoke-PurviewComplianceAdminRead {
 
         [switch]$ValidateRecordIdentity,
 
+        [switch]$ValidateDomainName,
+
         [switch]$IdentityIsDisplayName,
 
         [switch]$ValidateRuleIdentity,
@@ -1006,7 +1018,8 @@ function Invoke-PurviewComplianceAdminRead {
     if (($ValidateRuleIdentity -or $ValidateRecordIdentity) -and $records.Count) {
         $null = Resolve-PurviewCompliancePipelineIdentity -InputObject $records -ResourceIdProperty $ResourceIdentityProperties `
             -PreferAssignedGuid -ValidateRuleIdentity:$ValidateRuleIdentity -ValidatePolicyOwnership:$ValidateRuleIdentity `
-            -ValidateRecordIdentity:$ValidateRecordIdentity -IdentityIsDisplayName:$IdentityIsDisplayName -AllowScalarResultData:$AllowScalarResultData
+            -ValidateRecordIdentity:$ValidateRecordIdentity -ValidateDomainName:$ValidateDomainName `
+            -IdentityIsDisplayName:$IdentityIsDisplayName -AllowScalarResultData:$AllowScalarResultData
     }
 
     if ($Raw) {
@@ -1142,6 +1155,7 @@ function Test-PurviewComplianceChangeTarget {
         [string]$ExpectedIdentity,
         [string]$ExpectedFallbackField,
         [string]$ExpectedName,
+        [string]$ExpectedDomainName,
         [hashtable]$ExpectedIdentifiers,
         [switch]$RequireCanonicalName,
         [switch]$IdentityIsDisplayName,
@@ -1152,6 +1166,12 @@ function Test-PurviewComplianceChangeTarget {
     $isRulePackage = 'RulePackageId' -in $StableFields
     $actualName = if ($Record.Name -is [string] -and -not [string]::IsNullOrWhiteSpace($Record.Name)) { $Record.Name }
     $allowsEmptyName = $isRulePackage -and $Record.Name -is [string] -and $Record.Name.Length -eq 0
+    # A sparse acknowledgement may omit the domain. A create readback must confirm it.
+    if ($ExpectedDomainName -and (-not $AllowNameOnly -or $null -ne $Record.DomainName) -and
+        ($Record.DomainName -isnot [string] -or
+            -not [string]::Equals($ExpectedDomainName, $Record.DomainName, [StringComparison]::OrdinalIgnoreCase))) {
+        return $false
+    }
     if (($null -ne $Record.Name -and -not $actualName -and -not $allowsEmptyName) -or
         ($ExpectedName -and $actualName -and $ExpectedName -ne $actualName) -or
         ($RequireCanonicalName -and $ExpectedName -ne $actualName)) {
@@ -1257,6 +1277,8 @@ function Get-PurviewMailFlowChange {
         $parameters.Confirm = $false
     }
 
+    $resource = $Command.Noun.Substring('Purview'.Length)
+    $validateDomainName = $resource -eq 'AcceptedDomain'
     $create = $Command.Verb -eq 'New'
     $targets = if ($create) {
         Resolve-PurviewCompliancePipelineIdentity -Identity $parameters.Name -IncludeSourceField
@@ -1265,10 +1287,9 @@ function Get-PurviewMailFlowChange {
         Resolve-PurviewCompliancePipelineIdentity -Identity $identity -IncludeSourceField
     }
     else {
-        Resolve-PurviewCompliancePipelineIdentity -InputObject $identity -IdentityIsDisplayName -ValidateRecordIdentity -IncludeSourceField
+        Resolve-PurviewCompliancePipelineIdentity -InputObject $identity -IdentityIsDisplayName -ValidateRecordIdentity -ValidateDomainName:$validateDomainName -IncludeSourceField
     }
 
-    $resource = $Command.Noun.Substring('Purview'.Length)
     $clientPage = switch ($resource) {
         'AcceptedDomain' { 'AcceptedDomains' }
         'RemoteDomain'   { 'RemoteDomains' }
@@ -1301,6 +1322,7 @@ function Get-PurviewMailFlowChange {
             RequireCanonicalName           = $byName
             RequireVerifiedAcknowledgement = $true
             MailFlowAcknowledgement        = $true
+            ValidateDomainName             = $validateDomainName
         }
     }
 }
@@ -1321,6 +1343,8 @@ function Invoke-PurviewComplianceAdminChange {
         [switch]$Raw,
 
         [switch]$MailFlowAcknowledgement,
+
+        [switch]$ValidateDomainName,
 
         [string]$TenantId,
 
@@ -1467,6 +1491,7 @@ function Invoke-PurviewComplianceAdminChange {
     $verifiedTarget = if ($RequireVerifiedAcknowledgement) {
         $recordFields = $stableFields + @(Get-PurviewComplianceRecordDisplayField)
         $ownershipFields = @(Get-PurviewComplianceRecordOwnershipField)
+        if ($ValidateDomainName) { $ownershipFields += 'DomainName' }
         $target = @{
             StableFields         = $stableFields
             ExpectedIdentity     = $expectedIdentity
@@ -1476,11 +1501,12 @@ function Invoke-PurviewComplianceAdminChange {
             ExpectedName         = if ($MailFlowAcknowledgement -and $Parameters.ContainsKey('Name')) { $Parameters.Name }
                                    elseif ($RequireCanonicalName) { $ReadbackIdentity } else { $ReadbackInputName }
             ExpectedIdentifiers  = $ReadbackAssignedGuids.Clone()
+            ExpectedDomainName   = if ($ValidateDomainName -and $isCreate) { $Parameters.DomainName }
             RequireCanonicalName = $RequireCanonicalName
         }
         $acknowledgement = @(Resolve-PurviewRecordCollection -Response $response -RecordProperties $recordFields -AdditionalEnvelopeIdentityProperties $ownershipFields -RequireValueArray:$MailFlowAcknowledgement)
         foreach ($record in $acknowledgement) {
-            Assert-PurviewComplianceRecordDisplayField -Record $record
+            Assert-PurviewComplianceRecordDisplayField -Record $record -ValidateDomainName:$ValidateDomainName
         }
         if ($ReadbackIdentityFromAcknowledgement -and $acknowledgement.Count -eq 1) {
             $record = $acknowledgement[0]

@@ -19,5 +19,6 @@ function Get-PurviewAcceptedDomain {
         DomainName = @('DomainName')
     }
     Invoke-PurviewComplianceAdminRead -CmdletName 'Get-AcceptedDomain' -RefererPath '/mailflow/accepteddomains' -ClientPage 'AcceptedDomains' `
-        -TenantId $TenantId -Raw:$Raw -BoundParameters $PSBoundParameters -FilterProperties $filters -ScalarFilters -ValidateRecordCollection -RequireValueArray -ValidateRecordIdentity -IdentityIsDisplayName -ExcludeServiceTypeHeader
+        -TenantId $TenantId -Raw:$Raw -BoundParameters $PSBoundParameters -FilterProperties $filters -ScalarFilters -ValidateRecordCollection `
+        -RequireValueArray -ValidateRecordIdentity -ValidateDomainName -IdentityIsDisplayName -ExcludeServiceTypeHeader
 }

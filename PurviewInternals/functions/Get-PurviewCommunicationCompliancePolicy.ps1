@@ -30,7 +30,7 @@ function Get-PurviewCommunicationCompliancePolicy {
             Id                   = $policy.Id
             Name                 = $policy.Name
             Description          = $policy.Description
-            IsSystemPolicy       = $true -eq (ConvertFrom-PurviewBooleanValue $policy.IsSystemPolicy)
+            IsSystemPolicy       = ConvertFrom-PurviewBooleanValue $policy.IsSystemPolicy
             State                = $policy.Status.State
             PolicyHealthState    = $policy.PolicyHealth.SupervisionPolicyState
             PendingCount         = $policy.PendingCount

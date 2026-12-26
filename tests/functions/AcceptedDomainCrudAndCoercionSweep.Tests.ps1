@@ -150,7 +150,7 @@ Describe 'Exchange accepted domain writes' {
 
     It '<Verb>-PurviewAcceptedDomain verifies a unique record on the same tenant and Exchange route' -ForEach $readbacks {
         { & $Command @writeArgs -Raw -PassThru } | Should -Throw '*-Raw*'
-        $fixture.DefaultRead = '{"value":[{"Name":"Pilot","ExchangeObjectId":"one"},{"Name":"Other"}]}'
+        $fixture.DefaultRead = '{"value":[{"Name":"Pilot","DomainName":"EXAMPLE.ORG","ExchangeObjectId":"one"},{"Name":"Other"}]}'
         (& $Command @writeArgs -TenantId selected -PassThru).ExchangeObjectId | Should -Be one
         $fixture.Requests.Count | Should -Be 2
         $read = $fixture.Requests[1]
@@ -163,6 +163,38 @@ Describe 'Exchange accepted domain writes' {
         $fixture.WriteReply = '{"Name":"Pilot","ExchangeObjectId":"different"}'
         { & $Command @writeArgs -PassThru } | Should -Throw '*could not confirm*'
         $fixture.Requests.Count | Should -Be 6
+    }
+
+    It 'rejects contradictory create acknowledgements before emitting output or reading back' -ForEach $operations.Where({ $_.Verb -eq 'New' }) {
+        $fixture.WriteReply = '{"value":[{"Name":"Pilot","DomainName":"other.test"}]}'
+        { & $Command @writeArgs } | Should -Throw '*acknowledgement*'
+        { & $Command @writeArgs -Raw } | Should -Throw '*acknowledgement*'
+        { & $Command @writeArgs -PassThru } | Should -Throw '*acknowledgement*'
+        $fixture.WriteReply = '{"Name":"Pilot","DomainName":["example.org"]}'
+        { & $Command @writeArgs } | Should -Throw '*DomainName*'
+        $fixture.WriteReply = '{"DomainName":"other.test","value":[]}'
+        { & $Command @writeArgs } | Should -Throw '*ambiguous*'
+        $fixture.Requests.Where({ $_.Command -eq 'Get-AcceptedDomain' }).Count | Should -Be 0
+    }
+
+    It 'requires matching domain evidence on create readback even when the assigned ID matches' -ForEach $operations.Where({ $_.Verb -eq 'New' }) {
+        $fixture.WriteReply = '{"Name":"Pilot","DomainName":"EXAMPLE.ORG","ExchangeObjectId":"one"}'
+        $fixture.DefaultRead = '[{"Name":"Pilot","DomainName":"other.test","ExchangeObjectId":"one"}]'
+        { & $Command @writeArgs -PassThru } | Should -Throw '*could not confirm*'
+        $fixture.DefaultRead = '[{"Name":"Pilot","ExchangeObjectId":"one"}]'
+        { & $Command @writeArgs -PassThru } | Should -Throw '*could not confirm*'
+        $fixture.DefaultRead = '[{"Name":"Pilot","DomainName":"example.org","ExchangeObjectId":"one"}]'
+        (& $Command @writeArgs -PassThru).DomainName | Should -BeExactly 'example.org'
+    }
+
+    It '<Verb>-PurviewAcceptedDomain rejects malformed DomainName on a filtered-out sibling' -ForEach $targeted {
+        foreach ($badDomain in '"si\nb.test"', '["sib.test"]', '{"Name":"sib.test"}', 'null', '1') {
+            $fixture.DefaultRead = '{"value":[{"Name":"Pilot","DomainName":"example.org"},{"Name":"Sibling","DomainName":' + $badDomain + '}]}'
+            { Get-PurviewAcceptedDomain -DomainName example.org | & $Command @Fields -Confirm:$false } | Should -Throw '*DomainName*'
+            { Get-PurviewAcceptedDomain -Raw } | Should -Throw '*DomainName*'
+            { (ConvertFrom-Json $fixture.DefaultRead) | & $Command @Fields -Confirm:$false } | Should -Throw '*DomainName*'
+        }
+        $fixture.Requests.Where({ $_.Command -ne 'Get-AcceptedDomain' }).Count | Should -Be 0
     }
 
     It '<Verb>-PurviewAcceptedDomain resolves assigned identifiers ahead of display names' -ForEach $targeted {
@@ -270,6 +302,56 @@ Describe 'Safe projections for role, compliance, connector, audit and tenant dat
         $result.Assignments[1].ValidTillDateTime.ToString('o') | Should -Be '2026-01-15T10:00:00.0000000Z'
     }
 
+    It 'requires confirmed false flags for custom and disabled <Getter> filters' -ForEach @(
+        @{ Getter = 'Get-PurviewRoleGroup'; Route = 'GetPurviewRoleGroupDefinition' }
+        @{ Getter = 'Get-PurviewRoleDefinition'; Route = 'GetPurviewRoleDefinition' }
+    ) {
+        $fixture[$Route] = @(
+            [pscustomobject]@{ DisplayName = 'Missing' }
+            [pscustomobject]@{ DisplayName = 'Null'; IsBuiltIn = $null; IsEnabled = $null }
+            [pscustomobject]@{ DisplayName = 'Invalid'; IsBuiltIn = 'no'; IsEnabled = 'no' }
+            [pscustomobject]@{ DisplayName = 'Array'; IsBuiltIn = @($false); IsEnabled = @($false) }
+            [pscustomobject]@{ DisplayName = 'BuiltIn'; IsBuiltIn = $true; IsEnabled = 'true' }
+            [pscustomobject]@{ DisplayName = 'Custom'; IsBuiltIn = $false; IsEnabled = 'false' }
+            [pscustomobject]@{ DisplayName = 'Disabled'; IsBuiltIn = 'true'; IsEnabled = $false }
+        )
+        $rows = @(& $Getter)
+        foreach ($row in $rows[0..3]) {
+            $row.IsCustom | Should -BeFalse
+            $row.IsBuiltIn | Should -BeFalse
+            $row.IsEnabled | Should -BeNullOrEmpty
+        }
+        @(& $Getter -Type Custom).DisplayName | Should -Be @('Custom')
+        @(& $Getter -Type BuiltIn).DisplayName | Should -Be @('BuiltIn', 'Disabled')
+        @(& $Getter -DisabledOnly).DisplayName | Should -Be @('Custom', 'Disabled')
+    }
+
+    It 'rechecks disabled and custom filters against the detailed group' {
+        $fixture.GetPurviewRoleGroupDefinition = [pscustomobject]@{ IsEnabled = $false; IsBuiltIn = $false }
+        $fixture.GetPurviewRoleGroupDetail = [pscustomobject]@{ IsEnabled = 'invalid'; IsBuiltIn = $null }
+        @(Get-PurviewRoleGroup -DisabledOnly -Detailed).Count | Should -Be 0
+        @(Get-PurviewRoleGroup -Type Custom -Detailed).Count | Should -Be 0
+    }
+
+    It 'classifies nested roles using only parsed flags' {
+        $ids = @([pscustomobject]@{ RoleId = 'first' }, [pscustomobject]@{ RoleId = 'second' })
+        $group = [pscustomobject]@{ DisplayName = 'Pilot'; RBACRoleIdentifiers = $ids }
+        $fixture.GetPurviewRoleGroupDefinition = $group
+        $fixture.GetPurviewRoleGroupDetail = $group
+        $fixture.GetPurviewRoleGroupAssignment = @()
+        $fixture.GetPurviewRoleDefinition = @(
+            [pscustomobject]@{ RoleIdentifier = $ids[0]; IsBuiltIn = 'false'; IsEnabled = 'false' }
+            [pscustomobject]@{ RoleIdentifier = $ids[1]; IsBuiltIn = @($true); IsEnabled = 'invalid' }
+        )
+        $roles = (Get-PurviewRoleGroup -Detailed).Roles
+        $roles[0].IsCustom | Should -BeTrue
+        $roles[0].IsBuiltIn | Should -BeFalse
+        $roles[0].IsEnabled | Should -BeFalse
+        $roles[1].IsCustom | Should -BeFalse
+        $roles[1].IsBuiltIn | Should -BeFalse
+        $roles[1].IsEnabled | Should -BeNullOrEmpty
+    }
+
     It 'counts only confirmed system policies and validates overview flags' {
         Mock Get-PurviewCommunicationComplianceServiceSetting {
             [pscustomobject]@{ IsMaintenanceMode = 'false'; ShouldRedirectToCcs = @($true) }
@@ -281,12 +363,18 @@ Describe 'Safe projections for role, compliance, connector, audit and tenant dat
             [pscustomobject]@{ Name = 'Custom'; IsSystemPolicy = 'false' }
             [pscustomobject]@{ Name = 'Invalid'; IsSystemPolicy = 'yes' }
             [pscustomobject]@{ Name = 'Array'; IsSystemPolicy = @($true) }
+            [pscustomobject]@{ Name = 'Null'; IsSystemPolicy = $null }
+            [pscustomobject]@{ Name = 'Missing' }
         ) }
         $fixture.GetCommunicationComplianceNoticeTemplate = [pscustomobject]@{ value = @() }
         (Get-PurviewCommunicationCompliancePolicy -SystemOnly).Name | Should -BeExactly 'System'
         $overview = Get-PurviewCommunicationComplianceOverview
         $overview.SystemPolicyCount | Should -Be 1
-        $overview.PolicyCount | Should -Be 4
+        $overview.CustomPolicyCount | Should -Be 1
+        $overview.PolicyCount | Should -Be 6
+        foreach ($policy in $overview.Policies[2..5]) {
+            $policy.IsSystemPolicy | Should -BeNullOrEmpty
+        }
         $overview.IsMaintenanceMode | Should -BeFalse
         $overview.ShouldRedirectToCcs | Should -BeFalse
     }
@@ -330,7 +418,31 @@ Describe 'Safe projections for role, compliance, connector, audit and tenant dat
         $overview = Get-PurviewAuditOverview
         $overview.UnifiedAuditLogEnabled | Should -BeFalse
         $overview.SearchHasMorePages | Should -BeFalse
+        $overview.SearchSummary.HasMorePages | Should -BeFalse
         $overview.AuditEnabled | Should -BeTrue
+    }
+
+    It 'ignores malformed <Field> values when summarizing audit dates' -ForEach @(
+        @{ Field = 'CreatedTimeUtc' }
+        @{ Field = 'CreationTime' }
+        @{ Field = 'CreationDate' }
+    ) {
+        $records = @(
+            [pscustomobject]@{ $Field = '13:37' }
+            [pscustomobject]@{ $Field = '12.5' }
+            [pscustomobject]@{ $Field = 'not-a-date' }
+            [pscustomobject]@{ $Field = @('2026-01-15') }
+        )
+        $page = [pscustomobject]@{ RecordCount = $records.Count; Records = $records }
+        $summary = $page | Get-PurviewAuditSearchSummary
+        $summary.EarliestCreationTime | Should -BeNullOrEmpty
+        $summary.LatestCreationTime | Should -BeNullOrEmpty
+        $page.Records += [pscustomobject]@{ $Field = '2026-03-15T11:00:00+01:00' }
+        $page.Records += [pscustomobject]@{ CreatedTimeUtc = 'bad'; CreationTime = '2026-03-16'; CreationDate = '2026-03-17' }
+        $page.RecordCount = $page.Records.Count
+        $summary = $page | Get-PurviewAuditSearchSummary
+        $summary.EarliestCreationTime.ToString('o') | Should -Be '2026-03-15T10:00:00.0000000Z'
+        $summary.LatestCreationTime.ToString('o') | Should -Be '2026-03-16T00:00:00.0000000Z'
     }
 
     It 'distinguishes invalid audit counters from absent counters and preserves valid records' {

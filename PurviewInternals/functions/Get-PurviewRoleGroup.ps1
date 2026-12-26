@@ -22,7 +22,7 @@ function Get-PurviewRoleGroup {
             $Raw = $RoleGroup
         )
 
-        $builtIn = ConvertFrom-PurviewBooleanValue ($RoleGroup.IsBuiltIn ?? $false)
+        $builtIn = ConvertFrom-PurviewBooleanValue $RoleGroup.IsBuiltIn
         $roleIdentifier = $RoleGroup.RoleIdentifier
         $roleIdentifiers = @($RoleGroup.RBACRoleIdentifiers | Where-Object { $null -ne $_ })
         return [pscustomobject][ordered]@{
@@ -30,7 +30,7 @@ function Get-PurviewRoleGroup {
             Name                 = [string]$roleIdentifier.Name
             RoleId               = [string]$roleIdentifier.RoleId
             RoleType             = [string]$roleIdentifier.RoleType
-            IsEnabled            = $true -eq (ConvertFrom-PurviewBooleanValue $RoleGroup.IsEnabled)
+            IsEnabled            = ConvertFrom-PurviewBooleanValue $RoleGroup.IsEnabled
             IsBuiltIn            = $true -eq $builtIn
             IsCustom             = $false -eq $builtIn
             IsUserRole           = $true -eq (ConvertFrom-PurviewBooleanValue $RoleGroup.IsUserRole)
@@ -91,7 +91,7 @@ function Get-PurviewRoleGroup {
     }
 
     if ($DisabledOnly) {
-        $filtered = @($filtered | Where-Object { -not $_.IsEnabled })
+        $filtered = @($filtered | Where-Object { $false -eq $_.IsEnabled })
     }
 
     if (-not $Detailed) {
@@ -119,6 +119,11 @@ function Get-PurviewRoleGroup {
             RoleIdentifier = $roleIdentifier
         }
         $detail = Invoke-PurviewRegisteredRoute -Name 'GetPurviewRoleGroupDetail' -Headers $headers -TenantId $TenantId -Body $detailBody
+        $detailRecord = ConvertTo-PurviewRoleGroupRecord -RoleGroup $detail -Raw $roleGroup.Raw
+        if (($DisabledOnly -and $false -ne $detailRecord.IsEnabled) -or
+            ($Type -and -not $detailRecord."Is$Type")) {
+            continue
+        }
 
         $assignmentBody = [ordered]@{
             Version           = '1'
@@ -136,7 +141,6 @@ function Get-PurviewRoleGroup {
             ConvertTo-PurviewRoleRecord -RoleDefinition $resolvedRoleDefinition -RoleIdentifier $roleEntry
         }
 
-        $detailRecord = ConvertTo-PurviewRoleGroupRecord -RoleGroup $detail -Raw $roleGroup.Raw
         [pscustomobject][ordered]@{
             DisplayName          = $detailRecord.DisplayName
             Name                 = $detailRecord.Name

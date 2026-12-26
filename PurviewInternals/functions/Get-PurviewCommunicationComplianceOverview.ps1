@@ -17,7 +17,7 @@ function Get-PurviewCommunicationComplianceOverview {
         ShouldRedirectToCcs = $true -eq (ConvertFrom-PurviewBooleanValue $serviceSetting.ShouldRedirectToCcs)
         PolicyCount         = $policies.Count
         SystemPolicyCount   = @($policies | Where-Object IsSystemPolicy).Count
-        CustomPolicyCount   = @($policies | Where-Object { -not $_.IsSystemPolicy }).Count
+        CustomPolicyCount   = @($policies | Where-Object { $false -eq $_.IsSystemPolicy }).Count
         NoticeTemplateCount = $noticeTemplates.Count
         SettingCount        = $settings.Count
         SettingTypes        = @($settings | ForEach-Object { [string]$_.SettingType } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
