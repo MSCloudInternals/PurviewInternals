@@ -278,30 +278,34 @@ Describe 'Communication Compliance response validation' {
 Describe 'Graph collection page boundary' {
     It 'returns a complete 1000-page collection but emits nothing if another page is required' {
         InModuleScope PurviewInternals {
-            # A local transport stub keeps the full walk offline without 2,000 mock invocations.
-            function Invoke-PurviewProxyRequest {
-                param($Uri)
-                $number = [int]($Uri -split '=')[-1]
-                $response = [pscustomobject]@{ value = @([pscustomobject]@{ id = $number }) }
-                if ($number -lt $lastPage) {
-                    $response | Add-Member '@odata.nextLink' ("https://graph.microsoft.com/v1.0/directoryRoles?page=" + ($number + 1))
+            $original = (Get-Command Invoke-PurviewProxyRequest).ScriptBlock
+            & {
+                # A local transport stub keeps the full walk offline without 2,000 mock invocations.
+                function Invoke-PurviewProxyRequest {
+                    param($Uri)
+                    $number = [int]($Uri -split '=')[-1]
+                    $response = [pscustomobject]@{ value = @([pscustomobject]@{ id = $number }) }
+                    if ($number -lt $lastPage) {
+                        $response | Add-Member '@odata.nextLink' ("https://graph.microsoft.com/v1.0/directoryRoles?page=" + ($number + 1))
+                    }
+                    $response
                 }
-                $response
+
+                $lastPage = 1000
+                $first = Invoke-PurviewProxyRequest -Uri 'https://graph.microsoft.com/v1.0/directoryRoles?page=1'
+                $rows = @(Resolve-PurviewGraphCollection -Collection directoryRoles -Response $first)
+                $rows.Count | Should -Be 1000
+                $rows[-1].id | Should -Be 1000
+
+                $lastPage = 1001
+                $emitted = [Collections.Generic.List[object]]::new()
+                {
+                    Resolve-PurviewGraphCollection -Collection directoryRoles -Response $first |
+                        ForEach-Object { $emitted.Add($_) }
+                } | Should -Throw '*page limit*'
+                $emitted.Count | Should -Be 0
             }
-
-            $lastPage = 1000
-            $first = Invoke-PurviewProxyRequest -Uri 'https://graph.microsoft.com/v1.0/directoryRoles?page=1'
-            $rows = @(Resolve-PurviewGraphCollection -Collection directoryRoles -Response $first)
-            $rows.Count | Should -Be 1000
-            $rows[-1].id | Should -Be 1000
-
-            $lastPage = 1001
-            $emitted = [Collections.Generic.List[object]]::new()
-            {
-                Resolve-PurviewGraphCollection -Collection directoryRoles -Response $first |
-                    ForEach-Object { $emitted.Add($_) }
-            } | Should -Throw '*page limit*'
-            $emitted.Count | Should -Be 0
+            [object]::ReferenceEquals((Get-Command Invoke-PurviewProxyRequest).ScriptBlock, $original) | Should -BeTrue
         }
     }
 }
