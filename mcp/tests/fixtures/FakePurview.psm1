@@ -582,7 +582,12 @@ function Invoke-PurviewProxyRequest {
     if ($route -ceq 'GetPurviewDevice') {
         Invoke-FakeRead
         if ($Path -notmatch 'pageSize=([0-9]+)&pageIndex=([0-9]+)$' -or [int]$Matches[1] -notin 1..50) { throw 'Unbounded device request' }
-        if ($env:TEST_WIRE_ROUTE -eq $route) { return Get-FakeResponse $route }
+        if ($env:TEST_WIRE_ROUTE -ceq $route) {
+            $wirePage = Get-FakeResponse $route
+            $json = ConvertTo-Json -InputObject $wirePage -Depth 50 -Compress
+            if ($ParsedJsonContent) { $ParsedJsonContent.Value = $json }
+            return ,(ConvertFrom-Json -InputObject $json -NoEnumerate -DateKind Default)
+        }
         return [pscustomobject]@{ ComputerDnsName = "device-$($Matches[2])"; SenseMachineId = 'device-id'; LastSeen = [datetime]'2025-01-01Z' }
     }
     if ($script:responses.ContainsKey($route)) {
