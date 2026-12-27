@@ -15,14 +15,16 @@ const fixture = join(scratch, "fixture");
 const cwd = join(checkout, "mcp");
 const npm = (...args) => execFileSync(process.execPath, [process.env.npm_execpath, ...args], { cwd, stdio: "inherit" });
 
+const smokeEnv = {
+    PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: scratch,
+    PURVIEW_MCP_PWSH: process.env.PURVIEW_MCP_PWSH ?? "",
+    ...operator,
+};
+
 async function smoke(root, synthetic) {
     const child = spawn(process.execPath, [join(root, "mcp/dist/index.js")], {
         cwd: scratch, timeout: 30000,
-        env: {
-            PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: scratch,
-            PURVIEW_MCP_PWSH: process.env.PURVIEW_MCP_PWSH ?? "",
-            ...operator, PURVIEW_MCP_AUTH: synthetic ? "browser" : "",
-        },
+        env: { ...smokeEnv, PURVIEW_MCP_AUTH: synthetic ? "browser" : "" },
     });
     const closed = once(child, "close");
     let diagnostics = "";
@@ -302,10 +304,7 @@ try {
     }
     const report = execFileSync(process.execPath, [join(fixture, "mcp/tests/live-read.mjs")], {
         cwd: scratch, encoding: "utf8", timeout: 120000,
-        env: {
-            PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: scratch,
-            ...operator, PURVIEW_MCP_AUTH: "sso",
-        },
+        env: { ...smokeEnv, PURVIEW_MCP_AUTH: "sso" },
     });
     assert.deepEqual(report.trim().split(/\r?\n/).map(line => line.match(/^(\w+) ok=true count=\d+$/)?.[1]),
         cases.map(([name]) => name));
