@@ -149,6 +149,8 @@ Tools return the same payload in `structuredContent` and JSON text. List and Act
 
 Use PowerShell 7.6 or later and Node 24.24.0 or later in the 24.x line, or Node 26.x. Build in place.
 
+The bridge uses `pwsh` from `PATH` by default. Set `PURVIEW_MCP_PWSH` to an executable name or path to select a different PowerShell installation.
+
 ```sh
 npm ci --ignore-scripts --prefix mcp
 npm test --prefix mcp
@@ -177,7 +179,7 @@ Use a trusted local MCP client and one dedicated operator with the least privile
 }
 ```
 
-Keep the passkey in a private file. On Linux and macOS the bridge rejects group or other permissions. On Windows, restrict the ACL to the operator and required system access. To sign in interactively, set `PURVIEW_MCP_AUTH=browser` and omit the passkey path. The first valid read launches a private browser. With `PURVIEW_MCP_AUTH` unset, the client can list all tools and reads return `not_connected`.
+Keep the passkey in a private file. On Linux and macOS the bridge rejects group or other permissions. On Windows, restrict the ACL to the operator and required system access. To sign in interactively, set `PURVIEW_MCP_AUTH=browser` and omit the passkey path. The first valid read launches a private browser. Set `PURVIEW_MCP_AUTH=sso` to use the dedicated SSO browser profile without a passkey file. Both modes require the expected tenant ID and operator UPN. With `PURVIEW_MCP_AUTH` unset, the client can list all tools and reads return `not_connected`.
 
 ## Security and operation
 
@@ -191,4 +193,4 @@ Display strings are capped at 500 UTF-16 code units without splitting surrogate 
 
 ## Live qualification
 
-With approved ShareMyLabs access, configure the expected tenant UUID, operator UPN and private passkey path as above. Set `PURVIEW_MCP_AUTH=software-passkey` and run `npm run test:live --prefix mcp`. The smoke uses one operator session and reports tool names, sanitized statuses and counts. Workload availability and role assignments determine which reads succeed.
+Configure the expected tenant UUID, operator UPN and private passkey path as above. Set `PURVIEW_MCP_AUTH=software-passkey` and run `npm run test:live --prefix mcp` for one run or `npm run test:live:twice --prefix mcp` for two consecutive runs in separate operator sessions. The smoke reports tool names, sanitized statuses and counts. Workload availability and role assignments determine which reads succeed.

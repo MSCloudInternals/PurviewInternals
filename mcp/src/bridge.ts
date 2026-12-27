@@ -31,9 +31,10 @@ export class ReadOnlyBridge {
         if (this.closed) throw new BridgeError("session_lost");
         if (this.child) return this.child;
         const host = fileURLToPath(new URL("../bridge/ReadOnlyHost.ps1", import.meta.url));
+        const pwsh = this.childEnv.PURVIEW_MCP_PWSH?.trim() || "pwsh";
         const browserTemp = this.childEnv.PURVIEW_MCP_AUTH === "browser" ? mkdtempSync(join(tmpdir(), "purview-mcp-auth-")) : undefined;
         const env = browserTemp ? { ...this.childEnv, TMPDIR: browserTemp, TMP: browserTemp, TEMP: browserTemp } : this.childEnv;
-        const child = spawn("pwsh", ["-NoProfile", "-NonInteractive", "-File", host], {
+        const child = spawn(pwsh, ["-NoProfile", "-NonInteractive", "-File", host], {
             stdio: ["pipe", "pipe", "pipe"],
             windowsHide: true,
             detached: process.platform !== "win32",
@@ -111,7 +112,7 @@ export class ReadOnlyBridge {
         if (this.closed) throw new BridgeError("session_lost");
         if (signal?.aborted) throw new BridgeError("request_cancelled");
         if (this.waiting.size + this.pending.size >= 8) throw new BridgeError("server_busy");
-        const login = !this.child && ["browser", "software-passkey"].includes(this.childEnv.PURVIEW_MCP_AUTH ?? "");
+        const login = !this.child && ["browser", "software-passkey", "sso"].includes(this.childEnv.PURVIEW_MCP_AUTH ?? "");
         const id = String(++this.nextId);
         const response = await new Promise<Response>((resolve, reject) => {
             const finish = () => {

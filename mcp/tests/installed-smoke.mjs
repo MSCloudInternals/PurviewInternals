@@ -20,6 +20,7 @@ async function smoke(root, synthetic) {
         cwd: scratch, timeout: 30000,
         env: {
             PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: scratch,
+            PURVIEW_MCP_PWSH: process.env.PURVIEW_MCP_PWSH ?? "",
             ...operator, PURVIEW_MCP_AUTH: synthetic ? "browser" : "",
         },
     });

@@ -179,7 +179,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         if ($initial) {
             $signInAttempted = $true
             if ([string]::IsNullOrEmpty($env:PURVIEW_MCP_AUTH)) { throw 'not_connected' }
-            if ($env:PURVIEW_MCP_AUTH -cnotin @('browser', 'software-passkey')) { throw 'invalid_configuration' }
+            if ($env:PURVIEW_MCP_AUTH -cnotin @('browser', 'software-passkey', 'sso')) { throw 'invalid_configuration' }
             try {
                 $module = Import-Module (Join-Path $PSScriptRoot '../../PurviewInternals/PurviewInternals.psd1') -PassThru -ErrorAction Stop
                 Connect-Operator

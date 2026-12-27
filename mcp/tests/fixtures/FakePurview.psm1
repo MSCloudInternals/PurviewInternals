@@ -11,9 +11,11 @@ function Write-Marker ($Value) {
 
 function Connect-PurviewPortal {
     [CmdletBinding()]
-    param([Alias('BrowserSignIn')][switch]$Browser, [switch]$PrivateSession, [string]$KeyFilePath, [string]$TenantId)
+    param([Alias('BrowserSignIn')][switch]$Browser, [switch]$PrivateSession, [switch]$SSO, [string]$KeyFilePath, [string]$TenantId)
     if ($TenantId -ne $env:PURVIEW_MCP_TENANT_ID) { throw 'Expected configured tenant' }
-    if ($Browser) {
+    if ($env:PURVIEW_MCP_AUTH -ceq 'sso') {
+        if (-not $SSO -or $Browser -or $PrivateSession -or $KeyFilePath) { throw 'Expected dedicated SSO sign-in' }
+    } elseif ($Browser) {
         if (-not $PrivateSession) { throw 'Expected private sign-in' }
     } elseif (-not $KeyFilePath) { throw 'Expected passkey sign-in' }
     Write-Marker 'connect'

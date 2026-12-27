@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const sourceBridge = fileURLToPath(new URL("../bridge/", import.meta.url));
+const pwsh = process.env.PURVIEW_MCP_PWSH?.trim() || "pwsh";
 const timeout = ms => new Promise(resolve => setTimeout(() => resolve({ timeout: true }), ms).unref());
 
 test("unsigned host validates requests without importing the sibling module", async () => {
@@ -31,7 +32,7 @@ test("unsigned host validates requests without importing the sibling module", as
     ].join("\n"));
     writeFileSync(join(sibling, "Sentinel.psm1"), "$env:PURVIEW_MCP_IMPORT_SENTINEL | Set-Content -LiteralPath $env:PURVIEW_MCP_IMPORT_SENTINEL\n");
 
-    const child = spawn("pwsh", ["-NoProfile", "-NonInteractive", "-File", join(bridge, "ReadOnlyHost.ps1")], {
+    const child = spawn(pwsh, ["-NoProfile", "-NonInteractive", "-File", join(bridge, "ReadOnlyHost.ps1")], {
         cwd: scratch,
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,

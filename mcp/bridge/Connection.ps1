@@ -5,6 +5,8 @@ function Connect-Operator {
 
     if ($env:PURVIEW_MCP_AUTH -ceq 'browser') {
         Connect-PurviewPortal -Browser -PrivateSession -TenantId $env:PURVIEW_MCP_TENANT_ID -ErrorAction Stop *> $null
+    } elseif ($env:PURVIEW_MCP_AUTH -ceq 'sso') {
+        Connect-PurviewPortal -SSO -TenantId $env:PURVIEW_MCP_TENANT_ID -ErrorAction Stop *> $null
     } else {
         $keyFile = $env:PURVIEW_MCP_PASSKEY_FILE
         if ([string]::IsNullOrEmpty($keyFile) -or -not [IO.Path]::IsPathFullyQualified($keyFile) -or
