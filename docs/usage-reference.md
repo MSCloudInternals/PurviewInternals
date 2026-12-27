@@ -207,6 +207,7 @@ Get-PurviewEndpointDlpSetting
 Get-PurviewEndpointDlpUnallowedApplication
 Get-PurviewEndpointDlpUnallowedBrowser
 Set-PurviewEndpointDlpCloudServiceDomain -Domain 'contoso.example' -PassThru -WhatIf
+# RestrictionMode applies to all existing domains as well as the new domain.
 Set-PurviewEndpointDlpCloudServiceDomain -Domain 'trusted.contoso.example' -RestrictionMode Allow -PassThru -WhatIf
 Remove-PurviewEndpointDlpCloudServiceDomain -Domain 'contoso.example' -WhatIf
 Remove-PurviewEndpointDlpPathExclusion -Platform Windows -Path 'C:\SensitiveLogs' -WhatIf

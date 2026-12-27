@@ -1777,10 +1777,15 @@ test("DLP projected settings validate original values before JSON decoding and s
     const inputs = [];
     for (const Setting of ["AdvancedClassificationEnabled", "AuditFileActivity", "BandwidthLimitEnabled", "DailyBandwidthLimitInMB"]) {
         const invalid = [null, [true], [1], "[true]", "[1]", {}, "{}", "yes", ""];
-        invalid.push(...(Setting === "DailyBandwidthLimitInMB" ? [true, -1, 1.5, "1.5", "9007199254740992", Number.MAX_SAFE_INTEGER + 1] : [1, "1"]));
+        invalid.push(...(Setting === "DailyBandwidthLimitInMB" ? [true, -1, 1.5, "1.5", 2147483648, "2147483648", "9007199254740992", Number.MAX_SAFE_INTEGER + 1] : [1, "1"]));
         for (const Value of invalid) inputs.push({ EndpointDlpGlobalSettingsPsws: [{ Setting, Value }] });
     }
+    inputs.push({ EndpointDlpGlobalSettingsPsws: ['{"Setting":"DailyBandwidthLimitInMB","Value":1.0}'] });
     rejectWireResponses("get_dlp_settings", "GetDlpSetting", inputs);
+    const [max] = wireResponses("get_dlp_settings", "GetDlpSetting", [
+        { EndpointDlpGlobalSettingsPsws: [{ Setting: "DailyBandwidthLimitInMB", Value: 2147483647 }] },
+    ]);
+    assert.equal(max.data.dailyBandwidthLimitInMb, 2147483647);
 });
 
 test("DLP insights distinguish valid empty reports from malformed upstream responses", () => {

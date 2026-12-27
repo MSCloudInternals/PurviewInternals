@@ -853,7 +853,8 @@ function ConvertTo-SettingsSummary {
             if ($row.Setting -in 'AdvancedClassificationEnabled', 'AuditFileActivity', 'BandwidthLimitEnabled') {
                 if ($null -eq (Limit-Flag $value)) { throw 'invalid_response' }
             } elseif ($row.Setting -eq 'DailyBandwidthLimitInMB') {
-                if ($null -eq (Limit-Count $value)) { throw 'invalid_response' }
+                # The module normalizes this field to Int32 before projecting the first row.
+                if ($null -eq (Limit-Count $value) -or $row.Value -isnot [int]) { throw 'invalid_response' }
             }
         }
         return @{

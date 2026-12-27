@@ -540,6 +540,22 @@ function ConvertTo-PurviewEndpointDlpPrinterGroup {
     return @($output)
 }
 
+function Resolve-PurviewCloudServiceDomain {
+    param([object]$Value)
+
+    if ($Value -is [string]) {
+        if ($Value.TrimStart().StartsWith('[')) { return }
+        $Value = ConvertFrom-PurviewJsonValue -Value $Value
+        if ($Value -is [string]) { return $Value }
+    }
+    foreach ($name in 'Domain', 'Name', 'Value', 'Host', 'Url', 'Site') {
+        $candidate = $Value.$name
+        if ($null -eq $candidate) { continue }
+        if ($candidate -isnot [string]) { return }
+        if (-not [string]::IsNullOrWhiteSpace($candidate)) { return $candidate }
+    }
+}
+
 function ConvertTo-PurviewEndpointDlpSetting {
     [CmdletBinding()]
     [OutputType([pscustomobject])]
