@@ -1,4 +1,13 @@
 function Get-PurviewConditionalAccessPolicy {
+    <#
+    .SYNOPSIS
+    Gets Conditional Access policies from Purview.
+
+    .EXAMPLE
+    Get-PurviewConditionalAccessPolicy | Select-Object -First 5
+
+    Shows up to five Conditional Access policies visible to the current account.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

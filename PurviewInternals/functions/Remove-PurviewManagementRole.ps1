@@ -11,6 +11,11 @@ function Remove-PurviewManagementRole {
 
     .PARAMETER Raw
     Returns the validated write response in its original shape.
+
+    .EXAMPLE
+    Remove-PurviewManagementRole -Identity 'Recipient reviewers' -WhatIf
+
+    Previews removal of the management role without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

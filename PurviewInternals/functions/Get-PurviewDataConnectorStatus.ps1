@@ -1,4 +1,13 @@
 function Get-PurviewDataConnectorStatus {
+    <#
+    .SYNOPSIS
+    Gets data connector status from Purview.
+
+    .EXAMPLE
+    Get-PurviewDataConnectorStatus
+
+    Returns the current data connector status for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

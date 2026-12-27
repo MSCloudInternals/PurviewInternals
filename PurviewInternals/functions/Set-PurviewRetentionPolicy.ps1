@@ -20,6 +20,11 @@ function Set-PurviewRetentionPolicy {
 
     .PARAMETER PassThru
     Returns the verified record after the change.
+
+    .EXAMPLE
+    Set-PurviewRetentionPolicy -Identity 'Finance retention' -Enabled $true -WhatIf
+
+    Previews enabling the policy. On an approved update, PassThru retries readback and fails if the requested state cannot be confirmed.
     #>
     [CmdletBinding(DefaultParameterSetName = 'Identity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
@@ -88,6 +93,7 @@ function Set-PurviewRetentionPolicy {
                     ConnectionGuard        = $connectionGuard
                     PassThru               = $PassThru
                     ReadbackCmdlet         = 'Get-RetentionCompliancePolicy'
+                    ReadbackFields         = @('Enabled', 'Comment')
                     ReadbackIdentity       = $targetIdentity
                     ReadbackIdentitySource = $target.SourceField
                     ReadbackAssignedGuids  = $target.AssignedGuids

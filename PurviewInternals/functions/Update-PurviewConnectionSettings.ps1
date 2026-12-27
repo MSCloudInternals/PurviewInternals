@@ -1,4 +1,13 @@
 function Update-PurviewConnectionSettings {
+    <#
+    .SYNOPSIS
+    Refreshes portal connection settings for the current PowerShell session.
+
+    .EXAMPLE
+    Update-PurviewConnectionSettings | Out-Null
+
+    Refreshes the current portal connection in memory. If it has expired, connect again.
+    #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification = 'ConnectionSettings is singular by design')]
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Updates only the in-memory session state for the current PowerShell session')]
     [CmdletBinding()]

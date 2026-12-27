@@ -1,4 +1,13 @@
 function Get-PurviewBillingAccount {
+    <#
+    .SYNOPSIS
+    Gets billing accounts from Purview.
+
+    .EXAMPLE
+    Get-PurviewBillingAccount
+
+    Returns the current billing account for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([object], [object[]])]
     param(

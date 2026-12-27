@@ -6,6 +6,11 @@ function Get-PurviewDiscoveryRoute {
     .PARAMETER StableOnly
     Includes routes marked stable in the registry. This classification describes
     route evidence. Check the workload documentation for public cmdlet qualification.
+
+    .EXAMPLE
+    Get-PurviewDiscoveryRoute
+
+    Returns the current discovery route for the connected tenant.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

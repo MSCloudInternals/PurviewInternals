@@ -23,6 +23,11 @@ function Set-PurviewAutoSensitivityLabelRule {
 
     .PARAMETER PassThru
     Returns the verified record after the change.
+
+    .EXAMPLE
+    Set-PurviewAutoSensitivityLabelRule -Identity 'Invoice identifiers' -Comment 'Reviewed by Finance' -WhatIf
+
+    Previews the change to the auto-labeling rule without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'Identity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

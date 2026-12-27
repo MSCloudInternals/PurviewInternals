@@ -11,6 +11,11 @@ function Remove-PurviewSupervisoryReviewRule {
 
     .PARAMETER InputObject
     A record or an unambiguous response envelope. Pipe individual records to process a collection.
+
+    .EXAMPLE
+    Remove-PurviewSupervisoryReviewRule -Identity 'Sample trades' -WhatIf
+
+    Previews removal of the supervisory review rule without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]

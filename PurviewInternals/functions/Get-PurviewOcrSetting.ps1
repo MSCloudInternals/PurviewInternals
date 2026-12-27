@@ -1,4 +1,13 @@
 function Get-PurviewOcrSetting {
+    <#
+    .SYNOPSIS
+    Gets OCR settings from Purview.
+
+    .EXAMPLE
+    Get-PurviewOcrSetting
+
+    Returns the current OCR setting for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

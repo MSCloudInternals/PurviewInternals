@@ -537,3 +537,23 @@ Describe 'PurviewInternals module' {
         ($routes | Where-Object path -eq '/di/find/ProtectionAlert').confidence | Should -Be 'high'
     }
 }
+
+Describe 'Public command examples' {
+    It 'documents every exported function and includes a preview for every ShouldProcess command' {
+        $missing = foreach ($command in (Get-Module PurviewInternals).ExportedFunctions.Values) {
+            $help = $command.ScriptBlock.Ast.GetHelpContent()
+            if ([string]::IsNullOrWhiteSpace($help.Synopsis) -or -not $help.Examples.Count) {
+                "$($command.Name) needs a synopsis and an example"
+                continue
+            }
+            $examples = $help.Examples -join "`n"
+            if ($examples -notmatch [regex]::Escape($command.Name)) {
+                "$($command.Name) needs an example using the exported name"
+            }
+            if ($command.Parameters.ContainsKey('WhatIf') -and $examples -notmatch '(?i)\s-WhatIf\b') {
+                "$($command.Name) needs a WhatIf preview"
+            }
+        }
+        $missing | Should -BeNullOrEmpty
+    }
+}

@@ -1,4 +1,13 @@
 function New-PurviewInformationBarrierSegment {
+    <#
+    .SYNOPSIS
+    Creates a Purview information barrier segment.
+
+    .EXAMPLE
+    New-PurviewInformationBarrierSegment -Name 'Finance' -UserGroupFilter 'Department -eq "Finance"' -WhatIf
+
+    Previews creation of the information barrier segment without writing changes.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
     param(

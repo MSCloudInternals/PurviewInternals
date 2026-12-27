@@ -1,4 +1,13 @@
 function Get-PurviewDlpSetting {
+    <#
+    .SYNOPSIS
+    Gets DLP settings from Purview.
+
+    .EXAMPLE
+    Get-PurviewDlpSetting
+
+    Returns the current DLP setting for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

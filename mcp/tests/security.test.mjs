@@ -139,7 +139,10 @@ async function checkDeadline(context, mode) {
     try {
         await bridge.invoke("list_sensitivity_labels", { page: 1, pageSize: 1 });
         await bridge.invoke("list_sensitivity_labels", { page: 1, pageSize: 1 });
-        assert.equal(deadlines.length, 2);
+        await bridge.invoke("list_dlp_sit_rule_packages", { page: 1, pageSize: 1 });
+        await bridge.invoke("list_compliance_search_actions", { page: 1, pageSize: 1 });
+        await bridge.invoke("list_sensitivity_labels", { page: 1, pageSize: 1 });
+        assert.deepEqual(deadlines.slice(2), [120_000, 120_000, 60_000]);
         assert.ok(deadlines[0] > 350_000 && deadlines[0] <= 360_000);
         assert.ok(deadlines[1] > 50_000 && deadlines[1] <= 60_000);
     } finally {
@@ -2772,4 +2775,74 @@ test("aggregate summaries reject missing, coerced or inconsistent getter counts"
     });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(Number(result.stdout), aggregateRoutes.length * 6);
+});
+
+test("policy windows distinguish upstream truncation from full local pages", () => {
+    for (const [op, route, size] of [
+        ["list_insider_risk_policies", "GetInsiderRiskPolicy", 200],
+        ["list_communication_compliance_policies", "GetCommunicationCompliancePolicy", 25],
+    ]) {
+        const rows = Array.from({ length: size }, (_, id) => ({ Name: "Policy " + id }));
+        const wire = more => size === 200
+            ? { ResultData: rows, LastPage: !more, TotalResultCount: more ? 213 : size }
+            : { value: rows, "@odata.nextLink": more ? "fake-secret" : null };
+        const replies = runHost([1, 2, 3, 4].map(id =>
+            request(id, op, { page: id % 2 ? 1 : size / 25 + 1, pageSize: 25 })), {
+            TEST_WIRE_ROUTE: route, TEST_WIRE_JSON: JSON.stringify([true, true, false, false].map(wire)),
+        });
+        for (const [index, reply] of replies.entries()) {
+            assert.equal(reply.ok, true, JSON.stringify(reply.error));
+            assert.equal(reply.data.items.length, index % 2 ? 0 : 25);
+            assert.equal(reply.data.upstreamTruncated, index < 2);
+            assert.equal(reply.data.limitReached, index !== 3);
+            assert.ok(outputs[op].safeParse(reply.data).success);
+        }
+    }
+});
+
+test("real list getters distinguish failed envelopes from empty inventories", () => {
+    for (const [op, route] of [
+        ["list_alert_policies", "GetProtectionAlert"],
+        ["list_adaptive_scopes", "GetPurviewAdaptiveScope"],
+        ["list_information_barrier_policies", "GetPurviewInformationBarrierPolicy"],
+        ["list_information_barrier_segments", "GetPurviewInformationBarrierSegment"],
+    ]) {
+        const failure = { ErrorData: { ErrorMessage: "fake-secret" } };
+        const [empty, failed, mixed] = runHost([1, 2, 3].map(id => request(id, op, page)), {
+            TEST_WIRE_ROUTE: route, TEST_WIRE_JSON: JSON.stringify([
+                { ResultData: [], ErrorData: { ErrorMessage: null } }, failure, { ...failure, ResultData: [{ Name: "Pilot" }] },
+            ]),
+        });
+        assert.deepEqual(empty.data, []);
+        assert.equal(failed.ok, false);
+        assert.equal(mixed.ok, false);
+    }
+});
+
+test("summary errors are rejected and alert flags retain unknown values", () => {
+    const failure = JSON.stringify({ ErrorData: { ErrorMessage: "fake-secret" } });
+    for (const reply of runHost([request(1, "get_tenant_context", {}), request(2, "get_insider_risk_onboarding_checklist", {})],
+        { TEST_TENANT_CONTEXT_JSON: failure, TEST_OBJECT_JSON: failure })) assert.equal(reply.error, "invalid_response");
+    const [result] = runHost([request(1, "list_alert_policies", { page: 1, pageSize: 10 })], {
+        TEST_WIRE_ROUTE: "GetProtectionAlert",
+        TEST_WIRE_JSON: JSON.stringify([{ ResultData: [undefined, "invalid", true, false, "true", "false"].map(
+            Disabled => ({ Name: "Pilot", Disabled })) }]),
+    });
+    assert.deepEqual(result.data.map(row => row.enabled), [null, null, false, true, false, true]);
+});
+
+test("sensitive type literal filter uses the displayed nonblank name", () => {
+    const [result] = runHost([request(1, "list_sensitive_information_types", { page: 1, pageSize: 10, nameContains: "[A]*" })], {
+        TEST_WIRE_ROUTE: "GetDlpSensitiveInformationType",
+        TEST_WIRE_JSON: JSON.stringify([{ ResultData: [null, "", " ", "Other"].map(
+            DisplayName => ({ DisplayName, Name: "Type [a]*" })) }]),
+    });
+    assert.deepEqual(result.data.map(row => row.name), Array(3).fill("Type [a]*"));
+});
+
+test("malformed device pages map to invalid_response", () => {
+    const [reply] = runHost([request(1, "list_devices", page)], {
+        TEST_WIRE_ROUTE: "GetPurviewDevice", TEST_WIRE_JSON: JSON.stringify([{ value: "bad" }]),
+    });
+    assert.equal(reply.error, "invalid_response");
 });

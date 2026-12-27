@@ -1,4 +1,13 @@
 function Set-PurviewEndpointDlpJustInTimeProtectionSetting {
+    <#
+    .SYNOPSIS
+    Updates the Endpoint DLP just-in-time protection setting in Purview.
+
+    .EXAMPLE
+    Set-PurviewEndpointDlpJustInTimeProtectionSetting -Enabled $true -WhatIf
+
+    Reads the current configuration and previews the change to the Endpoint DLP just-in-time protection setting.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([pscustomobject])]
     param(

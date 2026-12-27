@@ -1,4 +1,13 @@
 function Search-PurviewCatalog {
+    <#
+    .SYNOPSIS
+    Searches the Purview catalog by keyword.
+
+    .EXAMPLE
+    Search-PurviewCatalog -Keyword 'invoice' -Limit 10
+
+    Returns up to ten catalog matches for the search term.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

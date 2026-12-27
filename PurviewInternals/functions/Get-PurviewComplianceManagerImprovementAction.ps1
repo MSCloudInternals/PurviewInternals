@@ -1,4 +1,13 @@
 function Get-PurviewComplianceManagerImprovementAction {
+    <#
+    .SYNOPSIS
+    Gets Compliance Manager improvement actions from Purview.
+
+    .EXAMPLE
+    Get-PurviewComplianceManagerImprovementAction
+
+    Returns the current Compliance Manager improvement action for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

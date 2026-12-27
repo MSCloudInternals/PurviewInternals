@@ -1,4 +1,13 @@
 function Remove-PurviewInformationBarrierPolicy {
+    <#
+    .SYNOPSIS
+    Removes the specified information barrier policy from Purview.
+
+    .EXAMPLE
+    Remove-PurviewInformationBarrierPolicy -Identity 'Separate departments' -WhatIf
+
+    Previews removal of the information barrier policy without writing changes.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]
     param(

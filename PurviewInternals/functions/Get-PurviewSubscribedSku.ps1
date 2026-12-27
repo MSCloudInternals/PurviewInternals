@@ -1,4 +1,13 @@
 function Get-PurviewSubscribedSku {
+    <#
+    .SYNOPSIS
+    Gets subscribed SKUs from Purview.
+
+    .EXAMPLE
+    Get-PurviewSubscribedSku
+
+    Returns the current subscribed SKU for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

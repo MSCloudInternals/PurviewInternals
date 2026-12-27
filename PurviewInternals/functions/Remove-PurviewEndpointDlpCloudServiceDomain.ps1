@@ -1,4 +1,13 @@
 function Remove-PurviewEndpointDlpCloudServiceDomain {
+    <#
+    .SYNOPSIS
+    Removes the specified Endpoint DLP cloud service domain from Purview.
+
+    .EXAMPLE
+    Remove-PurviewEndpointDlpCloudServiceDomain -Domain 'files.example.com' -WhatIf
+
+    Reads the current configuration and previews removal of the Endpoint DLP cloud service domain.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
     param(

@@ -13,6 +13,11 @@ function Remove-PurviewRetentionPolicy {
     .PARAMETER InputObject
     A single retention policy record or a response envelope containing records.
     Pipe multiple records as separate pipeline items.
+
+    .EXAMPLE
+    Get-PurviewRetentionPolicy | Where-Object Name -EQ 'Finance retention' | Remove-PurviewRetentionPolicy -WhatIf
+
+    Previews the matching policy. Failed responses and duplicate targets stop the batch before removal.
     #>
     [CmdletBinding(DefaultParameterSetName = 'Identity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

@@ -1,4 +1,13 @@
 function Get-PurviewEDiscoveryRoleMapping {
+    <#
+    .SYNOPSIS
+    Gets eDiscovery role mappings from Purview.
+
+    .EXAMPLE
+    Get-PurviewEDiscoveryRoleMapping -Name 'Case Management'
+
+    Returns matching eDiscovery role mappings for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

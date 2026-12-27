@@ -11,6 +11,11 @@ function New-PurviewExchangeRetentionTag {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    New-PurviewExchangeRetentionTag -Name 'Finance archive' -Type 'Personal' -AgeLimitForRetention 365 -RetentionEnabled $true -WhatIf
+
+    Previews creation of the Exchange retention tag without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

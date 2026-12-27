@@ -1,4 +1,13 @@
 function Get-PurviewDlpFileQuarantineSetting {
+    <#
+    .SYNOPSIS
+    Gets DLP file quarantine settings from Purview.
+
+    .EXAMPLE
+    Get-PurviewDlpFileQuarantineSetting
+
+    Returns the current DLP file quarantine setting for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

@@ -1,4 +1,13 @@
 function Get-PurviewInsiderRiskCustomIndicator {
+    <#
+    .SYNOPSIS
+    Gets Insider Risk custom indicators from Purview.
+
+    .EXAMPLE
+    Get-PurviewInsiderRiskCustomIndicator -Name 'After-hours download'
+
+    Returns matching Insider Risk custom indicators for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

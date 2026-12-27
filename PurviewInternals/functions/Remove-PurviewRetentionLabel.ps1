@@ -13,6 +13,11 @@ function Remove-PurviewRetentionLabel {
     .PARAMETER InputObject
     A single retention label record or a response envelope containing records.
     Pipe multiple records as separate pipeline items.
+
+    .EXAMPLE
+    Remove-PurviewRetentionLabel -Identity 'Invoices' -WhatIf
+
+    Previews removal of the retention label without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'Identity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

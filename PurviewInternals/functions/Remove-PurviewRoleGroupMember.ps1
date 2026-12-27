@@ -14,6 +14,11 @@ function Remove-PurviewRoleGroupMember {
 
     .PARAMETER AdditionalParameters
     Extra parameters for Remove-RoleGroupMember. Use the typed parameters for exposed fields.
+
+    .EXAMPLE
+    Remove-PurviewRoleGroupMember -Identity 'Finance reviewers' -Member 'reviewer@example.com' -WhatIf
+
+    Previews removing one reviewer from the group.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]

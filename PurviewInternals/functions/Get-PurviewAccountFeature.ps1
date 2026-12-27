@@ -1,4 +1,13 @@
 function Get-PurviewAccountFeature {
+    <#
+    .SYNOPSIS
+    Gets account features from Purview.
+
+    .EXAMPLE
+    Get-PurviewAccountFeature -EnabledOnly
+
+    Lists enabled features from the default feature set.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

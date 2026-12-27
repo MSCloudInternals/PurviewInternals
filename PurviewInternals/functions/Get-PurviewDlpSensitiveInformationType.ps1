@@ -1,4 +1,13 @@
 function Get-PurviewDlpSensitiveInformationType {
+    <#
+    .SYNOPSIS
+    Gets DLP sensitive information types from Purview.
+
+    .EXAMPLE
+    Get-PurviewDlpSensitiveInformationType
+
+    Returns the current DLP sensitive information type for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

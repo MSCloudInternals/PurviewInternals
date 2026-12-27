@@ -1,4 +1,13 @@
 function Get-PurviewRecordsManagementSetting {
+    <#
+    .SYNOPSIS
+    Gets records management settings from Purview.
+
+    .EXAMPLE
+    Get-PurviewRecordsManagementSetting
+
+    Returns the current records management setting for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

@@ -1,4 +1,13 @@
 function Get-PurviewAIRecommendation {
+    <#
+    .SYNOPSIS
+    Gets AI recommendations from Purview.
+
+    .EXAMPLE
+    Get-PurviewAIRecommendation
+
+    Returns the current AI recommendation for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

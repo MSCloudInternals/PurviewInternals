@@ -1,4 +1,13 @@
 function Get-PurviewFileQuarantineSite {
+    <#
+    .SYNOPSIS
+    Gets file quarantine sites from Purview.
+
+    .EXAMPLE
+    Get-PurviewFileQuarantineSite -Name 'Review queue'
+
+    Returns matching file quarantine sites for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

@@ -11,6 +11,11 @@ function New-PurviewManagementRoleAssignment {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    New-PurviewManagementRoleAssignment -Role 'View-Only Recipients' -User 'reviewer@example.com' -WhatIf
+
+    Previews assignment of the role to one user.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

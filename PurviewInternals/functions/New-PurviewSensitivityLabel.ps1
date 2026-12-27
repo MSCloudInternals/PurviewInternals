@@ -12,6 +12,11 @@ function New-PurviewSensitivityLabel {
 
     .PARAMETER PassThru
     Returns the verified record after the change.
+
+    .EXAMPLE
+    New-PurviewSensitivityLabel -Name 'Finance confidential' -DisplayName 'Finance confidential' -WhatIf
+
+    Previews creation of the sensitivity label without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

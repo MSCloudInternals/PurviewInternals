@@ -1,4 +1,13 @@
 function Get-PurviewSharePointAipSetting {
+    <#
+    .SYNOPSIS
+    Gets SharePoint AIP settings from Purview.
+
+    .EXAMPLE
+    Get-PurviewSharePointAipSetting
+
+    Returns the current SharePoint AIP setting for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

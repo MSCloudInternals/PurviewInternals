@@ -1,4 +1,13 @@
 function Set-PurviewEndpointDlpBusinessJustificationSetting {
+    <#
+    .SYNOPSIS
+    Updates the Endpoint DLP business justification setting in Purview.
+
+    .EXAMPLE
+    Set-PurviewEndpointDlpBusinessJustificationSetting -Mode 'OnlyShowDefaultOptions' -WhatIf
+
+    Reads the current configuration and previews the change to the Endpoint DLP business justification setting.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
     param(

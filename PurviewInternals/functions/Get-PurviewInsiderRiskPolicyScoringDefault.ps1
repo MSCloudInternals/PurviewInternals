@@ -1,4 +1,13 @@
 function Get-PurviewInsiderRiskPolicyScoringDefault {
+    <#
+    .SYNOPSIS
+    Gets Insider Risk policy scoring defaults from Purview.
+
+    .EXAMPLE
+    Get-PurviewInsiderRiskPolicyScoringDefault
+
+    Returns the current Insider Risk policy scoring default for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

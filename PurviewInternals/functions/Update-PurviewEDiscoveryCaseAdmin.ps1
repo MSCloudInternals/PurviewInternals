@@ -14,6 +14,11 @@ function Update-PurviewEDiscoveryCaseAdmin {
 
     .PARAMETER PassThru
     Returns the administrator records after verifying the replacement list in up to three reads.
+
+    .EXAMPLE
+    Update-PurviewEDiscoveryCaseAdmin -Users 'reviewer@example.com', 'auditor@example.com' -WhatIf
+
+    Previews the complete list of case administrators. Include every administrator you want to keep.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([pscustomobject])]

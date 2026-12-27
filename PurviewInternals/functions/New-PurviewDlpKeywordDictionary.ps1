@@ -17,6 +17,11 @@ function New-PurviewDlpKeywordDictionary {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    New-PurviewDlpKeywordDictionary -Name 'Project codes' -Terms 'Northwind', 'Contoso' -WhatIf
+
+    Previews creation of a dictionary with two terms.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

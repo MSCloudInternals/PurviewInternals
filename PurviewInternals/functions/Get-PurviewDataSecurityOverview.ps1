@@ -1,4 +1,13 @@
 function Get-PurviewDataSecurityOverview {
+    <#
+    .SYNOPSIS
+    Gets data security overview from Purview.
+
+    .EXAMPLE
+    Get-PurviewDataSecurityOverview
+
+    Returns the current data security overview for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

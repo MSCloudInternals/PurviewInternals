@@ -11,6 +11,11 @@ function Get-PurviewFilePlanPropertyAuthority {
 
     .PARAMETER Raw
     Returns the Admin API payload with its envelope. Raw cannot be combined with Identity.
+
+    .EXAMPLE
+    Get-PurviewFilePlanPropertyAuthority -Identity 'Records office'
+
+    Looks up the file plan property authority by its identity.
     #>
     [CmdletBinding()]
     [OutputType([object])]

@@ -23,6 +23,11 @@ function Set-PurviewDlpKeywordDictionary {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    Set-PurviewDlpKeywordDictionary -Identity 'Project codes' -Terms 'Northwind', 'Contoso' -WhatIf
+
+    Previews the change to the DLP keyword dictionary without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

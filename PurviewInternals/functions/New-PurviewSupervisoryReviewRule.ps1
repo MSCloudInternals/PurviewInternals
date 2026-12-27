@@ -11,6 +11,11 @@ function New-PurviewSupervisoryReviewRule {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    New-PurviewSupervisoryReviewRule -Name 'Sample trades' -Policy 'Trade review' -SamplingRate 10 -WhatIf
+
+    Previews creation of the supervisory review rule without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

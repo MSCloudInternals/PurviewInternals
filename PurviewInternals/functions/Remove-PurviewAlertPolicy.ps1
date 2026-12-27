@@ -13,6 +13,11 @@ function Remove-PurviewAlertPolicy {
     .PARAMETER InputObject
     A single alert policy record or a response envelope containing records.
     Pipe multiple records as separate pipeline items.
+
+    .EXAMPLE
+    Remove-PurviewAlertPolicy -Identity 'Bulk downloads' -WhatIf
+
+    Previews removal of the alert policy without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'Identity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

@@ -1,4 +1,13 @@
 function Get-PurviewNodocSpecCandidate {
+    <#
+    .SYNOPSIS
+    Finds candidate Purview routes in local NoDoc specifications.
+
+    .EXAMPLE
+    Get-PurviewNodocSpecCandidate -SpecPath './specifications' -Surface Proxy
+
+    Lists proxy routes from a local specification directory.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

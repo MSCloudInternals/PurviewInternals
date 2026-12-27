@@ -8,6 +8,11 @@ function New-PurviewAdaptiveScope {
 
     .PARAMETER PassThru
     Reads the named scope after an approved create and returns it if found.
+
+    .EXAMPLE
+    New-PurviewAdaptiveScope -Name 'Finance employees' -RawQuery '(Department -eq "Finance")' -WhatIf
+
+    Previews creation of the adaptive scope without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

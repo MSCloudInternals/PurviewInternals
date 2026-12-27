@@ -15,6 +15,11 @@ function New-PurviewAutoSensitivityLabelRule {
 
     .PARAMETER PassThru
     Returns the verified record after the change.
+
+    .EXAMPLE
+    New-PurviewAutoSensitivityLabelRule -Name 'Invoice identifiers' -Policy 'Classify invoices' -WhatIf
+
+    Previews creation of the auto-labeling rule without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

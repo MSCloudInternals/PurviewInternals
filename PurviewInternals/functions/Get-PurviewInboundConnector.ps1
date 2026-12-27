@@ -1,4 +1,13 @@
 function Get-PurviewInboundConnector {
+    <#
+    .SYNOPSIS
+    Gets inbound connectors from Purview.
+
+    .EXAMPLE
+    Get-PurviewInboundConnector -Name 'Partner inbound'
+
+    Returns matching inbound connectors for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

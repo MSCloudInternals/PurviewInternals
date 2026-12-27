@@ -11,6 +11,11 @@ function New-PurviewJournalRule {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    New-PurviewJournalRule -Name 'Journal invoices' -JournalEmailAddress 'archive@example.net' -WhatIf
+
+    Previews creation of the journal rule without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

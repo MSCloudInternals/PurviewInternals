@@ -359,7 +359,7 @@ Describe 'Strict Purview response parsing' {
 
         $device = Get-PurviewDevice
         $device.IsDlpEnabled | Should -BeFalse
-        $device.HasValidUpn | Should -BeFalse
+        $device.HasValidUpn | Should -BeNullOrEmpty
         $device.IsNetworkAgentStarted | Should -BeTrue
     }
 }

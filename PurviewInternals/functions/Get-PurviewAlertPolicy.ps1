@@ -1,4 +1,13 @@
 function Get-PurviewAlertPolicy {
+    <#
+    .SYNOPSIS
+    Gets alert policies from Purview.
+
+    .EXAMPLE
+    Get-PurviewAlertPolicy -EnabledOnly | Select-Object Name, Severity
+
+    Lists policies whose Disabled flag is explicitly false. Unknown values are excluded.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(
@@ -13,7 +22,7 @@ function Get-PurviewAlertPolicy {
 
     $headers = Get-PurviewPageHeader -Page 'ComplianceAlerts' -TenantId $TenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetProtectionAlert' -Headers $headers -TenantId $TenantId
-    $policies = @(${response}?.ResultData | Where-Object { $null -ne $_ })
+    $policies = @(Resolve-PurviewDataInsightsResult -Response $response -ResourceName 'AlertPolicy')
 
     if (-not [string]::IsNullOrWhiteSpace($Name)) {
         $policies = @($policies | Where-Object { $_.Name -like $Name -or $_.Policy -like $Name })
@@ -24,7 +33,8 @@ function Get-PurviewAlertPolicy {
     }
 
     $output = foreach ($policy in $policies) {
-        $enabled = $false -eq (ConvertFrom-PurviewBooleanValue $policy.Disabled)
+        $disabled = ConvertFrom-PurviewBooleanValue $policy.Disabled
+        $enabled = if ($null -ne $disabled) { -not $disabled }
         if ($EnabledOnly -and -not $enabled) {
             continue
         }

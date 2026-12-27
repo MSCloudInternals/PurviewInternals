@@ -1,4 +1,13 @@
 function Set-PurviewEndpointDlpPrinterGroup {
+    <#
+    .SYNOPSIS
+    Updates the Endpoint DLP printer group in Purview.
+
+    .EXAMPLE
+    Set-PurviewEndpointDlpPrinterGroup -Name 'Office printers' -Printer @{ Alias = 'Office'; FriendlyPrinterName = 'Office Laser' } -WhatIf
+
+    Reads the current configuration and previews the change to the Endpoint DLP printer group.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
     param(

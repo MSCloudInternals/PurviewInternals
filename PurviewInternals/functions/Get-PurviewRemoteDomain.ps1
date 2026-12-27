@@ -1,4 +1,13 @@
 function Get-PurviewRemoteDomain {
+    <#
+    .SYNOPSIS
+    Gets remote domains from Purview.
+
+    .EXAMPLE
+    Get-PurviewRemoteDomain -Name 'finance.example.com'
+
+    Returns matching remote domains for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

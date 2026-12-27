@@ -21,6 +21,11 @@ function New-PurviewFilePlanPropertyCategory {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after creation.
+
+    .EXAMPLE
+    New-PurviewFilePlanPropertyCategory -Name 'Financial records' -WhatIf
+
+    Previews creation of the file plan property category without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

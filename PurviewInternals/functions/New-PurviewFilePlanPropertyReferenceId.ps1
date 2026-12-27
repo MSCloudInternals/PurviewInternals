@@ -21,6 +21,11 @@ function New-PurviewFilePlanPropertyReferenceId {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after creation.
+
+    .EXAMPLE
+    New-PurviewFilePlanPropertyReferenceId -Name 'FIN-2026' -WhatIf
+
+    Previews creation of the file plan reference ID without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

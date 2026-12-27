@@ -1,4 +1,13 @@
 function Remove-PurviewEndpointDlpFileExtensionGroup {
+    <#
+    .SYNOPSIS
+    Removes the specified Endpoint DLP file extension group from Purview.
+
+    .EXAMPLE
+    Remove-PurviewEndpointDlpFileExtensionGroup -Name 'Spreadsheets' -WhatIf
+
+    Reads the current configuration and previews removal of the Endpoint DLP file extension group.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
     param(

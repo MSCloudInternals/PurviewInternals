@@ -1,4 +1,13 @@
 function Get-PurviewDirectoryRole {
+    <#
+    .SYNOPSIS
+    Gets directory roles from Purview.
+
+    .EXAMPLE
+    Get-PurviewDirectoryRole
+
+    Returns the current directory role for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

@@ -334,7 +334,7 @@ function Resolve-PurviewCompliancePipelineIdentity {
     if ($InputObject -is [System.Collections.IDictionary]) {
         $InputObject = ConvertTo-PurviewComplianceInputDictionary -Record $InputObject
     }
-    if ($validateIdentifiers -and (Test-PurviewComplianceAdminError -Response $InputObject)) {
+    if (Test-PurviewComplianceAdminError -Response $InputObject) {
         throw 'The compliance input contains an error response.'
     }
     $envelopeIdentityFields = $stableFields
@@ -371,9 +371,7 @@ function Resolve-PurviewCompliancePipelineIdentity {
         $records = $collection
     }
 
-    $seenIdentifiers = if ($validateIdentifiers) {
-        ,([System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase))
-    }
+    $seenIdentifiers = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     if ($validateIdentifiers) {
         $seenDisplayIdentities = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         $seenFallbackIdentities = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -386,7 +384,7 @@ function Resolve-PurviewCompliancePipelineIdentity {
         if (($envelope.Fields.Count -or $nativeCollection) -and $record -is [System.Collections.IDictionary]) {
             $record = ConvertTo-PurviewComplianceInputDictionary -Record $record
         }
-        if ($validateIdentifiers -and (Test-PurviewComplianceAdminError -Response $record)) {
+        if ($envelope.Fields.Count -and (Test-PurviewComplianceAdminError -Response $record)) {
             throw 'The compliance input contains an error response.'
         }
 
@@ -476,6 +474,9 @@ function Resolve-PurviewCompliancePipelineIdentity {
             if ($usesFallback) {
                 $null = $seenFallbackIdentities.Add($resolved.Identity)
             }
+        }
+        elseif (-not $seenIdentifiers.Add($resolved.Identity)) {
+            throw 'Ambiguous compliance response. Multiple records resolve to the same target.'
         }
         if ($IncludeSourceField) {
             $assignedGuids = @{}
@@ -588,6 +589,30 @@ function Get-PurviewComplianceCommandParameter {
 
     $null = ConvertTo-PurviewRequestJson -InputObject $parameters -Depth 20 -Description 'compliance command parameters'
     return $parameters
+}
+
+function Select-PurviewComplianceRule {
+    param($Response, [string]$Identity, [string]$Policy)
+
+    # A policy may have multiple aliases. A rule identifier must be scalar.
+    $records = @(Get-PurviewComplianceAdminRecord -Response $Response -ResourceIdProperty 'RuleId')
+    $identityFields = @(Get-PurviewComplianceStableIdentityField -ResourceIdProperty 'RuleId') + @('Name', 'DisplayName')
+    foreach ($record in $records) {
+        foreach ($field in $identityFields) {
+            if ($null -ne $record.$field -and $record.$field -isnot [string] -and
+                $record.$field -isnot [ValueType]) {
+                throw 'A compliance rule contains a non-scalar identity or display name.'
+            }
+        }
+    }
+    $records | Where-Object {
+        $record = $_
+        $values = foreach ($field in $identityFields) { $record.$field }
+        (-not $Identity -or (Test-PurviewComplianceIdentifierMatch -Target $Identity -Values $values)) -and
+        (-not $Policy -or (Test-PurviewComplianceIdentifierMatch -Target $Policy -Values @(
+            $_.Policy, $_.PolicyId, $_.PolicyName, $_.PolicyGuid
+        )))
+    }
 }
 
 function Get-PurviewComplianceAdminRecord {
@@ -1608,6 +1633,8 @@ function Invoke-PurviewComplianceAdminChange {
         [ValidateSet('Enabled', 'Disabled')]
         [string]$ExpectedReadbackState,
 
+        [string[]]$ReadbackFields,
+
         [switch]$ReadbackIdentityFromAcknowledgement,
 
         [string]$ReadbackIdentity,
@@ -2196,7 +2223,20 @@ function Invoke-PurviewComplianceAdminChange {
                     $verifiedRecords[0].State -ne $ExpectedReadbackState)) {
                 continue
             }
-            return $verifiedRecords[0]
+            $matchesUpdate = $true
+            foreach ($field in $ReadbackFields) {
+                if (-not $Parameters.ContainsKey($field)) { continue }
+                $expected = $Parameters[$field]
+                $actual = $verifiedRecords[0].$field
+                if ($expected -is [bool]) {
+                    $actual = ConvertFrom-PurviewBooleanValue $actual
+                }
+                if (-not [object]::Equals($actual, $expected)) {
+                    $matchesUpdate = $false
+                    break
+                }
+            }
+            if ($matchesUpdate) { return $verifiedRecords[0] }
         }
     }
 

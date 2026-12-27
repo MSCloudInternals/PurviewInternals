@@ -1,4 +1,13 @@
 function Get-PurviewCollectionPermission {
+    <#
+    .SYNOPSIS
+    Gets collection permissions from Purview.
+
+    .EXAMPLE
+    Get-PurviewCollectionPermission
+
+    Returns the current collection permissions for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

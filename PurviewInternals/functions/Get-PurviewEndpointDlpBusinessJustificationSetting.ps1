@@ -1,4 +1,13 @@
 function Get-PurviewEndpointDlpBusinessJustificationSetting {
+    <#
+    .SYNOPSIS
+    Gets Endpoint DLP business justification settings from Purview.
+
+    .EXAMPLE
+    Get-PurviewEndpointDlpBusinessJustificationSetting
+
+    Returns the current Endpoint DLP business justification setting for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

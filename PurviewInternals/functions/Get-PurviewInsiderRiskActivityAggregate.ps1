@@ -1,4 +1,13 @@
 function Get-PurviewInsiderRiskActivityAggregate {
+    <#
+    .SYNOPSIS
+    Gets Insider Risk activity aggregates from Purview.
+
+    .EXAMPLE
+    Get-PurviewInsiderRiskActivityAggregate
+
+    Returns the current Insider Risk activity aggregate for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

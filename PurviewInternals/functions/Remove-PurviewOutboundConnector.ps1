@@ -14,6 +14,11 @@ function Remove-PurviewOutboundConnector {
 
     .PARAMETER Raw
     Returns the validated write response in its original shape.
+
+    .EXAMPLE
+    Remove-PurviewOutboundConnector -Identity 'Partner outbound' -WhatIf
+
+    Previews removal of the outbound connector without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

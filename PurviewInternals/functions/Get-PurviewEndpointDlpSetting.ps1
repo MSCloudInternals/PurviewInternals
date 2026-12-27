@@ -1,4 +1,13 @@
 function Get-PurviewEndpointDlpSetting {
+    <#
+    .SYNOPSIS
+    Gets Endpoint DLP settings from Purview.
+
+    .EXAMPLE
+    Get-PurviewEndpointDlpSetting
+
+    Returns the current Endpoint DLP setting for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

@@ -17,6 +17,11 @@ function Set-PurviewRoleGroup {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    Set-PurviewRoleGroup -Identity 'Finance reviewers' -Description 'Reviewed by Finance' -WhatIf
+
+    Previews the change to the role group without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

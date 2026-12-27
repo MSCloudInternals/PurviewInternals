@@ -18,6 +18,11 @@ function Get-PurviewAuditEventAggregate {
     .PARAMETER PageSize
     The requested number of rows per page. Defaults to 150. Use the same size
     as the preceding page when supplying its continuation token.
+
+    .EXAMPLE
+    Get-PurviewAuditEventAggregate
+
+    Returns the current audit event aggregate for the connected tenant.
     #>
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]

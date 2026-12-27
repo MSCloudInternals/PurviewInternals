@@ -1,4 +1,13 @@
 function Get-PurviewProtectionCompliancePolicy {
+    <#
+    .SYNOPSIS
+    Gets protection compliance policies from Purview.
+
+    .EXAMPLE
+    Get-PurviewProtectionCompliancePolicy | Select-Object -First 5
+
+    Shows up to five protection compliance policies visible to the current account.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

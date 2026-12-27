@@ -12,6 +12,11 @@ function New-PurviewRetentionRule {
 
     .PARAMETER PassThru
     Returns the verified record after the change.
+
+    .EXAMPLE
+    New-PurviewRetentionRule -Name 'Finance retention rule' -Policy 'Finance retention' -RetentionDuration 365 -RetentionComplianceAction Keep -WhatIf
+
+    Previews creation of the retention rule without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

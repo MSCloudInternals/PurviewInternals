@@ -20,6 +20,11 @@ function Set-PurviewSensitivityLabelPolicy {
 
     .PARAMETER PassThru
     Returns the verified record after the change.
+
+    .EXAMPLE
+    Set-PurviewSensitivityLabelPolicy -Identity 'Publish finance labels' -Comment 'Reviewed by Finance' -WhatIf
+
+    Previews the change to the sensitivity label policy without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'Identity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

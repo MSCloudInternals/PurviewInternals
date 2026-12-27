@@ -1,4 +1,13 @@
 function Get-PurviewCaseHoldRule {
+    <#
+    .SYNOPSIS
+    Gets case hold rules from Purview.
+
+    .EXAMPLE
+    Get-PurviewCaseHoldRule -Name 'Invoice hold'
+
+    Returns matching case hold rules for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

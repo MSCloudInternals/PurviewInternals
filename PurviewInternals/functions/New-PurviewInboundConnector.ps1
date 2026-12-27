@@ -14,6 +14,11 @@ function New-PurviewInboundConnector {
 
     .PARAMETER Raw
     Returns the validated write response in its original shape.
+
+    .EXAMPLE
+    New-PurviewInboundConnector -Name 'Partner inbound' -ConnectorType Partner -SenderDomains 'partner.example.com' -RequireTls $true -WhatIf
+
+    Previews creation of the inbound connector without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([object])]

@@ -10,6 +10,11 @@ function Get-PurviewDlpEdmSchema {
         Tenant for the read. Defaults to the connected tenant.
     .PARAMETER Raw
         Returns the response envelope with ResultData and service metadata.
+
+    .EXAMPLE
+    Get-PurviewDlpEdmSchema
+
+    Returns the current DLP edm schema for the connected tenant.
     #>
     [CmdletBinding()]
     [OutputType([object])]

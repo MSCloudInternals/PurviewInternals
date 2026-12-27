@@ -1,4 +1,13 @@
 function Test-PurviewAdministrativeUnitPermission {
+    <#
+    .SYNOPSIS
+    Checks administrative unit permission for the current operator.
+
+    .EXAMPLE
+    Test-PurviewAdministrativeUnitPermission
+
+    Reports administrative unit permission for the connected account.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

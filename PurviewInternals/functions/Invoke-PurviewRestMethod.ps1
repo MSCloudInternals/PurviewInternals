@@ -1,5 +1,14 @@
 function Invoke-PurviewRestMethod {
-    [CmdletBinding(DefaultParameterSetName = 'Path')]
+    <#
+    .SYNOPSIS
+    Sends a request to a Purview portal, proxy or service route.
+
+    .EXAMPLE
+    Invoke-PurviewRestMethod -Surface Proxy -Path '/example' -Method Delete -WhatIf
+
+    Shows the selected surface and target without sending a DELETE request. Omit sensitive query values from examples and logs.
+    #>
+    [CmdletBinding(DefaultParameterSetName = 'Path', SupportsShouldProcess)]
     [OutputType([object])]
     param(
         [Parameter(Mandatory, ParameterSetName = 'Path')]
@@ -27,9 +36,9 @@ function Invoke-PurviewRestMethod {
         [switch]$RawResponse
     )
 
+    $pathOrUri = if ($PSCmdlet.ParameterSetName -eq 'Uri') { $Uri } else { $Path }
     $resolvedSurface = $Surface
     if ($resolvedSurface -eq 'Auto') {
-        $pathOrUri = if ($PSCmdlet.ParameterSetName -eq 'Uri') { $Uri } else { $Path }
         if ($pathOrUri -match '^https://api\.purview-service\.microsoft\.com(?::443)?(?:[/?]|\z)' -or
             $pathOrUri -match '^/account\b' -or $pathOrUri -match '^/provisioning\b' -or $pathOrUri -match '^/api/gateway/' -or $pathOrUri -match '^/catalog/api/') {
             $resolvedSurface = 'Service'
@@ -43,6 +52,11 @@ function Invoke-PurviewRestMethod {
         else {
             $resolvedSurface = 'Proxy'
         }
+    }
+
+    if ($Method -ne 'Get' -and -not $PSCmdlet.ShouldProcess(
+            "$resolvedSurface $($pathOrUri.Split('?')[0])", "Send Purview $Method request")) {
+        return
     }
 
     $requestParams = @{

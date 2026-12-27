@@ -1,4 +1,13 @@
 function Get-PurviewInsiderRiskPolicyMetric {
+    <#
+    .SYNOPSIS
+    Gets Insider Risk policy metrics from Purview.
+
+    .EXAMPLE
+    Get-PurviewInsiderRiskPolicyMetric
+
+    Reports activity metrics for Insider Risk policies.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

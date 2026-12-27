@@ -1,4 +1,13 @@
 function Get-PurviewGetStartedTask {
+    <#
+    .SYNOPSIS
+    Lists onboarding tasks from Purview.
+
+    .EXAMPLE
+    Get-PurviewGetStartedTask
+
+    Returns the list of onboarding tasks for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

@@ -1,4 +1,13 @@
 function Get-PurviewEntraRole {
+    <#
+    .SYNOPSIS
+    Gets Entra roles from Purview.
+
+    .EXAMPLE
+    Get-PurviewEntraRole -Name 'Compliance Administrator'
+
+    Returns matching Entra roles for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

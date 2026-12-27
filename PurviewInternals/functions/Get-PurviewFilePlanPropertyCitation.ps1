@@ -11,6 +11,11 @@ function Get-PurviewFilePlanPropertyCitation {
 
     .PARAMETER Raw
     Returns the Admin API payload with its envelope. Raw cannot be combined with Identity.
+
+    .EXAMPLE
+    Get-PurviewFilePlanPropertyCitation -Identity 'Records schedule section 4'
+
+    Looks up the file plan property citation by its identity.
     #>
     [CmdletBinding()]
     [OutputType([object])]

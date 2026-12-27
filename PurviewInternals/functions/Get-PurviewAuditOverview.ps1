@@ -1,4 +1,13 @@
 function Get-PurviewAuditOverview {
+    <#
+    .SYNOPSIS
+    Gets audit overview from Purview.
+
+    .EXAMPLE
+    Get-PurviewAuditOverview
+
+    Returns audit configuration and a summary of recent searches.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

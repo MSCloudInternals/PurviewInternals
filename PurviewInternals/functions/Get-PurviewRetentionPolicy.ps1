@@ -1,4 +1,13 @@
 function Get-PurviewRetentionPolicy {
+    <#
+    .SYNOPSIS
+    Gets retention policies from Purview.
+
+    .EXAMPLE
+    Get-PurviewRetentionPolicy | Select-Object Name, Enabled
+
+    Lists policy names and enabled states. A failed response stops the command before any policies reach the pipeline.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(
@@ -8,5 +17,11 @@ function Get-PurviewRetentionPolicy {
     )
 
     $response = Invoke-PurviewRegisteredRoute -Name 'GetRetentionPolicy' -TenantId $TenantId -PreserveJsonArray
-    Resolve-PurviewDataInsightsResult -Response $response -Raw:$Raw -ResourceName 'GetRetentionPolicy'
+    if ($Raw) { return ,$response }
+    $records = @(Resolve-PurviewDataInsightsResult -Response $response -ResourceName 'GetRetentionPolicy' -ValidateRecordEnvelope)
+    if ($records.Count) {
+        # Validate the complete batch before a downstream command can act on the first row.
+        $null = Resolve-PurviewCompliancePipelineIdentity -InputObject @{ value = $records } -ResourceIdProperty 'PolicyId'
+        $records
+    }
 }

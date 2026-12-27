@@ -1,4 +1,13 @@
 function Get-PurviewOrganizationConfig {
+    <#
+    .SYNOPSIS
+    Gets organization configuration from Purview.
+
+    .EXAMPLE
+    Get-PurviewOrganizationConfig
+
+    Returns the current organization configuration for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

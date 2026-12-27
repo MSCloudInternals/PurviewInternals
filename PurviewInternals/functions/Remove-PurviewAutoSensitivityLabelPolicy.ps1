@@ -13,6 +13,11 @@ function Remove-PurviewAutoSensitivityLabelPolicy {
     .PARAMETER InputObject
     A single auto-sensitivity label policy record or a response envelope containing records.
     Pipe multiple records as separate pipeline items.
+
+    .EXAMPLE
+    Remove-PurviewAutoSensitivityLabelPolicy -Identity 'Classify invoices' -WhatIf
+
+    Previews removal of the auto-labeling policy without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'Identity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

@@ -1,4 +1,13 @@
 function Set-PurviewConnectionSettings {
+    <#
+    .SYNOPSIS
+    Initializes the current PowerShell session with an existing portal connection.
+
+    .EXAMPLE
+    Set-PurviewConnectionSettings -WebSession $webSession | Out-Null
+
+    Validates an existing WebRequestSession supplied by the caller. Use Connect-PurviewPortal for interactive sign-in.
+    #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification = 'ConnectionSettings is singular by design')]
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Updates only the in-memory session state for the current PowerShell session')]
     [CmdletBinding(DefaultParameterSetName = 'Manual')]

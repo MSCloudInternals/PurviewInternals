@@ -1,4 +1,13 @@
 function Get-PurviewEndpointDlpJustInTimeProtectionSetting {
+    <#
+    .SYNOPSIS
+    Gets Endpoint DLP just-in-time protection settings from Purview.
+
+    .EXAMPLE
+    Get-PurviewEndpointDlpJustInTimeProtectionSetting
+
+    Returns the current Endpoint DLP just-in-time protection setting for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

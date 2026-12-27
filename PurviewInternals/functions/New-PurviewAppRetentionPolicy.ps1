@@ -17,6 +17,11 @@ function New-PurviewAppRetentionPolicy {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    New-PurviewAppRetentionPolicy -Name 'Planner records' -Applications 'User:MicrosoftPlanner' -ExchangeLocation 'owner@example.com' -RestrictiveRetention $false -WhatIf
+
+    Previews a policy for one account. Configure the retention duration separately with New-PurviewAppRetentionRule.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

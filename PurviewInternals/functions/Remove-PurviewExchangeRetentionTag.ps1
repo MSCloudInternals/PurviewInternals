@@ -11,6 +11,11 @@ function Remove-PurviewExchangeRetentionTag {
 
     .PARAMETER InputObject
     A record or an unambiguous response envelope. Pipe individual records to process a collection.
+
+    .EXAMPLE
+    Remove-PurviewExchangeRetentionTag -Identity 'Finance archive' -WhatIf
+
+    Previews removal of the Exchange retention tag without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]

@@ -1,4 +1,13 @@
 function Get-PurviewDlpEmailTemplate {
+    <#
+    .SYNOPSIS
+    Gets DLP email templates from Purview.
+
+    .EXAMPLE
+    Get-PurviewDlpEmailTemplate -Name 'Policy reminder'
+
+    Returns matching DLP email templates for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

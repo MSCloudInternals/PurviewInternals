@@ -8,6 +8,11 @@ function Get-PurviewComplianceCase {
 
     .PARAMETER Raw
     Returns the Admin API payload with its original envelope and array shape. Raw cannot be combined with filters.
+
+    .EXAMPLE
+    Get-PurviewComplianceCase -Identity 'Invoice dispute'
+
+    Looks up the Compliance case by its identity.
     #>
     [CmdletBinding()]
     [OutputType([object])]

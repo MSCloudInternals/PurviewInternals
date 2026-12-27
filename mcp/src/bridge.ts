@@ -16,6 +16,13 @@ export class BridgeError extends Error {
     }
 }
 
+export function requestDeadline(operation: string, login: boolean): number {
+    if (login) return 360_000;
+    // These two inventories can exceed a minute before the service returns rows.
+    if (operation === "list_dlp_sit_rule_packages" || operation === "list_compliance_search_actions") return 120_000;
+    return 60_000;
+}
+
 export class ReadOnlyBridge {
     private child?: ChildProcessWithoutNullStreams;
     private childClosed?: Promise<void>;
@@ -128,7 +135,7 @@ export class ReadOnlyBridge {
                 if (active && this.child) this.stop(this.child);
             };
             const cancel = () => expire(this.pending.has(id) ? "session_lost" : "request_cancelled");
-            const timer = setTimeout(() => expire("session_timed_out"), login ? 360_000 : 60_000);
+            const timer = setTimeout(() => expire("session_timed_out"), requestDeadline(operation, login));
             signal?.addEventListener("abort", cancel, { once: true });
             const dispatch = () => {
                 this.waiting.delete(id);

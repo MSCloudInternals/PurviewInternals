@@ -14,6 +14,11 @@ function Get-PurviewRetentionRule {
 
     .PARAMETER Raw
     Returns the Admin API payload with its envelope. Raw cannot be combined with Identity or Policy.
+
+    .EXAMPLE
+    Get-PurviewRetentionRule -Policy 'Finance retention' | Select-Object Name, RuleId
+
+    Shows the rules for one policy. Check the assigned ID before changing a rule.
     #>
     [CmdletBinding()]
     [OutputType([object])]
@@ -55,12 +60,5 @@ function Get-PurviewRetentionRule {
         return $response
     }
 
-    Get-PurviewComplianceAdminRecord -Response $response | Where-Object {
-        (-not $Identity -or (Test-PurviewComplianceIdentifierMatch -Target $Identity -Values @(
-            $_.Identity, $_.Name, $_.DisplayName, $_.RuleId, $_.Guid, $_.ImmutableId, $_.ExchangeObjectId, $_.Id
-        ))) -and
-        (-not $Policy -or (Test-PurviewComplianceIdentifierMatch -Target $Policy -Values @(
-            $_.Policy, $_.PolicyId, $_.PolicyName, $_.PolicyGuid
-        )))
-    }
+    Select-PurviewComplianceRule -Response $response -Identity $Identity -Policy $Policy
 }

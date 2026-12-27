@@ -5,6 +5,11 @@ function Get-PurviewTransportJournalingConfig {
 
     .PARAMETER Raw
     Returns the validated Admin API response with its original envelope and array shape.
+
+    .EXAMPLE
+    Get-PurviewTransportJournalingConfig
+
+    Returns the current transport journaling config for the connected tenant.
     #>
     [CmdletBinding()]
     [OutputType([object])]

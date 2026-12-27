@@ -1,4 +1,13 @@
 function Remove-PurviewEndpointDlpUnallowedBrowser {
+    <#
+    .SYNOPSIS
+    Removes the specified Endpoint DLP unallowed browser from Purview.
+
+    .EXAMPLE
+    Remove-PurviewEndpointDlpUnallowedBrowser -Name 'Archive utility' -WhatIf
+
+    Reads the current configuration and previews removal of the Endpoint DLP unallowed browser.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([pscustomobject])]
     param(

@@ -20,6 +20,11 @@ function Set-PurviewInboundConnector {
 
     .PARAMETER Raw
     Returns the validated write response in its original shape.
+
+    .EXAMPLE
+    Set-PurviewInboundConnector -Identity 'Partner inbound' -RequireTls $true -WhatIf
+
+    Previews the change to the inbound connector without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([object])]

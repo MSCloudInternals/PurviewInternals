@@ -11,6 +11,11 @@ function New-PurviewTransportRule {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    New-PurviewTransportRule -Name 'Invoice review' -Mode Audit -WhatIf
+
+    Previews creation of the transport rule without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

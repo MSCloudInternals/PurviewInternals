@@ -1,4 +1,13 @@
 function Get-PurviewCommunicationComplianceOverview {
+    <#
+    .SYNOPSIS
+    Gets Communication Compliance overview from Purview.
+
+    .EXAMPLE
+    Get-PurviewCommunicationComplianceOverview
+
+    Returns the current Communication Compliance overview for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

@@ -1,4 +1,13 @@
 function Test-PurviewCommunicationComplianceCapability {
+    <#
+    .SYNOPSIS
+    Checks Communication Compliance capability for the current operator.
+
+    .EXAMPLE
+    Test-PurviewCommunicationComplianceCapability
+
+    Reports Communication Compliance capability for the connected account.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

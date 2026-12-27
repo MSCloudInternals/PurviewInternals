@@ -20,6 +20,11 @@ function Set-PurviewRemoteDomain {
 
     .PARAMETER Raw
     Returns the validated write response in its original shape.
+
+    .EXAMPLE
+    Set-PurviewRemoteDomain -Identity 'finance.example.com' -AutoForwardEnabled $false -WhatIf
+
+    Previews the change to the remote domain without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([object])]

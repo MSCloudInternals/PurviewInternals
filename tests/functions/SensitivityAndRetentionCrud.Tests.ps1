@@ -299,7 +299,7 @@ Describe 'Sensitivity and retention CRUD' {
                 switch ($readCalls.Count) {
                     1 { '{"value":[{"Name":"Other","Guid":"00000000-0000-0000-0000-000000000000"}]}' }
                     2 { $status = 503; '{}' }
-                    3 { '{"ResultData":[{"Name":"Pilot","Guid":"11111111-1111-1111-1111-111111111111"}]}' }
+                    3 { '{"ResultData":[{"Name":"Pilot","Comment":"","Enabled":false,"Guid":"11111111-1111-1111-1111-111111111111"}]}' }
                 }
             }
             @{ StatusCode = $status; Headers = @{ 'Content-Type' = 'application/json' }; Content = $content }
@@ -343,6 +343,8 @@ Describe 'Sensitivity and retention CRUD' {
                     @{ Name = 'Pilot'; $IdField = $assigned; ExchangeObjectId = $secondary }
                 }
             }
+            $record.Comment = ''
+            $record.Enabled = $false
             $record.ErrorData = @{ ErrorMessage = $null; ExceptionName = $null }
             @{
                 StatusCode = 200

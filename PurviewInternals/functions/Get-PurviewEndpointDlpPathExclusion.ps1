@@ -1,4 +1,13 @@
 function Get-PurviewEndpointDlpPathExclusion {
+    <#
+    .SYNOPSIS
+    Gets Endpoint DLP path exclusions from Purview.
+
+    .EXAMPLE
+    Get-PurviewEndpointDlpPathExclusion -Platform Windows
+
+    Lists custom Windows path exclusions for review.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

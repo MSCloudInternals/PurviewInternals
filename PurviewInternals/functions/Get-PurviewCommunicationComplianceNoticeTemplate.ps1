@@ -1,4 +1,13 @@
 function Get-PurviewCommunicationComplianceNoticeTemplate {
+    <#
+    .SYNOPSIS
+    Gets Communication Compliance notice templates from Purview.
+
+    .EXAMPLE
+    Get-PurviewCommunicationComplianceNoticeTemplate -Name 'Missing disclosure'
+
+    Returns matching Communication Compliance notice templates for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

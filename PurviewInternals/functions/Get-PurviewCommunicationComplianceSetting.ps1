@@ -1,4 +1,13 @@
 function Get-PurviewCommunicationComplianceSetting {
+    <#
+    .SYNOPSIS
+    Gets Communication Compliance settings from Purview.
+
+    .EXAMPLE
+    Get-PurviewCommunicationComplianceSetting
+
+    Returns the current Communication Compliance setting for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

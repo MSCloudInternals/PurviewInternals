@@ -1,4 +1,13 @@
 function Set-PurviewEndpointDlpUnallowedBrowser {
+    <#
+    .SYNOPSIS
+    Updates the Endpoint DLP unallowed browser in Purview.
+
+    .EXAMPLE
+    Set-PurviewEndpointDlpUnallowedBrowser -Name 'Archive utility' -Executable 'archive.exe' -WhatIf
+
+    Reads the current configuration and previews the change to the Endpoint DLP unallowed browser.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([pscustomobject])]
     param(

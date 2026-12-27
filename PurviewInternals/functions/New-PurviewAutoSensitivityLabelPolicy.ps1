@@ -12,6 +12,11 @@ function New-PurviewAutoSensitivityLabelPolicy {
 
     .PARAMETER PassThru
     Returns the verified record after the change.
+
+    .EXAMPLE
+    New-PurviewAutoSensitivityLabelPolicy -Name 'Classify invoices' -ApplySensitivityLabel 'Confidential' -Mode TestWithoutNotifications -ExchangeLocation 'owner@example.com' -WhatIf
+
+    Previews creation of the auto-labeling policy without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

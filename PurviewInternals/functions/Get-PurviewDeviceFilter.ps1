@@ -1,4 +1,13 @@
 function Get-PurviewDeviceFilter {
+    <#
+    .SYNOPSIS
+    Gets device filters from Purview.
+
+    .EXAMPLE
+    Get-PurviewDeviceFilter
+
+    Returns the current device filter for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

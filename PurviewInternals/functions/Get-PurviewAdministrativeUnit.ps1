@@ -1,4 +1,13 @@
 function Get-PurviewAdministrativeUnit {
+    <#
+    .SYNOPSIS
+    Gets administrative units from Purview.
+
+    .EXAMPLE
+    Get-PurviewAdministrativeUnit -Name 'Europe'
+
+    Returns matching administrative units for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

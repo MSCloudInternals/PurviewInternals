@@ -1,4 +1,13 @@
 function Get-PurviewInsiderRiskIndicatorProfileCount {
+    <#
+    .SYNOPSIS
+    Gets Insider Risk indicator profile count from Purview.
+
+    .EXAMPLE
+    Get-PurviewInsiderRiskIndicatorProfileCount
+
+    Returns the current Insider Risk indicator profile count for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

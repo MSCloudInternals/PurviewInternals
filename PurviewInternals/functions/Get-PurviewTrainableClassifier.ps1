@@ -1,4 +1,13 @@
 function Get-PurviewTrainableClassifier {
+    <#
+    .SYNOPSIS
+    Gets trainable classifiers from Purview.
+
+    .EXAMPLE
+    Get-PurviewTrainableClassifier -Name 'Invoices'
+
+    Returns matching trainable classifiers for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

@@ -1,4 +1,13 @@
 function Get-PurviewInformationBarrierAnalyticsSetting {
+    <#
+    .SYNOPSIS
+    Gets information barrier analytics settings from Purview.
+
+    .EXAMPLE
+    Get-PurviewInformationBarrierAnalyticsSetting
+
+    Returns the current information barrier analytics setting for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

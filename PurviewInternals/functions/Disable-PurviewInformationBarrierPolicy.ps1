@@ -1,4 +1,13 @@
 function Disable-PurviewInformationBarrierPolicy {
+    <#
+    .SYNOPSIS
+    Disables the selected information barrier policy.
+
+    .EXAMPLE
+    Disable-PurviewInformationBarrierPolicy -Identity 'Separate departments' -WhatIf
+
+    Previews disabling the information barrier policy without writing changes.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
     param(

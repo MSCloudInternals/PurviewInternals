@@ -14,6 +14,11 @@ function Get-PurviewConnection {
     the current portal session. This check uses no separate Graph connection.
     Results describe the active route. A workload-specific tenant override needs
     separate verification. Verification expires when the session is refreshed, replaced or its sign-in cookie changes.
+
+    .EXAMPLE
+    Get-PurviewConnection -Status
+
+    Shows local connection and verification status without making a service request.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

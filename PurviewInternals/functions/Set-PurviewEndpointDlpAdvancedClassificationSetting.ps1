@@ -1,4 +1,13 @@
 function Set-PurviewEndpointDlpAdvancedClassificationSetting {
+    <#
+    .SYNOPSIS
+    Updates the Endpoint DLP advanced classification setting in Purview.
+
+    .EXAMPLE
+    Set-PurviewEndpointDlpAdvancedClassificationSetting -DailyBandwidthLimitInMb 1000 -WhatIf
+
+    Reads the current configuration and previews the change to the Endpoint DLP advanced classification setting.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
     param(

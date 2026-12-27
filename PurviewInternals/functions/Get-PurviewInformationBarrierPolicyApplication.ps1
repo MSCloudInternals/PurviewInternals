@@ -1,4 +1,13 @@
 function Get-PurviewInformationBarrierPolicyApplication {
+    <#
+    .SYNOPSIS
+    Gets information barrier policy applications from Purview.
+
+    .EXAMPLE
+    Get-PurviewInformationBarrierPolicyApplication -Status 'Comp*'
+
+    Shows matching policy application jobs, including completed jobs.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

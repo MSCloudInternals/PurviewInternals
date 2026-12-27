@@ -23,6 +23,11 @@ function New-PurviewAcceptedDomain {
 
     .PARAMETER Raw
     Returns the validated write response in its original shape.
+
+    .EXAMPLE
+    New-PurviewAcceptedDomain -Name 'Finance domain' -DomainName 'finance.example.com' -WhatIf
+
+    Previews creation of the accepted domain without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([object])]

@@ -1,4 +1,13 @@
 function Get-PurviewPremiumUsage {
+    <#
+    .SYNOPSIS
+    Gets premium usage from Purview.
+
+    .EXAMPLE
+    Get-PurviewPremiumUsage
+
+    Returns the current premium usage for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

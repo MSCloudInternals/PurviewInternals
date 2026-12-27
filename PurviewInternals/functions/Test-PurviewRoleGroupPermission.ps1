@@ -1,4 +1,13 @@
 function Test-PurviewRoleGroupPermission {
+    <#
+    .SYNOPSIS
+    Checks role group permission for the current operator.
+
+    .EXAMPLE
+    Test-PurviewRoleGroupPermission -Permission Get
+
+    Checks whether the current operator can read role groups.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

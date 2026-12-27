@@ -1,4 +1,13 @@
 function Get-PurviewEndpointDlpOnDemandDiagnosticsSetting {
+    <#
+    .SYNOPSIS
+    Gets Endpoint DLP on-demand diagnostics settings from Purview.
+
+    .EXAMPLE
+    Get-PurviewEndpointDlpOnDemandDiagnosticsSetting
+
+    Returns the current Endpoint DLP on-demand diagnostics setting for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

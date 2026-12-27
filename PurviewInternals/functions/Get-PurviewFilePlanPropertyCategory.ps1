@@ -11,6 +11,11 @@ function Get-PurviewFilePlanPropertyCategory {
 
     .PARAMETER Raw
     Returns the Admin API payload with its envelope. Raw cannot be combined with Identity.
+
+    .EXAMPLE
+    Get-PurviewFilePlanPropertyCategory -Identity 'Financial records'
+
+    Looks up the file plan property category by its identity.
     #>
     [CmdletBinding()]
     [OutputType([object])]

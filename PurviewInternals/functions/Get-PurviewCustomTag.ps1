@@ -1,4 +1,13 @@
 function Get-PurviewCustomTag {
+    <#
+    .SYNOPSIS
+    Gets custom tags from Purview.
+
+    .EXAMPLE
+    Get-PurviewCustomTag | Select-Object -First 5
+
+    Shows up to five custom tags visible to the current account.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

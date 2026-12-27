@@ -1,4 +1,13 @@
 function Get-PurviewCatalogOverview {
+    <#
+    .SYNOPSIS
+    Gets catalog overview from Purview.
+
+    .EXAMPLE
+    Get-PurviewCatalogOverview
+
+    Returns the current catalog overview for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

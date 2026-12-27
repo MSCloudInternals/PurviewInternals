@@ -1,4 +1,13 @@
 function Get-PurviewInsiderRiskIndicatorLimit {
+    <#
+    .SYNOPSIS
+    Gets Insider Risk indicator limits from Purview.
+
+    .EXAMPLE
+    Get-PurviewInsiderRiskIndicatorLimit
+
+    Returns the current Insider Risk indicator limit for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

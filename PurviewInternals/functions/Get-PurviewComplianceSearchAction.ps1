@@ -8,6 +8,11 @@ function Get-PurviewComplianceSearchAction {
 
     .PARAMETER Raw
     Returns the Admin API payload with its original envelope and array shape. Raw cannot be combined with filters.
+
+    .EXAMPLE
+    Get-PurviewComplianceSearchAction -SearchName 'Invoice review'
+
+    Lists actions associated with one search.
     #>
     [CmdletBinding()]
     [OutputType([object])]

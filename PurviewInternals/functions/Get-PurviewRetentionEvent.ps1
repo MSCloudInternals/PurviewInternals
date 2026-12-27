@@ -1,4 +1,13 @@
 function Get-PurviewRetentionEvent {
+    <#
+    .SYNOPSIS
+    Gets retention events from Purview.
+
+    .EXAMPLE
+    Get-PurviewRetentionEvent | Select-Object -First 5
+
+    Shows up to five retention events visible to the current account.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

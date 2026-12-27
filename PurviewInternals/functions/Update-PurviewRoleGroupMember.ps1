@@ -17,6 +17,11 @@ function Update-PurviewRoleGroupMember {
 
     .PARAMETER PassThru
     Returns the member records from one read of the role group after the write.
+
+    .EXAMPLE
+    Update-PurviewRoleGroupMember -Identity 'Finance reviewers' -Members 'reviewer@example.com', 'auditor@example.com' -WhatIf
+
+    Previews replacement of the entire membership list. Include every member you want to keep.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([pscustomobject])]

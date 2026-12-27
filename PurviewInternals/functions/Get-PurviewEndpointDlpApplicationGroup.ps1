@@ -1,4 +1,13 @@
 function Get-PurviewEndpointDlpApplicationGroup {
+    <#
+    .SYNOPSIS
+    Gets Endpoint DLP application groups from Purview.
+
+    .EXAMPLE
+    Get-PurviewEndpointDlpApplicationGroup -Name 'Approved finance apps'
+
+    Returns matching Endpoint DLP application groups for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

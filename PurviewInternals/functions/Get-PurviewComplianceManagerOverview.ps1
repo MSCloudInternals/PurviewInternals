@@ -1,4 +1,13 @@
 function Get-PurviewComplianceManagerOverview {
+    <#
+    .SYNOPSIS
+    Gets Compliance Manager overview from Purview.
+
+    .EXAMPLE
+    Get-PurviewComplianceManagerOverview
+
+    Returns the current Compliance Manager overview for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

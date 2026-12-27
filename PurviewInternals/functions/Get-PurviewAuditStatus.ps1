@@ -1,4 +1,13 @@
 function Get-PurviewAuditStatus {
+    <#
+    .SYNOPSIS
+    Gets audit status from Purview.
+
+    .EXAMPLE
+    Get-PurviewAuditStatus
+
+    Reports whether auditing is enabled for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([bool])]
     param(

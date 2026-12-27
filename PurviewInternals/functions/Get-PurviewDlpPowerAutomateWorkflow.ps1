@@ -1,4 +1,13 @@
 function Get-PurviewDlpPowerAutomateWorkflow {
+    <#
+    .SYNOPSIS
+    Gets DLP Power Automate workflows from Purview.
+
+    .EXAMPLE
+    Get-PurviewDlpPowerAutomateWorkflow -Name 'Escalate to compliance'
+
+    Returns matching DLP Power Automate workflows for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

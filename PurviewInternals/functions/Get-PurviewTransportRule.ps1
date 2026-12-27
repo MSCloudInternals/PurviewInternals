@@ -1,4 +1,13 @@
 function Get-PurviewTransportRule {
+    <#
+    .SYNOPSIS
+    Gets transport rules from Purview.
+
+    .EXAMPLE
+    Get-PurviewTransportRule -Name 'Invoice review'
+
+    Returns matching transport rules for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

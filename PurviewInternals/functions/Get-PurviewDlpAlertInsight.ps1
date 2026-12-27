@@ -1,4 +1,13 @@
 function Get-PurviewDlpAlertInsight {
+    <#
+    .SYNOPSIS
+    Gets DLP alert insights from Purview.
+
+    .EXAMPLE
+    Get-PurviewDlpAlertInsight
+
+    Returns the current DLP alert insight for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

@@ -1,4 +1,13 @@
 function Get-PurviewDispositionStatistic {
+    <#
+    .SYNOPSIS
+    Gets disposition statistics from Purview.
+
+    .EXAMPLE
+    Get-PurviewDispositionStatistic
+
+    Returns the current disposition statistic for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

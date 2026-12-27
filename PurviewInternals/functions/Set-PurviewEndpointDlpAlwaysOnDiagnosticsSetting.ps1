@@ -1,4 +1,13 @@
 function Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting {
+    <#
+    .SYNOPSIS
+    Updates the Endpoint DLP always-on diagnostics setting in Purview.
+
+    .EXAMPLE
+    Set-PurviewEndpointDlpAlwaysOnDiagnosticsSetting -MaximumStoragePerDeviceInMb 1024 -WhatIf
+
+    Reads the current configuration and previews the change to the Endpoint DLP always-on diagnostics setting.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([pscustomobject])]
     param(

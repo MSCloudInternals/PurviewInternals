@@ -17,6 +17,11 @@ function Set-PurviewComplianceCase {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    Set-PurviewComplianceCase -Identity 'Invoice dispute' -Description 'Reviewed by Finance' -WhatIf
+
+    Previews the change to the Compliance case without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

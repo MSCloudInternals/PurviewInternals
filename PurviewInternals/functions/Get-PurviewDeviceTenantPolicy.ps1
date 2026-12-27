@@ -1,4 +1,13 @@
 function Get-PurviewDeviceTenantPolicy {
+    <#
+    .SYNOPSIS
+    Gets device tenant policies from Purview.
+
+    .EXAMPLE
+    Get-PurviewDeviceTenantPolicy -Name 'Corporate devices'
+
+    Returns matching device tenant policies for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

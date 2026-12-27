@@ -1,4 +1,13 @@
 function Get-PurviewInsiderRiskTenantStatus {
+    <#
+    .SYNOPSIS
+    Gets Insider Risk tenant status from Purview.
+
+    .EXAMPLE
+    Get-PurviewInsiderRiskTenantStatus
+
+    Returns the current Insider Risk tenant status for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

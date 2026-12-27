@@ -11,6 +11,11 @@ function Remove-PurviewAuditLogRetentionPolicy {
 
     .PARAMETER InputObject
     A record or an unambiguous response envelope. Pipe individual records to process a collection.
+
+    .EXAMPLE
+    Remove-PurviewAuditLogRetentionPolicy -Identity 'Annual audit' -WhatIf
+
+    Previews removal of the audit log retention policy without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]

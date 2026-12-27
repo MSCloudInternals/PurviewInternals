@@ -1,4 +1,13 @@
 function Get-PurviewDevicePackage {
+    <#
+    .SYNOPSIS
+    Gets device packages from Purview.
+
+    .EXAMPLE
+    Get-PurviewDevicePackage
+
+    Returns the current device package for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

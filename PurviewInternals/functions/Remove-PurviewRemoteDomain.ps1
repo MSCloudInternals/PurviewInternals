@@ -14,6 +14,11 @@ function Remove-PurviewRemoteDomain {
 
     .PARAMETER Raw
     Returns the validated write response in its original shape.
+
+    .EXAMPLE
+    Remove-PurviewRemoteDomain -Identity 'finance.example.com' -WhatIf
+
+    Previews removal of the remote domain without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

@@ -1,4 +1,13 @@
 function Start-PurviewInformationBarrierPolicyApplication {
+    <#
+    .SYNOPSIS
+    Starts applying information barrier policies.
+
+    .EXAMPLE
+    Start-PurviewInformationBarrierPolicyApplication -WhatIf
+
+    Previews starting the information barrier policy application without writing changes.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]
     param(

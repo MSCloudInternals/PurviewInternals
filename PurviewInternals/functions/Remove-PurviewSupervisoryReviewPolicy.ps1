@@ -11,6 +11,11 @@ function Remove-PurviewSupervisoryReviewPolicy {
 
     .PARAMETER InputObject
     A record or an unambiguous response envelope. Pipe individual records to process a collection.
+
+    .EXAMPLE
+    Remove-PurviewSupervisoryReviewPolicy -Identity 'Trade review' -WhatIf
+
+    Previews removal of the supervisory review policy without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]

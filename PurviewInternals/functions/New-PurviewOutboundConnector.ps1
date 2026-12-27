@@ -14,6 +14,11 @@ function New-PurviewOutboundConnector {
 
     .PARAMETER Raw
     Returns the validated write response in its original shape.
+
+    .EXAMPLE
+    New-PurviewOutboundConnector -Name 'Partner outbound' -ConnectorType Partner -RecipientDomains 'partner.example.com' -UseMXRecord $true -WhatIf
+
+    Previews creation of the outbound connector without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([object])]

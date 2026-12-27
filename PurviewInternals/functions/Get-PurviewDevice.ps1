@@ -83,10 +83,14 @@ function Get-PurviewDevice {
         $query = 'lookingBackInDays={0}&pageSize={1}&pageIndex={2}' -f $LookingBackInDays, $PageSize, $index
         $jsonContent = $null
         $response = Invoke-PurviewProxyRequest -Path ('{0}?{1}' -f ([string]$route.path), $query) -Method ([string]$route.method) -Headers $headers -TenantId $TenantId -PreserveJsonArray -ParsedJsonContent ([ref]$jsonContent)
+        $invalidPage = [System.Management.Automation.ErrorRecord]::new(
+            [System.IO.InvalidDataException]::new("Purview device inventory returned an unrecognized response on page $index."),
+            'PurviewDeviceResponseInvalid', 'InvalidData', $null)
+        if (Test-PurviewComplianceAdminError -Response $response) { throw $invalidPage }
         $page = $response
         if ($null -ne $response -and $response.PSObject.Properties['value']) {
             if ($response.value -isnot [array] -or $null -ne $response.error) {
-                throw "Purview device inventory returned an unrecognized response on page $index."
+                throw $invalidPage
             }
             $page = $response.value
         }
@@ -101,7 +105,7 @@ function Get-PurviewDevice {
 
         foreach ($device in $page) {
             if ($null -eq $device -or (-not $device.PSObject.Properties['ComputerDnsName'] -and -not $device.PSObject.Properties['SenseMachineId'])) {
-                throw "Purview device inventory returned an unrecognized response on page $index."
+                throw $invalidPage
             }
         }
 
@@ -151,14 +155,14 @@ function Get-PurviewDevice {
             ConfigurationStatus                 = $device.ConfigurationStatus
             PolicyStatus                        = $device.PolicyStatus
             DlpPolicyLastModifiedTimeUtc        = ConvertFrom-PurviewDateTimeValue $device.DlpPolicyLastModifiedTimeUTC
-            IsDlpEnabled                        = $true -eq (ConvertFrom-PurviewBooleanValue $device.IsDlpEnabled)
-            HasValidUpn                         = $true -eq (ConvertFrom-PurviewBooleanValue $device.HasDlpValidUpn)
-            HasAccessibilityAccessApproved      = $true -eq (ConvertFrom-PurviewBooleanValue $device.IsDlpAccessibilityAccessApproved)
-            HasFullDiskAccessApproved           = $true -eq (ConvertFrom-PurviewBooleanValue $device.IsDlpFullDiskAccessApproved)
-            IsEndpointSecurityClientCreated     = $true -eq (ConvertFrom-PurviewBooleanValue $device.IsDlpEndpointSecurityClientCreated)
-            IsNetworkAgentStarted               = $true -eq (ConvertFrom-PurviewBooleanValue $device.IsDlpNetworkAgentStarted)
-            IsDefenderRealTimeProtectionEnabled = $true -eq (ConvertFrom-PurviewBooleanValue $device.IsDefenderRealTimeProtectionEnabled)
-            IsDefenderBehaviorMonitoringEnabled = $true -eq (ConvertFrom-PurviewBooleanValue $device.IsDefenderBehaviorMonitoringEnabled)
+            IsDlpEnabled                        = ConvertFrom-PurviewBooleanValue $device.IsDlpEnabled
+            HasValidUpn                         = ConvertFrom-PurviewBooleanValue $device.HasDlpValidUpn
+            HasAccessibilityAccessApproved      = ConvertFrom-PurviewBooleanValue $device.IsDlpAccessibilityAccessApproved
+            HasFullDiskAccessApproved           = ConvertFrom-PurviewBooleanValue $device.IsDlpFullDiskAccessApproved
+            IsEndpointSecurityClientCreated     = ConvertFrom-PurviewBooleanValue $device.IsDlpEndpointSecurityClientCreated
+            IsNetworkAgentStarted               = ConvertFrom-PurviewBooleanValue $device.IsDlpNetworkAgentStarted
+            IsDefenderRealTimeProtectionEnabled = ConvertFrom-PurviewBooleanValue $device.IsDefenderRealTimeProtectionEnabled
+            IsDefenderBehaviorMonitoringEnabled = ConvertFrom-PurviewBooleanValue $device.IsDefenderBehaviorMonitoringEnabled
             DefenderEngineVersion               = $device.DefenderEngineVersion
             DefenderPackageVersionForMac        = $device.DefenderPackageVersionForMac
             DefenderVersionStatus               = $device.DefenderVersionStatus

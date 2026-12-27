@@ -1,4 +1,13 @@
 function Get-PurviewInformationBarrierPolicy {
+    <#
+    .SYNOPSIS
+    Gets information barrier policies from Purview.
+
+    .EXAMPLE
+    Get-PurviewInformationBarrierPolicy -Name 'Separate departments'
+
+    Returns matching information barrier policies for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(
@@ -9,7 +18,7 @@ function Get-PurviewInformationBarrierPolicy {
 
     $headers = Get-PurviewPageHeader -Page 'InformationBarrier' -TenantId $TenantId -RefererPath '/informationbarrier/policies'
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewInformationBarrierPolicy' -Headers $headers -TenantId $TenantId
-    $policies = @(${response}?.ResultData | Where-Object { $null -ne $_ })
+    $policies = @(Resolve-PurviewDataInsightsResult -Response $response -ResourceName 'InformationBarrierPolicy')
 
     $resolveValue = {
         param(

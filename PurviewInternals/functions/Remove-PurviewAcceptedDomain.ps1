@@ -14,6 +14,11 @@ function Remove-PurviewAcceptedDomain {
 
     .PARAMETER Raw
     Returns the validated write response in its original shape.
+
+    .EXAMPLE
+    Remove-PurviewAcceptedDomain -Identity 'finance.example.com' -WhatIf
+
+    Previews removal of the accepted domain without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

@@ -1,4 +1,13 @@
 function Get-PurviewInformationBarrierSegment {
+    <#
+    .SYNOPSIS
+    Gets information barrier segments from Purview.
+
+    .EXAMPLE
+    Get-PurviewInformationBarrierSegment -Name 'Finance'
+
+    Returns matching information barrier segments for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(
@@ -9,7 +18,7 @@ function Get-PurviewInformationBarrierSegment {
 
     $headers = Get-PurviewPageHeader -Page 'InformationBarrier' -TenantId $TenantId -RefererPath '/informationbarrier/segments'
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewInformationBarrierSegment' -Headers $headers -TenantId $TenantId
-    $segments = @(${response}?.ResultData | Where-Object { $null -ne $_ })
+    $segments = @(Resolve-PurviewDataInsightsResult -Response $response -ResourceName 'InformationBarrierSegment')
 
     $resolveValue = {
         param(

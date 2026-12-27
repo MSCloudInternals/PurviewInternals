@@ -14,6 +14,11 @@ function Set-PurviewDlpSensitiveInformationTypeRulePackage {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    Set-PurviewDlpSensitiveInformationTypeRulePackage -FileData ([IO.File]::ReadAllBytes('./Rules.xml')) -WhatIf
+
+    Reads the local XML package and previews the operation without uploading it.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

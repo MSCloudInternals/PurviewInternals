@@ -1,4 +1,13 @@
 function Get-PurviewInsiderRiskCloudAppStatus {
+    <#
+    .SYNOPSIS
+    Gets Insider Risk cloud app status from Purview.
+
+    .EXAMPLE
+    Get-PurviewInsiderRiskCloudAppStatus
+
+    Returns the current Insider Risk cloud app status for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

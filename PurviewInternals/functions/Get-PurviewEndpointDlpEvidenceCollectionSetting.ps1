@@ -1,4 +1,13 @@
 function Get-PurviewEndpointDlpEvidenceCollectionSetting {
+    <#
+    .SYNOPSIS
+    Gets Endpoint DLP evidence collection settings from Purview.
+
+    .EXAMPLE
+    Get-PurviewEndpointDlpEvidenceCollectionSetting
+
+    Returns the current Endpoint DLP evidence collection setting for the connected tenant.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

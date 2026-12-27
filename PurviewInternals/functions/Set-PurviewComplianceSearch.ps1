@@ -17,6 +17,11 @@ function Set-PurviewComplianceSearch {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    Set-PurviewComplianceSearch -Identity 'Invoice review' -Description 'Reviewed by Finance' -WhatIf
+
+    Previews the change to the Compliance search without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

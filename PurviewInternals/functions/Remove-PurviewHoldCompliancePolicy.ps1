@@ -11,6 +11,11 @@ function Remove-PurviewHoldCompliancePolicy {
 
     .PARAMETER InputObject
     A record or an unambiguous response envelope. Pipe individual records to process a collection.
+
+    .EXAMPLE
+    Remove-PurviewHoldCompliancePolicy -Identity 'Invoice hold' -WhatIf
+
+    Previews removal of the hold Compliance policy without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]

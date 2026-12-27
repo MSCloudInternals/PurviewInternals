@@ -14,6 +14,11 @@ function Remove-PurviewInboundConnector {
 
     .PARAMETER Raw
     Returns the validated write response in its original shape.
+
+    .EXAMPLE
+    Remove-PurviewInboundConnector -Identity 'Partner inbound' -WhatIf
+
+    Previews removal of the inbound connector without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

@@ -1,4 +1,13 @@
 function Remove-PurviewEndpointDlpApplicationGroup {
+    <#
+    .SYNOPSIS
+    Removes the specified Endpoint DLP application group from Purview.
+
+    .EXAMPLE
+    Remove-PurviewEndpointDlpApplicationGroup -Name 'Approved finance apps' -WhatIf
+
+    Reads the current configuration and previews removal of the Endpoint DLP application group.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
     param(

@@ -20,6 +20,11 @@ function Set-PurviewSupervisoryReviewPolicy {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    Set-PurviewSupervisoryReviewPolicy -Identity 'Trade review' -Comment 'Reviewed by Finance' -WhatIf
+
+    Previews the change to the supervisory review policy without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

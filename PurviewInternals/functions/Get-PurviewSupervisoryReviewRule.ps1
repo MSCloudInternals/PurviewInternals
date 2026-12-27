@@ -8,6 +8,11 @@ function Get-PurviewSupervisoryReviewRule {
 
     .PARAMETER Raw
     Returns the Admin API payload with its original envelope and array shape. Raw cannot be combined with filters.
+
+    .EXAMPLE
+    Get-PurviewSupervisoryReviewRule -Identity 'Sample trades'
+
+    Looks up the supervisory review rule by its identity.
     #>
     [CmdletBinding()]
     [OutputType([object])]

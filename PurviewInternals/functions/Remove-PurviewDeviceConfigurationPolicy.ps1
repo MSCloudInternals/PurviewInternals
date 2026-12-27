@@ -15,6 +15,11 @@ function Remove-PurviewDeviceConfigurationPolicy {
     .PARAMETER InputObject
     A record, a native collection of records, or an unambiguous response envelope.
     You can also pipe individual records.
+
+    .EXAMPLE
+    Remove-PurviewDeviceConfigurationPolicy -Identity 'Managed laptops' -WhatIf
+
+    Previews removal of the device configuration policy without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]

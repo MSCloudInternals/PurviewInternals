@@ -1,4 +1,13 @@
 function Remove-PurviewRemovableMediaGroup {
+    <#
+    .SYNOPSIS
+    Removes the specified removable media group from Purview.
+
+    .EXAMPLE
+    Remove-PurviewRemovableMediaGroup -Name 'Managed storage' -WhatIf
+
+    Reads the current configuration and previews removal of the removable media group.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]
     param(

@@ -1,4 +1,13 @@
 function Get-PurviewRoleGroup {
+    <#
+    .SYNOPSIS
+    Gets role groups from Purview.
+
+    .EXAMPLE
+    Get-PurviewRoleGroup -Name 'Finance reviewers'
+
+    Returns matching role groups for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

@@ -1,4 +1,13 @@
 function Get-PurviewBillingConfiguration {
+    <#
+    .SYNOPSIS
+    Gets billing configuration from Purview.
+
+    .EXAMPLE
+    Get-PurviewBillingConfiguration
+
+    Shows the billing configuration visible to the connected account.
+    #>
     [CmdletBinding()]
     [OutputType([object], [object[]])]
     param(

@@ -1,4 +1,13 @@
 function Get-PurviewMcasAppConnector {
+    <#
+    .SYNOPSIS
+    Gets MCAS app connectors from Purview.
+
+    .EXAMPLE
+    Get-PurviewMcasAppConnector | Select-Object -First 5
+
+    Shows up to five MCAS app connectors visible to the current account.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(
