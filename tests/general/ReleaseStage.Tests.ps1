@@ -39,6 +39,21 @@ Describe 'Purview release staging' {
         $LASTEXITCODE | Should -Be 0
     }
 
+    It 'builds a package only from the verified stage and refuses to overwrite it' {
+        $builder = Join-Path $repository 'build/New-PurviewReleasePackage.ps1'
+        $destination = Join-Path $TestDrive 'packages'
+        $package = & $builder -Commit $commit -Stage $stage -Destination $destination
+        $package.Name | Should -Match '^PurviewInternals[.][0-9.]+[.]nupkg$'
+        { & $builder -Commit $commit -Stage $stage -Destination $destination } |
+            Should -Throw '*already exists*'
+
+        $copy = Join-Path $TestDrive 'incomplete'
+        Copy-Item -LiteralPath $stage -Destination $copy -Recurse
+        Remove-Item -LiteralPath (Join-Path $copy 'PurviewInternals/metadata/purview-surface-registry.json')
+        { & $builder -Commit $commit -Stage $copy -Destination $destination } |
+            Should -Throw '*differ from the release inventory*'
+    }
+
     It 'rejects changed staged bytes for <file>' -ForEach @(
         @{ file = 'purview-surface-registry.json' }
         @{ file = 'purview-spec-candidates.json' }

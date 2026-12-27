@@ -8,9 +8,9 @@ requires every staged PowerShell file to have a valid embedded Authenticode
 signature, the configured full certificate subject and certificate profile EKU,
 and a timestamp.
 The signature policy covers `.ps1`, `.psm1`, `.psd1`, `.ps1xml`, `.cdxml`,
-and `.xaml`. The artifact contains the tracked files under `PurviewInternals/` and copies
-of the repository license as `LICENSE.txt`, the surface registry and fallback spec candidates from `build/metadata/`
-inside the module's `metadata/` directory. Staging and pre-upload verification
+and `.xaml`. The artifact includes the tracked files under `PurviewInternals/` and
+the repository license as `LICENSE.txt`. It also includes the surface registry
+and fallback spec candidates from `build/metadata/` in the module's `metadata/` directory. Staging and pre-upload verification
 both check that the license and JSON bytes match the blobs at the dispatched commit.
 [PowerShell signing formats](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_signing?view=powershell-7.6)
 and [Microsoft certificate and timestamp guidance](https://learn.microsoft.com/en-us/azure/artifact-signing/concept-certificate-management).
@@ -88,3 +88,21 @@ pwsh -NoProfile -NonInteractive -File ./build/Test-PurviewReleaseImport.ps1 -Mod
 
 PowerShell Gallery publication remains deferred. The workflow retains an Actions
 artifact for release review and does not create a GitHub release or publish a package.
+
+## Build and check a Gallery package locally
+
+Use the verified, extracted release artifact from the same commit as the checkout.
+The source module directory alone lacks the discovery metadata and license.
+Run from a PowerShell 7.6 or later console with PSResourceGet and `Compress-PSResource` available.
+
+```powershell
+$commit = git rev-parse HEAD
+./build/New-PurviewReleasePackage.ps1 -Commit $commit -Stage ./extracted -Destination ./packages
+```
+
+The command verifies the stage against Git, compresses it, restores it from a temporary
+local repository, checks the restored files byte for byte, and tests discovery in a
+clean process. It removes the temporary repository registration and leaves a verified
+`.nupkg` in the destination on success. It refuses to overwrite an existing package.
+This check accepts unsigned development stages too. For distribution, verify the
+signatures as described above before packaging. Nothing is published by this command.

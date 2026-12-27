@@ -1,0 +1,53 @@
+#Requires -Version 7.6
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)]
+    [string] $Commit,
+    [Parameter(Mandatory)]
+    [string] $Stage,
+    [Parameter(Mandatory)]
+    [string] $Destination
+)
+
+$ErrorActionPreference = 'Stop'
+$Stage = (Resolve-Path -LiteralPath $Stage).ProviderPath
+$Destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
+& "$PSScriptRoot/Stage-PurviewRelease.ps1" -Commit $Commit -Destination $Stage -VerifyOnly
+$module = Join-Path $Stage 'PurviewInternals'
+$version = (Import-PowerShellDataFile -LiteralPath (Join-Path $module 'PurviewInternals.psd1')).ModuleVersion
+$target = Join-Path $Destination "PurviewInternals.$version.nupkg"
+if (Test-Path -LiteralPath $target) { throw "Package already exists: $target" }
+
+# Restore only from the local package, then compare every installed file with the stage.
+$work = [IO.Directory]::CreateTempSubdirectory('purview-package-').FullName
+$repository = "PurviewOffline$([guid]::NewGuid().ToString('N'))"
+try {
+    $feed = [IO.Directory]::CreateDirectory((Join-Path $work 'feed')).FullName
+    $restore = [IO.Directory]::CreateDirectory((Join-Path $work 'restore')).FullName
+    Compress-PSResource -Path $module -DestinationPath $feed
+    Register-PSResourceRepository -Name $repository -Uri $feed -Trusted
+    try {
+        Save-PSResource -Name PurviewInternals -Version $version -Repository $repository -Path $restore -Quiet
+    }
+    finally { Unregister-PSResourceRepository -Name $repository }
+
+    $installed = Join-Path $restore "PurviewInternals/$version"
+    $expected = @(Get-ChildItem -LiteralPath $module -Recurse -File -Force)
+    if (@(Get-ChildItem -LiteralPath $installed -Recurse -File -Force).Count -ne $expected.Count) {
+        throw 'Restored package inventory differs from the release stage.'
+    }
+    foreach ($file in $expected) {
+        $relative = [IO.Path]::GetRelativePath($module, $file.FullName)
+        $copy = Join-Path $installed $relative
+        if ((Get-FileHash -LiteralPath $file.FullName).Hash -cne (Get-FileHash -LiteralPath $copy).Hash) {
+            throw "Restored package differs from the release stage: $relative"
+        }
+    }
+    & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File "$PSScriptRoot/Test-PurviewReleaseImport.ps1" -ModulePath $installed
+    if ($LASTEXITCODE -ne 0) { throw 'Restored package import failed.' }
+
+    $null = [IO.Directory]::CreateDirectory($Destination)
+    [IO.File]::Move((Join-Path $feed "PurviewInternals.$version.nupkg"), $target)
+    Get-Item -LiteralPath $target
+}
+finally { Remove-Item -LiteralPath $work -Force -Recurse }
