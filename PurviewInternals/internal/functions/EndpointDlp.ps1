@@ -543,6 +543,8 @@ function ConvertTo-PurviewEndpointDlpPrinterGroup {
 function Resolve-PurviewCloudServiceDomain {
     param([object]$Value)
 
+    # Avoid member enumeration turning a singleton list into a removal target.
+    if ($Value -is [System.Collections.IList]) { return }
     if ($Value -is [string]) {
         if ($Value.TrimStart().StartsWith('[')) { return }
         $Value = ConvertFrom-PurviewJsonValue -Value $Value

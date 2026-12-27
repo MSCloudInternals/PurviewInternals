@@ -76,8 +76,11 @@ Describe 'Endpoint DLP cloud domain changes' {
         $fixture.Sent[1..4] | Should -BeExactly $fixture.Rows[1..4]
     }
 
-    It 'stops before dispatch on unreadable domains' {
-        $fixture.Rows += '{"Setting":"CloudAppRestrictionList","Value":{"Domain":["other.test"]}}'
+    It 'stops before dispatch on <Kind>' -ForEach @(
+        @{ Kind = 'array-valued domain'; Row = '{"Setting":"CloudAppRestrictionList","Value":{"Domain":["other.test"]}}' }
+        @{ Kind = 'singleton object array'; Row = '{"Setting":"CloudAppRestrictionList","Value":[{"Domain":"other.test"}]}' }
+    ) {
+        $fixture.Rows += $Row
         { Set-PurviewEndpointDlpCloudServiceDomain -Domain 'new.test' -Confirm:$false } | Should -Throw '*Unreadable*'
         { Remove-PurviewEndpointDlpCloudServiceDomain -Domain '*' -Confirm:$false } | Should -Throw '*Unreadable*'
         Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Times 0 -Exactly
