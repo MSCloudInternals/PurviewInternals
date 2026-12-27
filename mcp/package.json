@@ -12,10 +12,11 @@
         "test:installed": "node tests/installed-smoke.mjs",
         "test:installed-smoke": "npm run test:installed",
         "test:live": "npm run build && node tests/live-read.mjs",
+        "test:live:twice": "npm run build && node tests/live-read.mjs && node tests/live-read.mjs",
         "start": "node dist/index.js"
     },
     "dependencies": {
-        "@modelcontextprotocol/sdk": "^1.32.2",
+        "@modelcontextprotocol/sdk": "^1.32.3",
         "zod": "^4.6.7"
     },
     "devDependencies": {

@@ -58,11 +58,12 @@ const metadataLists = [caseAdmins[0], "list_role_definitions", ...[...filePlanRo
 const wave21Lists = ["list_data_connectors", "list_administrative_units"];
 const wave21Summaries = ["get_audit_overview", "get_communication_compliance_overview", "get_ocr_settings"];
 const request = (id, op = operation, args = page) => ({ id: String(id), operation: op, args });
+const pwsh = process.env.PURVIEW_MCP_PWSH?.trim() || "pwsh";
 const pwshArgs = ["-NoProfile", "-NonInteractive", "-File", host];
 const marker = label => join(root, label + ".marker");
 
 function runHost(requests, overrides = {}) {
-    const result = spawnSync("pwsh", pwshArgs, {
+    const result = spawnSync(pwsh, pwshArgs, {
         input: requests.map(item => typeof item === "string" ? item : JSON.stringify(item)).join("\n") + "\n",
         encoding: "utf8",
         env: { ...env, ...overrides },
@@ -106,14 +107,14 @@ async function withStdio(overrides, fn) {
 
 const call = (client, name, args) => client.callTool({ name, arguments: args });
 
-test("only child startup receives the authentication deadline", async (context) => {
+test("only child startup receives the SSO authentication deadline", async (context) => {
     const deadlines = [];
     const originalSetTimeout = globalThis.setTimeout;
     context.mock.method(globalThis, "setTimeout", (callback, delay, ...args) => {
         deadlines.push(delay);
         return originalSetTimeout(callback, delay, ...args);
     });
-    const bridge = new ReadOnlyBridge({ PURVIEW_MCP_AUTH: "browser" });
+    const bridge = new ReadOnlyBridge({ PURVIEW_MCP_AUTH: "sso" });
     const child = {
         stdin: {
             write(line, callback) {
@@ -182,7 +183,7 @@ test("cancelled browser sign-in kills its descendants and removes its private pr
     const stub = join(harness, "pwsh");
     writeFileSync(stub, `#!/bin/sh\nprintf '%s' "$TMPDIR" > "$TEST_PROFILE_PATH_FILE"\n${JSON.stringify(process.execPath)} -e 'setInterval(() => {}, 1000)' &\nprintf '%s' "$!" > "$TEST_BROWSER_PID_FILE"\nwait\n`);
     chmodSync(stub, 0o700);
-    const bridge = new ReadOnlyBridge({ ...process.env, PURVIEW_MCP_AUTH: "browser", PATH: `${harness}${delimiter}${process.env.PATH}`, TEST_BROWSER_PID_FILE: browserPidFile, TEST_PROFILE_PATH_FILE: profilePathFile });
+    const bridge = new ReadOnlyBridge({ ...process.env, PURVIEW_MCP_AUTH: "browser", PURVIEW_MCP_PWSH: "", PATH: `${harness}${delimiter}${process.env.PATH}`, TEST_BROWSER_PID_FILE: browserPidFile, TEST_PROFILE_PATH_FILE: profilePathFile });
     const cancel = new AbortController();
     try {
         const call = bridge.invoke("list_sensitivity_labels", { page: 1, pageSize: 1 }, cancel.signal);
@@ -216,7 +217,7 @@ test("stdio shutdown waits for browser sign-in cleanup", { skip: process.platfor
     chmodSync(stub, 0o700);
     const entrypoint = fileURLToPath(new URL("../dist/index.js", import.meta.url));
     const server = spawn(process.execPath, [entrypoint], {
-        env: { ...process.env, PURVIEW_MCP_AUTH: "browser", PATH: `${harness}${delimiter}${process.env.PATH}`, TEST_BROWSER_PID_FILE: browserPidFile, TEST_PROFILE_PATH_FILE: profilePathFile },
+        env: { ...process.env, PURVIEW_MCP_AUTH: "browser", PURVIEW_MCP_PWSH: "", PATH: `${harness}${delimiter}${process.env.PATH}`, TEST_BROWSER_PID_FILE: browserPidFile, TEST_PROFILE_PATH_FILE: profilePathFile },
         stdio: ["pipe", "pipe", "pipe"],
     });
     server.stderr.resume();
@@ -293,6 +294,29 @@ test("queued work expires during sign-in without dispatch or killing the active 
     } finally {
         await bridge.close();
         await assert.rejects(first, { code: "session_lost" });
+    }
+});
+
+test("PowerShell executable override uses a literal path and preserves SSO temp settings", { skip: process.platform === "win32" }, async () => {
+    const executable = join(root, "custom pwsh; test");
+    writeFileSync(executable, [
+        "#!/bin/sh",
+        'test "$TMPDIR" = "$EXPECTED_TMPDIR" || exit 1',
+        'read -r request',
+        'printf \'%s\\n\' \'{"id":"1","ok":true,"data":[]}\'',
+        'read -r request',
+        "",
+    ].join("\n"), { mode: 0o700 });
+    const bridge = new ReadOnlyBridge({
+        PURVIEW_MCP_AUTH: "sso",
+        PURVIEW_MCP_PWSH: `  ${executable}  `,
+        TMPDIR: root,
+        EXPECTED_TMPDIR: root,
+    });
+    try {
+        assert.deepEqual(await bridge.invoke("list_sensitivity_labels", page), []);
+    } finally {
+        await bridge.close();
     }
 });
 
@@ -880,7 +904,7 @@ test("Admin getters map wrapped HTTP errors and preserve the session only after 
 });
 
 test("bridge projections normalize integral counts and zone-less dates", () => {
-    const result = spawnSync("pwsh", ["-NoProfile", "-NonInteractive", "-Command", `
+    const result = spawnSync(pwsh, ["-NoProfile", "-NonInteractive", "-Command", `
         $ErrorActionPreference = 'Stop'
         . (Join-Path $env:TEST_BRIDGE_DIRECTORY Operations.ps1)
         . (Join-Path $env:TEST_BRIDGE_DIRECTORY Connection.ps1)
@@ -1190,7 +1214,7 @@ for (const change of ["refresh", "refresh-fails", "cookie"]) {
     test(`session verification after ${change}`, { timeout: 15_000 }, async () => {
         const log = marker(change);
         const trigger = marker(change + "-trigger");
-        const child = spawn("pwsh", pwshArgs, {
+        const child = spawn(pwsh, pwshArgs, {
             env: { ...env, TEST_CHANGE: change, TEST_MARKER: log, TEST_CHANGE_FILE: trigger },
         });
         const closed = once(child, "close");
@@ -1229,6 +1253,28 @@ test("software passkey is opt-in and invalid configuration stays sanitized", () 
         { PURVIEW_MCP_AUTH: "software-passkey", PURVIEW_MCP_PASSKEY_FILE: root },
     ]) assert.equal(runHost([request(1)], overrides)[0].error, "invalid_configuration");
     assert.ok(runHost([request(1)], { PURVIEW_MCP_AUTH: "software-passkey", PURVIEW_MCP_PASSKEY_FILE: key })[0].ok);
+});
+
+test("SSO requires a valid operator configuration and verifies identity before reading", () => {
+    const sso = { PURVIEW_MCP_AUTH: "sso" };
+    const success = marker("sso-success");
+    assert.ok(runHost([request(1)], { ...sso, TEST_MARKER: success })[0].ok);
+    assert.deepEqual(readFileSync(success, "utf8").trim().split(/\r?\n/), ["connect", "verify", "read"]);
+
+    const invalid = marker("sso-invalid");
+    for (const overrides of [
+        { PURVIEW_MCP_TENANT_ID: "" },
+        { PURVIEW_MCP_TENANT_ID: operator.PURVIEW_MCP_TENANT_ID + "\n" },
+        { PURVIEW_MCP_OPERATOR: "" },
+        { PURVIEW_MCP_OPERATOR: "operator @example.test" },
+    ]) {
+        assert.equal(runHost([request(1)], { ...sso, ...overrides, TEST_MARKER: invalid })[0].error, "invalid_configuration");
+        assert.equal(existsSync(invalid), false);
+    }
+
+    const mismatch = marker("sso-operator-mismatch");
+    assert.equal(runHost([request(1)], { ...sso, TEST_CHANGE: "operator", TEST_MARKER: mismatch })[0].error, "not_connected");
+    assert.deepEqual(readFileSync(mismatch, "utf8").trim().split(/\r?\n/), ["connect", "verify", "disconnect"]);
 });
 
 test("software passkey rejects group and other permissions", { skip: process.platform === "win32" }, () => {
@@ -2697,7 +2743,7 @@ test("indicator limits distinguish missing fields from malformed values and exac
 });
 
 test("aggregate summaries reject missing, coerced or inconsistent getter counts", () => {
-    const result = spawnSync("pwsh", ["-NoProfile", "-NonInteractive", "-Command", `
+    const result = spawnSync(pwsh, ["-NoProfile", "-NonInteractive", "-Command", `
         $ErrorActionPreference = 'Stop'
         . (Join-Path $env:TEST_BRIDGE_DIRECTORY Operations.ps1)
         $rejected = 0
