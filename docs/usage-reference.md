@@ -41,7 +41,7 @@ Admin writes use a fresh PowerShell web session to prevent inherited retries. Th
 
 ### Browser SSO and session reset
 
-Use `Connect-PurviewPortal -SSO` to reuse a signed-in Purview-managed profile in headless Chromium. On Windows, the browser can also use OS sign-in when supported and configured. If the profile is cold or the account needs interaction, retry with `Connect-PurviewPortal -SSO -Visible`. Use a new empty dedicated directory with `-ProfilePath` or let the module choose its separate SsoProfile directory. Close other browsers using that directory first. On macOS, supply both `-BrowserPath` and `-ProfilePath`.
+Use `Connect-PurviewPortalBySSO` or `Connect-PurviewPortal -SSO` to reuse a signed-in Purview-managed profile in headless Chromium. On Windows, the browser can also use OS sign-in when supported and configured. If the profile is cold or the account needs interaction, retry with `Connect-PurviewPortalBySSO -Visible`. Use a new empty dedicated directory with `-ProfilePath` or let the module choose its separate SsoProfile directory. Close other browsers using that directory first. On macOS, supply both `-BrowserPath` and `-ProfilePath`.
 
 To target a tenant, add `-TenantId $expectedTenant` with a nonzero tenant GUID. Before publishing the connection, Purview uses the candidate session's portal-issued Graph token to check the single organization returned by Graph. An explicit tenant must match that organization. When omitted, the organization's ID becomes the connection tenant. The browser timeout defaults to 30 seconds for headless SSO, 180 seconds for visible SSO, and 300 seconds for ordinary Browser sign-in.
 

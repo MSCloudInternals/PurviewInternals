@@ -23,6 +23,7 @@
         'Close-PurviewComplianceCase',
         'Connect-PurviewPortal',
         'Connect-PurviewPortalByBrowser',
+        'Connect-PurviewPortalBySSO',
         'Disconnect-PurviewPortal',
         'Get-PurviewAIBaselineSummary',
         'Get-PurviewAiDefaultWorkspace',

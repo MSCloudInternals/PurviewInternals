@@ -88,7 +88,7 @@ This file tracks the remaining follow-up work that benefits from live tenant int
 
 | Module and inspected ref | Interactive browser and profile | Explicit SSO surface | Passkey surface |
 | --- | --- | --- | --- |
-| Purview | `Connect-PurviewPortal` Browser set and `Connect-PurviewPortalByBrowser` use a dedicated profile. Browser diagnostics report fixed stages and outcomes. | Dedicated Chromium profile can retain sign-in state. No separate broker integration. | Native browser or OS-mediated WebAuthn remains to be qualified. |
+| Purview | `Connect-PurviewPortal` Browser set and `Connect-PurviewPortalByBrowser` use a dedicated profile. Browser diagnostics report fixed stages and outcomes. | `Connect-PurviewPortal -SSO` and `Connect-PurviewPortalBySSO` reuse a dedicated Chromium profile and can use supported Windows browser SSO. | Native browser or OS-mediated WebAuthn remains to be qualified. |
 | M365Internals `21e8728` | `Connect-M365Portal -BrowserSignIn` uses browser profile controls. | `Connect-M365Portal -SSO` and the `BySSO` wrapper use Windows browser integration and DevTools session capture. | `-KeyFilePath` is available in the sibling software-passkey set. |
 | XDRInternals `de6b04bb` | `Connect-XdrByBrowser` uses a dedicated profile. | `Connect-XdrBySSO` is Windows-first and can reuse existing Chromium profile state on Linux and macOS. It uses DevTools session capture. | `Connect-XdrBySoftwarePasskey -KeyFilePath` is available in the sibling. |
 
