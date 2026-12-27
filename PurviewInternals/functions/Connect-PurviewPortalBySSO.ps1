@@ -29,6 +29,9 @@ function Connect-PurviewPortalBySSO {
     Selects a dedicated persistent SSO profile directory. Reuse the same browser
     and profile to reuse sign-in state.
 
+    .PARAMETER UserAgent
+    Overrides the user agent for the SSO browser and portal requests.
+
     .EXAMPLE
     Connect-PurviewPortalBySSO
 
@@ -57,7 +60,9 @@ function Connect-PurviewPortalBySSO {
 
         [string]$BrowserPath,
 
-        [string]$ProfilePath
+        [string]$ProfilePath,
+
+        [string]$UserAgent
     )
 
     return Connect-PurviewPortal -SSO @PSBoundParameters
