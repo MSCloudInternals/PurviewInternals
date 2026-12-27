@@ -164,6 +164,17 @@ Describe 'Response errors and optional telemetry' {
         Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} }
     }
 
+    It 'rejects a missing communication policy response and accepts a real empty page' {
+        Mock Get-PurviewPortalRequestHeader -ModuleName PurviewInternals { @{} }
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { $null }
+        { Get-PurviewCommunicationCompliancePolicy } | Should -Throw '*Invalid Communication Compliance policy page*'
+        { Get-PurviewCommunicationCompliancePolicy -AsPage } | Should -Throw '*Invalid Communication Compliance policy page*'
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { [pscustomobject]@{ value = @() } }
+        $empty = Get-PurviewCommunicationCompliancePolicy -AsPage
+        $empty.Records.Count | Should -Be 0
+        $empty.HasMorePages | Should -BeFalse
+    }
+
     It 'separates empty results from failed <Getter> responses' -ForEach @(
         @{ Getter = 'Get-PurviewAlertPolicy' }
         @{ Getter = 'Get-PurviewAdaptiveScope' }

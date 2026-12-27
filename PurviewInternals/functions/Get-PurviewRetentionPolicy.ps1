@@ -3,6 +3,10 @@ function Get-PurviewRetentionPolicy {
     .SYNOPSIS
     Gets retention policies from Purview.
 
+    .PARAMETER Raw
+    Returns the original service response for inspection, including errors or ambiguous policy IDs.
+    The default listing validates all targets before emitting the first policy.
+
     .EXAMPLE
     Get-PurviewRetentionPolicy | Select-Object Name, Enabled
 

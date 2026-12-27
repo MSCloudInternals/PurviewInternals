@@ -28,10 +28,10 @@ function Get-PurviewCommunicationCompliancePolicy {
     if (Test-PurviewComplianceAdminError -Response $response) {
         throw 'Purview reported a communication compliance policy error.'
     }
-    $next = $response.'@odata.nextLink'
-    if ($AsPage -and ($null -eq $response -or
+    $next = if ($AsPage -and $null -ne $response) { $response.'@odata.nextLink' }
+    if ($null -eq $response -or ($AsPage -and (
             ($response -isnot [array] -and $response.value -isnot [array]) -or
-            ($null -ne $next -and $next -isnot [string]))) {
+            ($null -ne $next -and $next -isnot [string])))) {
         throw [System.Management.Automation.ErrorRecord]::new(
             [System.IO.InvalidDataException]::new('Invalid Communication Compliance policy page.'),
             'PurviewCommunicationPolicyResponseInvalid', 'InvalidData', $null)

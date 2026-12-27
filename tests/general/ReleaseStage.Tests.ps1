@@ -81,7 +81,7 @@ Describe 'Purview release staging' {
         # Leave the registered local feed empty to exercise the real child process.
         Mock Compress-PSResource { }
         { & $builder -Commit $commit -Stage $stage -Destination $destination } |
-            Should -Throw '*Restoring the local release package failed*'
+            Should -Throw '*Restoring the local release package failed (pwsh exit *PurviewInternals*'
         @(Get-PSResourceRepository | ForEach-Object Name) | Should -Be $before
         @(Get-ChildItem -LiteralPath $destination -Force).Count | Should -Be 0
     }
