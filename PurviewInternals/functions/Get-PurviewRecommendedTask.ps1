@@ -4,9 +4,9 @@ function Get-PurviewRecommendedTask {
     Gets recommended tasks from Purview.
 
     .EXAMPLE
-    Get-PurviewRecommendedTask
+    Get-PurviewRecommendedTask | Select-Object -First 5
 
-    Returns the current recommended task for the connected tenant.
+    Lists up to five tasks recommended for the current account.
     #>
     [CmdletBinding()]
     [OutputType([object])]

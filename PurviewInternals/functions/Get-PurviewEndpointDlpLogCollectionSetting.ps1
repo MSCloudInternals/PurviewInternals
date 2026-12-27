@@ -6,7 +6,7 @@ function Get-PurviewEndpointDlpLogCollectionSetting {
     .EXAMPLE
     Get-PurviewEndpointDlpLogCollectionSetting
 
-    Returns the current Endpoint DLP log collection setting for the connected tenant.
+    Checks the current diagnostic log collection configuration.
     #>
     [CmdletBinding()]
     [OutputType([object])]

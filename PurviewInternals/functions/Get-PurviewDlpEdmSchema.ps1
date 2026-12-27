@@ -12,9 +12,9 @@ function Get-PurviewDlpEdmSchema {
         Returns the response envelope with ResultData and service metadata.
 
     .EXAMPLE
-    Get-PurviewDlpEdmSchema
+    Get-PurviewDlpEdmSchema | Select-Object -First 5
 
-    Returns the current DLP edm schema for the connected tenant.
+    Shows up to five exact data match schemas from the preview route.
     #>
     [CmdletBinding()]
     [OutputType([object])]

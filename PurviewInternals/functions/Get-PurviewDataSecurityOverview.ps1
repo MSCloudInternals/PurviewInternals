@@ -4,9 +4,9 @@ function Get-PurviewDataSecurityOverview {
     Gets data security overview from Purview.
 
     .EXAMPLE
-    Get-PurviewDataSecurityOverview
+    Get-PurviewDataSecurityOverview | Select-Object ScanStatus, TotalNotProtectedItemCount
 
-    Returns the current data security overview for the connected tenant.
+    Shows scan progress alongside the number of unprotected items.
     #>
     [CmdletBinding()]
     [OutputType([object])]

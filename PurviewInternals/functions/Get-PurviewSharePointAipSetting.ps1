@@ -4,9 +4,9 @@ function Get-PurviewSharePointAipSetting {
     Gets SharePoint AIP settings from Purview.
 
     .EXAMPLE
-    Get-PurviewSharePointAipSetting
+    Get-PurviewSharePointAipSetting | Select-Object EnableAipIntegration, EnableSensitivityLabelForPdf
 
-    Returns the current SharePoint AIP setting for the connected tenant.
+    Checks SharePoint label integration and PDF labeling support.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

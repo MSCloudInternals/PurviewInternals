@@ -6,7 +6,7 @@ function Get-PurviewDispositionStatistic {
     .EXAMPLE
     Get-PurviewDispositionStatistic
 
-    Returns the current disposition statistic for the connected tenant.
+    Summarizes disposition review activity for records management.
     #>
     [CmdletBinding()]
     [OutputType([object])]

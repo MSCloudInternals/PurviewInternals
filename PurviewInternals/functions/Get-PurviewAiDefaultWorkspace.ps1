@@ -6,7 +6,7 @@ function Get-PurviewAiDefaultWorkspace {
     .EXAMPLE
     Get-PurviewAiDefaultWorkspace
 
-    Returns the current AI default workspace for the connected tenant.
+    Identifies the default workspace used by the AI experience.
     #>
     [CmdletBinding()]
     [OutputType([object])]

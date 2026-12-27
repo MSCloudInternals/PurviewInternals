@@ -4,9 +4,9 @@ function Get-PurviewCatalogOverview {
     Gets catalog overview from Purview.
 
     .EXAMPLE
-    Get-PurviewCatalogOverview
+    Get-PurviewCatalogOverview | Select-Object TotalCount, ReturnedCount, CountApproximate
 
-    Returns the current catalog overview for the connected tenant.
+    Compares the size of the returned sample with the estimated catalog size.
     #>
     [CmdletBinding()]
     [OutputType([object])]

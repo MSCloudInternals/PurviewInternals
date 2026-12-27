@@ -20,9 +20,9 @@ function Get-PurviewAuditEventAggregate {
     as the preceding page when supplying its continuation token.
 
     .EXAMPLE
-    Get-PurviewAuditEventAggregate
+    Get-PurviewAuditEventAggregate -By Workload -Top 5
 
-    Returns the current audit event aggregate for the connected tenant.
+    Groups search jobs on the first history page by workload and shows the five largest groups.
     #>
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]

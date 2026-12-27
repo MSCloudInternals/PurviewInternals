@@ -4,9 +4,9 @@ function Get-PurviewAdminAuditLogConfig {
     Gets admin audit log configuration from Purview.
 
     .EXAMPLE
-    Get-PurviewAdminAuditLogConfig
+    Get-PurviewAdminAuditLogConfig | Select-Object AdminAuditLogEnabled, UnifiedAuditLogIngestionEnabled
 
-    Returns the current admin audit log configuration for the connected tenant.
+    Compares administrator auditing with unified audit log ingestion.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

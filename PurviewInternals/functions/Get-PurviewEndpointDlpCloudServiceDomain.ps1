@@ -4,9 +4,9 @@ function Get-PurviewEndpointDlpCloudServiceDomain {
     Gets Endpoint DLP cloud service domains from Purview.
 
     .EXAMPLE
-    Get-PurviewEndpointDlpCloudServiceDomain
+    Get-PurviewEndpointDlpCloudServiceDomain -Domain 'files.example.com'
 
-    Returns the current Endpoint DLP cloud service domain for the connected tenant.
+    Looks up a cloud service domain and its restriction mode.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

@@ -6,7 +6,7 @@ function Get-PurviewComplianceManagerTenantFilter {
     .EXAMPLE
     Get-PurviewComplianceManagerTenantFilter
 
-    Returns the current Compliance Manager tenant filter for the connected tenant.
+    Lists the filter choices used by Compliance Manager for this tenant.
     #>
     [CmdletBinding()]
     [OutputType([object])]

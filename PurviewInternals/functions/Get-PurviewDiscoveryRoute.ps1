@@ -8,9 +8,9 @@ function Get-PurviewDiscoveryRoute {
     route evidence. Check the workload documentation for public cmdlet qualification.
 
     .EXAMPLE
-    Get-PurviewDiscoveryRoute
+    Get-PurviewDiscoveryRoute -StableOnly
 
-    Returns the current discovery route for the connected tenant.
+    Lists stable routes in the packaged registry. This local lookup needs no portal connection.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

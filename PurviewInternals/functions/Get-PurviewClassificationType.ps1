@@ -11,9 +11,9 @@ function Get-PurviewClassificationType {
     entries, use case-sensitive keys. JSON arrays remain arrays.
 
     .EXAMPLE
-    Get-PurviewClassificationType
+    Get-PurviewClassificationType | Select-Object -First 5
 
-    Returns the current classification type for the connected tenant.
+    Shows five classification types to help choose a filter.
     #>
     [CmdletBinding()]
     [OutputType([object])]

@@ -6,7 +6,7 @@ function Get-PurviewEndpointDlpAlwaysOnDiagnosticsSetting {
     .EXAMPLE
     Get-PurviewEndpointDlpAlwaysOnDiagnosticsSetting
 
-    Returns the current Endpoint DLP always-on diagnostics setting for the connected tenant.
+    Shows how long diagnostics are retained and the storage limit per device.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

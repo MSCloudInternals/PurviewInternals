@@ -4,9 +4,9 @@ function Get-PurviewDlpAlertInsight {
     Gets DLP alert insights from Purview.
 
     .EXAMPLE
-    Get-PurviewDlpAlertInsight
+    Get-PurviewDlpAlertInsight -PolicyName 'Finance DLP policy'
 
-    Returns the current DLP alert insight for the connected tenant.
+    Retrieves alert counts for the specified policy.
     #>
     [CmdletBinding()]
     [OutputType([object])]

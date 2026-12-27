@@ -4,9 +4,9 @@ function Get-PurviewInsiderRiskIndicatorLimit {
     Gets Insider Risk indicator limits from Purview.
 
     .EXAMPLE
-    Get-PurviewInsiderRiskIndicatorLimit
+    Get-PurviewInsiderRiskIndicatorLimit | Select-Object VariantOverallLimit, VariantPerIndicatorLimit
 
-    Returns the current Insider Risk indicator limit for the connected tenant.
+    Compares the total allowance for variants with the limit per indicator.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

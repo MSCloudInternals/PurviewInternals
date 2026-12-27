@@ -4,9 +4,9 @@ function Get-PurviewInsiderRiskActivityAggregate {
     Gets Insider Risk activity aggregates from Purview.
 
     .EXAMPLE
-    Get-PurviewInsiderRiskActivityAggregate
+    Get-PurviewInsiderRiskActivityAggregate | Select-Object Count
 
-    Returns the current Insider Risk activity aggregate for the connected tenant.
+    Counts activity groups without displaying individual aggregate records.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

@@ -4,9 +4,9 @@ function Get-PurviewEndpointDlpBusinessJustificationSetting {
     Gets Endpoint DLP business justification settings from Purview.
 
     .EXAMPLE
-    Get-PurviewEndpointDlpBusinessJustificationSetting
+    Get-PurviewEndpointDlpBusinessJustificationSetting | Select-Object Mode, Description
 
-    Returns the current Endpoint DLP business justification setting for the connected tenant.
+    Shows which justification choices users see when overriding a restriction.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

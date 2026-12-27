@@ -6,7 +6,7 @@ function Get-PurviewCollectionPermission {
     .EXAMPLE
     Get-PurviewCollectionPermission
 
-    Returns the current collection permissions for the connected tenant.
+    Reports which collection actions the current account can perform.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

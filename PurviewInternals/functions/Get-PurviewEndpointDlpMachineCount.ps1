@@ -6,7 +6,7 @@ function Get-PurviewEndpointDlpMachineCount {
     .EXAMPLE
     Get-PurviewEndpointDlpMachineCount
 
-    Returns the current Endpoint DLP machine count for the connected tenant.
+    Retrieves the endpoint inventory count without listing individual devices.
     #>
     [CmdletBinding()]
     [OutputType([object])]

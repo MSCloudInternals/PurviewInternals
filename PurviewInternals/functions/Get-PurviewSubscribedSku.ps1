@@ -4,9 +4,9 @@ function Get-PurviewSubscribedSku {
     Gets subscribed SKUs from Purview.
 
     .EXAMPLE
-    Get-PurviewSubscribedSku
+    Get-PurviewSubscribedSku | Select-Object SkuPartNumber, CapabilityStatus, ConsumedUnits
 
-    Returns the current subscribed SKU for the connected tenant.
+    Lists subscription availability and units consumed.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

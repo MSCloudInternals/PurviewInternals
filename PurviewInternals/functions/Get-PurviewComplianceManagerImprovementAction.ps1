@@ -4,9 +4,9 @@ function Get-PurviewComplianceManagerImprovementAction {
     Gets Compliance Manager improvement actions from Purview.
 
     .EXAMPLE
-    Get-PurviewComplianceManagerImprovementAction
+    Get-PurviewComplianceManagerImprovementAction -PageSize 25
 
-    Returns the current Compliance Manager improvement action for the connected tenant.
+    Requests a window of 25 improvement actions before local filtering.
     #>
     [CmdletBinding()]
     [OutputType([object])]

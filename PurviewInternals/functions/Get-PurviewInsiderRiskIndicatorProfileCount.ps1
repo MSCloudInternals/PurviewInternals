@@ -6,7 +6,7 @@ function Get-PurviewInsiderRiskIndicatorProfileCount {
     .EXAMPLE
     Get-PurviewInsiderRiskIndicatorProfileCount
 
-    Returns the current Insider Risk indicator profile count for the connected tenant.
+    Counts indicator profiles without enumerating their definitions.
     #>
     [CmdletBinding()]
     [OutputType([object])]

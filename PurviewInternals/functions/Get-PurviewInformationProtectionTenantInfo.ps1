@@ -6,7 +6,7 @@ function Get-PurviewInformationProtectionTenantInfo {
     .EXAMPLE
     Get-PurviewInformationProtectionTenantInfo
 
-    Returns the current information protection tenant info for the connected tenant.
+    Reports tenant information used by the information protection service.
     #>
     [CmdletBinding()]
     [OutputType([object])]

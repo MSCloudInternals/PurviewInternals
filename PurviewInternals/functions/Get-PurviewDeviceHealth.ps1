@@ -10,7 +10,7 @@ function Get-PurviewDeviceHealth {
     .EXAMPLE
     Get-PurviewDeviceHealth
 
-    Returns the current device health for the connected tenant.
+    Compares device health counts across the standard reporting windows.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

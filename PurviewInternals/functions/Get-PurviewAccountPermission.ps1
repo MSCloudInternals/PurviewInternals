@@ -4,9 +4,9 @@ function Get-PurviewAccountPermission {
     Gets account permissions from Purview.
 
     .EXAMPLE
-    Get-PurviewAccountPermission
+    Get-PurviewAccountPermission -AllowedOnly
 
-    Returns the current account permissions for the connected tenant.
+    Lists only account actions granted to the current operator.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

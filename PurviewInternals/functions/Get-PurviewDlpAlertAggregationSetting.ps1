@@ -4,9 +4,9 @@ function Get-PurviewDlpAlertAggregationSetting {
     Gets DLP alert aggregation settings from Purview.
 
     .EXAMPLE
-    Get-PurviewDlpAlertAggregationSetting
+    Get-PurviewDlpAlertAggregationSetting | Select-Object Enabled, AggregationWindowMinutes
 
-    Returns the current DLP alert aggregation setting for the connected tenant.
+    Checks whether related alerts are grouped and shows the grouping interval.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

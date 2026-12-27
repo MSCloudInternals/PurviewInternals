@@ -6,7 +6,7 @@ function Get-PurviewBillingAccount {
     .EXAMPLE
     Get-PurviewBillingAccount
 
-    Returns the current billing account for the connected tenant.
+    Identifies the billing account associated with Purview.
     #>
     [CmdletBinding()]
     [OutputType([object], [object[]])]

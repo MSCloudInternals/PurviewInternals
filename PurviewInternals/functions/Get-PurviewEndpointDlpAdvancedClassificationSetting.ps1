@@ -4,9 +4,9 @@ function Get-PurviewEndpointDlpAdvancedClassificationSetting {
     Gets Endpoint DLP advanced classification settings from Purview.
 
     .EXAMPLE
-    Get-PurviewEndpointDlpAdvancedClassificationSetting
+    Get-PurviewEndpointDlpAdvancedClassificationSetting | Select-Object Enabled, BandwidthLimitEnabled, DailyBandwidthLimitInMb
 
-    Returns the current Endpoint DLP advanced classification setting for the connected tenant.
+    Checks the daily classification bandwidth cap and whether it is enforced.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

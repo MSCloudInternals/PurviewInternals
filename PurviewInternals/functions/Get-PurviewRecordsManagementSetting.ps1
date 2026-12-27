@@ -4,9 +4,9 @@ function Get-PurviewRecordsManagementSetting {
     Gets records management settings from Purview.
 
     .EXAMPLE
-    Get-PurviewRecordsManagementSetting
+    Get-PurviewRecordsManagementSetting | Select-Object EnableRecordVersioning, AllowEditingRecordProperties
 
-    Returns the current records management setting for the connected tenant.
+    Compares versioning and editing controls for declared records.
     #>
     [CmdletBinding()]
     [OutputType([object])]

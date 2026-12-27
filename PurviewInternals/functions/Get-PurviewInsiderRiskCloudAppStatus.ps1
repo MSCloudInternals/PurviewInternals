@@ -4,9 +4,9 @@ function Get-PurviewInsiderRiskCloudAppStatus {
     Gets Insider Risk cloud app status from Purview.
 
     .EXAMPLE
-    Get-PurviewInsiderRiskCloudAppStatus
+    Get-PurviewInsiderRiskCloudAppStatus | Select-Object IsDefenderForCloudAppsEnabled
 
-    Returns the current Insider Risk cloud app status for the connected tenant.
+    Checks the Defender for Cloud Apps integration.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

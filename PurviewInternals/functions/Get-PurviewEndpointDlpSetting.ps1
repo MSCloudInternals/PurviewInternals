@@ -6,7 +6,7 @@ function Get-PurviewEndpointDlpSetting {
     .EXAMPLE
     Get-PurviewEndpointDlpSetting
 
-    Returns the current Endpoint DLP setting for the connected tenant.
+    Gets the combined configuration for comparing several endpoint settings in one read.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

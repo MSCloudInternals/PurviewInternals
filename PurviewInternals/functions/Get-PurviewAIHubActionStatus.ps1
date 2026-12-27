@@ -6,7 +6,7 @@ function Get-PurviewAIHubActionStatus {
     .EXAMPLE
     Get-PurviewAIHubActionStatus
 
-    Returns the current AI hub action status for the connected tenant.
+    Reports the status of actions in the AI hub.
     #>
     [CmdletBinding()]
     [OutputType([object], [object[]])]

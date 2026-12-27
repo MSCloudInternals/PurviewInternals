@@ -6,7 +6,7 @@ function Get-PurviewComplianceManagerAutomation {
     .EXAMPLE
     Get-PurviewComplianceManagerAutomation
 
-    Returns the current Compliance Manager automation for the connected tenant.
+    Lists the automation settings available to Compliance Manager.
     #>
     [CmdletBinding()]
     [OutputType([object])]

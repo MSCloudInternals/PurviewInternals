@@ -18,9 +18,9 @@ function Get-PurviewMipSavedQuery {
         Returns the response envelope with ResultData and service metadata.
 
     .EXAMPLE
-    Get-PurviewMipSavedQuery
+    Get-PurviewMipSavedQuery -PageSize 25
 
-    Returns the current mip saved query for the connected tenant.
+    Requests a page of saved information protection queries.
     #>
     [CmdletBinding()]
     [OutputType([object])]

@@ -6,7 +6,7 @@ function Get-PurviewAiOversharingAssessment {
     .EXAMPLE
     Get-PurviewAiOversharingAssessment
 
-    Returns the current AI oversharing assessment for the connected tenant.
+    Retrieves the latest assessment of data exposed through oversharing.
     #>
     [CmdletBinding()]
     [OutputType([object])]

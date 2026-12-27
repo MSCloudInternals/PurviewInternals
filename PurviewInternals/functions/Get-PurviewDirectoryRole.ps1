@@ -4,9 +4,9 @@ function Get-PurviewDirectoryRole {
     Gets directory roles from Purview.
 
     .EXAMPLE
-    Get-PurviewDirectoryRole
+    Get-PurviewDirectoryRole -DisplayName 'Compliance Administrator'
 
-    Returns the current directory role for the connected tenant.
+    Finds the directory role by display name.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

@@ -6,7 +6,7 @@ function Get-PurviewDataConnectorStatus {
     .EXAMPLE
     Get-PurviewDataConnectorStatus
 
-    Returns the current data connector status for the connected tenant.
+    Reports connector availability and setup progress before you configure a data source.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

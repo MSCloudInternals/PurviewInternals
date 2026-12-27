@@ -6,7 +6,7 @@ function Get-PurviewDlpFileQuarantineSetting {
     .EXAMPLE
     Get-PurviewDlpFileQuarantineSetting
 
-    Returns the current DLP file quarantine setting for the connected tenant.
+    Shows the quarantine location and message before an update.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

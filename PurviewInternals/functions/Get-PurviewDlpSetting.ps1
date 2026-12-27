@@ -6,7 +6,7 @@ function Get-PurviewDlpSetting {
     .EXAMPLE
     Get-PurviewDlpSetting
 
-    Returns the current DLP setting for the connected tenant.
+    Returns the DLP configuration used by the portal settings page.
     #>
     [CmdletBinding()]
     [OutputType([object])]

@@ -7,9 +7,9 @@ function Get-PurviewTransportJournalingConfig {
     Returns the validated Admin API response with its original envelope and array shape.
 
     .EXAMPLE
-    Get-PurviewTransportJournalingConfig
+    Get-PurviewTransportJournalingConfig | Select-Object VoicemailJournalingEnabled
 
-    Returns the current transport journaling config for the connected tenant.
+    Checks whether transport journaling includes voice mail.
     #>
     [CmdletBinding()]
     [OutputType([object])]

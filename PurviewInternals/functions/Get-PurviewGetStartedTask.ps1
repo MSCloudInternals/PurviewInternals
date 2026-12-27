@@ -4,9 +4,9 @@ function Get-PurviewGetStartedTask {
     Lists onboarding tasks from Purview.
 
     .EXAMPLE
-    Get-PurviewGetStartedTask
+    Get-PurviewGetStartedTask | Select-Object -First 5
 
-    Returns the list of onboarding tasks for the connected tenant.
+    Lists up to five onboarding tasks suggested by the portal.
     #>
     [CmdletBinding()]
     [OutputType([object])]

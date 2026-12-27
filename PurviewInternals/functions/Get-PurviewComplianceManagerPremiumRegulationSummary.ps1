@@ -6,7 +6,7 @@ function Get-PurviewComplianceManagerPremiumRegulationSummary {
     .EXAMPLE
     Get-PurviewComplianceManagerPremiumRegulationSummary
 
-    Returns the current Compliance Manager premium regulation summary for the connected tenant.
+    Summarizes premium regulations available in Compliance Manager.
     #>
     [CmdletBinding()]
     [OutputType([object])]

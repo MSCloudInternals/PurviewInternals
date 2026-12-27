@@ -6,7 +6,7 @@ function Get-PurviewAIBaselineSummary {
     .EXAMPLE
     Get-PurviewAIBaselineSummary
 
-    Returns the current AI baseline summary for the connected tenant.
+    Shows the baseline used to assess AI-related activity.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

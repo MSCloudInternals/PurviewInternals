@@ -4,9 +4,9 @@ function Get-PurviewInformationBarrierAnalyticsSetting {
     Gets information barrier analytics settings from Purview.
 
     .EXAMPLE
-    Get-PurviewInformationBarrierAnalyticsSetting
+    Get-PurviewInformationBarrierAnalyticsSetting | Select-Object RiskSpotlightingAnalyticsEnabled
 
-    Returns the current information barrier analytics setting for the connected tenant.
+    Checks whether risk spotlighting analytics are enabled.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

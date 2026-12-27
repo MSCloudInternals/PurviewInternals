@@ -4,9 +4,9 @@ function Get-PurviewEndpointDlpOnDemandDiagnosticsSetting {
     Gets Endpoint DLP on-demand diagnostics settings from Purview.
 
     .EXAMPLE
-    Get-PurviewEndpointDlpOnDemandDiagnosticsSetting
+    Get-PurviewEndpointDlpOnDemandDiagnosticsSetting | Select-Object Enabled
 
-    Returns the current Endpoint DLP on-demand diagnostics setting for the connected tenant.
+    Checks whether operators can collect diagnostics on demand.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

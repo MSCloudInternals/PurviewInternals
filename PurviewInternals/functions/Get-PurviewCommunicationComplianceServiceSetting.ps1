@@ -4,9 +4,9 @@ function Get-PurviewCommunicationComplianceServiceSetting {
     Gets Communication Compliance service settings from Purview.
 
     .EXAMPLE
-    Get-PurviewCommunicationComplianceServiceSetting
+    Get-PurviewCommunicationComplianceServiceSetting | Select-Object IsMaintenanceMode, ShouldRedirectToCcs
 
-    Returns the current Communication Compliance service setting for the connected tenant.
+    Shows whether maintenance or redirection affects the service.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

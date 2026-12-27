@@ -4,9 +4,9 @@ function Get-PurviewInsiderRiskAgentRiskAggregate {
     Gets Insider Risk agent risk aggregates from Purview.
 
     .EXAMPLE
-    Get-PurviewInsiderRiskAgentRiskAggregate
+    Get-PurviewInsiderRiskAgentRiskAggregate | Select-Object Count
 
-    Returns the current Insider Risk agent risk aggregate for the connected tenant.
+    Shows the number of agent risk groups in the response.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

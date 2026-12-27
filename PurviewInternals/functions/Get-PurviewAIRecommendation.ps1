@@ -4,9 +4,9 @@ function Get-PurviewAIRecommendation {
     Gets AI recommendations from Purview.
 
     .EXAMPLE
-    Get-PurviewAIRecommendation
+    Get-PurviewAIRecommendation | Select-Object -First 5
 
-    Returns the current AI recommendation for the connected tenant.
+    Shows up to five AI recommendations for the default time range.
     #>
     [CmdletBinding()]
     [OutputType([object])]

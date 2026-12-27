@@ -4,9 +4,9 @@ function Get-PurviewDlpSensitiveInformationType {
     Gets DLP sensitive information types from Purview.
 
     .EXAMPLE
-    Get-PurviewDlpSensitiveInformationType
+    Get-PurviewDlpSensitiveInformationType | Select-Object -First 5 Name, Id
 
-    Returns the current DLP sensitive information type for the connected tenant.
+    Lists sample classifiers with the identifiers used in DLP rules.
     #>
     [CmdletBinding()]
     [OutputType([object])]
