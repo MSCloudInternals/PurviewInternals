@@ -603,6 +603,15 @@ function Get-PurviewComplianceCommandParameter {
 function Select-PurviewComplianceRule {
     param($Response, [string]$Identity, [string]$Policy)
 
+    if ($Identity) {
+        $Identity = Get-PurviewComplianceIdentifier -Value $Identity
+        if (-not $Identity) { throw 'Specify a valid rule identity.' }
+    }
+    if ($Policy) {
+        $Policy = Get-PurviewComplianceIdentifier -Value $Policy
+        if (-not $Policy) { throw 'Specify a valid policy identity.' }
+    }
+
     # A policy may have multiple aliases. A rule identifier must be scalar.
     $records = @(Get-PurviewComplianceAdminRecord -Response $Response -ResourceIdProperty 'RuleId')
     $identityFields = @(Get-PurviewComplianceStableIdentityField -ResourceIdProperty 'RuleId') + @('Name', 'DisplayName')
@@ -616,10 +625,14 @@ function Select-PurviewComplianceRule {
     }
     $matchesForPolicy = @($records | Where-Object {
         $record = $_
-        $values = foreach ($field in $identityFields) { $record.$field }
+        $values = if ($Identity) {
+            foreach ($field in $identityFields) { Get-PurviewComplianceIdentifier -Value $record.$field }
+        }
         (-not $Identity -or (Test-PurviewComplianceIdentifierMatch -Target $Identity -Values $values)) -and
         (-not $Policy -or (Test-PurviewComplianceIdentifierMatch -Target $Policy -Values @(
-            $_.Policy, $_.PolicyId, $_.PolicyName, $_.PolicyGuid
+            foreach ($alias in @($record.Policy, $record.PolicyId, $record.PolicyName, $record.PolicyGuid)) {
+                foreach ($value in $alias) { Get-PurviewComplianceIdentifier -Value $value }
+            }
         )))
     })
     if ($Identity -and $matchesForPolicy.Count -gt 1) {
@@ -782,6 +795,16 @@ function Test-PurviewComplianceAdminError {
         if ($payload -isnot [System.Collections.IDictionary] -and
             $payload.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) {
             continue
+        }
+        # A transport success may wrap a failed DataInsights command.
+        # Nested domain records can have unrelated ResultCode fields.
+        if ($null -ne $payload.ResultCode -and ($Depth -eq 0 -or $null -ne $payload.ResultData -or $null -ne $payload.value)) {
+            $statusCode = [Net.HttpStatusCode]::OK
+            if ($payload.ResultCode -in 'Failed', 'Failure', 'Error' -or
+                ([Enum]::TryParse([Net.HttpStatusCode], [string]$payload.ResultCode, $true, [ref]$statusCode) -and
+                 [int]$statusCode -ge 400 -and [int]$statusCode -lt 600)) {
+                return $true
+            }
         }
         # Check each object independently so empty ErrorData templates can be ignored.
         $errorFields = [pscustomobject]@{

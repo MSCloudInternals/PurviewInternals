@@ -547,7 +547,9 @@ Describe 'Public command examples' {
                 continue
             }
             $calls = foreach ($example in $help.Examples) {
-                $ast = [Management.Automation.Language.Parser]::ParseInput($example, [ref]$null, [ref]$null)
+                $parseErrors = $null
+                $ast = [Management.Automation.Language.Parser]::ParseInput($example, [ref]$null, [ref]$parseErrors)
+                if ($parseErrors) { "$($command.Name) has invalid example syntax: $($parseErrors[0].Message)" }
                 $ast.FindAll({
                     param($node)
                     $node -is [Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq $command.Name

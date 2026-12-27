@@ -5,6 +5,9 @@ Describe 'Validated retention pipeline targets' {
 
     It 'rejects an entire <Kind> batch before dispatch' -ForEach @(
         @{ Kind = 'failed'; Batch = @{ ResultStatus = 'Failed'; ResultData = @(@{ Name = 'Pilot' }) } }
+        @{ Kind = 'numeric failure'; Batch = @{ ResultCode = 500; ResultData = @(@{ Name = 'Pilot' }) } }
+        @{ Kind = 'string failure'; Batch = @{ ResultCode = '500'; ResultData = @(@{ Name = 'Pilot' }) } }
+        @{ Kind = 'named failure'; Batch = @{ ResultCode = 'Forbidden'; ResultData = @(@{ Name = 'Pilot' }) } }
         @{ Kind = 'duplicate'; Batch = @{ value = @(@{ Name = 'Pilot' }, @{ Name = 'PILOT' }) } }
         @{ Kind = 'shared ID'; Batch = @{ value = @(
             @{ Identity = 'First'; PolicyId = '11111111-1111-1111-1111-111111111111' }
@@ -21,7 +24,7 @@ Describe 'Validated retention pipeline targets' {
     }
 
     It 'passes a single valid target to the removal command once' {
-        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { @{ ResultData = @(@{ Name = 'Pilot' }) } }
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { @{ ResultCode = 200; ResultData = @(@{ Name = 'Pilot' }) } }
         Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals { @{ value = @() } }
         Get-PurviewRetentionPolicy | Remove-PurviewRetentionPolicy -Confirm:$false
         Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter {
@@ -41,6 +44,20 @@ Describe 'Validated retention pipeline targets' {
         $seen.Count | Should -Be 0
         Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals { @{ value = @(@{ Name = 'Pilot'; ImmutableIdentity = 'rule-3' }) } }
         (& $Getter -Identity rule-3).Name | Should -BeExactly 'Pilot'
+    }
+
+    It 'rejects invalid exact identifiers before <Getter> can supply a removal target' -ForEach @(
+        @{ Getter = 'Get-PurviewRetentionRule' }
+        @{ Getter = 'Get-PurviewAutoSensitivityLabelRule' }
+    ) {
+        Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals {
+            @{ value = @(@{ Identity = [guid]::Empty.ToString(); RuleId = 'rule-2'; Name = ' ' }) }
+        }
+        $remove = $Getter -replace '^Get-', 'Remove-'
+        foreach ($invalid in ' ', [guid]::Empty.ToString()) {
+            { & $Getter -Identity $invalid | & $remove -Confirm:$false } | Should -Throw '*valid rule identity*'
+        }
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Times 0 -Exactly -ParameterFilter { $CmdletName -like 'Remove-*' }
     }
 
     It 'refuses ambiguous <Getter> identity matches unless scoped to a single policy' -ForEach @(
