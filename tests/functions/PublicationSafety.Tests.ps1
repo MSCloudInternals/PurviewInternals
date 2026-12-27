@@ -173,6 +173,10 @@ Describe 'Response errors and optional telemetry' {
         $empty = Get-PurviewCommunicationCompliancePolicy -AsPage
         $empty.Records.Count | Should -Be 0
         $empty.HasMorePages | Should -BeFalse
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{ value = @(); '@odata.nextLink' = @('not a scalar') }
+        }
+        { Get-PurviewCommunicationCompliancePolicy -AsPage } | Should -Throw '*Invalid Communication Compliance policy page*'
     }
 
     It 'separates empty results from failed <Getter> responses' -ForEach @(
