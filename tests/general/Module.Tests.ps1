@@ -6,6 +6,7 @@ Describe 'PurviewInternals module' {
             'Close-PurviewComplianceCase',
             'Connect-PurviewPortal',
             'Connect-PurviewPortalByBrowser',
+            'Connect-PurviewPortalBySSO',
             'Disconnect-PurviewPortal',
             'Get-PurviewAIBaselineSummary',
             'Get-PurviewAccount',

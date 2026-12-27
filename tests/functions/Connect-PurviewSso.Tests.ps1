@@ -1,3 +1,77 @@
+Describe 'Connect-PurviewPortalBySSO' {
+    BeforeEach {
+        Mock Connect-PurviewBrowserSession -ModuleName PurviewInternals {
+            [pscustomobject]@{ AuthFlow = 'MockSSO' }
+        }
+    }
+
+    It 'exports one parameter set matching the SSO set apart from its selector' {
+        $wrapper = Get-Command Connect-PurviewPortalBySSO -Module PurviewInternals
+        $portal = Get-Command Connect-PurviewPortal -Module PurviewInternals
+        $ssoSet = $portal.ParameterSets | Where-Object Name -eq 'SSO'
+        $expected = $ssoSet.Parameters | Where-Object Name -ne 'SSO'
+
+        $wrapper.ParameterSets.Count | Should -Be 1
+        $wrapper.ParameterSets[0].Parameters.Name | Sort-Object | Should -Be ($expected.Name | Sort-Object)
+        foreach ($parameter in $wrapper.ParameterSets[0].Parameters) {
+            $matching = $expected | Where-Object Name -eq $parameter.Name
+            $parameter.ParameterType | Should -Be $matching.ParameterType
+            $parameter.IsMandatory | Should -Be $matching.IsMandatory
+        }
+    }
+
+    It 'selects SSO, forwards all explicit options, and returns the connection' {
+        $options = @{
+            TenantId = '11111111-2222-3333-4444-555555555555'
+            Visible = $true
+            TimeoutSeconds = 123
+            BrowserPath = 'fixture-browser'
+            ProfilePath = 'fixture-profile'
+        }
+
+        (Connect-PurviewPortalBySSO @options).AuthFlow | Should -Be 'MockSSO'
+
+        Should -Invoke Connect-PurviewBrowserSession -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $Launch.SSO -eq $true -and $Launch.Visible -eq $true -and
+            $TenantId -eq '11111111-2222-3333-4444-555555555555' -and $Launch.SsoTenantId -eq $TenantId -and
+            $Launch.TimeoutSeconds -eq 123 -and $Launch.BrowserPath -eq 'fixture-browser' -and
+            $Launch.ProfilePath -eq 'fixture-profile'
+        }
+    }
+
+    It 'preserves the SSO default timeout with Visible set to <Visible>' -ForEach @(
+        @{ Visible = $false; ExpectedTimeout = 30 }
+        @{ Visible = $true; ExpectedTimeout = 180 }
+    ) {
+        $options = @{}
+        if ($Visible) { $options.Visible = $true }
+        $null = Connect-PurviewPortalBySSO @options
+
+        Should -Invoke Connect-PurviewBrowserSession -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $Launch.SSO -eq $true -and [bool]$Launch.Visible -eq $Visible -and
+            $Launch.TimeoutSeconds -eq $ExpectedTimeout -and [string]::IsNullOrEmpty($TenantId)
+        }
+    }
+
+    It 'rejects invalid tenant ID <InvalidTenant> before browser setup' -ForEach @(
+        @{ InvalidTenant = 'invalid' }
+        @{ InvalidTenant = '00000000-0000-0000-0000-000000000000' }
+        @{ InvalidTenant = '' }
+    ) {
+        { Connect-PurviewPortalBySSO -TenantId $InvalidTenant } | Should -Throw '*nonempty tenant GUID*'
+        Should -Invoke Connect-PurviewBrowserSession -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It 'rejects timeout <InvalidTimeout> before browser setup' -ForEach @(
+        @{ InvalidTimeout = 29 }
+        @{ InvalidTimeout = 1801 }
+    ) {
+        { Connect-PurviewPortalBySSO -TimeoutSeconds $InvalidTimeout } |
+            Should -Throw -ErrorId 'ParameterArgumentValidationError,Connect-PurviewPortalBySSO'
+        Should -Invoke Connect-PurviewBrowserSession -ModuleName PurviewInternals -Exactly -Times 0
+    }
+}
+
 Describe 'Dedicated Purview browser SSO' {
     InModuleScope PurviewInternals {
         BeforeEach {
