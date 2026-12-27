@@ -1871,7 +1871,7 @@ function Invoke-PortalRead {
             if (-not ($record -is [Collections.IDictionary] -or ($null -ne $record -and
                         $record.PSObject.BaseObject -is [Management.Automation.PSCustomObject]))) { throw 'invalid_response' }
             if ($Operation -cin @('get_tenant_context', 'get_insider_risk_onboarding_checklist')) {
-                Assert-SuccessfulResponse $record
+                Assert-StrictResponse $record
             }
             if ($Operation -ceq 'get_insider_risk_onboarding_checklist') {
                 return @{

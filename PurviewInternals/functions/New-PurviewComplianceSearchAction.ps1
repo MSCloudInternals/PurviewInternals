@@ -58,7 +58,9 @@ function New-PurviewComplianceSearchAction {
         $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -TrackActiveTenant
 
         $operation = 'Create Purview compliance search action'
-        if ($PurgeType) { $operation += " ($PurgeType)" }
+        if ($actionSwitch -eq 'Purge') {
+            $operation += if ($PurgeType) { " ($PurgeType)" } else { ' (service default purge type)' }
+        }
         if ($PSCmdlet.ShouldProcess($actionName, $operation)) {
             $change = @{
                 CmdletName           = 'New-ComplianceSearchAction'

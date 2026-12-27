@@ -546,11 +546,25 @@ Describe 'Public command examples' {
                 "$($command.Name) needs a synopsis and an example"
                 continue
             }
-            $examples = $help.Examples -join "`n"
-            if ($examples -notmatch [regex]::Escape($command.Name)) {
-                "$($command.Name) needs an example using the exported name"
+            $calls = foreach ($example in $help.Examples) {
+                $ast = [Management.Automation.Language.Parser]::ParseInput($example, [ref]$null, [ref]$null)
+                $ast.FindAll({
+                    param($node)
+                    $node -is [Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq $command.Name
+                }, $true)
             }
-            if ($command.Parameters.ContainsKey('WhatIf') -and $examples -notmatch '(?i)\s-WhatIf\b') {
+            if (-not $calls) { "$($command.Name) needs an example using the exported name" }
+            $parameters = foreach ($call in $calls) {
+                foreach ($element in $call.CommandElements) {
+                    if ($element -is [Management.Automation.Language.CommandParameterAst]) {
+                        $element.ParameterName
+                    }
+                }
+            }
+            foreach ($name in $parameters) {
+                if (-not $command.Parameters.ContainsKey($name)) { "$($command.Name) has no parameter named $name" }
+            }
+            if ($command.Parameters.ContainsKey('WhatIf') -and 'WhatIf' -notin $parameters) {
                 "$($command.Name) needs a WhatIf preview"
             }
         }

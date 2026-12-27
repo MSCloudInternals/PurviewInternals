@@ -42,7 +42,7 @@ function Remove-PurviewRetentionPolicy {
 
     process {
         $identities = if ($PSCmdlet.ParameterSetName -eq 'InputObject') {
-            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'PolicyId'
+            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'PolicyId', 'PolicyGuid' -ValidateRetentionIdentity
         }
         else {
             Resolve-PurviewCompliancePipelineIdentity -Identity $Identity

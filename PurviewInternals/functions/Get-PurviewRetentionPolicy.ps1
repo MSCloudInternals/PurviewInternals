@@ -21,7 +21,7 @@ function Get-PurviewRetentionPolicy {
     $records = @(Resolve-PurviewDataInsightsResult -Response $response -ResourceName 'GetRetentionPolicy' -ValidateRecordEnvelope)
     if ($records.Count) {
         # Validate the complete batch before a downstream command can act on the first row.
-        $null = Resolve-PurviewCompliancePipelineIdentity -InputObject @{ value = $records } -ResourceIdProperty 'PolicyId'
+        $null = Resolve-PurviewCompliancePipelineIdentity -InputObject @{ value = $records } -ResourceIdProperty 'PolicyId', 'PolicyGuid' -ValidateRetentionIdentity
         $records
     }
 }

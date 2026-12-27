@@ -6,6 +6,12 @@ Describe 'Validated retention pipeline targets' {
     It 'rejects an entire <Kind> batch before dispatch' -ForEach @(
         @{ Kind = 'failed'; Batch = @{ ResultStatus = 'Failed'; ResultData = @(@{ Name = 'Pilot' }) } }
         @{ Kind = 'duplicate'; Batch = @{ value = @(@{ Name = 'Pilot' }, @{ Name = 'PILOT' }) } }
+        @{ Kind = 'shared ID'; Batch = @{ value = @(
+            @{ Identity = 'First'; PolicyId = '11111111-1111-1111-1111-111111111111' }
+            @{ Identity = 'Second'; PolicyId = '11111111-1111-1111-1111-111111111111' }
+        ) } }
+        @{ Kind = 'fallback collision'; Batch = @{ value = @(@{ Name = 'Pilot'; Guid = 'one' }, @{ Name = 'Pilot' }) } }
+        @{ Kind = 'invalid display name'; Batch = @{ value = @(@{ Name = @('Pilot','Other'); Guid = 'one' }) } }
         @{ Kind = 'late error'; Batch = @{ value = @(@{ Name = 'Pilot' }, @{ Name = 'Other'; ErrorData = @{ ErrorMessage = 'failed' } }) } }
     ) {
         Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { $Batch }
@@ -35,6 +41,40 @@ Describe 'Validated retention pipeline targets' {
         $seen.Count | Should -Be 0
         Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals { @{ value = @(@{ Name = 'Pilot'; ImmutableIdentity = 'rule-3' }) } }
         (& $Getter -Identity rule-3).Name | Should -BeExactly 'Pilot'
+    }
+
+    It 'refuses ambiguous <Getter> identity matches unless scoped to a single policy' -ForEach @(
+        @{ Getter = 'Get-PurviewRetentionRule' }
+        @{ Getter = 'Get-PurviewAutoSensitivityLabelRule' }
+    ) {
+        Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals {
+            @{ value = @(@{ Name = 'Pilot'; RuleId = 'one'; Policy = 'A' }, @{ Name = 'Other'; RuleId = 'Pilot'; Policy = 'B' }) }
+        }
+        { & $Getter -Identity Pilot | Remove-PurviewRetentionRule -Confirm:$false } | Should -Throw '*Ambiguous rule*'
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Times 0 -Exactly -ParameterFilter { $CmdletName -like 'Remove-*' }
+        (& $Getter -Identity Pilot -Policy A).RuleId | Should -Be 'one'
+        @(& $Getter).Count | Should -Be 2
+    }
+
+    It 'requires detailed <Field> membership to confirm changes' -ForEach @(
+        @{ Field = 'ExchangeLocation' }
+        @{ Field = 'SharePointLocation' }
+        @{ Field = 'OneDriveLocation' }
+    ) {
+        $reads = [Collections.Generic.List[bool]]::new()
+        Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals {
+            if ($CmdletName -like 'Set-*') { return @{ value = @() } }
+            $reads.Add($Parameters.DistributionDetail)
+            $row = @{ Name = 'Pilot' }
+            if ($reads.Count -gt 1) { $row[$Field] = @(@{ Name = 'current'; ImmutableIdentity = 'new' }) }
+            if ($reads.Count -eq 2) { $row[$Field] += 'old' }
+            @{ value = @($row) }
+        }
+        Mock Start-Sleep -ModuleName PurviewInternals {}
+        $change = @{ "Add$Field" = 'new'; "Remove$Field" = 'old' }
+        (Set-PurviewRetentionPolicy Pilot @change -PassThru -Confirm:$false).Name | Should -Be 'Pilot'
+        ($reads -join ',') | Should -Be 'True,True,True'
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter { $CmdletName -like 'Set-*' }
     }
 
     It 'retries the read only when updating Enabled to <Wanted> with convergence <Converges>' -ForEach @(
@@ -92,9 +132,11 @@ Describe 'Mutation previews' {
                 foreach ($mode in 'SoftDelete','HardDelete') {
                     New-PurviewComplianceSearchAction -SearchName Pilot -Action Purge -PurgeType $mode -WhatIf
                 }
+                New-PurviewComplianceSearchAction -SearchName Pilot -Action Purge -WhatIf
             }
         } -Args $manifest
         $LASTEXITCODE | Should -Be 0
+        ($preview -join " ") | Should -Match 'service default purge type'
         ($preview -join " ") | Should -Match 'SoftDelete'
         ($preview -join " ") | Should -Match 'HardDelete'
     }

@@ -2820,9 +2820,11 @@ test("real list getters distinguish failed envelopes from empty inventories", ()
 });
 
 test("summary errors are rejected and alert flags retain unknown values", () => {
-    const failure = JSON.stringify({ ErrorData: { ErrorMessage: "fake-secret" } });
-    for (const reply of runHost([request(1, "get_tenant_context", {}), request(2, "get_insider_risk_onboarding_checklist", {})],
-        { TEST_TENANT_CONTEXT_JSON: failure, TEST_OBJECT_JSON: failure })) assert.equal(reply.error, "invalid_response");
+    for (const envelope of [{ ErrorData: { ErrorMessage: "fake-secret" } }, { ResultCode: 500 }]) {
+        const failure = JSON.stringify(envelope);
+        for (const reply of runHost([request(1, "get_tenant_context", {}), request(2, "get_insider_risk_onboarding_checklist", {})],
+            { TEST_TENANT_CONTEXT_JSON: failure, TEST_OBJECT_JSON: failure })) assert.equal(reply.error, "invalid_response");
+    }
     const [result] = runHost([request(1, "list_alert_policies", { page: 1, pageSize: 10 })], {
         TEST_WIRE_ROUTE: "GetProtectionAlert",
         TEST_WIRE_JSON: JSON.stringify([{ ResultData: [undefined, "invalid", true, false, "true", "false"].map(
