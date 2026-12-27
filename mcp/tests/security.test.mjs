@@ -107,14 +107,18 @@ async function withStdio(overrides, fn) {
 
 const call = (client, name, args) => client.callTool({ name, arguments: args });
 
-test("only child startup receives the SSO authentication deadline", async (context) => {
+for (const mode of ["browser", "software-passkey", "sso"]) {
+    test(`only child startup receives the ${mode} authentication deadline`, context => checkDeadline(context, mode));
+}
+
+async function checkDeadline(context, mode) {
     const deadlines = [];
     const originalSetTimeout = globalThis.setTimeout;
     context.mock.method(globalThis, "setTimeout", (callback, delay, ...args) => {
         deadlines.push(delay);
         return originalSetTimeout(callback, delay, ...args);
     });
-    const bridge = new ReadOnlyBridge({ PURVIEW_MCP_AUTH: "sso" });
+    const bridge = new ReadOnlyBridge({ PURVIEW_MCP_AUTH: mode });
     const child = {
         stdin: {
             write(line, callback) {
@@ -141,7 +145,7 @@ test("only child startup receives the SSO authentication deadline", async (conte
     } finally {
         bridge.close();
     }
-});
+}
 
 test("stopping the bridge cancels active and queued request timers", async (context) => {
     const bridge = new ReadOnlyBridge({ PURVIEW_MCP_AUTH: "browser" });

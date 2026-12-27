@@ -510,6 +510,7 @@ Describe 'SSO resource tenant validation transport' {
                 $script:portalCalls.Add(@{
                     Uri = [string]$Uri
                     Session = $WebSession
+                    RequestAgent = $WebSession.UserAgent
                     Route = $Headers.tenantid
                     Xtid = $Headers.'x-tid'
                     Active = $script:purviewPortalSession
@@ -543,6 +544,29 @@ Describe 'SSO resource tenant validation transport' {
         }
 
         AfterEach { $null = Disconnect-PurviewPortal }
+
+        It 'uses the expected SSO user agent for <Case>' -ForEach @(
+            @{ Case = 'wrapper'; Wrapper = $true; Agent = 'ExampleClient/1.0' }
+            @{ Case = 'selector'; Wrapper = $false; Agent = 'ExampleClient/2.0' }
+            @{ Case = 'blank'; Wrapper = $true; Agent = '   ' }
+            @{ Case = 'omitted'; Wrapper = $false; Agent = $null }
+        ) {
+            $options = @{ TenantId = $script:targetTenant }
+            if ($null -ne $Agent) { $options.UserAgent = $Agent }
+            if ($Wrapper) { $null = Connect-PurviewPortalBySSO @options }
+            else { $null = Connect-PurviewPortal -SSO @options }
+
+            $custom = -not [string]::IsNullOrWhiteSpace($Agent)
+            $expected = if ($custom) { $Agent } else { Get-PurviewDefaultUserAgent }
+            Should -Invoke Invoke-PurviewBrowserAuthentication -Times 1 -Exactly -ParameterFilter {
+                if ($custom) { $UserAgent -ceq $Agent } else { -not $UserAgent }
+            }
+            $script:portalCalls.Count | Should -Be 3
+            foreach ($request in $script:portalCalls) {
+                $request.RequestAgent | Should -BeExactly $expected
+            }
+            $script:purviewPortalSession.UserAgent | Should -BeExactly $expected
+        }
 
         It 'routes all three portal requests on the candidate and makes one independent organization request' {
             $result = Connect-PurviewPortal -SSO -Visible -TenantId $script:targetTenant

@@ -193,4 +193,9 @@ Display strings are capped at 500 UTF-16 code units without splitting surrogate 
 
 ## Live qualification
 
-Configure the expected tenant UUID, operator UPN and private passkey path as above. Set `PURVIEW_MCP_AUTH=software-passkey` and run `npm run test:live --prefix mcp` for one run or `npm run test:live:twice --prefix mcp` for two consecutive runs in separate operator sessions. The smoke reports tool names, sanitized statuses and counts. Workload availability and role assignments determine which reads succeed.
+Set the expected tenant UUID and operator UPN as above. Choose one sign-in method.
+
+- For a software passkey, set `PURVIEW_MCP_AUTH=software-passkey` and configure the private passkey path.
+- For SSO, use `Connect-PurviewPortalBySSO -Visible` under the same OS account to sign in to the default dedicated profile. Wait for the browser to close, then set `PURVIEW_MCP_AUTH=sso` and omit the passkey path. A regular browser profile or a custom `-ProfilePath` does not warm the default profile.
+
+Run `npm run test:live --prefix mcp` for one run or `npm run test:live:twice --prefix mcp` for two consecutive runs. Each starts a new MCP server and PowerShell process. SSO reuses the same dedicated browser profile across both runs. The second run starts only if the first passes. The smoke reports tool names, sanitized statuses and counts. Workload availability and role assignments determine which reads succeed.

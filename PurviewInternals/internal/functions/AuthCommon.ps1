@@ -385,7 +385,7 @@ function Connect-PurviewBrowserSession {
                 throw 'Browser SSO requires a Purview portal sign-in.'
             }
             $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
-            $session.UserAgent = Get-PurviewDefaultUserAgent
+            $session.UserAgent = $UserAgent
             Add-PurviewBrowserCookieJarToSession -WebSession $session -Cookies $browserAuth.Cookies
             if (-not (Find-PurviewSessionCookie -WebSession $session -Name 'sccauth' -EnsurePurviewHost)) {
                 throw 'Browser SSO requires a Purview portal sign-in.'
