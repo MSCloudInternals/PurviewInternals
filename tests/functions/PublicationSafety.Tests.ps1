@@ -247,7 +247,7 @@ Describe 'Communication Compliance response validation' {
         Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
             [pscustomobject]@{ ErrorData = @{ ErrorMessage = 'failed' }; value = @() }
         }
-        { & $Command } | Should -Throw '*Communication Compliance service error*'
+        { & $Command } | Should -Throw '*Communication Compliance service error*' -ErrorId 'PurviewCommunicationResponseInvalid*'
     }
 
     It 'treats embedded JSON in a setting as data' {
@@ -270,7 +270,7 @@ Describe 'Communication Compliance response validation' {
         (Get-PurviewCommunicationComplianceNoticeTemplate).Name | Should -BeExactly 'Pilot'
         foreach ($fixtureJson in 'null', '{"value":[null]}', '{"value":"bad"}', '[1]') {
             $fixture.Json = $fixtureJson
-            { Get-PurviewCommunicationComplianceNoticeTemplate } | Should -Throw
+            { Get-PurviewCommunicationComplianceNoticeTemplate } | Should -Throw -ErrorId 'PurviewCollectionResponseInvalid*'
         }
     }
 }
@@ -302,7 +302,7 @@ Describe 'Graph collection page boundary' {
                 {
                     Resolve-PurviewGraphCollection -Collection directoryRoles -Response $first |
                         ForEach-Object { $emitted.Add($_) }
-                } | Should -Throw '*page limit*'
+                } | Should -Throw '*page limit*' -ErrorId 'PurviewGraphContinuationResponseInvalid*'
                 $emitted.Count | Should -Be 0
             }
             [object]::ReferenceEquals((Get-Command Invoke-PurviewProxyRequest).ScriptBlock, $original) | Should -BeTrue

@@ -347,19 +347,25 @@ function Assert-PurviewCollectionEnvelope {
         $fields = $Response.PSObject.Properties.Name
     }
     else {
-        throw "Invalid Purview response. Expected an object containing '$Field'."
+        throw [System.Management.Automation.ErrorRecord]::new(
+            [System.IO.InvalidDataException]::new("Invalid Purview response. Expected an object containing '$Field'."),
+            'PurviewCollectionResponseInvalid', 'InvalidData', $null)
     }
 
     # Only inspect envelope metadata. A record can describe errors in its own domain.
     foreach ($name in $fields) {
         if ($name -eq 'error' -or ($name -in 'ErrorData', 'ErrorMessage' -and
                 (Test-PurviewComplianceAdminErrorData -Value $Response.$name))) {
-            throw "Purview returned error metadata with the '$Field' collection."
+            throw [System.Management.Automation.ErrorRecord]::new(
+                [System.IO.InvalidDataException]::new("Purview returned error metadata with the '$Field' collection."),
+                'PurviewCollectionResponseInvalid', 'InvalidData', $null)
         }
     }
 
     if ($Field -cnotin $fields -or $Response.$Field -isnot [array]) {
-        throw "Invalid Purview response. Expected an array in '$Field'."
+        throw [System.Management.Automation.ErrorRecord]::new(
+            [System.IO.InvalidDataException]::new("Invalid Purview response. Expected an array in '$Field'."),
+            'PurviewCollectionResponseInvalid', 'InvalidData', $null)
     }
     Assert-PurviewObjectCollection -Records $Response.$Field -Field $Field
 }
@@ -373,7 +379,9 @@ function Assert-PurviewObjectCollection {
     foreach ($record in $Records) {
         if ($record -isnot [System.Collections.IDictionary] -and
             $record.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) {
-            throw "Invalid Purview response. Expected objects in '$Field'."
+            throw [System.Management.Automation.ErrorRecord]::new(
+                [System.IO.InvalidDataException]::new("Invalid Purview response. Expected objects in '$Field'."),
+                'PurviewCollectionResponseInvalid', 'InvalidData', $null)
         }
     }
 }
