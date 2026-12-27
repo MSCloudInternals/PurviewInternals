@@ -272,6 +272,7 @@ function Connect-PurviewPortal {
         [Parameter(ParameterSetName = 'TemporaryAccessPass')]
         [Parameter(ParameterSetName = 'PhoneSignIn')]
         [Parameter(ParameterSetName = 'SoftwarePasskey')]
+        [Parameter(ParameterSetName = 'SSO')]
         [string]$UserAgent,
 
         [Parameter(ParameterSetName = 'Browser')]

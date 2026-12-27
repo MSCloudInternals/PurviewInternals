@@ -27,6 +27,7 @@ Describe 'Connect-PurviewPortalBySSO' {
             TimeoutSeconds = 123
             BrowserPath = 'fixture-browser'
             ProfilePath = 'fixture-profile'
+            UserAgent = 'ExampleClient/1.0'
         }
 
         (Connect-PurviewPortalBySSO @options).AuthFlow | Should -Be 'MockSSO'
@@ -35,7 +36,8 @@ Describe 'Connect-PurviewPortalBySSO' {
             $Launch.SSO -eq $true -and $Launch.Visible -eq $true -and
             $TenantId -eq '11111111-2222-3333-4444-555555555555' -and $Launch.SsoTenantId -eq $TenantId -and
             $Launch.TimeoutSeconds -eq 123 -and $Launch.BrowserPath -eq 'fixture-browser' -and
-            $Launch.ProfilePath -eq 'fixture-profile'
+            $Launch.ProfilePath -eq 'fixture-profile' -and
+            $Launch.UserAgent -eq 'ExampleClient/1.0' -and $UserAgent -eq 'ExampleClient/1.0'
         }
     }
 
