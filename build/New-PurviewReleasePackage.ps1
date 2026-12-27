@@ -42,7 +42,13 @@ try {
     Compress-PSResource -Path $module -DestinationPath $feed
     Register-PSResourceRepository -Name $repository -Uri $feed -Trusted -ErrorAction Stop
     try {
-        Save-PSResource -Name PurviewInternals -Version $version -Repository $repository -Path $restore -Quiet -ErrorAction Stop
+        # A local PSResourceGet restore can leave the archive open on Windows.
+        # Exit the reader process before attempting the no-overwrite rename.
+        & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -CommandWithArgs {
+            param($version, $repository, $restore)
+            Save-PSResource -Name PurviewInternals -Version $version -Repository $repository -Path $restore -Quiet -ErrorAction Stop
+        } $version $repository $restore
+        if ($LASTEXITCODE -ne 0) { throw 'Restoring the local release package failed.' }
     }
     finally { Unregister-PSResourceRepository -Name $repository }
 
