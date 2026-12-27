@@ -13,6 +13,14 @@ $ErrorActionPreference = 'Stop'
 $Stage = (Resolve-Path -LiteralPath $Stage).ProviderPath
 $Destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
 & "$PSScriptRoot/Stage-PurviewRelease.ps1" -Commit $Commit -Destination $Stage -VerifyOnly
+# A directory link on either path could put the package inside the stage.
+foreach ($path in $Stage, $Destination) {
+    for ($dir = [IO.DirectoryInfo]::new($path); $null -ne $dir; $dir = $dir.Parent) {
+        if ($dir.LinkTarget -or ($dir.Exists -and ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
+            throw 'Use release and package directories without linked ancestors.'
+        }
+    }
+}
 $relativeOutput = [IO.Path]::GetRelativePath($Stage, $Destination)
 if (-not [IO.Path]::IsPathRooted($relativeOutput) -and
     $relativeOutput -ne '..' -and -not $relativeOutput.StartsWith('..' + [IO.Path]::DirectorySeparatorChar)) {
@@ -24,15 +32,17 @@ $target = Join-Path $Destination "PurviewInternals.$version.nupkg"
 if (Test-Path -LiteralPath $target) { throw "Package already exists: $target" }
 
 # Restore only from the local package, then compare every installed file with the stage.
-$work = [IO.Directory]::CreateTempSubdirectory('purview-package-').FullName
+# Keep the final no-overwrite rename on the same volume.
+$null = [IO.Directory]::CreateDirectory($Destination)
+$work = (New-Item -ItemType Directory -Path $Destination -Name ([guid]::NewGuid().ToString('N'))).FullName
 $repository = "PurviewOffline$([guid]::NewGuid().ToString('N'))"
 try {
     $feed = [IO.Directory]::CreateDirectory((Join-Path $work 'feed')).FullName
     $restore = [IO.Directory]::CreateDirectory((Join-Path $work 'restore')).FullName
     Compress-PSResource -Path $module -DestinationPath $feed
-    Register-PSResourceRepository -Name $repository -Uri $feed -Trusted
+    Register-PSResourceRepository -Name $repository -Uri $feed -Trusted -ErrorAction Stop
     try {
-        Save-PSResource -Name PurviewInternals -Version $version -Repository $repository -Path $restore -Quiet
+        Save-PSResource -Name PurviewInternals -Version $version -Repository $repository -Path $restore -Quiet -ErrorAction Stop
     }
     finally { Unregister-PSResourceRepository -Name $repository }
 
@@ -51,8 +61,10 @@ try {
     & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File "$PSScriptRoot/Test-PurviewReleaseImport.ps1" -ModulePath $installed
     if ($LASTEXITCODE -ne 0) { throw 'Restored package import failed.' }
 
-    $null = [IO.Directory]::CreateDirectory($Destination)
     [IO.File]::Move((Join-Path $feed "PurviewInternals.$version.nupkg"), $target)
     Get-Item -LiteralPath $target
 }
-finally { Remove-Item -LiteralPath $work -Force -Recurse }
+finally {
+    try { Remove-Item -LiteralPath $work -Force -Recurse -ErrorAction Stop }
+    catch { Write-Warning "Could not remove temporary packaging directory '$work'." -WarningAction Continue }
+}

@@ -45,15 +45,44 @@ Describe 'Purview release staging' {
         { & $builder -Commit $commit -Stage $stage -Destination $modulePath } |
             Should -Throw '*outside the release stage*'
         $package = & $builder -Commit $commit -Stage $stage -Destination $destination
-        $package.Name | Should -Match '^PurviewInternals[.][0-9.]+[.]nupkg$'
+        $version = (Import-PowerShellDataFile -LiteralPath (Join-Path $modulePath 'PurviewInternals.psd1')).ModuleVersion
+        $package.Name | Should -BeExactly "PurviewInternals.$version.nupkg"
+        $hash = (Get-FileHash -LiteralPath $package.FullName).Hash
         { & $builder -Commit $commit -Stage $stage -Destination $destination } |
             Should -Throw '*already exists*'
+        (Get-FileHash -LiteralPath $package.FullName).Hash | Should -BeExactly $hash
 
         $copy = Join-Path $TestDrive 'incomplete'
         Copy-Item -LiteralPath $stage -Destination $copy -Recurse
         Remove-Item -LiteralPath (Join-Path $copy 'PurviewInternals/metadata/purview-surface-registry.json')
         { & $builder -Commit $commit -Stage $copy -Destination $destination } |
             Should -Throw '*differ from the release inventory*'
+    }
+
+    It 'rejects package output through a linked directory before touching the stage' {
+        $builder = Join-Path $repository 'build/New-PurviewReleasePackage.ps1'
+        $kind = if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }
+        $link = New-Item -ItemType $kind -Path (Join-Path $TestDrive 'redirect') -Target $modulePath
+        try {
+            foreach ($destination in $link.FullName, (Join-Path $link.FullName 'packages')) {
+                { & $builder -Commit $commit -Stage $stage -Destination $destination } |
+                    Should -Throw '*without linked ancestors*'
+                & $stager -Commit $commit -Destination $stage -VerifyOnly
+            }
+            Test-Path -LiteralPath (Join-Path $modulePath 'packages') | Should -BeFalse
+        }
+        finally { $link.Delete() }
+    }
+
+    It 'unregisters the temporary feed and removes work files on restore failure' {
+        $builder = Join-Path $repository 'build/New-PurviewReleasePackage.ps1'
+        $destination = Join-Path $TestDrive 'failed-restore'
+        $before = @(Get-PSResourceRepository | ForEach-Object Name)
+        Mock Save-PSResource { throw 'Simulated restore failure' }
+        { & $builder -Commit $commit -Stage $stage -Destination $destination } |
+            Should -Throw '*Simulated restore failure*'
+        @(Get-PSResourceRepository | ForEach-Object Name) | Should -Be $before
+        @(Get-ChildItem -LiteralPath $destination -Force).Count | Should -Be 0
     }
 
     It 'rejects changed staged bytes for <file>' -ForEach @(
@@ -157,7 +186,7 @@ Describe 'Purview release payload binding' {
         foreach ($name in 'purview-surface-registry.json', 'purview-spec-candidates.json') {
             Set-Content -LiteralPath "$build/metadata/$name" -Value '{}'
         }
-        Set-Content -LiteralPath "$repo/LICENSE" -Value 'Fixture license'
+        Set-Content -LiteralPath "$repo/LICENSE" -Value 'Fixture license ©'
         $encoding = [Text.UTF8Encoding]::new($true)
         $scriptBytes = $encoding.GetPreamble() + $encoding.GetBytes("# Fixture`n# Mixed endings`r`n# No final newline")
         [IO.File]::WriteAllBytes("$repo/PurviewInternals/Fixture.ps1", $scriptBytes)
