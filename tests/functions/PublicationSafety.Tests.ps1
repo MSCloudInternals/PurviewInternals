@@ -164,6 +164,21 @@ Describe 'Response errors and optional telemetry' {
         Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} }
     }
 
+    It 'preserves <Count> communication policy rows through the registered route' -ForEach @(
+        @{ Json = '[]'; Count = 0 }
+        @{ Json = '[{"Name":"Pilot"}]'; Count = 1 }
+    ) {
+        Mock Get-PurviewPortalRequestHeader -ModuleName PurviewInternals { @{} }
+        Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals {
+            ConvertFrom-Json -InputObject $Json -NoEnumerate:$PreserveJsonArray
+        }
+        $page = Get-PurviewCommunicationCompliancePolicy -AsPage
+        $page.Records.Count | Should -Be $Count
+        $page.HasMorePages | Should -BeFalse
+        @(Get-PurviewCommunicationCompliancePolicy).Count | Should -Be $Count
+        Should -Invoke Invoke-PurviewProxyRequest -ModuleName PurviewInternals -Times 2 -Exactly -ParameterFilter { $PreserveJsonArray }
+    }
+
     It 'rejects a missing communication policy response and accepts a real empty page' {
         Mock Get-PurviewPortalRequestHeader -ModuleName PurviewInternals { @{} }
         Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { $null }

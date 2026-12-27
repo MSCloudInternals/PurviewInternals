@@ -24,7 +24,7 @@ function Get-PurviewCommunicationCompliancePolicy {
     )
 
     $headers = Get-PurviewPortalRequestHeader -TenantId $TenantId -RefererPath '/settings/application-settings/communicationcompliance' -ClientPage '/settings/application-settings/communicationcompliance'
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetCommunicationCompliancePolicy' -Headers $headers -TenantId $TenantId
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetCommunicationCompliancePolicy' -Headers $headers -TenantId $TenantId -PreserveJsonArray
     if (Test-PurviewComplianceAdminError -Response $response) {
         throw 'Purview reported a communication compliance policy error.'
     }
@@ -83,11 +83,12 @@ function Get-PurviewCommunicationCompliancePolicy {
         $output = @($output | Where-Object IsSystemPolicy)
     }
 
+    $records = @($output | Where-Object { $null -ne $_ })
     if ($AsPage) {
         return [pscustomobject]@{
-            Records = @($output | Where-Object { $null -ne $_ })
+            Records = $records
             HasMorePages = -not [string]::IsNullOrWhiteSpace($next)
         }
     }
-    return @($output)
+    return $records
 }
