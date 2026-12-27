@@ -18,6 +18,27 @@ Describe 'Purview release staging' {
         $LASTEXITCODE | Should -Be 0
     }
 
+    It 'packages the license from the pinned commit and detects later changes' {
+        $path = Join-Path $modulePath 'LICENSE.txt'
+        (git -C $repository hash-object --no-filters -- $path) | Should -BeExactly (git -C $repository rev-parse "${commit}:LICENSE")
+        $original = [IO.File]::ReadAllBytes($path)
+        try {
+            Add-Content -LiteralPath $path -Value 'changed'
+            { & $stager -Commit $commit -Destination $stage -VerifyOnly } | Should -Throw '*LICENSE.txt differs*'
+        }
+        finally {
+            [IO.File]::WriteAllBytes($path, $original)
+        }
+    }
+
+    It 'imports from a literal path containing brackets' {
+        $copy = Join-Path $TestDrive 'modules[1]'
+        Copy-Item -LiteralPath $stage -Destination $copy -Recurse
+        $smoke = Join-Path $repository 'build/Test-PurviewReleaseImport.ps1'
+        & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $smoke -ModulePath (Join-Path $copy 'PurviewInternals')
+        $LASTEXITCODE | Should -Be 0
+    }
+
     It 'rejects changed staged bytes for <file>' -ForEach @(
         @{ file = 'purview-surface-registry.json' }
         @{ file = 'purview-spec-candidates.json' }
@@ -119,13 +140,14 @@ Describe 'Purview release payload binding' {
         foreach ($name in 'purview-surface-registry.json', 'purview-spec-candidates.json') {
             Set-Content -LiteralPath "$build/metadata/$name" -Value '{}'
         }
+        Set-Content -LiteralPath "$repo/LICENSE" -Value 'Fixture license'
         $encoding = [Text.UTF8Encoding]::new($true)
         $scriptBytes = $encoding.GetPreamble() + $encoding.GetBytes("# Fixture`n# Mixed endings`r`n# No final newline")
         [IO.File]::WriteAllBytes("$repo/PurviewInternals/Fixture.ps1", $scriptBytes)
         [IO.File]::WriteAllBytes("$repo/PurviewInternals/Fixture.ps1xml", [Text.Encoding]::UTF8.GetBytes("<Configuration />`n"))
         [IO.File]::WriteAllBytes("$repo/PurviewInternals/Fixture.txt", [byte[]](0, 128, 255, 10))
         git -C $repo init --quiet --object-format=sha1
-        git -C $repo -c core.autocrlf=false add -- PurviewInternals build/metadata
+        git -C $repo -c core.autocrlf=false add -- PurviewInternals build/metadata LICENSE
         git -C $repo -c core.hooksPath=./no-hooks -c user.name='Offline test' -c user.email='offline@example.invalid' commit --quiet --no-gpg-sign -m Fixture
         $commit = git -C $repo rev-parse HEAD
         $scriptTrailer = "`r`n# SIG # Begin signature block`r`n# Zml4dHVyZQ==`r`n# SIG # End signature block`r`n"

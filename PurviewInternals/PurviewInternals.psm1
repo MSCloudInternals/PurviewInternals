@@ -1,16 +1,8 @@
-# Public connection parameters use WebRequestSession before web cmdlet autoloading.
-if (-not ('Microsoft.PowerShell.Commands.WebRequestSession' -as [type])) {
-    Import-Module Microsoft.PowerShell.Utility -ErrorAction Stop
-}
+# A loaded WebRequestSession type can outlive the Utility commands after a forced reimport.
+Import-Module Microsoft.PowerShell.Utility -Scope Local -ErrorAction Stop
 
-foreach ($file in Get-ChildItem -Path "$PSScriptRoot\internal\functions" -Filter *.ps1 -Recurse) {
-    . $file.FullName
-}
-
-foreach ($file in Get-ChildItem -Path "$PSScriptRoot\functions" -Filter *.ps1 -Recurse) {
-    . $file.FullName
-}
-
-foreach ($file in Get-ChildItem -Path "$PSScriptRoot\internal\scripts" -Filter *.ps1 -Recurse) {
-    . $file.FullName
+foreach ($directory in 'internal/functions', 'functions') {
+    foreach ($file in Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot $directory) -Filter *.ps1 -File -Recurse) {
+        . $file.FullName
+    }
 }

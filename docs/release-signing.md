@@ -9,9 +9,9 @@ signature, the configured full certificate subject and certificate profile EKU,
 and a timestamp.
 The signature policy covers `.ps1`, `.psm1`, `.psd1`, `.ps1xml`, `.cdxml`,
 and `.xaml`. The artifact contains the tracked files under `PurviewInternals/` and copies
-of the surface registry and fallback spec candidates from `build/metadata/`
+of the repository license as `LICENSE.txt`, the surface registry and fallback spec candidates from `build/metadata/`
 inside the module's `metadata/` directory. Staging and pre-upload verification
-both check that the JSON bytes match the blobs at the dispatched commit.
+both check that the license and JSON bytes match the blobs at the dispatched commit.
 [PowerShell signing formats](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_signing?view=powershell-7.6)
 and [Microsoft certificate and timestamp guidance](https://learn.microsoft.com/en-us/azure/artifact-signing/concept-certificate-management).
 
