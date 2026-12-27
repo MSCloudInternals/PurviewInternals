@@ -353,9 +353,9 @@ function Connect-PurviewPortal {
                     TimeoutSeconds = $TimeoutSeconds
                     BrowserPath = $BrowserPath
                     ProfilePath = $ProfilePath
-                    UserAgent = $UserAgent
+                    UserAgent = if (-not [string]::IsNullOrWhiteSpace($UserAgent)) { $UserAgent }
                 }
-                return Connect-PurviewBrowserSession -Launch $launch -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $UserAgent -SkipValidation:$SkipValidation
+                return Connect-PurviewBrowserSession -Launch $launch -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -SkipValidation:$SkipValidation
             }
             'ResetWebSession' {
                 return Invoke-PurviewIsolatedConnection -Settings @{

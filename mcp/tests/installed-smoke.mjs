@@ -297,6 +297,19 @@ try {
         cpSync(join(cwd, file), join(fixture, "mcp", file), { recursive: true });
     }
     await smoke(fixture, true);
+    for (const file of ["live-read.mjs", "fixture.mjs"]) {
+        cpSync(new URL(file, import.meta.url), join(fixture, "mcp/tests", file));
+    }
+    const report = execFileSync(process.execPath, [join(fixture, "mcp/tests/live-read.mjs")], {
+        cwd: scratch, encoding: "utf8", timeout: 120000,
+        env: {
+            PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: scratch,
+            ...operator, PURVIEW_MCP_AUTH: "sso",
+        },
+    });
+    assert.deepEqual(report.trim().split(/\r?\n/).map(line => line.match(/^(\w+) ok=true count=\d+$/)?.[1]),
+        cases.map(([name]) => name));
+    console.log("Installed live runner passed with synthetic SSO and no passkey file.");
     console.log(`Installed stdio passed with unsigned-in module and ${cases.length} synthetic operations.`);
 } finally {
     rmSync(scratch, { recursive: true, force: true });

@@ -14,12 +14,15 @@ const statuses = new Set([
 let client;
 let transport;
 try {
-    const path = process.env.PURVIEW_MCP_PASSKEY_FILE;
-    if (process.env.PURVIEW_MCP_AUTH !== "software-passkey" || !path || !isAbsolute(path)) {
-        throw new Error("invalid_configuration");
-    }
-    const file = statSync(path);
-    if (!file.isFile() || (process.platform !== "win32" && (file.mode & 0o077) !== 0)) {
+    const mode = process.env.PURVIEW_MCP_AUTH;
+    if (mode === "software-passkey") {
+        const path = process.env.PURVIEW_MCP_PASSKEY_FILE;
+        if (!path || !isAbsolute(path)) throw new Error("invalid_configuration");
+        const file = statSync(path);
+        if (!file.isFile() || (process.platform !== "win32" && (file.mode & 0o077) !== 0)) {
+            throw new Error("invalid_configuration");
+        }
+    } else if (mode !== "sso") {
         throw new Error("invalid_configuration");
     }
 
