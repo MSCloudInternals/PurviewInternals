@@ -232,3 +232,80 @@ Describe 'Response errors and optional telemetry' {
         { Get-PurviewAuditSearchResult -ContinuationToken example } | Should -Throw -ErrorId 'PurviewAuditSearchResponseInvalid*'
     }
 }
+
+Describe 'Communication Compliance response validation' {
+    BeforeEach {
+        Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} }
+    }
+
+    It 'rejects explicit failures before <Command> can emit placeholder data' -ForEach @(
+        @{ Command = 'Get-PurviewCommunicationComplianceNoticeTemplate' }
+        @{ Command = 'Get-PurviewCommunicationComplianceSetting' }
+        @{ Command = 'Get-PurviewCommunicationComplianceServiceSetting' }
+        @{ Command = 'Test-PurviewCommunicationComplianceCapability' }
+    ) {
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{ ErrorData = @{ ErrorMessage = 'failed' }; value = @() }
+        }
+        { & $Command } | Should -Throw '*Communication Compliance service error*' -ErrorId 'PurviewCommunicationResponseInvalid*'
+    }
+
+    It 'treats embedded JSON in a setting as data' {
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{ SettingType = 'Privacy'; Value = '{"error":"a configuration value"}' }
+        }
+        (Get-PurviewCommunicationComplianceSetting -SettingType Privacy).ParsedValue.error | Should -Be 'a configuration value'
+    }
+
+    It 'preserves empty and singleton template lists and rejects malformed entries' {
+        $fixture = @{}
+        Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals {
+            ConvertFrom-Json -InputObject $fixture.Json -NoEnumerate:$PreserveJsonArray
+        }
+        foreach ($fixtureJson in '[]', '{"value":[]}') {
+            $fixture.Json = $fixtureJson
+            @(Get-PurviewCommunicationComplianceNoticeTemplate).Count | Should -Be 0
+        }
+        $fixture.Json = '[{"Name":"Pilot"}]'
+        (Get-PurviewCommunicationComplianceNoticeTemplate).Name | Should -BeExactly 'Pilot'
+        foreach ($fixtureJson in 'null', '{"value":[null]}', '{"value":"bad"}', '[1]') {
+            $fixture.Json = $fixtureJson
+            { Get-PurviewCommunicationComplianceNoticeTemplate } | Should -Throw -ErrorId 'PurviewCollectionResponseInvalid*'
+        }
+    }
+}
+
+Describe 'Graph collection page boundary' {
+    It 'returns a complete 1000-page collection but emits nothing if another page is required' {
+        InModuleScope PurviewInternals {
+            $original = (Get-Command Invoke-PurviewProxyRequest).ScriptBlock
+            & {
+                # A local transport stub keeps the full walk offline without 2,000 mock invocations.
+                function Invoke-PurviewProxyRequest {
+                    param($Uri)
+                    $number = [int]($Uri -split '=')[-1]
+                    $response = [pscustomobject]@{ value = @([pscustomobject]@{ id = $number }) }
+                    if ($number -lt $lastPage) {
+                        $response | Add-Member '@odata.nextLink' ("https://graph.microsoft.com/v1.0/directoryRoles?page=" + ($number + 1))
+                    }
+                    $response
+                }
+
+                $lastPage = 1000
+                $first = Invoke-PurviewProxyRequest -Uri 'https://graph.microsoft.com/v1.0/directoryRoles?page=1'
+                $rows = @(Resolve-PurviewGraphCollection -Collection directoryRoles -Response $first)
+                $rows.Count | Should -Be 1000
+                $rows[-1].id | Should -Be 1000
+
+                $lastPage = 1001
+                $emitted = [Collections.Generic.List[object]]::new()
+                {
+                    Resolve-PurviewGraphCollection -Collection directoryRoles -Response $first |
+                        ForEach-Object { $emitted.Add($_) }
+                } | Should -Throw '*page limit*' -ErrorId 'PurviewGraphContinuationResponseInvalid*'
+                $emitted.Count | Should -Be 0
+            }
+            [object]::ReferenceEquals((Get-Command Invoke-PurviewProxyRequest).ScriptBlock, $original) | Should -BeTrue
+        }
+    }
+}

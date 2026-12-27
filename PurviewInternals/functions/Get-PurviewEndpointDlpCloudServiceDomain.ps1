@@ -25,13 +25,7 @@ function Get-PurviewEndpointDlpCloudServiceDomain {
             $resolvedDomain = [string]$entry
         }
         else {
-            foreach ($propertyName in @('Domain', 'Name', 'Value', 'Host', 'Url', 'Site')) {
-                if ($entry.PSObject.Properties.Name -contains $propertyName -and -not [string]::IsNullOrWhiteSpace([string]$entry.$propertyName)) {
-                    $resolvedDomain = [string]$entry.$propertyName
-                    break
-                }
-            }
-
+            $resolvedDomain = Resolve-PurviewCloudServiceDomain -Value $entry
             if ([string]::IsNullOrWhiteSpace($resolvedDomain)) {
                 $resolvedDomain = ($entry | ConvertTo-Json -Depth 20 -Compress)
             }

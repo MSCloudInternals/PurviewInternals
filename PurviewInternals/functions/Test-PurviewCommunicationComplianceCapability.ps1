@@ -19,7 +19,8 @@ function Test-PurviewCommunicationComplianceCapability {
     $headers = Get-PurviewPageHeader -Page 'CommunicationCompliance' -TenantId $TenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'TestCommunicationComplianceCapability' -Headers $headers -TenantId $TenantId -Body ([ordered]@{
             CBACAlias = $Alias
-        })
+        }) -PreserveJsonArray
+    Assert-PurviewCommunicationResponse -Response $response
 
     return [pscustomobject][ordered]@{
         Alias          = [string]$response.CBACAlias

@@ -826,13 +826,17 @@ function Resolve-PurviewGraphNextLink {
     $prefix = '^(?:https://graph\.microsoft\.com(?::443)?|(?:https://purview\.microsoft\.com(?::443)?)?/apiproxy/msgraph)'
     if ($NextLink -isnot [string] -or $NextLink -match '[\\#\s\p{Cc}]' -or
         $NextLink -notmatch ($prefix + [regex]::Escape($path) + '(\?.+)\z')) {
-        throw 'Invalid Purview Graph continuation destination.'
+        throw [System.Management.Automation.ErrorRecord]::new(
+            [System.IO.InvalidDataException]::new('Invalid Purview Graph continuation destination.'),
+            'PurviewGraphContinuationResponseInvalid', 'InvalidData', $null)
     }
 
     $uri = "https://purview.microsoft.com/apiproxy/msgraph$path$($Matches[1])"
     # Include the registered first page in the 1,000-page limit.
     if ($Matches[1] -ceq $FirstPageQuery -or $SeenLinks.Count -ge 999 -or -not $SeenLinks.Add($uri)) {
-        throw 'Purview Graph continuation repeated a link or exceeded the page limit.'
+        throw [System.Management.Automation.ErrorRecord]::new(
+            [System.IO.InvalidDataException]::new('Purview Graph continuation repeated a link or exceeded the page limit.'),
+            'PurviewGraphContinuationResponseInvalid', 'InvalidData', $null)
     }
 
     return $uri

@@ -302,6 +302,38 @@ function Resolve-PurviewDataInsightsResult {
     Resolve-PurviewProxyCollection -Response $Response
 }
 
+function Assert-PurviewCommunicationResponse {
+    param([object]$Response, [switch]$Collection)
+
+    $metadata = $Response
+    if (-not $Collection) {
+        if ($Response -isnot [Collections.IDictionary] -and
+            $Response.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) {
+            throw [System.Management.Automation.ErrorRecord]::new(
+                [System.IO.InvalidDataException]::new('Expected a Communication Compliance response object.'),
+                'PurviewCommunicationResponseInvalid', 'InvalidData', $null)
+        }
+        # A setting's Value can contain arbitrary configuration JSON.
+        $metadata = @{}
+        foreach ($field in 'ResultCode', 'ResultStatus', 'ErrorMessage', 'ErrorData', 'error', 'innererror', 'Errors') {
+            $metadata[$field] = $Response.$field
+        }
+    }
+    if (Test-PurviewComplianceAdminError -Response $metadata) {
+        throw [System.Management.Automation.ErrorRecord]::new(
+            [System.IO.InvalidDataException]::new('Purview reported a Communication Compliance service error.'),
+            'PurviewCommunicationResponseInvalid', 'InvalidData', $null)
+    }
+    if ($Collection) {
+        if ($Response -is [array]) {
+            Assert-PurviewObjectCollection -Records $Response -Field 'value'
+        }
+        else {
+            Assert-PurviewCollectionEnvelope -Response $Response -Field 'value'
+        }
+    }
+}
+
 function Assert-PurviewCollectionEnvelope {
     param(
         [object]$Response,
@@ -315,19 +347,25 @@ function Assert-PurviewCollectionEnvelope {
         $fields = $Response.PSObject.Properties.Name
     }
     else {
-        throw "Invalid Purview response. Expected an object containing '$Field'."
+        throw [System.Management.Automation.ErrorRecord]::new(
+            [System.IO.InvalidDataException]::new("Invalid Purview response. Expected an object containing '$Field'."),
+            'PurviewCollectionResponseInvalid', 'InvalidData', $null)
     }
 
     # Only inspect envelope metadata. A record can describe errors in its own domain.
     foreach ($name in $fields) {
         if ($name -eq 'error' -or ($name -in 'ErrorData', 'ErrorMessage' -and
                 (Test-PurviewComplianceAdminErrorData -Value $Response.$name))) {
-            throw "Purview returned error metadata with the '$Field' collection."
+            throw [System.Management.Automation.ErrorRecord]::new(
+                [System.IO.InvalidDataException]::new("Purview returned error metadata with the '$Field' collection."),
+                'PurviewCollectionResponseInvalid', 'InvalidData', $null)
         }
     }
 
     if ($Field -cnotin $fields -or $Response.$Field -isnot [array]) {
-        throw "Invalid Purview response. Expected an array in '$Field'."
+        throw [System.Management.Automation.ErrorRecord]::new(
+            [System.IO.InvalidDataException]::new("Invalid Purview response. Expected an array in '$Field'."),
+            'PurviewCollectionResponseInvalid', 'InvalidData', $null)
     }
     Assert-PurviewObjectCollection -Records $Response.$Field -Field $Field
 }
@@ -341,7 +379,9 @@ function Assert-PurviewObjectCollection {
     foreach ($record in $Records) {
         if ($record -isnot [System.Collections.IDictionary] -and
             $record.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) {
-            throw "Invalid Purview response. Expected objects in '$Field'."
+            throw [System.Management.Automation.ErrorRecord]::new(
+                [System.IO.InvalidDataException]::new("Invalid Purview response. Expected objects in '$Field'."),
+                'PurviewCollectionResponseInvalid', 'InvalidData', $null)
         }
     }
 }

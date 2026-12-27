@@ -21,7 +21,10 @@ function Get-PurviewEndpointDlpEvidenceCollectionSetting {
         RetentionDays    = $endpointSettings.EvidenceRetentionInDays
         StoreType        = $endpointSettings.EvidenceStoreType
         StorageAccounts  = @($endpointSettings.EvidenceStorageAccounts)
-        Description      = if ($endpointSettings.EvidenceCollectionEnabled) {
+        Description      = if ($null -eq $endpointSettings.EvidenceCollectionEnabled) {
+            'File evidence collection status is unknown for endpoint DLP.'
+        }
+        elseif ($endpointSettings.EvidenceCollectionEnabled) {
             'File evidence collection is enabled for endpoint DLP.'
         }
         else {

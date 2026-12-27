@@ -15,7 +15,8 @@ function Get-PurviewCommunicationComplianceServiceSetting {
     )
 
     $headers = Get-PurviewPageHeader -Page 'CommunicationCompliance' -TenantId $TenantId
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetCommunicationComplianceServiceSetting' -Headers $headers -TenantId $TenantId
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetCommunicationComplianceServiceSetting' -Headers $headers -TenantId $TenantId -PreserveJsonArray
+    Assert-PurviewCommunicationResponse -Response $response
 
     return [pscustomobject][ordered]@{
         Id                  = [string]$response.Id
