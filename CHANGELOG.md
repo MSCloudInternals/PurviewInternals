@@ -4,8 +4,8 @@
 
 ### Added
 
-- 360 public cmdlets for administering Microsoft Purview from PowerShell 7.6 or later.
-- Portal-native authentication through `Connect-PurviewPortal` using a software passkey, browser sign-in, or an existing PowerShell web session. No separate Microsoft Graph API permission grants are required.
+- 361 public commands for administering Microsoft Purview from PowerShell 7.6 or later.
+- Portal-native authentication through `Connect-PurviewPortal` using a software passkey, browser sign-in, browser-managed SSO, or an existing PowerShell web session. Use `Connect-PurviewPortalBySSO` for dedicated SSO sign-in. No separate Microsoft Graph API permission grants are required.
 - Read and update Endpoint Data Loss Prevention (DLP) settings, and create, read, update, and delete DLP policies and rules.
 - Inspect Information Protection settings and manage sensitivity labels, label policies, and auto-labeling policies and rules.
 - Manage Data Lifecycle Management and App Retention policies and rules, eDiscovery cases and holds, audit log retention policies, mail flow rules and connectors, Information Barriers policies and segments, and role groups and membership.

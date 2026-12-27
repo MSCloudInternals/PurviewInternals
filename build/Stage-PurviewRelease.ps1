@@ -15,9 +15,11 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $repository = Split-Path -Parent $PSScriptRoot
 $Destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
-$metadata = 'purview-surface-registry.json', 'purview-spec-candidates.json'
-$metadataSources = @($metadata | ForEach-Object { "build/metadata/$_" })
-$metadataTargets = @($metadata | ForEach-Object { "PurviewInternals/metadata/$_" })
+$releaseFiles = [ordered]@{
+    'LICENSE' = 'PurviewInternals/LICENSE.txt'
+    'build/metadata/purview-surface-registry.json' = 'PurviewInternals/metadata/purview-surface-registry.json'
+    'build/metadata/purview-spec-candidates.json' = 'PurviewInternals/metadata/purview-spec-candidates.json'
+}
 
 if ((git -C $repository rev-parse HEAD) -cne $Commit) {
     throw 'Checkout differs from the release commit.'
@@ -66,8 +68,8 @@ foreach ($entry in (git -C $repository ls-tree -r '--format=%(objectmode)%x09%(o
     }
     $expected.Add($path, $blob)
 }
-for ($index = 0; $index -lt $metadata.Count; $index++) {
-    $expected.Add($metadataTargets[$index], (git -C $repository rev-parse "${Commit}:$($metadataSources[$index])"))
+foreach ($source in $releaseFiles.Keys) {
+    $expected.Add($releaseFiles[$source], (git -C $repository rev-parse "${Commit}:$source"))
 }
 
 function Assert-StagedRelease([string] $Root) {
@@ -97,7 +99,7 @@ function Assert-StagedRelease([string] $Root) {
                 continue
             }
         }
-        if ($path -cin $metadataTargets) {
+        if ($path.StartsWith('PurviewInternals/metadata/', [StringComparison]::Ordinal)) {
             throw "Staged metadata $($file.Name) differs from the release commit."
         }
         throw "Staged artifact file $path differs from the release commit."
@@ -127,9 +129,9 @@ try {
     git -C $repository -c core.autocrlf=false archive --format=zip --output=$archive $Commit -- PurviewInternals/
     Expand-Archive -LiteralPath $archive -DestinationPath $stage
     $null = New-Item -Path (Join-Path $stage 'PurviewInternals/metadata') -ItemType Directory
-    for ($index = 0; $index -lt $metadata.Count; $index++) {
-        $target = Join-Path $stage $metadataTargets[$index]
-        git -C $repository cat-file blob "${Commit}:$($metadataSources[$index])" > $target
+    foreach ($source in $releaseFiles.Keys) {
+        $target = Join-Path $stage $releaseFiles[$source]
+        git -C $repository cat-file blob "${Commit}:$source" > $target
     }
     Assert-StagedRelease $stage
 

@@ -18,6 +18,73 @@ Describe 'Purview release staging' {
         $LASTEXITCODE | Should -Be 0
     }
 
+    It 'packages the license from the pinned commit and detects later changes' {
+        $path = Join-Path $modulePath 'LICENSE.txt'
+        (git -C $repository hash-object --no-filters -- $path) | Should -BeExactly (git -C $repository rev-parse "${commit}:LICENSE")
+        $original = [IO.File]::ReadAllBytes($path)
+        try {
+            Add-Content -LiteralPath $path -Value 'changed'
+            { & $stager -Commit $commit -Destination $stage -VerifyOnly } | Should -Throw '*LICENSE.txt differs*'
+        }
+        finally {
+            [IO.File]::WriteAllBytes($path, $original)
+        }
+    }
+
+    It 'imports from a literal path containing brackets' {
+        $copy = Join-Path $TestDrive 'modules[1]'
+        Copy-Item -LiteralPath $stage -Destination $copy -Recurse
+        $smoke = Join-Path $repository 'build/Test-PurviewReleaseImport.ps1'
+        & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $smoke -ModulePath (Join-Path $copy 'PurviewInternals')
+        $LASTEXITCODE | Should -Be 0
+    }
+
+    It 'builds a package only from the verified stage and refuses to overwrite it' {
+        $builder = Join-Path $repository 'build/New-PurviewReleasePackage.ps1'
+        $destination = Join-Path $TestDrive 'packages'
+        { & $builder -Commit $commit -Stage $stage -Destination $modulePath } |
+            Should -Throw '*outside the release stage*'
+        $package = & $builder -Commit $commit -Stage $stage -Destination $destination
+        $version = (Import-PowerShellDataFile -LiteralPath (Join-Path $modulePath 'PurviewInternals.psd1')).ModuleVersion
+        $package.Name | Should -BeExactly "PurviewInternals.$version.nupkg"
+        $hash = (Get-FileHash -LiteralPath $package.FullName).Hash
+        { & $builder -Commit $commit -Stage $stage -Destination $destination } |
+            Should -Throw '*already exists*'
+        (Get-FileHash -LiteralPath $package.FullName).Hash | Should -BeExactly $hash
+
+        $copy = Join-Path $TestDrive 'incomplete'
+        Copy-Item -LiteralPath $stage -Destination $copy -Recurse
+        Remove-Item -LiteralPath (Join-Path $copy 'PurviewInternals/metadata/purview-surface-registry.json')
+        { & $builder -Commit $commit -Stage $copy -Destination $destination } |
+            Should -Throw '*differ from the release inventory*'
+    }
+
+    It 'rejects package output through a linked directory before touching the stage' {
+        $builder = Join-Path $repository 'build/New-PurviewReleasePackage.ps1'
+        $kind = if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }
+        $link = New-Item -ItemType $kind -Path (Join-Path $TestDrive 'redirect') -Target $modulePath
+        try {
+            foreach ($destination in $link.FullName, (Join-Path $link.FullName 'packages')) {
+                { & $builder -Commit $commit -Stage $stage -Destination $destination } |
+                    Should -Throw '*without linked ancestors*'
+                & $stager -Commit $commit -Destination $stage -VerifyOnly
+            }
+            Test-Path -LiteralPath (Join-Path $modulePath 'packages') | Should -BeFalse
+        }
+        finally { $link.Delete() }
+    }
+
+    It 'unregisters the temporary feed and removes work files on restore failure' {
+        $builder = Join-Path $repository 'build/New-PurviewReleasePackage.ps1'
+        $destination = Join-Path $TestDrive 'failed-restore'
+        $before = @(Get-PSResourceRepository | ForEach-Object Name)
+        Mock Save-PSResource { throw 'Simulated restore failure' }
+        { & $builder -Commit $commit -Stage $stage -Destination $destination } |
+            Should -Throw '*Simulated restore failure*'
+        @(Get-PSResourceRepository | ForEach-Object Name) | Should -Be $before
+        @(Get-ChildItem -LiteralPath $destination -Force).Count | Should -Be 0
+    }
+
     It 'rejects changed staged bytes for <file>' -ForEach @(
         @{ file = 'purview-surface-registry.json' }
         @{ file = 'purview-spec-candidates.json' }
@@ -119,13 +186,14 @@ Describe 'Purview release payload binding' {
         foreach ($name in 'purview-surface-registry.json', 'purview-spec-candidates.json') {
             Set-Content -LiteralPath "$build/metadata/$name" -Value '{}'
         }
+        Set-Content -LiteralPath "$repo/LICENSE" -Value ("Fixture license " + [char]0xA9)
         $encoding = [Text.UTF8Encoding]::new($true)
         $scriptBytes = $encoding.GetPreamble() + $encoding.GetBytes("# Fixture`n# Mixed endings`r`n# No final newline")
         [IO.File]::WriteAllBytes("$repo/PurviewInternals/Fixture.ps1", $scriptBytes)
         [IO.File]::WriteAllBytes("$repo/PurviewInternals/Fixture.ps1xml", [Text.Encoding]::UTF8.GetBytes("<Configuration />`n"))
         [IO.File]::WriteAllBytes("$repo/PurviewInternals/Fixture.txt", [byte[]](0, 128, 255, 10))
         git -C $repo init --quiet --object-format=sha1
-        git -C $repo -c core.autocrlf=false add -- PurviewInternals build/metadata
+        git -C $repo -c core.autocrlf=false add -- PurviewInternals build/metadata LICENSE
         git -C $repo -c core.hooksPath=./no-hooks -c user.name='Offline test' -c user.email='offline@example.invalid' commit --quiet --no-gpg-sign -m Fixture
         $commit = git -C $repo rev-parse HEAD
         $scriptTrailer = "`r`n# SIG # Begin signature block`r`n# Zml4dHVyZQ==`r`n# SIG # End signature block`r`n"

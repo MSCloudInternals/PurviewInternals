@@ -21,6 +21,8 @@ This is a community project. It is not affiliated with, endorsed by, or supporte
 
 Requires PowerShell **7.6 or later** (`pwsh`). Offline CI exercises PowerShell 7.6 and 7.7. Windows PowerShell 5.1 is not supported.
 
+For now, install from GitHub. After the first PowerShell Gallery release, you can install the module for your account with `Install-PSResource -Name PurviewInternals -Repository PSGallery -Scope CurrentUser`.
+
 ### From GitHub
 
 ```powershell
@@ -32,6 +34,8 @@ Import-Module ./PurviewInternals/PurviewInternals.psd1
 ## Usage
 
 ### Connect to Microsoft Purview
+
+Browser sign-in requires a Chromium-based browser. On macOS, provide both `-BrowserPath` and `-ProfilePath` and use a dedicated profile directory.
 
 ```powershell
 # Complete sign-in in the browser using the intended account and organization.

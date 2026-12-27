@@ -10,13 +10,16 @@
 
     CompanyName       = 'Community Contributors'
 
-    Copyright         = '(c) Nathan McNulty. All rights reserved.'
+    Copyright         = 'Copyright (c) 2026 MSCloudInternals'
 
-    Description       = 'The unofficial PowerShell module for interacting with the Microsoft Purview portal.'
+    Description       = 'Unofficial PowerShell tools for the Microsoft Purview portal. Inspect audit history and device inventory, manage DLP and retention policies, and work with sensitivity labels and eDiscovery cases.'
 
     PowerShellVersion = '7.6'
 
     FormatsToProcess  = @('PurviewInternals.Format.ps1xml')
+    CmdletsToExport   = @()
+    AliasesToExport   = @()
+    VariablesToExport = @()
     FunctionsToExport = @(
         'Add-PurviewEDiscoveryCaseAdmin',
         'Add-PurviewRoleGroupMember',
