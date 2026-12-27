@@ -186,7 +186,7 @@ Describe 'Purview release payload binding' {
         foreach ($name in 'purview-surface-registry.json', 'purview-spec-candidates.json') {
             Set-Content -LiteralPath "$build/metadata/$name" -Value '{}'
         }
-        Set-Content -LiteralPath "$repo/LICENSE" -Value 'Fixture license ©'
+        Set-Content -LiteralPath "$repo/LICENSE" -Value ("Fixture license " + [char]0xA9)
         $encoding = [Text.UTF8Encoding]::new($true)
         $scriptBytes = $encoding.GetPreamble() + $encoding.GetBytes("# Fixture`n# Mixed endings`r`n# No final newline")
         [IO.File]::WriteAllBytes("$repo/PurviewInternals/Fixture.ps1", $scriptBytes)
