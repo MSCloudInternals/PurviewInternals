@@ -13,6 +13,11 @@ $ErrorActionPreference = 'Stop'
 $Stage = (Resolve-Path -LiteralPath $Stage).ProviderPath
 $Destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
 & "$PSScriptRoot/Stage-PurviewRelease.ps1" -Commit $Commit -Destination $Stage -VerifyOnly
+$relativeOutput = [IO.Path]::GetRelativePath($Stage, $Destination)
+if (-not [IO.Path]::IsPathRooted($relativeOutput) -and
+    $relativeOutput -ne '..' -and -not $relativeOutput.StartsWith('..' + [IO.Path]::DirectorySeparatorChar)) {
+    throw 'Choose a package destination outside the release stage.'
+}
 $module = Join-Path $Stage 'PurviewInternals'
 $version = (Import-PowerShellDataFile -LiteralPath (Join-Path $module 'PurviewInternals.psd1')).ModuleVersion
 $target = Join-Path $Destination "PurviewInternals.$version.nupkg"

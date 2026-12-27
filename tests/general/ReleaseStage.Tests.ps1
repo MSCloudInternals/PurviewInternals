@@ -42,6 +42,8 @@ Describe 'Purview release staging' {
     It 'builds a package only from the verified stage and refuses to overwrite it' {
         $builder = Join-Path $repository 'build/New-PurviewReleasePackage.ps1'
         $destination = Join-Path $TestDrive 'packages'
+        { & $builder -Commit $commit -Stage $stage -Destination $modulePath } |
+            Should -Throw '*outside the release stage*'
         $package = & $builder -Commit $commit -Stage $stage -Destination $destination
         $package.Name | Should -Match '^PurviewInternals[.][0-9.]+[.]nupkg$'
         { & $builder -Commit $commit -Stage $stage -Destination $destination } |

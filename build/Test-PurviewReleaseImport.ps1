@@ -9,6 +9,13 @@ $resolvedModulePath = (Resolve-Path -LiteralPath $ModulePath).ProviderPath
 $manifest = Join-Path $resolvedModulePath 'PurviewInternals.psd1'
 Push-Location -LiteralPath (Split-Path -Parent $resolvedModulePath)
 try {
+    $expected = (Import-PowerShellDataFile -LiteralPath $manifest).FunctionsToExport
+    $module = Import-Module -Name $manifest -PassThru
+    if (-not $module.ExportedFunctions.Count -or
+        (Compare-Object $expected @($module.ExportedFunctions.Keys) -CaseSensitive)) {
+        throw 'Installed functions differ from the manifest.'
+    }
+    # A forced reload must still resolve Utility commands such as ConvertFrom-Json.
     $module = Import-Module -Name $manifest -Force -PassThru
     $metadataPaths = & $module {
         Get-PurviewSurfaceRegistryPath
