@@ -302,6 +302,38 @@ function Resolve-PurviewDataInsightsResult {
     Resolve-PurviewProxyCollection -Response $Response
 }
 
+function Assert-PurviewCommunicationResponse {
+    param([object]$Response, [switch]$Collection)
+
+    $metadata = $Response
+    if (-not $Collection) {
+        if ($Response -isnot [Collections.IDictionary] -and
+            $Response.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) {
+            throw [System.Management.Automation.ErrorRecord]::new(
+                [System.IO.InvalidDataException]::new('Expected a Communication Compliance response object.'),
+                'PurviewCommunicationResponseInvalid', 'InvalidData', $null)
+        }
+        # A setting's Value can contain arbitrary configuration JSON.
+        $metadata = @{}
+        foreach ($field in 'ResultCode', 'ResultStatus', 'ErrorMessage', 'ErrorData', 'error', 'innererror', 'Errors') {
+            $metadata[$field] = $Response.$field
+        }
+    }
+    if (Test-PurviewComplianceAdminError -Response $metadata) {
+        throw [System.Management.Automation.ErrorRecord]::new(
+            [System.IO.InvalidDataException]::new('Purview reported a Communication Compliance service error.'),
+            'PurviewCommunicationResponseInvalid', 'InvalidData', $null)
+    }
+    if ($Collection) {
+        if ($Response -is [array]) {
+            Assert-PurviewObjectCollection -Records $Response -Field 'value'
+        }
+        else {
+            Assert-PurviewCollectionEnvelope -Response $Response -Field 'value'
+        }
+    }
+}
+
 function Assert-PurviewCollectionEnvelope {
     param(
         [object]$Response,

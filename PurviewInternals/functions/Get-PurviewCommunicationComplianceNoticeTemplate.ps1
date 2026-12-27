@@ -17,13 +17,9 @@ function Get-PurviewCommunicationComplianceNoticeTemplate {
     )
 
     $headers = Get-PurviewPageHeader -Page 'CommunicationCompliance' -TenantId $TenantId
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetCommunicationComplianceNoticeTemplate' -Headers $headers -TenantId $TenantId
-    $templates = if ($response -and $response.PSObject.Properties['value']) {
-        @($response.value)
-    }
-    else {
-        @($response)
-    }
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetCommunicationComplianceNoticeTemplate' -Headers $headers -TenantId $TenantId -PreserveJsonArray
+    Assert-PurviewCommunicationResponse -Response $response -Collection
+    $templates = if ($response -is [array]) { $response } else { $response.value }
 
     $output = foreach ($template in $templates) {
         [pscustomobject][ordered]@{

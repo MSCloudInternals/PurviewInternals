@@ -25,7 +25,8 @@ function Get-PurviewCommunicationComplianceSetting {
     }
 
     $settings = foreach ($currentSettingType in ($SettingType | Select-Object -Unique)) {
-        $response = Invoke-PurviewRegisteredRoute -Name $routeNamesBySettingType[$currentSettingType] -Headers $headers -TenantId $TenantId
+        $response = Invoke-PurviewRegisteredRoute -Name $routeNamesBySettingType[$currentSettingType] -Headers $headers -TenantId $TenantId -PreserveJsonArray
+        Assert-PurviewCommunicationResponse -Response $response
         $parsedValue = $null
         if ($response -and $response.PSObject.Properties['Value'] -and -not [string]::IsNullOrWhiteSpace([string]$response.Value)) {
             try {
