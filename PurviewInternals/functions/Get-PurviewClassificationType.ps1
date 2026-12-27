@@ -9,6 +9,11 @@ function Get-PurviewClassificationType {
     .OUTPUTS
     An array of ordered hashtables. JSON objects, including nested TagRecords
     entries, use case-sensitive keys. JSON arrays remain arrays.
+
+    .EXAMPLE
+    Get-PurviewClassificationType | Select-Object -First 5
+
+    Shows five classification types to help choose a filter.
     #>
     [CmdletBinding()]
     [OutputType([object])]

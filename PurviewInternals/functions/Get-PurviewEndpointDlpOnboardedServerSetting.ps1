@@ -1,4 +1,13 @@
 function Get-PurviewEndpointDlpOnboardedServerSetting {
+    <#
+    .SYNOPSIS
+    Gets Endpoint DLP onboarded server settings from Purview.
+
+    .EXAMPLE
+    Get-PurviewEndpointDlpOnboardedServerSetting | Select-Object Enabled
+
+    Checks whether onboarded servers are covered by Endpoint DLP.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

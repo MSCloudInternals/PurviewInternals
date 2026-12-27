@@ -14,6 +14,11 @@ function New-PurviewRoleGroup {
 
     .PARAMETER PassThru
     Returns the uniquely verified role group after up to three readback attempts.
+
+    .EXAMPLE
+    New-PurviewRoleGroup -Name 'Finance reviewers' -Roles 'View-Only Recipients' -WhatIf
+
+    Previews creation of the role group without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

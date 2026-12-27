@@ -1,4 +1,13 @@
 function Get-PurviewAccountPermission {
+    <#
+    .SYNOPSIS
+    Gets account permissions from Purview.
+
+    .EXAMPLE
+    Get-PurviewAccountPermission -AllowedOnly
+
+    Lists only account actions granted to the current operator.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

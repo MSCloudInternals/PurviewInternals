@@ -24,6 +24,11 @@ function New-PurviewFilePlanPropertySubCategory {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after creation.
+
+    .EXAMPLE
+    New-PurviewFilePlanPropertySubCategory -Name 'Invoices' -ParentCategory 'Financial records' -WhatIf
+
+    Previews creation of the file plan subcategory without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

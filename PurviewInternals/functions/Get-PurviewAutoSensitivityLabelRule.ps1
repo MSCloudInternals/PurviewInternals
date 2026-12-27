@@ -14,6 +14,11 @@ function Get-PurviewAutoSensitivityLabelRule {
 
     .PARAMETER Raw
     Returns the Admin API payload with its envelope. Raw cannot be combined with Identity or Policy.
+
+    .EXAMPLE
+    Get-PurviewAutoSensitivityLabelRule -Identity 'Invoice identifiers'
+
+    Looks up the auto-labeling rule by its identity.
     #>
     [CmdletBinding()]
     [OutputType([object])]
@@ -55,12 +60,5 @@ function Get-PurviewAutoSensitivityLabelRule {
         return $response
     }
 
-    Get-PurviewComplianceAdminRecord -Response $response | Where-Object {
-        (-not $Identity -or (Test-PurviewComplianceIdentifierMatch -Target $Identity -Values @(
-            $_.Identity, $_.Name, $_.DisplayName, $_.RuleId, $_.Guid, $_.ImmutableId, $_.ExchangeObjectId, $_.Id
-        ))) -and
-        (-not $Policy -or (Test-PurviewComplianceIdentifierMatch -Target $Policy -Values @(
-            $_.Policy, $_.PolicyId, $_.PolicyName, $_.PolicyGuid
-        )))
-    }
+    Select-PurviewComplianceRule -Response $response -Identity $Identity -Policy $Policy
 }

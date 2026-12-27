@@ -1,4 +1,13 @@
 function Get-PurviewInsiderRiskCloudAppStatus {
+    <#
+    .SYNOPSIS
+    Gets Insider Risk cloud app status from Purview.
+
+    .EXAMPLE
+    Get-PurviewInsiderRiskCloudAppStatus | Select-Object IsDefenderForCloudAppsEnabled
+
+    Checks the Defender for Cloud Apps integration.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

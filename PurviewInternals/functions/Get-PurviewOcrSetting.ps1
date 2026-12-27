@@ -1,4 +1,13 @@
 function Get-PurviewOcrSetting {
+    <#
+    .SYNOPSIS
+    Gets OCR settings from Purview.
+
+    .EXAMPLE
+    Get-PurviewOcrSetting | Select-Object IsEnabled, IsUsageBlocked, UsageBlockageReason
+
+    Checks whether optical character recognition is enabled and whether usage is blocked.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

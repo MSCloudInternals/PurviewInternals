@@ -17,6 +17,11 @@ function Disable-PurviewJournalRule {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    Disable-PurviewJournalRule -Identity 'Journal invoices' -WhatIf
+
+    Previews disabling the journal rule without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

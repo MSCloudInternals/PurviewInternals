@@ -1,4 +1,13 @@
 function Remove-PurviewEndpointDlpJustInTimeProtectionSetting {
+    <#
+    .SYNOPSIS
+    Removes the specified Endpoint DLP just-in-time protection setting from Purview.
+
+    .EXAMPLE
+    Remove-PurviewEndpointDlpJustInTimeProtectionSetting -WhatIf
+
+    Reads the current configuration and previews removal of the Endpoint DLP just-in-time protection setting.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([pscustomobject])]
     param(

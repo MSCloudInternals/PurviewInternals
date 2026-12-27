@@ -11,6 +11,11 @@ function New-PurviewManagementRole {
 
     .PARAMETER Raw
     Returns the validated write response in its original shape.
+
+    .EXAMPLE
+    New-PurviewManagementRole -Name 'Recipient reviewers' -Parent 'View-Only Recipients' -WhatIf
+
+    Previews creation of the management role without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([object])]

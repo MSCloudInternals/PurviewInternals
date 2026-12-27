@@ -12,6 +12,11 @@ function New-PurviewAlertPolicy {
 
     .PARAMETER PassThru
     Returns the verified record after the change.
+
+    .EXAMPLE
+    New-PurviewAlertPolicy -Name 'Bulk downloads' -Severity Medium -Operation 'FileDownloaded' -WhatIf
+
+    Previews creation of the alert policy without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

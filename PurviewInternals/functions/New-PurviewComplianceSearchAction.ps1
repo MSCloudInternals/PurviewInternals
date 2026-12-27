@@ -11,6 +11,11 @@ function New-PurviewComplianceSearchAction {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    New-PurviewComplianceSearchAction -SearchName 'Invoice review' -Action Purge -PurgeType SoftDelete -WhatIf
+
+    Shows the search and deletion mode without submitting a purge.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([pscustomobject])]
@@ -52,7 +57,11 @@ function New-PurviewComplianceSearchAction {
         $actionName = "${SearchName}_$actionSwitch"
         $connectionGuard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -TrackActiveTenant
 
-        if ($PSCmdlet.ShouldProcess($actionName, 'Create Purview compliance search action')) {
+        $operation = 'Create Purview compliance search action'
+        if ($actionSwitch -eq 'Purge') {
+            $operation += if ($PurgeType) { " ($PurgeType)" } else { ' (service default purge type)' }
+        }
+        if ($PSCmdlet.ShouldProcess($actionName, $operation)) {
             $change = @{
                 CmdletName           = 'New-ComplianceSearchAction'
                 Parameters           = $parameters

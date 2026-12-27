@@ -16,6 +16,11 @@ function Remove-PurviewFilePlanPropertyAuthority {
 
     .PARAMETER TenantId
     Tenant to target. Defaults to the active Purview tenant.
+
+    .EXAMPLE
+    Remove-PurviewFilePlanPropertyAuthority -Identity 'Records office' -WhatIf
+
+    Previews removal of the file plan property authority without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]

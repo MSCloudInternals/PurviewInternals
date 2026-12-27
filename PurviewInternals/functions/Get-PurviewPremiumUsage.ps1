@@ -1,4 +1,13 @@
 function Get-PurviewPremiumUsage {
+    <#
+    .SYNOPSIS
+    Gets premium usage from Purview.
+
+    .EXAMPLE
+    Get-PurviewPremiumUsage | Select-Object ReportingDate, ComplianceState
+
+    Shows the reporting date and compliance state for premium usage.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

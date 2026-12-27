@@ -20,6 +20,11 @@ function Set-PurviewInformationBarrierSegment {
 
     .PARAMETER PassThru
     Returns the verified record after the change.
+
+    .EXAMPLE
+    Set-PurviewInformationBarrierSegment -Identity 'Finance' -UserGroupFilter 'Department -eq "Finance"' -WhatIf
+
+    Previews the change to the information barrier segment without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'Identity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

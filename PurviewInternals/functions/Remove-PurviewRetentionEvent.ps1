@@ -15,6 +15,11 @@ function Remove-PurviewRetentionEvent {
     .PARAMETER InputObject
     A record, a native collection of records, or an unambiguous response envelope.
     You can also pipe individual records.
+
+    .EXAMPLE
+    Remove-PurviewRetentionEvent -Identity 'Contract end' -WhatIf
+
+    Previews removal of the retention event without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]

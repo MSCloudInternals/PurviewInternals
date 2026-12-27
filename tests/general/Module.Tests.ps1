@@ -537,3 +537,39 @@ Describe 'PurviewInternals module' {
         ($routes | Where-Object path -eq '/di/find/ProtectionAlert').confidence | Should -Be 'high'
     }
 }
+
+Describe 'Public command examples' {
+    It 'documents every exported function and includes a preview for every ShouldProcess command' {
+        $missing = foreach ($command in (Get-Module PurviewInternals).ExportedFunctions.Values) {
+            $help = $command.ScriptBlock.Ast.GetHelpContent()
+            if ([string]::IsNullOrWhiteSpace($help.Synopsis) -or -not $help.Examples.Count) {
+                "$($command.Name) needs a synopsis and an example"
+                continue
+            }
+            $calls = foreach ($example in $help.Examples) {
+                $parseErrors = $null
+                $ast = [Management.Automation.Language.Parser]::ParseInput($example, [ref]$null, [ref]$parseErrors)
+                if ($parseErrors) { throw "$($command.Name) has invalid example syntax: $($parseErrors[0].Message)" }
+                $ast.FindAll({
+                    param($node)
+                    $node -is [Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq $command.Name
+                }, $true)
+            }
+            if (-not $calls) { "$($command.Name) needs an example using the exported name" }
+            $parameters = foreach ($call in $calls) {
+                foreach ($element in $call.CommandElements) {
+                    if ($element -is [Management.Automation.Language.CommandParameterAst]) {
+                        $element.ParameterName
+                    }
+                }
+            }
+            foreach ($name in $parameters) {
+                if (-not $command.Parameters.ContainsKey($name)) { "$($command.Name) has no parameter named $name" }
+            }
+            if ($command.Parameters.ContainsKey('WhatIf') -and 'WhatIf' -notin $parameters) {
+                "$($command.Name) needs a WhatIf preview"
+            }
+        }
+        $missing | Should -BeNullOrEmpty
+    }
+}

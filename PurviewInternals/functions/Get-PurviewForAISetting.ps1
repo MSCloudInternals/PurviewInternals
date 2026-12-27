@@ -1,4 +1,13 @@
 function Get-PurviewForAISetting {
+    <#
+    .SYNOPSIS
+    Gets the tenant settings for Purview AI features.
+
+    .EXAMPLE
+    Get-PurviewForAISetting
+
+    Returns the current configuration for AI features.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

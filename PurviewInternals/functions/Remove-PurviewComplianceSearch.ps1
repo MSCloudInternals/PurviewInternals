@@ -11,6 +11,11 @@ function Remove-PurviewComplianceSearch {
 
     .PARAMETER InputObject
     A record or an unambiguous response envelope. Pipe individual records to process a collection.
+
+    .EXAMPLE
+    Remove-PurviewComplianceSearch -Identity 'Invoice review' -WhatIf
+
+    Previews removal of the Compliance search without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]

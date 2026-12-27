@@ -1,4 +1,13 @@
 function Get-PurviewCachedRole {
+    <#
+    .SYNOPSIS
+    Gets cached roles from Purview.
+
+    .EXAMPLE
+    Get-PurviewCachedRole -Name 'Compliance Administrator'
+
+    Returns matching cached roles for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

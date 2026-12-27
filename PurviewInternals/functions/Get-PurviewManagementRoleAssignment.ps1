@@ -1,4 +1,13 @@
 function Get-PurviewManagementRoleAssignment {
+    <#
+    .SYNOPSIS
+    Gets management role assignments from Purview.
+
+    .EXAMPLE
+    Get-PurviewManagementRoleAssignment -Name 'Invoice reviewers'
+
+    Returns matching management role assignments for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

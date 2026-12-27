@@ -8,6 +8,11 @@ function Get-PurviewAuditLogRetentionPolicy {
 
     .PARAMETER Raw
     Returns the Admin API payload with its original envelope and array shape. Raw cannot be combined with filters.
+
+    .EXAMPLE
+    Get-PurviewAuditLogRetentionPolicy -Identity 'Annual audit'
+
+    Looks up the audit log retention policy by its identity.
     #>
     [CmdletBinding()]
     [OutputType([object])]

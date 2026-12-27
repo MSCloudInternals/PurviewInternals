@@ -3,6 +3,7 @@ import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { requestDeadline } from "../dist/bridge.js";
 import { outputs } from "../dist/outputs.js";
 import { cases } from "./fixture.mjs";
 
@@ -44,7 +45,7 @@ try {
     for (const [index, [name, operation]] of cases.entries()) {
         const input = operation.startsWith("get_") ? {}
             : operation === "search_activity_explorer" ? { days: 7, pageSize: 5 } : { page: 1, pageSize: 5 };
-        const reply = await client.callTool({ name, arguments: input }, undefined, { timeout: index === 0 ? 390_000 : 70_000 });
+        const reply = await client.callTool({ name, arguments: input }, undefined, { timeout: requestDeadline(operation, index === 0) + (index === 0 ? 30_000 : 10_000) });
         if (reply.isError) {
             const code = reply.content?.[0]?.text;
             console.log(`${name} ok=false status=${statuses.has(code) ? code : "operation_failed"}`);

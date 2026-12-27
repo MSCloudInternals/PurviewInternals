@@ -20,6 +20,11 @@ function Set-PurviewJournalRule {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    Set-PurviewJournalRule -Identity 'Journal invoices' -Enabled $true -WhatIf
+
+    Previews the change to the journal rule without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

@@ -1,4 +1,13 @@
 function Get-PurviewComplianceManagerRegulationTemplate {
+    <#
+    .SYNOPSIS
+    Gets Compliance Manager regulation templates from Purview.
+
+    .EXAMPLE
+    Get-PurviewComplianceManagerRegulationTemplate -Name 'ISO 27001'
+
+    Returns matching Compliance Manager regulation templates for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

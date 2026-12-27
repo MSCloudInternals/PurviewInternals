@@ -11,6 +11,11 @@ function Get-PurviewFilePlanPropertyReferenceId {
 
     .PARAMETER Raw
     Returns the Admin API payload with its envelope. Raw cannot be combined with Identity.
+
+    .EXAMPLE
+    Get-PurviewFilePlanPropertyReferenceId -Identity 'FIN-2026'
+
+    Looks up the file plan reference ID by its identity.
     #>
     [CmdletBinding()]
     [OutputType([object])]

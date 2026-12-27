@@ -11,6 +11,11 @@ function Remove-PurviewDlpKeywordDictionary {
 
     .PARAMETER InputObject
     A record or an unambiguous response envelope. Pipe individual records to process a collection.
+
+    .EXAMPLE
+    Remove-PurviewDlpKeywordDictionary -Identity 'Project codes' -WhatIf
+
+    Previews removal of the DLP keyword dictionary without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]

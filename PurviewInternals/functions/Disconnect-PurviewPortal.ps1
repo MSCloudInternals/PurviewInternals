@@ -1,4 +1,13 @@
 function Disconnect-PurviewPortal {
+    <#
+    .SYNOPSIS
+    Clears the current Purview portal connection.
+
+    .EXAMPLE
+    Disconnect-PurviewPortal
+
+    Clears the current module connection. Connect again before making another portal request.
+    #>
     [CmdletBinding()]
     [OutputType('PurviewPortal.DisconnectResult')]
     param()

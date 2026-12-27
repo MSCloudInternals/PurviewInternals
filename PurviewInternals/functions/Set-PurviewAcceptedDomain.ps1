@@ -32,6 +32,11 @@ function Set-PurviewAcceptedDomain {
 
     .PARAMETER Raw
     Returns the validated write response in its original shape.
+
+    .EXAMPLE
+    Set-PurviewAcceptedDomain -Identity 'finance.example.com' -DomainType InternalRelay -WhatIf
+
+    Previews the change to the accepted domain without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([object])]

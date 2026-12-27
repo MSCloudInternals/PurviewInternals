@@ -1,4 +1,13 @@
 function Get-PurviewAcceptedDomain {
+    <#
+    .SYNOPSIS
+    Gets accepted domains from Purview.
+
+    .EXAMPLE
+    Get-PurviewAcceptedDomain -Name 'finance.example.com'
+
+    Returns matching accepted domains for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

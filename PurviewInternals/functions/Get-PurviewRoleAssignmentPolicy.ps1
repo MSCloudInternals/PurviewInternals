@@ -1,4 +1,13 @@
 function Get-PurviewRoleAssignmentPolicy {
+    <#
+    .SYNOPSIS
+    Gets role assignment policies from Purview.
+
+    .EXAMPLE
+    Get-PurviewRoleAssignmentPolicy -Name 'Self-service mail'
+
+    Returns matching role assignment policies for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

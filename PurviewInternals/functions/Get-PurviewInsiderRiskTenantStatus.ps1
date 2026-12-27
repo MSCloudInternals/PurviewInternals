@@ -1,4 +1,13 @@
 function Get-PurviewInsiderRiskTenantStatus {
+    <#
+    .SYNOPSIS
+    Gets Insider Risk tenant status from Purview.
+
+    .EXAMPLE
+    Get-PurviewInsiderRiskTenantStatus | Select-Object IsComplianceOnboarded, IsMdatpOnboarded
+
+    Compares compliance and endpoint onboarding status.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

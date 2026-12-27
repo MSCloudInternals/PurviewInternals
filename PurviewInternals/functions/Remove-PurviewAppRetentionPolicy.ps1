@@ -11,6 +11,11 @@ function Remove-PurviewAppRetentionPolicy {
 
     .PARAMETER InputObject
     A record or an unambiguous response envelope. Pipe individual records to process a collection.
+
+    .EXAMPLE
+    Remove-PurviewAppRetentionPolicy -Identity 'Planner records' -WhatIf
+
+    Previews removal of the app retention policy without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]

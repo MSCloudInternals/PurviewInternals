@@ -11,6 +11,11 @@ function New-PurviewComplianceSearch {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    New-PurviewComplianceSearch -Name 'Invoice review' -ExchangeLocation 'owner@example.com' -ContentMatchQuery 'subject:invoice' -WhatIf
+
+    Previews creation of the Compliance search without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

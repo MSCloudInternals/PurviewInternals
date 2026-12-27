@@ -19,7 +19,15 @@ function Set-PurviewRetentionPolicy {
     Extra parameters for Set-RetentionCompliancePolicy. Use the typed parameters for exposed fields.
 
     .PARAMETER PassThru
-    Returns the verified record after the change.
+    Reads the policy again and checks the requested Enabled, Comment and location
+    changes. Use the location names or immutable identifiers returned by the service.
+    Extra fields in AdditionalParameters are forwarded without state comparison.
+    If readback fails, inspect the policy before attempting another update.
+
+    .EXAMPLE
+    Set-PurviewRetentionPolicy -Identity 'Finance retention' -Enabled $true -WhatIf
+
+    Previews enabling the policy. On an approved update, PassThru retries readback and fails if the requested state cannot be confirmed.
     #>
     [CmdletBinding(DefaultParameterSetName = 'Identity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
@@ -62,7 +70,7 @@ function Set-PurviewRetentionPolicy {
 
     process {
         $identities = if ($PSCmdlet.ParameterSetName -eq 'InputObject') {
-            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'PolicyId' -IncludeSourceField
+            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'PolicyId', 'PolicyGuid' -ValidateRetentionIdentity -IncludeSourceField
         }
         else {
             Resolve-PurviewCompliancePipelineIdentity -Identity $Identity -IncludeSourceField
@@ -88,10 +96,11 @@ function Set-PurviewRetentionPolicy {
                     ConnectionGuard        = $connectionGuard
                     PassThru               = $PassThru
                     ReadbackCmdlet         = 'Get-RetentionCompliancePolicy'
+                    ReadbackRetentionPolicy = $true
                     ReadbackIdentity       = $targetIdentity
                     ReadbackIdentitySource = $target.SourceField
                     ReadbackAssignedGuids  = $target.AssignedGuids
-                    ResourceIdProperty     = 'PolicyId'
+                    ResourceIdProperty     = 'PolicyId', 'PolicyGuid'
                 }
                 Invoke-PurviewComplianceAdminChange @change
             }

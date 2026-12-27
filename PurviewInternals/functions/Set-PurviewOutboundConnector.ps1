@@ -20,6 +20,11 @@ function Set-PurviewOutboundConnector {
 
     .PARAMETER Raw
     Returns the validated write response in its original shape.
+
+    .EXAMPLE
+    Set-PurviewOutboundConnector -Identity 'Partner outbound' -Enabled $false -WhatIf
+
+    Previews the change to the outbound connector without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([object])]

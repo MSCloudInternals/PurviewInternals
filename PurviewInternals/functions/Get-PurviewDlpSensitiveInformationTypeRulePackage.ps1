@@ -8,6 +8,11 @@ function Get-PurviewDlpSensitiveInformationTypeRulePackage {
 
     .PARAMETER Raw
     Returns the Admin API payload with its original envelope and array shape. Raw cannot be combined with filters.
+
+    .EXAMPLE
+    Get-PurviewDlpSensitiveInformationTypeRulePackage -Identity 'Invoice classifiers'
+
+    Looks up the DLP sensitive information type rule package by its identity.
     #>
     [CmdletBinding()]
     [OutputType([object])]

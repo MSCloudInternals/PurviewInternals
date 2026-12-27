@@ -78,9 +78,10 @@ Describe 'Purview release staging' {
         $builder = Join-Path $repository 'build/New-PurviewReleasePackage.ps1'
         $destination = Join-Path $TestDrive 'failed-restore'
         $before = @(Get-PSResourceRepository | ForEach-Object Name)
-        Mock Save-PSResource { throw 'Simulated restore failure' }
+        # Leave the registered local feed empty to exercise the real child process.
+        Mock Compress-PSResource { }
         { & $builder -Commit $commit -Stage $stage -Destination $destination } |
-            Should -Throw '*Simulated restore failure*'
+            Should -Throw '*Restoring the local release package failed (pwsh exit *PurviewInternals*'
         @(Get-PSResourceRepository | ForEach-Object Name) | Should -Be $before
         @(Get-ChildItem -LiteralPath $destination -Force).Count | Should -Be 0
     }

@@ -1,4 +1,13 @@
 function Get-PurviewOutboundConnector {
+    <#
+    .SYNOPSIS
+    Gets outbound connectors from Purview.
+
+    .EXAMPLE
+    Get-PurviewOutboundConnector -Name 'Partner outbound'
+
+    Returns matching outbound connectors for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

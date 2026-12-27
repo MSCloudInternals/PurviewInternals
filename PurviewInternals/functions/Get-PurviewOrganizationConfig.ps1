@@ -1,4 +1,13 @@
 function Get-PurviewOrganizationConfig {
+    <#
+    .SYNOPSIS
+    Gets organization configuration from Purview.
+
+    .EXAMPLE
+    Get-PurviewOrganizationConfig | Select-Object AuditDisabled, MailTipsAllTipsEnabled
+
+    Checks audit and MailTips settings before proposing a change.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

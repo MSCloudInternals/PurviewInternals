@@ -11,6 +11,11 @@ function New-PurviewHoldCompliancePolicy {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    New-PurviewHoldCompliancePolicy -Name 'Invoice hold' -WhatIf
+
+    Previews creation of the hold Compliance policy without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

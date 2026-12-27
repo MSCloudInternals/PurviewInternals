@@ -5,6 +5,11 @@ function Get-PurviewTransportJournalingConfig {
 
     .PARAMETER Raw
     Returns the validated Admin API response with its original envelope and array shape.
+
+    .EXAMPLE
+    Get-PurviewTransportJournalingConfig | Select-Object VoicemailJournalingEnabled
+
+    Checks whether transport journaling includes voice mail.
     #>
     [CmdletBinding()]
     [OutputType([object])]

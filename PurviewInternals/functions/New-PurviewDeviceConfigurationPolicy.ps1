@@ -11,6 +11,11 @@ function New-PurviewDeviceConfigurationPolicy {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    New-PurviewDeviceConfigurationPolicy -Name 'Managed laptops' -WhatIf
+
+    Previews creation of the device configuration policy without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

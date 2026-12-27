@@ -1,4 +1,13 @@
 function Set-PurviewEndpointDlpFileExtensionGroup {
+    <#
+    .SYNOPSIS
+    Updates the Endpoint DLP file extension group in Purview.
+
+    .EXAMPLE
+    Set-PurviewEndpointDlpFileExtensionGroup -Name 'Spreadsheets' -Extension '.csv', '.xlsx' -WhatIf
+
+    Reads the current configuration and previews the change to the Endpoint DLP file extension group.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
     param(

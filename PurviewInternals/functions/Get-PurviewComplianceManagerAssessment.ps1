@@ -1,4 +1,13 @@
 function Get-PurviewComplianceManagerAssessment {
+    <#
+    .SYNOPSIS
+    Gets Compliance Manager assessments from Purview.
+
+    .EXAMPLE
+    Get-PurviewComplianceManagerAssessment -Name 'Annual controls review'
+
+    Returns matching Compliance Manager assessments for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

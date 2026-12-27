@@ -13,6 +13,11 @@ function Remove-PurviewRetentionRule {
     .PARAMETER InputObject
     A single retention rule record or a response envelope containing records.
     Pipe multiple records as separate pipeline items.
+
+    .EXAMPLE
+    Get-PurviewRetentionRule -Identity 'Finance retention rule' | Remove-PurviewRetentionRule -WhatIf
+
+    Previews removal of the matching rule. A malformed rule identity stops the pipeline before removal.
     #>
     [CmdletBinding(DefaultParameterSetName = 'Identity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

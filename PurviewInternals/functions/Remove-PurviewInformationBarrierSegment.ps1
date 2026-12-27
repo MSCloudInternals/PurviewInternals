@@ -1,4 +1,13 @@
 function Remove-PurviewInformationBarrierSegment {
+    <#
+    .SYNOPSIS
+    Removes the specified information barrier segment from Purview.
+
+    .EXAMPLE
+    Remove-PurviewInformationBarrierSegment -Identity 'Finance' -WhatIf
+
+    Previews removal of the information barrier segment without writing changes.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]
     param(

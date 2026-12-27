@@ -14,6 +14,11 @@ function New-PurviewRemoteDomain {
 
     .PARAMETER Raw
     Returns the validated write response in its original shape.
+
+    .EXAMPLE
+    New-PurviewRemoteDomain -Name 'Finance domain' -DomainName 'finance.example.com' -WhatIf
+
+    Previews creation of the remote domain without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([object])]

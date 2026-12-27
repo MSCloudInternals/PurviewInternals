@@ -1,4 +1,13 @@
 function Get-PurviewEndpointDlpJustInTimeProtectionSetting {
+    <#
+    .SYNOPSIS
+    Gets Endpoint DLP just-in-time protection settings from Purview.
+
+    .EXAMPLE
+    Get-PurviewEndpointDlpJustInTimeProtectionSetting | Select-Object Status, Mode, Enabled
+
+    Checks the protection mode used while classification is pending.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

@@ -1,4 +1,13 @@
 function Get-PurviewAppRetentionPolicy {
+    <#
+    .SYNOPSIS
+    Gets app retention policies from Purview.
+
+    .EXAMPLE
+    Get-PurviewAppRetentionPolicy | Select-Object -First 5
+
+    Shows up to five app retention policies visible to the current account.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

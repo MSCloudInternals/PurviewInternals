@@ -8,6 +8,11 @@ function Get-PurviewAppRetentionRule {
 
     .PARAMETER Raw
     Returns the Admin API payload with its original envelope and array shape. Raw cannot be combined with filters.
+
+    .EXAMPLE
+    Get-PurviewAppRetentionRule -Identity 'Retain roster plans'
+
+    Looks up the app retention rule by its identity.
     #>
     [CmdletBinding()]
     [OutputType([object])]

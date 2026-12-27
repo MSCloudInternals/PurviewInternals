@@ -17,6 +17,11 @@ function Set-PurviewAdminAuditLogConfig {
 
     .PARAMETER PassThru
     Returns the unique configuration record after verifying the supplied settings against Get-AdminAuditLogConfig.
+
+    .EXAMPLE
+    Set-PurviewAdminAuditLogConfig -UnifiedAuditLogIngestionEnabled $true -WhatIf
+
+    Previews the change to the admin audit log configuration without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

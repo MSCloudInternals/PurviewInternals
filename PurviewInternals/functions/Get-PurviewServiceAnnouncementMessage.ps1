@@ -1,4 +1,13 @@
 function Get-PurviewServiceAnnouncementMessage {
+    <#
+    .SYNOPSIS
+    Gets service announcement messages from Purview.
+
+    .EXAMPLE
+    Get-PurviewServiceAnnouncementMessage -Top 25 -MaxPages 2
+
+    Requests up to two pages of service announcements.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

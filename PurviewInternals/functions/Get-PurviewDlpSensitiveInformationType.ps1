@@ -1,4 +1,13 @@
 function Get-PurviewDlpSensitiveInformationType {
+    <#
+    .SYNOPSIS
+    Gets DLP sensitive information types from Purview.
+
+    .EXAMPLE
+    Get-PurviewDlpSensitiveInformationType | Select-Object -First 5 Name, Id
+
+    Lists sample classifiers with the identifiers used in DLP rules.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

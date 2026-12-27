@@ -1,4 +1,13 @@
 function Get-PurviewEndpointDlpUnallowedBrowser {
+    <#
+    .SYNOPSIS
+    Gets Endpoint DLP unallowed browsers from Purview.
+
+    .EXAMPLE
+    Get-PurviewEndpointDlpUnallowedBrowser -Name 'Example browser'
+
+    Returns matching Endpoint DLP unallowed browsers for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

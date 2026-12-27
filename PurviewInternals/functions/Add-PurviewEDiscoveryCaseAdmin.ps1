@@ -14,6 +14,11 @@ function Add-PurviewEDiscoveryCaseAdmin {
 
     .PARAMETER Raw
     Returns the validated write response in its original shape.
+
+    .EXAMPLE
+    Add-PurviewEDiscoveryCaseAdmin -User 'reviewer@example.com' -WhatIf
+
+    Previews adding a case administrator.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([object])]

@@ -1,4 +1,13 @@
 function Get-PurviewDeviceFilter {
+    <#
+    .SYNOPSIS
+    Gets device filters from Purview.
+
+    .EXAMPLE
+    Get-PurviewDeviceFilter -LookingBackInDays 30 | Select-Object -ExpandProperty OsPlatforms
+
+    Lists operating system filters available for the last 30 days.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

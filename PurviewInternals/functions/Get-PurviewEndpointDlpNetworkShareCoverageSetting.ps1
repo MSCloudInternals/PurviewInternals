@@ -1,4 +1,13 @@
 function Get-PurviewEndpointDlpNetworkShareCoverageSetting {
+    <#
+    .SYNOPSIS
+    Gets Endpoint DLP network share coverage settings from Purview.
+
+    .EXAMPLE
+    Get-PurviewEndpointDlpNetworkShareCoverageSetting | Select-Object Enabled
+
+    Checks whether endpoint controls extend to network shares.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

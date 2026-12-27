@@ -1,4 +1,13 @@
 function Set-PurviewEndpointDlpDefaultPathExclusionSetting {
+    <#
+    .SYNOPSIS
+    Updates the Endpoint DLP default path exclusion setting in Purview.
+
+    .EXAMPLE
+    Set-PurviewEndpointDlpDefaultPathExclusionSetting -Platform 'Windows' -Enabled $true -WhatIf
+
+    Reads the current configuration and previews the change to the Endpoint DLP default path exclusion setting.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([pscustomobject])]
     param(

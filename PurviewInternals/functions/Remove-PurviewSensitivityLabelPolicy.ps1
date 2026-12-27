@@ -13,6 +13,11 @@ function Remove-PurviewSensitivityLabelPolicy {
     .PARAMETER InputObject
     A single sensitivity label policy record or a response envelope containing records.
     Pipe multiple records as separate pipeline items.
+
+    .EXAMPLE
+    Remove-PurviewSensitivityLabelPolicy -Identity 'Publish finance labels' -WhatIf
+
+    Previews removal of the sensitivity label policy without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'Identity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

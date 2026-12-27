@@ -140,12 +140,17 @@ function Get-PurviewComplianceStableIdentityField {
 }
 
 function Get-PurviewComplianceAssignedRuleIdentifier {
-    param([object]$Record, [string[]]$StableFields, [switch]$IdentityIsDisplayName)
+    param([object]$Record, [string[]]$StableFields, [switch]$IdentityIsDisplayName, [switch]$AllowEmptyIdentity)
 
     $assigned = @{}
     foreach ($field in $StableFields) {
         $value = $Record.$field
         if ($null -eq $value) {
+            continue
+        }
+        if ($AllowEmptyIdentity -and $field -eq 'Identity' -and
+            (($value -is [string] -and [string]::IsNullOrWhiteSpace($value)) -or
+             (($value -is [guid] -or $value -is [string]) -and [string]$value -eq [guid]::Empty.ToString()))) {
             continue
         }
         $identifier = Get-PurviewComplianceIdentifier -Value $value
@@ -281,6 +286,8 @@ function Resolve-PurviewCompliancePipelineIdentity {
 
         [switch]$ValidateRuleIdentity,
 
+        [switch]$ValidateRetentionIdentity,
+
         [switch]$IncludeSourceField,
 
         [switch]$ValidateAssignmentPrincipal,
@@ -312,6 +319,8 @@ function Resolve-PurviewCompliancePipelineIdentity {
 
     $validateIdentifiers = $ValidateRuleIdentity -or $ValidateRecordIdentity
     $nativeCollection = $validateIdentifiers -and $InputObject -is [System.Collections.IList]
+    # Retention accepts single records and envelopes but never a bare array.
+    $validateIdentifiers = $validateIdentifiers -or $ValidateRetentionIdentity
     if (-not $nativeCollection -and $InputObject -is [System.Collections.IEnumerable] -and $InputObject -isnot [System.Collections.IDictionary]) {
         throw 'Supply a single compliance record or response envelope. Pipe records individually to process a collection.'
     }
@@ -319,7 +328,7 @@ function Resolve-PurviewCompliancePipelineIdentity {
     $stableFields = @(Get-PurviewComplianceStableIdentityField -ResourceIdProperty $ResourceIdProperty)
     $identityOrder = $stableFields + @('Name', 'DisplayName')
     $opaqueIdFields = @($ResourceIdProperty | Where-Object { $_ }) + @('ImmutableId', 'ImmutableIdentity')
-    if ($validateIdentifiers) {
+    if ($validateIdentifiers -and -not $ValidateRetentionIdentity) {
         $opaqueIdFields += 'ExchangeObjectId', 'Guid', 'Id'
     }
     $opaqueIdOrder = $opaqueIdFields + $identityOrder.Where({ $_ -notin $opaqueIdFields })
@@ -334,7 +343,7 @@ function Resolve-PurviewCompliancePipelineIdentity {
     if ($InputObject -is [System.Collections.IDictionary]) {
         $InputObject = ConvertTo-PurviewComplianceInputDictionary -Record $InputObject
     }
-    if ($validateIdentifiers -and (Test-PurviewComplianceAdminError -Response $InputObject)) {
+    if (Test-PurviewComplianceAdminError -Response $InputObject) {
         throw 'The compliance input contains an error response.'
     }
     $envelopeIdentityFields = $stableFields
@@ -371,9 +380,7 @@ function Resolve-PurviewCompliancePipelineIdentity {
         $records = $collection
     }
 
-    $seenIdentifiers = if ($validateIdentifiers) {
-        ,([System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase))
-    }
+    $seenIdentifiers = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     if ($validateIdentifiers) {
         $seenDisplayIdentities = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         $seenFallbackIdentities = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -386,7 +393,7 @@ function Resolve-PurviewCompliancePipelineIdentity {
         if (($envelope.Fields.Count -or $nativeCollection) -and $record -is [System.Collections.IDictionary]) {
             $record = ConvertTo-PurviewComplianceInputDictionary -Record $record
         }
-        if ($validateIdentifiers -and (Test-PurviewComplianceAdminError -Response $record)) {
+        if ($envelope.Fields.Count -and (Test-PurviewComplianceAdminError -Response $record)) {
             throw 'The compliance input contains an error response.'
         }
 
@@ -407,7 +414,7 @@ function Resolve-PurviewCompliancePipelineIdentity {
             throw 'Conflicting compliance rule policy ownership.'
         }
 
-        if ($ValidateRecordIdentity) {
+        if ($ValidateRecordIdentity -or $ValidateRetentionIdentity) {
             Assert-PurviewComplianceRecordDisplayField -Record $record -ValidateDomainName:$ValidateDomainName
         }
         if ($ValidateAssignmentPrincipal -and -not (Test-PurviewAssignmentPrincipal -Record $record)) {
@@ -417,7 +424,7 @@ function Resolve-PurviewCompliancePipelineIdentity {
             Assert-PurviewCaseAdminPrincipal -Record $record
         }
         $ruleIdentifiers = if ($validateIdentifiers) {
-            Get-PurviewComplianceAssignedRuleIdentifier -Record $record -StableFields $stableFields -IdentityIsDisplayName:$IdentityIsDisplayName
+            Get-PurviewComplianceAssignedRuleIdentifier -Record $record -StableFields $stableFields -IdentityIsDisplayName:$IdentityIsDisplayName -AllowEmptyIdentity:$ValidateRetentionIdentity
         }
         $candidateFields = $identityOrder
         if ('RulePackageId' -in $ResourceIdProperty) {
@@ -476,6 +483,9 @@ function Resolve-PurviewCompliancePipelineIdentity {
             if ($usesFallback) {
                 $null = $seenFallbackIdentities.Add($resolved.Identity)
             }
+        }
+        elseif (-not $seenIdentifiers.Add($resolved.Identity)) {
+            throw 'Ambiguous compliance response. Multiple records resolve to the same target.'
         }
         if ($IncludeSourceField) {
             $assignedGuids = @{}
@@ -588,6 +598,47 @@ function Get-PurviewComplianceCommandParameter {
 
     $null = ConvertTo-PurviewRequestJson -InputObject $parameters -Depth 20 -Description 'compliance command parameters'
     return $parameters
+}
+
+function Select-PurviewComplianceRule {
+    param($Response, [string]$Identity, [string]$Policy)
+
+    if ($Identity) {
+        $Identity = Get-PurviewComplianceIdentifier -Value $Identity
+        if (-not $Identity) { throw 'Specify a valid rule identity.' }
+    }
+    if ($Policy) {
+        $Policy = Get-PurviewComplianceIdentifier -Value $Policy
+        if (-not $Policy) { throw 'Specify a valid policy identity.' }
+    }
+
+    # A policy may have multiple aliases. A rule identifier must be scalar.
+    $records = @(Get-PurviewComplianceAdminRecord -Response $Response -ResourceIdProperty 'RuleId')
+    $identityFields = @(Get-PurviewComplianceStableIdentityField -ResourceIdProperty 'RuleId') + @('Name', 'DisplayName')
+    foreach ($record in $records) {
+        foreach ($field in $identityFields) {
+            if ($null -ne $record.$field -and $record.$field -isnot [string] -and
+                $record.$field -isnot [int] -and $record.$field -isnot [long] -and $record.$field -isnot [guid]) {
+                throw 'A compliance rule contains a non-scalar identity or display name.'
+            }
+        }
+    }
+    $matchesForPolicy = @($records | Where-Object {
+        $record = $_
+        $values = if ($Identity) {
+            foreach ($field in $identityFields) { Get-PurviewComplianceIdentifier -Value $record.$field }
+        }
+        (-not $Identity -or (Test-PurviewComplianceIdentifierMatch -Target $Identity -Values $values)) -and
+        (-not $Policy -or (Test-PurviewComplianceIdentifierMatch -Target $Policy -Values @(
+            foreach ($alias in @($record.Policy, $record.PolicyId, $record.PolicyName, $record.PolicyGuid)) {
+                foreach ($value in $alias) { Get-PurviewComplianceIdentifier -Value $value }
+            }
+        )))
+    })
+    if ($Identity -and $matchesForPolicy.Count -gt 1) {
+        throw 'Ambiguous rule identity. Specify a unique rule ID or narrow the policy filter.'
+    }
+    $matchesForPolicy
 }
 
 function Get-PurviewComplianceAdminRecord {
@@ -744,6 +795,16 @@ function Test-PurviewComplianceAdminError {
         if ($payload -isnot [System.Collections.IDictionary] -and
             $payload.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) {
             continue
+        }
+        # A transport success may wrap a failed DataInsights command.
+        # Nested domain records can have unrelated ResultCode fields.
+        if ($null -ne $payload.ResultCode -and ($Depth -eq 0 -or $null -ne $payload.ResultData -or $null -ne $payload.value)) {
+            $statusCode = [Net.HttpStatusCode]::OK
+            if ($payload.ResultCode -in 'Failed', 'Failure', 'Error' -or
+                ([Enum]::TryParse([Net.HttpStatusCode], [string]$payload.ResultCode, $true, [ref]$statusCode) -and
+                 [int]$statusCode -ge 400 -and [int]$statusCode -lt 600)) {
+                return $true
+            }
         }
         # Check each object independently so empty ErrorData templates can be ignored.
         $errorFields = [pscustomobject]@{
@@ -1568,6 +1629,48 @@ function Get-PurviewMailFlowChange {
     }
 }
 
+function Test-PurviewRetentionPolicyUpdate {
+    param($Record, [hashtable]$Parameters, [string[]]$LocationFields)
+
+    if ($Parameters.ContainsKey('Enabled') -and
+        -not [object]::Equals((ConvertFrom-PurviewBooleanValue $Record.Enabled), $Parameters.Enabled)) {
+        return $false
+    }
+    if ($Parameters.ContainsKey('Comment') -and -not [object]::Equals($Record.Comment, $Parameters.Comment)) {
+        return $false
+    }
+
+    foreach ($field in $LocationFields) {
+        # A missing collection cannot prove removal. Only a detailed response
+        # contains the configured bindings, even for a policy with locations.
+        if ($Record.$field -isnot [Collections.IList]) { return $false }
+        $observed = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($binding in $Record.$field) {
+            if ($binding -is [string]) {
+                $aliases = @($binding)
+            } else {
+                $aliases = @($binding.Name, $binding.ImmutableIdentity)
+            }
+            $valid = $false
+            foreach ($alias in $aliases) {
+                if ($null -eq $alias) { continue }
+                $id = Get-PurviewComplianceIdentifier -Value $alias
+                if (-not $id) { return $false }
+                $null = $observed.Add($id)
+                $valid = $true
+            }
+            if (-not $valid) { return $false }
+        }
+        foreach ($verb in 'Add', 'Remove') {
+            foreach ($requested in $Parameters["$verb$field"]) {
+                $id = Get-PurviewComplianceIdentifier -Value $requested
+                if (-not $id -or $observed.Contains($id) -ne ($verb -eq 'Add')) { return $false }
+            }
+        }
+    }
+    return $true
+}
+
 function Invoke-PurviewComplianceAdminChange {
     param(
         [string]$CmdletName,
@@ -1607,6 +1710,8 @@ function Invoke-PurviewComplianceAdminChange {
 
         [ValidateSet('Enabled', 'Disabled')]
         [string]$ExpectedReadbackState,
+
+        [switch]$ReadbackRetentionPolicy,
 
         [switch]$ReadbackIdentityFromAcknowledgement,
 
@@ -1950,6 +2055,12 @@ function Invoke-PurviewComplianceAdminChange {
     ) | Select-Object -Unique
 
     $readbackParameters = @{ Identity = $ReadbackIdentity }
+    if ($ReadbackRetentionPolicy) {
+        $locationFields = @('ExchangeLocation', 'SharePointLocation', 'OneDriveLocation').Where({
+            $Parameters.ContainsKey("Add$_") -or $Parameters.ContainsKey("Remove$_")
+        })
+        if ($locationFields.Count) { $readbackParameters.DistributionDetail = $true }
+    }
     $policyIdentifiers = if ($PolicyOwnedRule) {
         @(
             foreach ($identifier in $ReadbackPolicyIdentifiers) {
@@ -2194,6 +2305,9 @@ function Invoke-PurviewComplianceAdminChange {
         if ($verifiedRecords.Count -eq 1) {
             if ($ExpectedReadbackState -and ($verifiedRecords[0].State -isnot [string] -or
                     $verifiedRecords[0].State -ne $ExpectedReadbackState)) {
+                continue
+            }
+            if ($ReadbackRetentionPolicy -and -not (Test-PurviewRetentionPolicyUpdate -Record $verifiedRecords[0] -Parameters $Parameters -LocationFields $locationFields)) {
                 continue
             }
             return $verifiedRecords[0]

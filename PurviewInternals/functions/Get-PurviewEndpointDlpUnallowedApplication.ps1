@@ -1,4 +1,13 @@
 function Get-PurviewEndpointDlpUnallowedApplication {
+    <#
+    .SYNOPSIS
+    Gets Endpoint DLP unallowed applications from Purview.
+
+    .EXAMPLE
+    Get-PurviewEndpointDlpUnallowedApplication -Name 'Archive utility'
+
+    Returns matching Endpoint DLP unallowed applications for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

@@ -14,6 +14,11 @@ function Close-PurviewComplianceCase {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    Close-PurviewComplianceCase -Identity 'Invoice dispute' -WhatIf
+
+    Previews closing the Compliance case without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([pscustomobject])]

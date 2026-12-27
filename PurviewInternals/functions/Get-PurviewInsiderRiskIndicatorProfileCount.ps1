@@ -1,4 +1,13 @@
 function Get-PurviewInsiderRiskIndicatorProfileCount {
+    <#
+    .SYNOPSIS
+    Gets Insider Risk indicator profile count from Purview.
+
+    .EXAMPLE
+    Get-PurviewInsiderRiskIndicatorProfileCount
+
+    Counts indicator profiles without enumerating their definitions.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

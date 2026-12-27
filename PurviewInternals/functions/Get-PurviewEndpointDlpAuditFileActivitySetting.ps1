@@ -1,4 +1,13 @@
 function Get-PurviewEndpointDlpAuditFileActivitySetting {
+    <#
+    .SYNOPSIS
+    Gets Endpoint DLP audit file activity settings from Purview.
+
+    .EXAMPLE
+    Get-PurviewEndpointDlpAuditFileActivitySetting | Select-Object Enabled
+
+    Checks whether file activity auditing is enabled on endpoints.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

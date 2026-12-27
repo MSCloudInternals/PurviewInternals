@@ -11,6 +11,11 @@ function Set-PurviewOrganizationConfig {
 
     .PARAMETER Raw
     Returns the validated write response in its original shape.
+
+    .EXAMPLE
+    Set-PurviewOrganizationConfig -MailTipsAllTipsEnabled $true -WhatIf
+
+    Previews the change to the organization configuration without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([object])]

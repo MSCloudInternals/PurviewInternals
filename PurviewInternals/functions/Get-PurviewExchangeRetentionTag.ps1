@@ -1,4 +1,13 @@
 function Get-PurviewExchangeRetentionTag {
+    <#
+    .SYNOPSIS
+    Gets Exchange retention tags from Purview.
+
+    .EXAMPLE
+    Get-PurviewExchangeRetentionTag -Name 'Finance archive'
+
+    Returns matching Exchange retention tags for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

@@ -16,6 +16,11 @@ function Remove-PurviewFilePlanPropertyReferenceId {
 
     .PARAMETER TenantId
     Tenant to target. Defaults to the active Purview tenant.
+
+    .EXAMPLE
+    Remove-PurviewFilePlanPropertyReferenceId -Identity 'FIN-2026' -WhatIf
+
+    Previews removal of the file plan reference ID without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]

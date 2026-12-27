@@ -1,4 +1,13 @@
 function New-PurviewInformationBarrierPolicy {
+    <#
+    .SYNOPSIS
+    Creates a Purview information barrier policy.
+
+    .EXAMPLE
+    New-PurviewInformationBarrierPolicy -Name 'Separate departments' -AssignedSegment 'Finance' -SegmentsBlocked 'Research' -WhatIf
+
+    Previews creation of the information barrier policy without writing changes.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
     param(

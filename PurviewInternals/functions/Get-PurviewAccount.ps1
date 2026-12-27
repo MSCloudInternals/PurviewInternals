@@ -1,4 +1,13 @@
 function Get-PurviewAccount {
+    <#
+    .SYNOPSIS
+    Gets the Purview account for the current tenant.
+
+    .EXAMPLE
+    Get-PurviewAccount
+
+    Returns the Purview account associated with the active connection.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

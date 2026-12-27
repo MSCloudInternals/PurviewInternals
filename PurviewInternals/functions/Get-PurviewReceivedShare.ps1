@@ -1,4 +1,13 @@
 function Get-PurviewReceivedShare {
+    <#
+    .SYNOPSIS
+    Gets received shares from Purview.
+
+    .EXAMPLE
+    Get-PurviewReceivedShare -Name 'Quarterly forecast'
+
+    Returns matching received shares for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

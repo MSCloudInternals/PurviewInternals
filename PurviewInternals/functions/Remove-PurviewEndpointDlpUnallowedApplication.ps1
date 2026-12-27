@@ -1,4 +1,13 @@
 function Remove-PurviewEndpointDlpUnallowedApplication {
+    <#
+    .SYNOPSIS
+    Removes the specified Endpoint DLP unallowed application from Purview.
+
+    .EXAMPLE
+    Remove-PurviewEndpointDlpUnallowedApplication -Name 'Archive utility' -WhatIf
+
+    Reads the current configuration and previews removal of the Endpoint DLP unallowed application.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([pscustomobject])]
     param(

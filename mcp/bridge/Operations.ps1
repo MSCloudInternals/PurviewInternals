@@ -1792,6 +1792,9 @@ function Invoke-PortalRead {
         $offset = if ($Parameters.ContainsKey('limit')) { $Parameters.offset ?? 0 } else { ($Parameters.page - 1) * $pageSize }
     }
 
+    $policyWindow = $Operation -cin @('list_insider_risk_policies', 'list_communication_compliance_policies')
+    if ($Operation -ceq 'list_insider_risk_policies') { $arguments.Raw = $true }
+    if ($Operation -ceq 'list_communication_compliance_policies') { $arguments.AsPage = $true }
     $pendingNotFound = $false
     $rawAdmin = $Operation -cin @('get_transport_journaling_config', 'list_ediscovery_case_admins')
     if ($rawAdmin) { $arguments.Raw = $true }
@@ -1818,6 +1821,24 @@ function Invoke-PortalRead {
         return ,$window.Items.ToArray()
     }
     $records = @(Invoke-ReadCommand $command $arguments @readOptions)
+    if ($policyWindow) {
+        if ($records.Count -ne 1) { throw 'invalid_response' }
+        $window = $records[0]
+        if ($Operation -ceq 'list_insider_risk_policies') {
+            $total = Get-InsiderRiskPolicyCount $window
+            if ($window -is [array]) {
+                $records = $window
+            } else {
+                Assert-SuccessfulResponse $window
+                $records = @($window.ResultData ?? $window.value)
+            }
+            $upstreamTruncated = $total -gt $records.Count
+        } else {
+            if ($window.Records -isnot [array] -or $window.HasMorePages -isnot [bool]) { throw 'invalid_response' }
+            $records = $window.Records
+            $upstreamTruncated = $window.HasMorePages
+        }
+    }
     if ($rawAdmin) {
         if ($records.Count -ne 1) { throw 'invalid_response' }
         $records = Resolve-AdminRead $records[0]
@@ -1849,6 +1870,9 @@ function Invoke-PortalRead {
             $record = $records[0]
             if (-not ($record -is [Collections.IDictionary] -or ($null -ne $record -and
                         $record.PSObject.BaseObject -is [Management.Automation.PSCustomObject]))) { throw 'invalid_response' }
+            if ($Operation -cin @('get_tenant_context', 'get_insider_risk_onboarding_checklist')) {
+                Assert-StrictResponse $record
+            }
             if ($Operation -ceq 'get_insider_risk_onboarding_checklist') {
                 return @{
                     id = Select-BoundedText (,$record.Id)
@@ -1996,7 +2020,7 @@ function Invoke-PortalRead {
         'list_sensitive_information_types' {
             if ($Parameters.ContainsKey('nameContains')) {
                 $records = @($records | Where-Object {
-                    $name = $_.DisplayName ?? $_.Name
+                    $name = Select-BoundedText @($_.DisplayName, $_.Name)
                     $name -is [string] -and $name.Contains($Parameters.nameContains, [StringComparison]::OrdinalIgnoreCase)
                 })
             }
@@ -2008,13 +2032,20 @@ function Invoke-PortalRead {
         }
     }
 
-    if ($Operation -cin $validatedPageLists) {
+    if ($policyWindow -or $Operation -cin $validatedPageLists) {
         # Validate every returned row, even when the caller requested a different page.
         $page = @(for ($index = 0; $index -lt $records.Count; $index++) {
             $summary = ConvertTo-PortalSummary $Operation $records[$index]
             if ($index -ge $offset -and $index -lt $offset + $pageSize) { $summary }
         })
         if ($pendingNotFound) { throw 'not_found' }
+        if ($policyWindow) {
+            return @{
+                items = $page
+                limitReached = $upstreamTruncated -or $page.Count -eq $pageSize
+                upstreamTruncated = $upstreamTruncated
+            }
+        }
         if ($Operation -ceq 'list_mcas_app_connectors') {
             return @{ items = $page; limitReached = $envelope.hasNext -or $page.Count -eq $pageSize }
         }

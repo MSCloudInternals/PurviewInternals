@@ -1,4 +1,13 @@
 function Get-PurviewDeviceConfigurationPolicy {
+    <#
+    .SYNOPSIS
+    Gets device configuration policies from Purview.
+
+    .EXAMPLE
+    Get-PurviewDeviceConfigurationPolicy -Name 'Managed laptops'
+
+    Returns matching device configuration policies for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

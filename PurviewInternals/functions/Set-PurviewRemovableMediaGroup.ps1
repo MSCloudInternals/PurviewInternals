@@ -1,4 +1,13 @@
 function Set-PurviewRemovableMediaGroup {
+    <#
+    .SYNOPSIS
+    Updates the removable media group in Purview.
+
+    .EXAMPLE
+    Set-PurviewRemovableMediaGroup -Name 'Managed storage' -RemovableMedia @{ Alias = 'Finance USB'; SerialNumberId = 'USB-001' } -WhatIf
+
+    Reads the current configuration and previews the change to the removable media group.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
     param(

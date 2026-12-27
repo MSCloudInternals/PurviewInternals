@@ -1,4 +1,13 @@
 function Get-PurviewAdaptiveScope {
+    <#
+    .SYNOPSIS
+    Gets adaptive scopes from Purview.
+
+    .EXAMPLE
+    Get-PurviewAdaptiveScope -Name 'Finance employees'
+
+    Returns matching adaptive scopes for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(
@@ -36,7 +45,7 @@ function Get-PurviewAdaptiveScope {
 
     $headers = Get-PurviewPageHeader -Page 'AdaptiveScope' -TenantId $TenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewAdaptiveScope' -Headers $headers -TenantId $TenantId
-    $scopes = @(${response}?.ResultData | Where-Object { $null -ne $_ })
+    $scopes = @(Resolve-PurviewDataInsightsResult -Response $response -ResourceName 'AdaptiveScope')
 
     $output = foreach ($scope in $scopes) {
         $scopeName = & $resolveValue $scope @('Name')

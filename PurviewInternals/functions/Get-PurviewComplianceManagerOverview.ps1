@@ -1,4 +1,13 @@
 function Get-PurviewComplianceManagerOverview {
+    <#
+    .SYNOPSIS
+    Gets Compliance Manager overview from Purview.
+
+    .EXAMPLE
+    Get-PurviewComplianceManagerOverview | Select-Object HasComplianceManagerAdministrationRights
+
+    Reports whether the operator has Compliance Manager administration rights.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

@@ -258,6 +258,10 @@ function Resolve-PurviewDataInsightsResult {
         return
     }
 
+    if (Test-PurviewComplianceAdminError -Response $Response) {
+        throw "Purview DataInsights reported an error for '$ResourceName'."
+    }
+
     if ($ValidateRecordEnvelope) {
         $envelope = Get-PurviewComplianceEnvelopeInfo -Record $Response
         $properties = if ($Response -is [System.Collections.IDictionary]) { $Response.psbase.Keys } else { $Response.PSObject.Properties.Name }
@@ -286,11 +290,6 @@ function Resolve-PurviewDataInsightsResult {
     }
     else {
         $Response.PSObject.Properties.Name
-    }
-
-    if ('ErrorData' -in $properties -and
-        -not [string]::IsNullOrWhiteSpace([string]$Response.ErrorData.ErrorMessage)) {
-        throw "Purview DataInsights reported an error for '$ResourceName'."
     }
 
     if ('ResultData' -in $properties) {

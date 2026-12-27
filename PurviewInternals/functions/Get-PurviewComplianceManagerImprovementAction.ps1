@@ -1,4 +1,13 @@
 function Get-PurviewComplianceManagerImprovementAction {
+    <#
+    .SYNOPSIS
+    Gets Compliance Manager improvement actions from Purview.
+
+    .EXAMPLE
+    Get-PurviewComplianceManagerImprovementAction -PageSize 25
+
+    Requests a window of 25 improvement actions before local filtering.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

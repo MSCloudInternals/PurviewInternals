@@ -1,4 +1,13 @@
 function Get-PurviewInformationBarrierAnalyticsSetting {
+    <#
+    .SYNOPSIS
+    Gets information barrier analytics settings from Purview.
+
+    .EXAMPLE
+    Get-PurviewInformationBarrierAnalyticsSetting | Select-Object RiskSpotlightingAnalyticsEnabled
+
+    Checks whether risk spotlighting analytics are enabled.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

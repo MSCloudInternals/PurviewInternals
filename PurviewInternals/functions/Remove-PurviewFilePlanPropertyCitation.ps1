@@ -16,6 +16,11 @@ function Remove-PurviewFilePlanPropertyCitation {
 
     .PARAMETER TenantId
     Tenant to target. Defaults to the active Purview tenant.
+
+    .EXAMPLE
+    Remove-PurviewFilePlanPropertyCitation -Identity 'Records schedule section 4' -WhatIf
+
+    Previews removal of the file plan property citation without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]

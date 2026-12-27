@@ -11,6 +11,11 @@ function Remove-PurviewRoleGroup {
 
     .PARAMETER InputObject
     A record or an unambiguous response envelope. Pipe individual records to process a collection.
+
+    .EXAMPLE
+    Remove-PurviewRoleGroup -Identity 'Finance reviewers' -WhatIf
+
+    Previews removal of the role group without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]

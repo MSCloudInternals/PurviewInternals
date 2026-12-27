@@ -17,6 +17,11 @@ function Add-PurviewRoleGroupMember {
 
     .PARAMETER PassThru
     Returns the member records from one read of the role group after the write.
+
+    .EXAMPLE
+    Add-PurviewRoleGroupMember -Identity 'Finance reviewers' -Member 'reviewer@example.com' -WhatIf
+
+    Previews adding one reviewer to the group.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

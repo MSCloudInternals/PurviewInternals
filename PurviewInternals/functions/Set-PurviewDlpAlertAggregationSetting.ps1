@@ -11,6 +11,11 @@ function Set-PurviewDlpAlertAggregationSetting {
     Returns the observed setting. With WhatIf, this is the current setting.
     When the requested setting is already in effect, returns the initial read
     and skips the write.
+
+    .EXAMPLE
+    Set-PurviewDlpAlertAggregationSetting -Enabled $true -WhatIf
+
+    Previews the change to the DLP alert aggregation setting without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([pscustomobject])]

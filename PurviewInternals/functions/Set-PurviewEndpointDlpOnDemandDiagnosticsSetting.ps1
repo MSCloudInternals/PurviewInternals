@@ -1,4 +1,13 @@
 function Set-PurviewEndpointDlpOnDemandDiagnosticsSetting {
+    <#
+    .SYNOPSIS
+    Updates the Endpoint DLP on-demand diagnostics setting in Purview.
+
+    .EXAMPLE
+    Set-PurviewEndpointDlpOnDemandDiagnosticsSetting -Enabled $true -WhatIf
+
+    Reads the current configuration and previews the change to the Endpoint DLP on-demand diagnostics setting.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([pscustomobject])]
     param(

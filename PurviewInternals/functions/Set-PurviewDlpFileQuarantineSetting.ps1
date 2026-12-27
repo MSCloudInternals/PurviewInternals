@@ -11,6 +11,11 @@ function Set-PurviewDlpFileQuarantineSetting {
     Returns the observed setting. A preview returns the current setting.
     An unchanged request returns the initial read. After an approved write,
     this command returns the setting confirmed by readback.
+
+    .EXAMPLE
+    Set-PurviewDlpFileQuarantineSetting -Location 'https://example.sharepoint.com/sites/Quarantine' -WhatIf
+
+    Previews the change to the DLP file quarantine setting without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([pscustomobject])]

@@ -1,4 +1,13 @@
 function Get-PurviewCatalogTypeDefinition {
+    <#
+    .SYNOPSIS
+    Gets catalog type definitions from Purview.
+
+    .EXAMPLE
+    Get-PurviewCatalogTypeDefinition -Name 'azure_sql_table'
+
+    Returns matching catalog type definitions for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

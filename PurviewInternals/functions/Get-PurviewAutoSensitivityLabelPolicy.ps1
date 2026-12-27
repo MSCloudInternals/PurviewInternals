@@ -1,4 +1,13 @@
 function Get-PurviewAutoSensitivityLabelPolicy {
+    <#
+    .SYNOPSIS
+    Gets auto-labeling policies from Purview.
+
+    .EXAMPLE
+    Get-PurviewAutoSensitivityLabelPolicy | Select-Object -First 5
+
+    Shows up to five auto-labeling policies visible to the current account.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

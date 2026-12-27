@@ -15,6 +15,11 @@ function Remove-PurviewDlpSensitiveInformationTypeRulePackage {
     .PARAMETER InputObject
     A record, a native collection of records, or an unambiguous response envelope.
     You can also pipe individual records.
+
+    .EXAMPLE
+    Remove-PurviewDlpSensitiveInformationTypeRulePackage -Identity 'Invoice classifiers' -WhatIf
+
+    Reads the local XML package and previews the operation without uploading it.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]

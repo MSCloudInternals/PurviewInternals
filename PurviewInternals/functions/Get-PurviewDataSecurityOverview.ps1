@@ -1,4 +1,13 @@
 function Get-PurviewDataSecurityOverview {
+    <#
+    .SYNOPSIS
+    Gets data security overview from Purview.
+
+    .EXAMPLE
+    Get-PurviewDataSecurityOverview | Select-Object ScanStatus, TotalNotProtectedItemCount
+
+    Shows scan progress alongside the number of unprotected items.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

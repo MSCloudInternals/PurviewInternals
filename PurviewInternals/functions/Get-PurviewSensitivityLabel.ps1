@@ -1,4 +1,13 @@
 function Get-PurviewSensitivityLabel {
+    <#
+    .SYNOPSIS
+    Gets sensitivity labels from Purview.
+
+    .EXAMPLE
+    Get-PurviewSensitivityLabel | Select-Object -First 5
+
+    Shows up to five sensitivity labels visible to the current account.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

@@ -16,6 +16,11 @@ function Get-PurviewMipSavedQuery {
         Tenant for the read. Defaults to the connected tenant.
     .PARAMETER Raw
         Returns the response envelope with ResultData and service metadata.
+
+    .EXAMPLE
+    Get-PurviewMipSavedQuery -PageSize 25
+
+    Requests a page of saved information protection queries.
     #>
     [CmdletBinding()]
     [OutputType([object])]

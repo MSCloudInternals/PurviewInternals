@@ -1,4 +1,16 @@
 function Get-PurviewCommunicationCompliancePolicy {
+    <#
+    .SYNOPSIS
+    Lists Communication Compliance policies in the current service window.
+
+    .PARAMETER AsPage
+    Returns the filtered Records array and the service continuation flag HasMorePages.
+
+    .EXAMPLE
+    Get-PurviewCommunicationCompliancePolicy -AsPage
+
+    Returns Records and HasMorePages for the source window. A true flag means the returned policies are incomplete.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(
@@ -6,11 +18,27 @@ function Get-PurviewCommunicationCompliancePolicy {
 
         [switch]$SystemOnly,
 
-        [string]$TenantId
+        [string]$TenantId,
+
+        [switch]$AsPage
     )
 
     $headers = Get-PurviewPortalRequestHeader -TenantId $TenantId -RefererPath '/settings/application-settings/communicationcompliance' -ClientPage '/settings/application-settings/communicationcompliance'
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetCommunicationCompliancePolicy' -Headers $headers -TenantId $TenantId
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetCommunicationCompliancePolicy' -Headers $headers -TenantId $TenantId -PreserveJsonArray
+    if (Test-PurviewComplianceAdminError -Response $response) {
+        throw 'Purview reported a communication compliance policy error.'
+    }
+    $invalidPage = $null -eq $response
+    if ($AsPage -and -not $invalidPage) {
+        $next = $response.'@odata.nextLink'
+        $invalidPage = ($response -isnot [array] -and $response.value -isnot [array]) -or
+            ($null -ne $next -and $next -isnot [string])
+    }
+    if ($invalidPage) {
+        throw [System.Management.Automation.ErrorRecord]::new(
+            [System.IO.InvalidDataException]::new('Invalid Communication Compliance policy page.'),
+            'PurviewCommunicationPolicyResponseInvalid', 'InvalidData', $null)
+    }
     $policies = if ($response -and $response.PSObject.Properties['value']) {
         @($response.value)
     }
@@ -55,5 +83,12 @@ function Get-PurviewCommunicationCompliancePolicy {
         $output = @($output | Where-Object IsSystemPolicy)
     }
 
-    return @($output)
+    $records = @($output | Where-Object { $null -ne $_ })
+    if ($AsPage) {
+        return [pscustomobject]@{
+            Records = $records
+            HasMorePages = -not [string]::IsNullOrWhiteSpace($next)
+        }
+    }
+    return $records
 }

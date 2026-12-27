@@ -18,6 +18,11 @@ function Get-PurviewAuditEventAggregate {
     .PARAMETER PageSize
     The requested number of rows per page. Defaults to 150. Use the same size
     as the preceding page when supplying its continuation token.
+
+    .EXAMPLE
+    Get-PurviewAuditEventAggregate -By Workload -Top 5
+
+    Groups search jobs on the first history page by workload and shows the five largest groups.
     #>
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]

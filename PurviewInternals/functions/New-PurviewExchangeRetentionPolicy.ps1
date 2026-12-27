@@ -11,6 +11,11 @@ function New-PurviewExchangeRetentionPolicy {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    New-PurviewExchangeRetentionPolicy -Name 'Mailbox archive' -RetentionPolicyTagLinks 'Finance archive' -WhatIf
+
+    Previews creation of the Exchange retention policy without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

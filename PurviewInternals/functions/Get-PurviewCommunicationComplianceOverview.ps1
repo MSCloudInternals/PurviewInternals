@@ -1,4 +1,13 @@
 function Get-PurviewCommunicationComplianceOverview {
+    <#
+    .SYNOPSIS
+    Gets Communication Compliance overview from Purview.
+
+    .EXAMPLE
+    Get-PurviewCommunicationComplianceOverview | Select-Object PolicyCount, CustomPolicyCount, NoticeTemplateCount
+
+    Compares policy and notice template counts in the returned collections.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

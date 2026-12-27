@@ -1,4 +1,13 @@
 function Get-PurviewCollectionPermission {
+    <#
+    .SYNOPSIS
+    Gets collection permissions from Purview.
+
+    .EXAMPLE
+    Get-PurviewCollectionPermission
+
+    Reports which collection actions the current account can perform.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

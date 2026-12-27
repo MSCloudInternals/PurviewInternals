@@ -1,4 +1,13 @@
 function Get-PurviewCommunicationComplianceSetting {
+    <#
+    .SYNOPSIS
+    Gets Communication Compliance settings from Purview.
+
+    .EXAMPLE
+    Get-PurviewCommunicationComplianceSetting -SettingType Privacy
+
+    Returns the privacy configuration without requesting every setting group.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

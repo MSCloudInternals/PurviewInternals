@@ -392,23 +392,6 @@ function Get-PurviewComplianceCase {
     }
 }
 
-function Get-PurviewAlertPolicy {
-    [CmdletBinding()]
-    param([switch]$EnabledOnly)
-    Invoke-FakeRead
-    if (-not $EnabledOnly) { [pscustomobject]@{ Name = 'Disabled'; Severity = 'High'; Enabled = $false } }
-    [pscustomobject]@{ Name = 'Low'; Severity = 'Low'; Enabled = $true }
-    [pscustomobject]@{ Name = 'High'; Severity = 'High'; Enabled = $true }
-}
-
-function Get-PurviewDevice {
-    [CmdletBinding()]
-    param([int]$PageIndex, [int]$PageSize, [int]$MaxPages)
-    Invoke-FakeRead
-    if ($PageSize -notin 1..50 -or $MaxPages -ne 1) { throw 'Unbounded device request' }
-    [pscustomobject]@{ Name = "device-$PageIndex"; SenseMachineId = 'device-id'; LastSeen = [datetime]'2025-01-01Z' }
-}
-
 function Search-PurviewActivityExplorer {
     [CmdletBinding()]
     param([datetime]$StartTime, [datetime]$EndTime, [int]$PageSize, [switch]$AsPage)
@@ -427,7 +410,7 @@ function Get-PurviewComplianceManagerOverview {
     [pscustomobject]@{ OverallScore = [pscustomobject]@{ aggregatedScorePercentage = 55.34 }; UserInfo = 'fake-secret' }
 }
 # Exercise the public getters and their parsers against synthetic transport responses.
-foreach ($file in 'DomainRecords', 'ComplianceAdmin', 'EndpointDlp', 'Get-PurviewDeviceConfigurationPolicy',
+foreach ($file in 'DomainRecords', 'Get-PurviewDevice', 'Get-PurviewAlertPolicy', 'Get-PurviewAdaptiveScope', 'Get-PurviewInformationBarrierPolicy', 'Get-PurviewInformationBarrierSegment', 'Get-PurviewDlpSensitiveInformationType', 'ComplianceAdmin', 'EndpointDlp', 'Get-PurviewDeviceConfigurationPolicy',
     'Get-PurviewRoleDefinition', 'Get-PurviewDeviceHealth', 'Get-PurviewFilePlanPropertyAuthority',
     'Get-PurviewFilePlanPropertyCategory', 'Get-PurviewFilePlanPropertyCitation',
     'Get-PurviewFilePlanPropertyReferenceId', 'Get-PurviewFilePlanPropertySubCategory',
@@ -455,6 +438,12 @@ function Get-PurviewPortalRequestHeader { @{} }
 function Get-PurviewSpoPolicyHeader { @{} }
 
 $script:responses = @{
+    GetPurviewDevice = '[]'
+    GetProtectionAlert = '{"ResultData":[{"Name":"Disabled","Severity":"High","Disabled":true},{"Name":"Low","Severity":"Low","Disabled":false},{"Name":"High","Severity":"High","Disabled":false}]}'
+    GetPurviewAdaptiveScope = '{"ResultData":[{"Name":"Scope","Id":"scope"}]}'
+    GetPurviewInformationBarrierPolicy = '{"ResultData":[{"Name":"Policy","Id":"policy"}]}'
+    GetPurviewInformationBarrierSegment = '{"ResultData":[{"Name":"Segment","Id":"segment"}]}'
+    GetDlpSensitiveInformationType = '{"ResultData":[{"Name":"First"},{"DisplayName":" ","Name":"Type [literal]","Id":"second"}]}'
     GetPurviewRoleDefinition = '[{"DisplayName":"Case Management","RoleIdentifier":{"RoleId":"r1","Name":"CaseManagement","RoleType":"RBACRole"},"IsEnabled":true,"IsBuiltIn":true,"Description":"fake-secret","RolePermissions":{"AllowedResourceActions":["fake-secret"]}},{"RoleIdentifier":{"Name":"Pilot"},"IsEnabled":false,"IsBuiltIn":false}]'
     'Get-FilePlanPropertyAuthority' = '{"value":[{"Guid":"a1","Name":"Regulator","ReadOnly":false,"PropertyType":"Authority","Description":"fake-secret"},{"UnrestrictedName":"Pilot"}]}'
     'Get-FilePlanPropertyCategory' = '{"value":[{"Id":"c1","DisplayName":"Contracts","ReadOnly":true,"PropertyType":"Category","CreatedBy":"fake-secret"},{"Name":" ","UnrestrictedName":"Pilot"}]}'
@@ -579,7 +568,7 @@ function Invoke-PurviewProxyRequest {
     param([Parameter(Mandatory, ParameterSetName = 'Path')][string]$Path,
         [Parameter(Mandatory, ParameterSetName = 'Uri')][string]$Uri,
         $Method, $Headers, $TenantId, $Body, $ContentType, [switch]$RawResponse, [switch]$GraphContinuation,
-        [switch]$PreserveJsonArray, [switch]$PreserveJsonDateStrings, [switch]$ValidateJsonMemberNames, $OpaqueJsonProperty)
+        [switch]$PreserveJsonArray, [switch]$PreserveJsonDateStrings, [switch]$ValidateJsonMemberNames, $OpaqueJsonProperty, [ref]$ParsedJsonContent)
     if ($GraphContinuation) {
         $response = Invoke-PurviewSessionWebRequest -Request @{ Uri = $Uri }
         if ($env:TEST_GRAPH_INVALID_NEXT_LINK) {
@@ -590,8 +579,20 @@ function Invoke-PurviewProxyRequest {
         return [pscustomobject]@{ value = @([pscustomobject]@{ id = 'next'; isMemberManagementRestricted = $true }) }
     }
     $route = ($Path -split '\?')[0]
+    if ($route -ceq 'GetPurviewDevice') {
+        Invoke-FakeRead
+        if ($Path -notmatch 'pageSize=([0-9]+)&pageIndex=([0-9]+)$' -or [int]$Matches[1] -notin 1..50) { throw 'Unbounded device request' }
+        if ($env:TEST_WIRE_ROUTE -ceq $route) {
+            $wirePage = Get-FakeResponse $route
+            $json = ConvertTo-Json -InputObject $wirePage -Depth 50 -Compress
+            if ($ParsedJsonContent) { $ParsedJsonContent.Value = $json }
+            return ,(ConvertFrom-Json -InputObject $json -NoEnumerate -DateKind Default)
+        }
+        return [pscustomobject]@{ ComputerDnsName = "device-$($Matches[2])"; SenseMachineId = 'device-id'; LastSeen = [datetime]'2025-01-01Z' }
+    }
     if ($script:responses.ContainsKey($route)) {
-        if ($route -in 'GetDlpSetting', 'GetDlpAlertAgentPolicyInsight', 'GetRecordsManagementAdvancedRecordVersioningDisabled',
+        if ($route -in 'GetProtectionAlert', 'GetPurviewAdaptiveScope', 'GetPurviewInformationBarrierPolicy',
+            'GetPurviewInformationBarrierSegment', 'GetDlpSensitiveInformationType', 'GetDlpSetting', 'GetDlpAlertAgentPolicyInsight', 'GetRecordsManagementAdvancedRecordVersioningDisabled',
             'GetCommunicationComplianceServiceSetting', 'GetPurviewDataConnectorCatalog', 'GetPurviewAdministrativeUnit',
             'GetPurviewSubscribedSku', 'GetPurviewDirectoryRole', 'GetPurviewServiceAnnouncementMessage',
             'GetPurviewConditionalAccessPolicy', 'GetPurviewMcasAppConnector',
@@ -627,9 +628,9 @@ function Get-PurviewForAISetting { [CmdletBinding()]param(); [pscustomobject]@{ 
 
 foreach ($noun in @(
     'SensitivityLabel', 'SensitivityLabelPolicy', 'AutoSensitivityLabelPolicy', 'RetentionLabel',
-    'RetentionPolicy', 'RetentionLabelPolicy', 'DlpCompliancePolicy', 'DlpSensitiveInformationType',
-    'AdaptiveScope', 'InsiderRiskIndicatorProfile', 'InformationBarrierPolicy',
-    'InformationBarrierSegment', 'TrainableClassifier', 'EDiscoveryCase'
+    'RetentionPolicy', 'RetentionLabelPolicy', 'DlpCompliancePolicy',
+    'InsiderRiskIndicatorProfile',
+    'TrainableClassifier', 'EDiscoveryCase'
 )) {
     Set-Item -Path "Function:Get-Purview$noun" -Value { [CmdletBinding()]param(); Get-FakeRecord }
 }

@@ -1,4 +1,13 @@
 function Set-PurviewEndpointDlpCloudServiceDomain {
+    <#
+    .SYNOPSIS
+    Updates the Endpoint DLP cloud service domain in Purview.
+
+    .EXAMPLE
+    Set-PurviewEndpointDlpCloudServiceDomain -Domain 'files.example.com' -WhatIf
+
+    Reads the current configuration and previews the change to the Endpoint DLP cloud service domain.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
     param(

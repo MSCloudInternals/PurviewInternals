@@ -16,6 +16,11 @@ function Remove-PurviewFilePlanPropertyCategory {
 
     .PARAMETER TenantId
     Tenant to target. Defaults to the active Purview tenant.
+
+    .EXAMPLE
+    Remove-PurviewFilePlanPropertyCategory -Identity 'Financial records' -WhatIf
+
+    Previews removal of the file plan property category without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]

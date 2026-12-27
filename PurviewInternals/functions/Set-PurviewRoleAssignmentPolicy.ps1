@@ -21,6 +21,11 @@ function Set-PurviewRoleAssignmentPolicy {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    Set-PurviewRoleAssignmentPolicy -Identity 'Self-service mail' -Description 'Reviewed by Finance' -WhatIf
+
+    Previews the change to the role assignment policy without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

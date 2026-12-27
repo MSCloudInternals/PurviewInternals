@@ -1,4 +1,13 @@
 function Get-PurviewEndpointDlpFileExtensionGroup {
+    <#
+    .SYNOPSIS
+    Gets Endpoint DLP file extension groups from Purview.
+
+    .EXAMPLE
+    Get-PurviewEndpointDlpFileExtensionGroup -Name 'Spreadsheets'
+
+    Returns matching Endpoint DLP file extension groups for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

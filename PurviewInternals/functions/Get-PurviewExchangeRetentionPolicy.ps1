@@ -1,4 +1,13 @@
 function Get-PurviewExchangeRetentionPolicy {
+    <#
+    .SYNOPSIS
+    Gets Exchange retention policies from Purview.
+
+    .EXAMPLE
+    Get-PurviewExchangeRetentionPolicy -Name 'Mailbox archive'
+
+    Returns matching Exchange retention policies for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

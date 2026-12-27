@@ -1,4 +1,13 @@
 function Get-PurviewJournalRule {
+    <#
+    .SYNOPSIS
+    Gets journal rules from Purview.
+
+    .EXAMPLE
+    Get-PurviewJournalRule -Name 'Journal invoices'
+
+    Returns matching journal rules for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

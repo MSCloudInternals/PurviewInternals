@@ -1,4 +1,13 @@
 function Get-PurviewAccessToken {
+    <#
+    .SYNOPSIS
+    Gets an access token for a specified service resource.
+
+    .EXAMPLE
+    Get-PurviewAccessToken -Resource 'https://api.purview-service.microsoft.com/' | Select-Object ExpiresOnUtc
+
+    Displays only the expiry time. Keep the returned credential out of logs and transcripts.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

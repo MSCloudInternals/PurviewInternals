@@ -20,6 +20,11 @@ function Set-PurviewAlertPolicy {
 
     .PARAMETER PassThru
     Returns the verified record after the change.
+
+    .EXAMPLE
+    Set-PurviewAlertPolicy -Identity 'Bulk downloads' -Severity High -WhatIf
+
+    Previews the change to the alert policy without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'Identity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

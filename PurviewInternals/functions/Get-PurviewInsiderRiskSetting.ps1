@@ -1,4 +1,13 @@
 function Get-PurviewInsiderRiskSetting {
+    <#
+    .SYNOPSIS
+    Gets Insider Risk settings from Purview.
+
+    .EXAMPLE
+    Get-PurviewInsiderRiskSetting -Detailed
+
+    Includes the additional Insider Risk configuration reads.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

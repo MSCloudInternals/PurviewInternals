@@ -11,6 +11,11 @@ function New-PurviewCaseHoldRule {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    New-PurviewCaseHoldRule -Name 'Invoice hold' -Policy 'Invoice hold' -WhatIf
+
+    Previews creation of the case hold rule without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

@@ -1,4 +1,13 @@
 function Remove-PurviewAdaptiveScope {
+    <#
+    .SYNOPSIS
+    Removes the specified adaptive scope from Purview.
+
+    .EXAMPLE
+    Remove-PurviewAdaptiveScope -Identity 'Finance employees' -WhatIf
+
+    Previews removal of the adaptive scope without writing changes.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]
     param(

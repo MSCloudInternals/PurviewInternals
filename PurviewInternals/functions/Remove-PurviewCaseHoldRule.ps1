@@ -15,6 +15,11 @@ function Remove-PurviewCaseHoldRule {
     .PARAMETER InputObject
     A record, a native collection of records, or an unambiguous response envelope.
     You can also pipe individual records.
+
+    .EXAMPLE
+    Remove-PurviewCaseHoldRule -Identity 'Invoice hold' -WhatIf
+
+    Previews removal of the case hold rule without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]

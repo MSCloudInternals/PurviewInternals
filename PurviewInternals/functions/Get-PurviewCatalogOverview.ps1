@@ -1,4 +1,13 @@
 function Get-PurviewCatalogOverview {
+    <#
+    .SYNOPSIS
+    Gets catalog overview from Purview.
+
+    .EXAMPLE
+    Get-PurviewCatalogOverview | Select-Object TotalCount, ReturnedCount, CountApproximate
+
+    Compares the size of the returned sample with the estimated catalog size.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

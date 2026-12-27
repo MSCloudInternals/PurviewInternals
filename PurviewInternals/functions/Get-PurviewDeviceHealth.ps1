@@ -6,6 +6,11 @@ function Get-PurviewDeviceHealth {
     .DESCRIPTION
     Returns the count for each window and its original response. If a response
     lacks a valid count, the command stops and identifies the affected window.
+
+    .EXAMPLE
+    Get-PurviewDeviceHealth
+
+    Compares device health counts across the standard reporting windows.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

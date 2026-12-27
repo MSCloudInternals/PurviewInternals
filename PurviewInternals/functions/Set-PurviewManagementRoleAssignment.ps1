@@ -14,6 +14,11 @@ function Set-PurviewManagementRoleAssignment {
 
     .PARAMETER Raw
     Returns the validated write response in its original shape.
+
+    .EXAMPLE
+    Set-PurviewManagementRoleAssignment -Identity 'Invoice reviewers' -Enabled $true -WhatIf
+
+    Previews the change to the management role assignment without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([object])]

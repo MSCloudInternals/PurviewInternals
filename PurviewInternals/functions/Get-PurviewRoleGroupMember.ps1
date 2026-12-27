@@ -11,6 +11,11 @@ function Get-PurviewRoleGroupMember {
 
     .PARAMETER Raw
     Returns the Admin API payload with its original envelope and array shape.
+
+    .EXAMPLE
+    Get-PurviewRoleGroupMember -Identity 'Compliance Administrator'
+
+    Lists members of the specified role group.
     #>
     [CmdletBinding()]
     [OutputType([object])]

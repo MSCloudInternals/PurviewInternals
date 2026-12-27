@@ -21,6 +21,11 @@ function Set-PurviewDeviceTenantPolicy {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    Set-PurviewDeviceTenantPolicy -Identity 'Corporate devices' -Comment 'Reviewed by Finance' -WhatIf
+
+    Previews the change to the device tenant policy without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

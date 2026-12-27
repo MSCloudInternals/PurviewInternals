@@ -1,4 +1,13 @@
 function Remove-PurviewEndpointDlpPathExclusion {
+    <#
+    .SYNOPSIS
+    Removes the specified Endpoint DLP path exclusion from Purview.
+
+    .EXAMPLE
+    Remove-PurviewEndpointDlpPathExclusion -Platform 'Windows' -Path 'C:\Finance\Exports\*' -WhatIf
+
+    Reads the current configuration and previews removal of the Endpoint DLP path exclusion.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([pscustomobject])]
     param(

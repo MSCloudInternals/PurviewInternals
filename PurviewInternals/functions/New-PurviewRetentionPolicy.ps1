@@ -12,6 +12,11 @@ function New-PurviewRetentionPolicy {
 
     .PARAMETER PassThru
     Returns the verified record after the change.
+
+    .EXAMPLE
+    New-PurviewRetentionPolicy -Name 'Finance retention' -ExchangeLocation 'owner@example.com' -WhatIf
+
+    Previews creation of the retention policy without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

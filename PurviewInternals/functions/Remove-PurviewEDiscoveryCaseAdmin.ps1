@@ -11,6 +11,11 @@ function Remove-PurviewEDiscoveryCaseAdmin {
 
     .PARAMETER Raw
     Returns the validated write response in its original shape.
+
+    .EXAMPLE
+    Remove-PurviewEDiscoveryCaseAdmin -User 'reviewer@example.com' -WhatIf
+
+    Previews removing one case administrator.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

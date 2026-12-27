@@ -1,4 +1,13 @@
 function Get-PurviewDispositionStatistic {
+    <#
+    .SYNOPSIS
+    Gets disposition statistics from Purview.
+
+    .EXAMPLE
+    Get-PurviewDispositionStatistic
+
+    Summarizes disposition review activity for records management.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

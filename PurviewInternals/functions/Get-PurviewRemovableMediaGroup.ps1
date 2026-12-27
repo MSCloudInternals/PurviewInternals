@@ -1,4 +1,13 @@
 function Get-PurviewRemovableMediaGroup {
+    <#
+    .SYNOPSIS
+    Gets removable media groups from Purview.
+
+    .EXAMPLE
+    Get-PurviewRemovableMediaGroup -Name 'Managed storage'
+
+    Returns matching removable media groups for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

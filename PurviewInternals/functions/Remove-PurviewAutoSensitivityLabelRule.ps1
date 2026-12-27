@@ -13,6 +13,11 @@ function Remove-PurviewAutoSensitivityLabelRule {
     .PARAMETER InputObject
     A single auto-sensitivity label rule record or a response envelope containing records.
     Pipe multiple records as separate pipeline items.
+
+    .EXAMPLE
+    Remove-PurviewAutoSensitivityLabelRule -Identity 'Invoice identifiers' -WhatIf
+
+    Previews removal of the auto-labeling rule without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'Identity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

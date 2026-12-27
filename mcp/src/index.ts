@@ -19,7 +19,8 @@ export function createServer(bridge: Bridge): McpServer {
         try {
             const data = await bridge.invoke(operation, args, signal);
             const limit = args.pageSize ?? args.limit;
-            const resultData = operation === "search_activity_explorer" || operation === "list_mcas_app_connectors" ? data
+            const resultData = operation === "search_activity_explorer" || operation === "list_mcas_app_connectors" ||
+                operation === "list_insider_risk_policies" || operation === "list_communication_compliance_policies" ? data
                 : Array.isArray(data) ? { items: data, limitReached: data.length === limit } : { items: data };
             const parsed = outputs[operation].safeParse(resultData);
             if (parsed.success && Array.isArray(parsed.data.items) &&
@@ -91,12 +92,12 @@ export function createServer(bridge: Bridge): McpServer {
             enabledOnly: z.boolean().optional(),
         })],
         list_adaptive_scopes: ["List adaptive scopes", page],
-        list_insider_risk_policies: ["List insider risk policies", page],
+        list_insider_risk_policies: ["List insider risk policies within the first 200 records. upstreamTruncated means the service total exceeds the fetched record count.", page],
         list_insider_risk_indicator_profiles: ["List insider risk indicator profiles", page],
         list_information_barrier_policies: ["List information barrier policies", page],
         list_information_barrier_segments: ["List information barrier segments", page],
         list_trainable_classifiers: ["List trainable classifiers", page],
-        list_communication_compliance_policies: ["List communication compliance policies", page],
+        list_communication_compliance_policies: ["List communication compliance policies within the first 25 records. upstreamTruncated means the service returned a continuation link.", page],
         list_ediscovery_cases: ["List eDiscovery case summaries", page],
         list_audit_log_retention_policies: ["List audit log retention policies", page],
         list_compliance_searches: ["List compliance search summaries, optionally by case",

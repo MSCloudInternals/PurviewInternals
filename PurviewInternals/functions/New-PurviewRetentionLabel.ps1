@@ -12,6 +12,11 @@ function New-PurviewRetentionLabel {
 
     .PARAMETER PassThru
     Returns the verified record after the change.
+
+    .EXAMPLE
+    New-PurviewRetentionLabel -Name 'Invoices' -WhatIf
+
+    Previews creation of the retention label without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

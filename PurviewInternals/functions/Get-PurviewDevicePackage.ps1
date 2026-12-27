@@ -1,4 +1,13 @@
 function Get-PurviewDevicePackage {
+    <#
+    .SYNOPSIS
+    Gets device packages from Purview.
+
+    .EXAMPLE
+    Get-PurviewDevicePackage -PackageType Onboarding | Select-Object PackageType, GeneratedAt
+
+    Checks when an onboarding package was generated without displaying its download link.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

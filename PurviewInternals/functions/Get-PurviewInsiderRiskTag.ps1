@@ -1,4 +1,13 @@
 function Get-PurviewInsiderRiskTag {
+    <#
+    .SYNOPSIS
+    Gets Insider Risk tags from Purview.
+
+    .EXAMPLE
+    Get-PurviewInsiderRiskTag | Select-Object -First 5
+
+    Shows up to five Insider Risk tags visible to the current account.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

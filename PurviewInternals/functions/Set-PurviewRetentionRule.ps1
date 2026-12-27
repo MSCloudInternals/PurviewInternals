@@ -20,6 +20,11 @@ function Set-PurviewRetentionRule {
 
     .PARAMETER PassThru
     Returns the verified record after the change.
+
+    .EXAMPLE
+    Set-PurviewRetentionRule -Identity 'Finance retention rule' -Comment 'Reviewed by Finance' -WhatIf
+
+    Previews the change to the retention rule without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'Identity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

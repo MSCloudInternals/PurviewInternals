@@ -14,6 +14,11 @@ function Set-PurviewTransportJournalingConfig {
 
     .PARAMETER PassThru
     Returns the unique configuration record from Get-TransportConfig after verifying the supplied journaling settings.
+
+    .EXAMPLE
+    Set-PurviewTransportJournalingConfig -JournalingReportNdrTo 'reports@example.com' -WhatIf
+
+    Previews the change to the transport journaling config without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

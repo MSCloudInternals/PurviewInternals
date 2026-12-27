@@ -24,6 +24,11 @@ function New-PurviewFilePlanPropertyCitation {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after creation.
+
+    .EXAMPLE
+    New-PurviewFilePlanPropertyCitation -Name 'Records schedule section 4' -WhatIf
+
+    Previews creation of the file plan property citation without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

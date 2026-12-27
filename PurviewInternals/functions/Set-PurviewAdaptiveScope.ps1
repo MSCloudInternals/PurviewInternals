@@ -20,6 +20,11 @@ function Set-PurviewAdaptiveScope {
 
     .PARAMETER PassThru
     Returns the verified record after the change.
+
+    .EXAMPLE
+    Set-PurviewAdaptiveScope -Identity 'Finance employees' -Description 'Reviewed by Finance' -WhatIf
+
+    Previews the change to the adaptive scope without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'Identity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

@@ -1,4 +1,13 @@
 function Get-PurviewDataConnector {
+    <#
+    .SYNOPSIS
+    Gets data connectors from Purview.
+
+    .EXAMPLE
+    Get-PurviewDataConnector -Name 'Trade archive'
+
+    Returns matching data connectors for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

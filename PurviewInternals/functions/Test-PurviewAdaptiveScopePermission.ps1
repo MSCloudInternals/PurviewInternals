@@ -1,4 +1,13 @@
 function Test-PurviewAdaptiveScopePermission {
+    <#
+    .SYNOPSIS
+    Checks adaptive scope permission for the current operator.
+
+    .EXAMPLE
+    Test-PurviewAdaptiveScopePermission
+
+    Reports adaptive scope permission for the connected account.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

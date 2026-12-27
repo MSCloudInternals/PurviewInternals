@@ -1,4 +1,13 @@
 function Set-PurviewEndpointDlpOnboardedServerSetting {
+    <#
+    .SYNOPSIS
+    Updates the Endpoint DLP onboarded server setting in Purview.
+
+    .EXAMPLE
+    Set-PurviewEndpointDlpOnboardedServerSetting -Enabled $true -WhatIf
+
+    Reads the current configuration and previews the change to the Endpoint DLP onboarded server setting.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
     param(

@@ -1,4 +1,13 @@
 function Get-PurviewRetentionLabelPolicy {
+    <#
+    .SYNOPSIS
+    Gets retention label policies from Purview.
+
+    .EXAMPLE
+    Get-PurviewRetentionLabelPolicy | Select-Object -First 5
+
+    Shows up to five retention label policies visible to the current account.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

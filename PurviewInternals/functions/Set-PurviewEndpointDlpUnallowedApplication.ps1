@@ -1,4 +1,13 @@
 function Set-PurviewEndpointDlpUnallowedApplication {
+    <#
+    .SYNOPSIS
+    Updates the Endpoint DLP unallowed application in Purview.
+
+    .EXAMPLE
+    Set-PurviewEndpointDlpUnallowedApplication -Name 'Archive utility' -Executable 'archive.exe' -WhatIf
+
+    Reads the current configuration and previews the change to the Endpoint DLP unallowed application.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([pscustomobject])]
     param(

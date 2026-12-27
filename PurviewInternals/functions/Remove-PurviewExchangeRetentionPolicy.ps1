@@ -11,6 +11,11 @@ function Remove-PurviewExchangeRetentionPolicy {
 
     .PARAMETER InputObject
     A record or an unambiguous response envelope. Pipe individual records to process a collection.
+
+    .EXAMPLE
+    Remove-PurviewExchangeRetentionPolicy -Identity 'Mailbox archive' -WhatIf
+
+    Previews removal of the Exchange retention policy without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([void])]

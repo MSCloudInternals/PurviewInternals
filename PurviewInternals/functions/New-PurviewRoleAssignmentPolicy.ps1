@@ -11,6 +11,11 @@ function New-PurviewRoleAssignmentPolicy {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    New-PurviewRoleAssignmentPolicy -Name 'Self-service mail' -Roles 'MyBaseOptions' -WhatIf
+
+    Previews creation of the role assignment policy without writing changes.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

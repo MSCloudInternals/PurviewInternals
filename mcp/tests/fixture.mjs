@@ -10,7 +10,8 @@ export function stageFixture(root) {
     const module = join(root, "PurviewInternals");
     mkdirSync(module, { recursive: true });
     cpSync(new URL("./fixtures/FakePurview.psm1", import.meta.url), join(module, "FakePurview.psm1"));
-    for (const getter of ["Get-PurviewAuditOverview", "Get-PurviewAdminAuditLogConfig", "Get-PurviewAuditStatus",
+    for (const getter of ["Get-PurviewDevice", "Get-PurviewAlertPolicy", "Get-PurviewAdaptiveScope", "Get-PurviewInformationBarrierPolicy", "Get-PurviewInformationBarrierSegment", "Get-PurviewDlpSensitiveInformationType",
+        "Get-PurviewAuditOverview", "Get-PurviewAdminAuditLogConfig", "Get-PurviewAuditStatus",
         "Get-PurviewAuditSearchResult", "Get-PurviewCommunicationComplianceOverview", "Get-PurviewCommunicationCompliancePolicy",
         "Get-PurviewCommunicationComplianceNoticeTemplate", "Test-PurviewCommunicationComplianceCapability",
         "Get-PurviewRoleDefinition", "Get-PurviewDeviceHealth", "Get-PurviewFilePlanPropertyAuthority",

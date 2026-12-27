@@ -1,4 +1,13 @@
 function Get-PurviewAiOversharingAssessment {
+    <#
+    .SYNOPSIS
+    Gets AI oversharing assessments from Purview.
+
+    .EXAMPLE
+    Get-PurviewAiOversharingAssessment
+
+    Retrieves the latest assessment of data exposed through oversharing.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

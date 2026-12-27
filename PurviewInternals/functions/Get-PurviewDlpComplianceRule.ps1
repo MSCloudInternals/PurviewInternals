@@ -1,4 +1,13 @@
 function Get-PurviewDlpComplianceRule {
+    <#
+    .SYNOPSIS
+    Gets DLP compliance rules from Purview.
+
+    .EXAMPLE
+    Get-PurviewDlpComplianceRule -Identity 'Finance DLP rule'
+
+    Looks up the DLP compliance rule by its identity.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

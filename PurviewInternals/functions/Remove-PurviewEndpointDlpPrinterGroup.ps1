@@ -1,4 +1,13 @@
 function Remove-PurviewEndpointDlpPrinterGroup {
+    <#
+    .SYNOPSIS
+    Removes the specified Endpoint DLP printer group from Purview.
+
+    .EXAMPLE
+    Remove-PurviewEndpointDlpPrinterGroup -Name 'Office printers' -WhatIf
+
+    Reads the current configuration and previews removal of the Endpoint DLP printer group.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
     param(

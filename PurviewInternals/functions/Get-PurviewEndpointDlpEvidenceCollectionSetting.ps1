@@ -1,4 +1,13 @@
 function Get-PurviewEndpointDlpEvidenceCollectionSetting {
+    <#
+    .SYNOPSIS
+    Gets Endpoint DLP evidence collection settings from Purview.
+
+    .EXAMPLE
+    Get-PurviewEndpointDlpEvidenceCollectionSetting | Select-Object Enabled, RetentionDays, StoreType
+
+    Reviews evidence retention without displaying storage account details.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(

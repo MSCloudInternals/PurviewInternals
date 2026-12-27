@@ -1,4 +1,13 @@
 function Set-PurviewEndpointDlpApplicationGroup {
+    <#
+    .SYNOPSIS
+    Updates the Endpoint DLP application group in Purview.
+
+    .EXAMPLE
+    Set-PurviewEndpointDlpApplicationGroup -Name 'Approved finance apps' -Application @{ Name = 'Archive'; ExecutableName = 'archive.exe' } -WhatIf
+
+    Reads the current configuration and previews the change to the Endpoint DLP application group.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
     param(

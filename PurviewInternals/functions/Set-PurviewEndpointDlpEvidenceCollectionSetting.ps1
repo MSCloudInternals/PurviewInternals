@@ -1,4 +1,13 @@
 function Set-PurviewEndpointDlpEvidenceCollectionSetting {
+    <#
+    .SYNOPSIS
+    Updates the Endpoint DLP evidence collection setting in Purview.
+
+    .EXAMPLE
+    Set-PurviewEndpointDlpEvidenceCollectionSetting -RetentionDays 30 -WhatIf
+
+    Reads the current configuration and previews the change to the Endpoint DLP evidence collection setting.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
     param(

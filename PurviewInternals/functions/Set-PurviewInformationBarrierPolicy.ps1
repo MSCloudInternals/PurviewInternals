@@ -20,6 +20,11 @@ function Set-PurviewInformationBarrierPolicy {
 
     .PARAMETER PassThru
     Returns the verified record after the change.
+
+    .EXAMPLE
+    Set-PurviewInformationBarrierPolicy -Identity 'Separate departments' -State Inactive -WhatIf
+
+    Previews the change to the information barrier policy without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'Identity', SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]

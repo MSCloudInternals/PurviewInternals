@@ -1,4 +1,13 @@
 function Set-PurviewEndpointDlpPathExclusion {
+    <#
+    .SYNOPSIS
+    Updates the Endpoint DLP path exclusion in Purview.
+
+    .EXAMPLE
+    Set-PurviewEndpointDlpPathExclusion -Platform 'Windows' -Path 'C:\Finance\Exports\*' -WhatIf
+
+    Reads the current configuration and previews the change to the Endpoint DLP path exclusion.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([pscustomobject])]
     param(

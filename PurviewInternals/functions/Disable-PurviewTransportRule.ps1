@@ -17,6 +17,11 @@ function Disable-PurviewTransportRule {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    Disable-PurviewTransportRule -Identity 'Invoice review' -WhatIf
+
+    Previews disabling the transport rule without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

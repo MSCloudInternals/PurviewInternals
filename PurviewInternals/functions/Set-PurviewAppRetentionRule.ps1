@@ -20,6 +20,11 @@ function Set-PurviewAppRetentionRule {
 
     .PARAMETER PassThru
     Returns the uniquely verified record after the command. Readback attempts are bounded.
+
+    .EXAMPLE
+    Set-PurviewAppRetentionRule -Identity 'Retain roster plans' -Comment 'Reviewed by Finance' -WhatIf
+
+    Previews the change to the app retention rule without writing changes.
     #>
     [CmdletBinding(DefaultParameterSetName = 'ByIdentity', SupportsShouldProcess, ConfirmImpact = 'Medium')]
     [OutputType([pscustomobject])]

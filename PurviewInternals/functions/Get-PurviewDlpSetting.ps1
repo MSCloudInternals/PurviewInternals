@@ -1,4 +1,13 @@
 function Get-PurviewDlpSetting {
+    <#
+    .SYNOPSIS
+    Gets DLP settings from Purview.
+
+    .EXAMPLE
+    Get-PurviewDlpSetting
+
+    Returns the DLP configuration used by the portal settings page.
+    #>
     [CmdletBinding()]
     [OutputType([object])]
     param(

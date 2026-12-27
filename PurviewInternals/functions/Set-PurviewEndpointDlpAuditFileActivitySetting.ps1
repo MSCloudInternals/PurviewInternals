@@ -1,4 +1,13 @@
 function Set-PurviewEndpointDlpAuditFileActivitySetting {
+    <#
+    .SYNOPSIS
+    Updates the Endpoint DLP audit file activity setting in Purview.
+
+    .EXAMPLE
+    Set-PurviewEndpointDlpAuditFileActivitySetting -Enabled $true -WhatIf
+
+    Reads the current configuration and previews the change to the Endpoint DLP audit file activity setting.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
     param(

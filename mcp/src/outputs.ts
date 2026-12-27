@@ -32,6 +32,8 @@ const policy = { ...named, mode: text, enabled: flag };
 const rule = z.strictObject({ ...policy, policy: text });
 const page = <T extends z.ZodType>(item: T) =>
     z.strictObject({ items: z.array(item).max(50), limitReached: z.boolean() });
+const policyWindow = <T extends z.ZodType>(item: T) =>
+    page(item).extend({ upstreamTruncated: z.boolean() });
 const summary = <T extends z.ZodRawShape>(shape: T) =>
     z.strictObject({ items: z.strictObject(shape) });
 
@@ -84,12 +86,12 @@ export const outputs = {
     list_sensitive_information_types: page(z.strictObject({ ...named, publisher: text })),
     list_alert_policies: page(z.strictObject({ ...policy, severity: text, workload: text })),
     list_adaptive_scopes: page(z.strictObject({ ...named, locationType: text })),
-    list_insider_risk_policies: page(z.strictObject(policy)),
+    list_insider_risk_policies: policyWindow(z.strictObject(policy)),
     list_insider_risk_indicator_profiles: page(z.strictObject(named)),
     list_information_barrier_policies: page(z.strictObject({ ...policy, state: text })),
     list_information_barrier_segments: page(z.strictObject({ ...named, state: text })),
     list_trainable_classifiers: page(z.strictObject({ ...named, type: text })),
-    list_communication_compliance_policies: page(z.strictObject({ ...named, state: text })),
+    list_communication_compliance_policies: policyWindow(z.strictObject({ ...named, state: text })),
     list_ediscovery_cases: page(z.strictObject({ ...named, status: text })),
     list_audit_log_retention_policies: page(z.strictObject({ ...named, retentionDuration: text, priority: count, enabled: flag })),
     list_compliance_searches: page(z.strictObject({ ...named, status: text, caseName: text, createdTime: text })),

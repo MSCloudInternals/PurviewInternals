@@ -1,4 +1,13 @@
 function Set-PurviewEndpointDlpNetworkShareCoverageSetting {
+    <#
+    .SYNOPSIS
+    Updates the Endpoint DLP network share coverage setting in Purview.
+
+    .EXAMPLE
+    Set-PurviewEndpointDlpNetworkShareCoverageSetting -Enabled $true -WhatIf
+
+    Reads the current configuration and previews the change to the Endpoint DLP network share coverage setting.
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     [OutputType([object])]
     param(

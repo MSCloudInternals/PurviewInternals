@@ -1,4 +1,13 @@
 function Get-PurviewRoleDefinition {
+    <#
+    .SYNOPSIS
+    Gets role definitions from Purview.
+
+    .EXAMPLE
+    Get-PurviewRoleDefinition -Name 'Case Management'
+
+    Returns matching role definitions for the supplied name.
+    #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param(
