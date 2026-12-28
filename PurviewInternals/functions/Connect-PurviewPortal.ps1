@@ -336,6 +336,10 @@ function Connect-PurviewPortal {
             }
         }
 
+        $connectionGuard = @{
+            Epoch = $script:purviewDisconnectEpoch
+            ConnectionRevision = $script:purviewConnectionRevision
+        }
         $resolvedUserAgent = if (-not [string]::IsNullOrWhiteSpace($UserAgent)) { $UserAgent } else { Get-PurviewDefaultUserAgent }
 
         switch ($PSCmdlet.ParameterSetName) {
@@ -360,10 +364,7 @@ function Connect-PurviewPortal {
             'ResetWebSession' {
                 return Invoke-PurviewIsolatedConnection -Settings @{
                     ResetWebSession = $ResetWebSession
-                    ConnectionGuard = @{
-                        Epoch = $script:purviewDisconnectEpoch
-                        ConnectionRevision = $script:purviewConnectionRevision
-                    }
+                    ConnectionGuard = $connectionGuard
                 }
             }
             'Manual' {
@@ -386,14 +387,14 @@ function Connect-PurviewPortal {
                 if ([string]::IsNullOrWhiteSpace($EstsAuthCookieValue)) {
                     throw 'The supplied ESTS authentication cookie value is empty.'
                 }
-                return Connect-PurviewAuthArtifactSet -EstsAuthCookieValue $EstsAuthCookieValue -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -SkipValidation:$SkipValidation -AuthSource 'ESTSAUTHPERSISTENT' -AuthFlow 'EstsCookie' -FailureLabel 'ESTS cookie authentication'
+                return Connect-PurviewAuthArtifactSet -ConnectionGuard $connectionGuard -EstsAuthCookieValue $EstsAuthCookieValue -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -SkipValidation:$SkipValidation -AuthSource 'ESTSAUTHPERSISTENT' -AuthFlow 'EstsCookie' -FailureLabel 'ESTS cookie authentication'
             }
             'EstsSecureString' {
                 $plainEsts = ConvertTo-PlainTextSecret -SecureString $SecureEstsAuthCookieValue
                 if ([string]::IsNullOrWhiteSpace($plainEsts)) {
                     throw 'The supplied ESTS authentication cookie value is empty.'
                 }
-                return Connect-PurviewAuthArtifactSet -EstsAuthCookieValue $plainEsts -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -SkipValidation:$SkipValidation -AuthSource 'ESTSAUTHPERSISTENT' -AuthFlow 'EstsCookie' -FailureLabel 'ESTS cookie authentication'
+                return Connect-PurviewAuthArtifactSet -ConnectionGuard $connectionGuard -EstsAuthCookieValue $plainEsts -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -SkipValidation:$SkipValidation -AuthSource 'ESTSAUTHPERSISTENT' -AuthFlow 'EstsCookie' -FailureLabel 'ESTS cookie authentication'
             }
             'Credential' {
                 $credentialAuthParams = @{
@@ -415,7 +416,7 @@ function Connect-PurviewPortal {
                 }
 
                 $estsAuth = Resolve-EstsAuthenticationArtifact -Artifact (Invoke-PurviewCredentialAuthentication @credentialAuthParams)
-                return Connect-PurviewAuthArtifactSet -EstsAuthCookieValue $estsAuth.EstsAuthCookieValue -EstsWebSession $estsAuth.WebSession -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -SkipValidation:$SkipValidation -AuthSource 'ESTSAUTHPERSISTENT' -AuthFlow 'Credential' -FailureLabel 'Credential authentication'
+                return Connect-PurviewAuthArtifactSet -ConnectionGuard $connectionGuard -EstsAuthCookieValue $estsAuth.EstsAuthCookieValue -EstsWebSession $estsAuth.WebSession -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -SkipValidation:$SkipValidation -AuthSource 'ESTSAUTHPERSISTENT' -AuthFlow 'Credential' -FailureLabel 'Credential authentication'
             }
             'CredentialExplicit' {
                 $resolvedUsername = $Username
@@ -445,7 +446,7 @@ function Connect-PurviewPortal {
                 }
 
                 $estsAuth = Resolve-EstsAuthenticationArtifact -Artifact (Invoke-PurviewCredentialAuthentication @credentialAuthParams)
-                return Connect-PurviewAuthArtifactSet -EstsAuthCookieValue $estsAuth.EstsAuthCookieValue -EstsWebSession $estsAuth.WebSession -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -SkipValidation:$SkipValidation -AuthSource 'ESTSAUTHPERSISTENT' -AuthFlow 'Credential' -FailureLabel 'Credential authentication'
+                return Connect-PurviewAuthArtifactSet -ConnectionGuard $connectionGuard -EstsAuthCookieValue $estsAuth.EstsAuthCookieValue -EstsWebSession $estsAuth.WebSession -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -SkipValidation:$SkipValidation -AuthSource 'ESTSAUTHPERSISTENT' -AuthFlow 'Credential' -FailureLabel 'Credential authentication'
             }
             'TemporaryAccessPass' {
                 $resolvedUsername = $Username
@@ -458,7 +459,7 @@ function Connect-PurviewPortal {
 
                 $resolvedTenantId = if ($TenantId) { $TenantId } else { Resolve-PurviewTenantIdFromUsername -Username $resolvedUsername -UserAgent $resolvedUserAgent }
                 $estsAuth = Resolve-EstsAuthenticationArtifact -Artifact (Invoke-PurviewTemporaryAccessPassAuthentication -Username $resolvedUsername -TemporaryAccessPass $TemporaryAccessPass -TenantId $resolvedTenantId -UserAgent $resolvedUserAgent)
-                return Connect-PurviewAuthArtifactSet -EstsAuthCookieValue $estsAuth.EstsAuthCookieValue -EstsWebSession $estsAuth.WebSession -TenantId $resolvedTenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -SkipValidation:$SkipValidation -AuthSource 'ESTSAUTHPERSISTENT' -AuthFlow 'TemporaryAccessPass' -FailureLabel 'Temporary Access Pass authentication'
+                return Connect-PurviewAuthArtifactSet -ConnectionGuard $connectionGuard -EstsAuthCookieValue $estsAuth.EstsAuthCookieValue -EstsWebSession $estsAuth.WebSession -TenantId $resolvedTenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -SkipValidation:$SkipValidation -AuthSource 'ESTSAUTHPERSISTENT' -AuthFlow 'TemporaryAccessPass' -FailureLabel 'Temporary Access Pass authentication'
             }
             'PhoneSignIn' {
                 $resolvedUsername = $Username
@@ -481,7 +482,7 @@ function Connect-PurviewPortal {
                 }
 
                 $estsAuth = Resolve-EstsAuthenticationArtifact -Artifact (Invoke-PurviewPhoneSignInAuthentication @phoneParams)
-                return Connect-PurviewAuthArtifactSet -EstsAuthCookieValue $estsAuth.EstsAuthCookieValue -EstsWebSession $estsAuth.WebSession -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -SkipValidation:$SkipValidation -AuthSource 'ESTSAUTHPERSISTENT' -AuthFlow 'PhoneSignIn' -FailureLabel 'Phone sign-in'
+                return Connect-PurviewAuthArtifactSet -ConnectionGuard $connectionGuard -EstsAuthCookieValue $estsAuth.EstsAuthCookieValue -EstsWebSession $estsAuth.WebSession -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -SkipValidation:$SkipValidation -AuthSource 'ESTSAUTHPERSISTENT' -AuthFlow 'PhoneSignIn' -FailureLabel 'Phone sign-in'
             }
             'SoftwarePasskey' {
                 $passkeyParams = @{
@@ -500,7 +501,7 @@ function Connect-PurviewPortal {
                 }
 
                 $portalSession = Invoke-PurviewPasskeyAuthentication @passkeyParams
-                return Connect-PurviewAuthArtifactSet -PortalWebSession $portalSession -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -SkipValidation:$SkipValidation -AuthSource 'PortalCookies' -AuthFlow 'SoftwarePasskey' -FailureLabel 'Software passkey authentication'
+                return Connect-PurviewAuthArtifactSet -ConnectionGuard $connectionGuard -PortalWebSession $portalSession -TenantId $TenantId -ClientVersion $ClientVersion -UserAgent $resolvedUserAgent -SkipValidation:$SkipValidation -AuthSource 'PortalCookies' -AuthFlow 'SoftwarePasskey' -FailureLabel 'Software passkey authentication'
             }
             default {
                 return Connect-PurviewPortalByBrowser -Username $Username -TenantId $TenantId -ClientVersion $ClientVersion -TimeoutSeconds $TimeoutSeconds -BrowserPath $BrowserPath -ProfilePath $ProfilePath -ResetProfile:$ResetProfile -PrivateSession:$PrivateSession -UserAgent $UserAgent -SkipValidation:$SkipValidation
