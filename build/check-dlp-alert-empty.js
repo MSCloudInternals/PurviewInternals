@@ -16,8 +16,9 @@ function matchesEmptyObservation(json) {
     reference.query.Filter = reference.query.Filter.replace(timestamp, () => dates.shift());
     if (!isDeepStrictEqual(observation, reference)) return false;
 
-    // JSON.parse keeps only the last duplicate key. Count key tokens in the
-    // original JSON so a later empty value cannot hide an earlier error.
+    // After parsed deep equality confirms every expected key is present,
+    // extra key tokens in the original JSON reveal duplicates that JSON.parse
+    // collapsed, such as an empty value hiding an earlier error.
     const keyCount = text => text.match(/"(?:[^"\\]|\\.)*"\s*:/g).length;
     return keyCount(json) === keyCount(JSON.stringify(expected));
   } catch {

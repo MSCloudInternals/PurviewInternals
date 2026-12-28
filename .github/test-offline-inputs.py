@@ -24,7 +24,6 @@ class SelectionTests(TestCase):
         for path in ["build/check-dlp-alert-empty.js", "tests/node/fixtures/dlp-alert-empty.json"]:
             self.assertEqual(select([path]), {"browser"}, path)
         self.assertEqual(select(["build/metadata/purview-spec-candidates.json"]), {"offline", "signature"})
-        self.assertEqual(select(["build/metadata/other.json"]), set())
 
     def test_mixed_and_deleted_inputs(self):
         # --no-renames reports the old path even when a script moves out of the module.

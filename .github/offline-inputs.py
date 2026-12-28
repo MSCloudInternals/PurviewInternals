@@ -7,7 +7,7 @@ from fnmatch import fnmatchcase
 WORKFLOW = (".github/workflows/offline-tests.yml", ".github/offline-inputs.py")
 MODULE = ("PurviewInternals/*.ps1", "PurviewInternals/*.psd1", "PurviewInternals/*.psm1", "PurviewInternals/*.ps1xml")
 RELEASE = ("PurviewInternals/*",
-    "LICENSE", "build/metadata/purview-spec-candidates.json", "build/metadata/purview-surface-registry.json", "build/*Release*.ps1",
+    "LICENSE", "build/metadata/*.json", "build/*Release*.ps1",
     "tests/general/Release*.Tests.ps1",
 )
 INPUTS = {
