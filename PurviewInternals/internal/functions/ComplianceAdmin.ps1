@@ -110,6 +110,9 @@ function ConvertFrom-PurviewComplianceEnvelopeJson {
         }
         $dateKind = if ($PreserveJsonDateStrings) { 'String' } else { 'Default' }
         $decoded = ConvertFrom-Json -InputObject $Value -AsHashtable:$AsHashtable -NoEnumerate -Depth 100 -DateKind $dateKind -ErrorAction Stop
+        if (-not $AsHashtable -and -not $PreserveJsonDateStrings) {
+            Restore-PurviewJsonName -Record $decoded -Json $Value -Depth 100
+        }
         return ,$decoded
     }
     catch {

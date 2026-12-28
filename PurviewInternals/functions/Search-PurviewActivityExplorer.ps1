@@ -116,7 +116,10 @@ function Search-PurviewActivityExplorer {
     }
 
     $records = @(foreach ($item in $response.ResultData) {
-        $record = ConvertFrom-PurviewJsonValue -Value $item
+        $record = if ($item -is [string]) {
+            ConvertFrom-PurviewComplianceEnvelopeJson -Value $item -PreserveJsonDateStrings
+        }
+        else { $item }
 
         [pscustomobject][ordered]@{
             RecordIdentity     = if ($record.PSObject.Properties.Name -contains 'RecordIdentity') { [string]$record.RecordIdentity } else { $null }
