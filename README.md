@@ -1,5 +1,9 @@
 # PurviewInternals
 
+<p align="center">
+  <img src="docs/images/purviewinternals.webp" alt="PurviewInternals logo" width="560">
+</p>
+
 Welcome to PurviewInternals, the unofficial PowerShell module for the [Microsoft Purview portal](https://purview.microsoft.com/).
 
 ## Description
