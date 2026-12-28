@@ -113,7 +113,7 @@ function Set-PurviewRemovableMediaGroup {
         if ($currentJson -eq $updatedJson) {
             if ($PassThru) {
                 Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-                $setting = @(Get-PurviewRemovableMediaGroup -Name $Name -TenantId $TenantId)
+                $setting = @(Get-PurviewRemovableMediaGroup -Name ([WildcardPattern]::Escape($Name)) -TenantId $TenantId)
                 Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
                 return $setting
             }
@@ -147,7 +147,7 @@ function Set-PurviewRemovableMediaGroup {
 
         if ($PassThru) {
             Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-            $setting = @(Get-PurviewRemovableMediaGroup -Name $Name -TenantId $TenantId)
+            $setting = @(Get-PurviewRemovableMediaGroup -Name ([WildcardPattern]::Escape($Name)) -TenantId $TenantId)
             Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
             return $setting
         }

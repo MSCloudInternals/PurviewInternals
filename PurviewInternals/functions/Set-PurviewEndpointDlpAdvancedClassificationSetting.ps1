@@ -78,13 +78,13 @@ function Set-PurviewEndpointDlpAdvancedClassificationSetting {
         }
         $updatesCap = $boundParameters.ContainsKey('DailyBandwidthLimitInMb')
         $clearBandwidthCap = $boundParameters.ContainsKey('BandwidthLimitEnabled') -and -not $effectiveBandwidthLimitEnabled
-        if ($clearBandwidthCap -and -not $updatesCap -and 'BandwidthLimitEnabled' -notin $explicitParameters) {
-            # A getter can report a disabled limit whose cap was never configured.
+        if ($clearBandwidthCap -and 'BandwidthLimitEnabled' -notin $explicitParameters -and
+            'DailyBandwidthLimitInMb' -notin $explicitParameters -and -not ('Enabled' -in $explicitParameters -and -not $Enabled)) {
+            # A disabled limit can retain a cap. Round-tripping it is not a request to clear it.
             $currentLimit = @($existingSettings | Where-Object Setting -eq 'BandwidthLimitEnabled')
-            $currentCap = @($existingSettings | Where-Object Setting -eq 'DailyBandwidthLimitInMB')
             if ($currentLimit.Count -eq 1 -and
-                (Test-PurviewEndpointDlpScalarValue -Value $currentLimit[0].Value -Expected $false) -and
-                -not ($currentCap | Where-Object { $null -ne $_.Value })) {
+                (Test-PurviewEndpointDlpScalarValue -Value $currentLimit[0].Value -Expected $false)) {
+                $effectiveDailyBandwidthLimitInMb = $DailyBandwidthLimitInMb
                 $clearBandwidthCap = $false
             }
         }

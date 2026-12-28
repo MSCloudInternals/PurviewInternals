@@ -260,6 +260,24 @@ function ConvertTo-PurviewEndpointDlpApplicationGroup {
     return @($output)
 }
 
+function Get-PurviewEndpointDlpEntryPropertyBag {
+    param([object]$ResolvedObject)
+
+    $propertyBag = @{}
+    if ($resolvedObject -is [System.Collections.IDictionary]) {
+        foreach ($key in @($resolvedObject.Keys)) {
+            $propertyBag[[string]$key] = $resolvedObject[$key]
+        }
+    }
+    else {
+        foreach ($property in @($resolvedObject.PSObject.Properties)) {
+            $propertyBag[$property.Name] = $property.Value
+        }
+    }
+
+    return $propertyBag
+}
+
 function ConvertTo-PurviewEndpointDlpApplicationRecord {
     [CmdletBinding()]
     [OutputType([System.Collections.Specialized.OrderedDictionary])]
@@ -280,17 +298,7 @@ function ConvertTo-PurviewEndpointDlpApplicationRecord {
             throw 'An endpoint DLP application entry cannot be null.'
         }
 
-        $propertyBag = @{}
-        if ($resolvedObject -is [System.Collections.IDictionary]) {
-            foreach ($key in @($resolvedObject.Keys)) {
-                $propertyBag[[string]$key] = $resolvedObject[$key]
-            }
-        }
-        else {
-            foreach ($property in @($resolvedObject.PSObject.Properties)) {
-                $propertyBag[$property.Name] = $property.Value
-            }
-        }
+        $propertyBag = Get-PurviewEndpointDlpEntryPropertyBag -ResolvedObject $resolvedObject
 
         $getPropertyValue = {
             param(
@@ -796,10 +804,7 @@ function ConvertTo-PurviewPrinterRecord {
             throw 'A printer entry cannot be null.'
         }
 
-        $propertyBag = @{}
-        foreach ($property in @($resolvedObject.PSObject.Properties)) {
-            $propertyBag[$property.Name] = $property.Value
-        }
+        $propertyBag = Get-PurviewEndpointDlpEntryPropertyBag -ResolvedObject $resolvedObject
 
         $alias = $null
         foreach ($candidateName in @('Alias', 'alias')) {
@@ -959,10 +964,7 @@ function ConvertTo-PurviewRemovableMediaRecord {
             throw 'A removable media entry cannot be null.'
         }
 
-        $propertyBag = @{}
-        foreach ($property in @($resolvedObject.PSObject.Properties)) {
-            $propertyBag[$property.Name] = $property.Value
-        }
+        $propertyBag = Get-PurviewEndpointDlpEntryPropertyBag -ResolvedObject $resolvedObject
 
         $alias = $null
         foreach ($candidateName in @('Alias', 'alias')) {
@@ -1516,10 +1518,16 @@ function Test-PurviewEndpointDlpUnallowedEntryFilter {
     param(
         [object]$Row,
         [string[]]$Name,
-        [string[]]$Executable
+        [string[]]$Executable,
+        [switch]$LiteralName
     )
 
-    $matchesName = -not $Name.Count -or ($Name | Where-Object { $Row.Value -like $_ } | Select-Object -First 1)
+    $matchesName = if ($LiteralName) {
+        -not $Name.Count -or $Name -ccontains $Row.Value
+    }
+    else {
+        -not $Name.Count -or ($Name | Where-Object { $Row.Value -like $_ } | Select-Object -First 1)
+    }
     $matchesExecutable = -not $Executable.Count -or ($Executable | Where-Object { $Row.Executable -like $_ } | Select-Object -First 1)
     return $matchesName -and $matchesExecutable
 }
@@ -1530,7 +1538,8 @@ function Test-PurviewEndpointDlpUnallowedEntryReadback {
         [object[]]$Expected,
         [string]$RemovedSetting,
         [string[]]$Name,
-        [string[]]$Executable
+        [string[]]$Executable,
+        [switch]$LiteralName
     )
 
     try {
@@ -1590,7 +1599,7 @@ function Test-PurviewEndpointDlpUnallowedEntryReadback {
         }
 
         if ($RemovedSetting -eq $row.Setting -and
-            (Test-PurviewEndpointDlpUnallowedEntryFilter -Row $row -Name $Name -Executable $Executable)) {
+            (Test-PurviewEndpointDlpUnallowedEntryFilter -Row $row -Name $Name -Executable $Executable -LiteralName:$LiteralName)) {
             return $false
         }
 

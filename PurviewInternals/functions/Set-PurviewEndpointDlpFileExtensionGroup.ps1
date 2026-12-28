@@ -57,7 +57,7 @@ function Set-PurviewEndpointDlpFileExtensionGroup {
         if ($currentJson -eq $updatedJson) {
             if ($PassThru) {
                 Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-                $setting = @(Get-PurviewEndpointDlpFileExtensionGroup -Name $Name -TenantId $TenantId)
+                $setting = @(Get-PurviewEndpointDlpFileExtensionGroup -Name ([WildcardPattern]::Escape($Name)) -TenantId $TenantId)
                 Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
                 return $setting
             }
@@ -91,7 +91,7 @@ function Set-PurviewEndpointDlpFileExtensionGroup {
 
         if ($PassThru) {
             Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-            $setting = @(Get-PurviewEndpointDlpFileExtensionGroup -Name $Name -TenantId $TenantId)
+            $setting = @(Get-PurviewEndpointDlpFileExtensionGroup -Name ([WildcardPattern]::Escape($Name)) -TenantId $TenantId)
             Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
             return $setting
         }

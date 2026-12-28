@@ -57,7 +57,7 @@ function Set-PurviewEndpointDlpPrinterGroup {
         if ($currentJson -eq $updatedJson) {
             if ($PassThru) {
                 Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-                $setting = @(Get-PurviewEndpointDlpPrinterGroup -Name $Name -TenantId $TenantId)
+                $setting = @(Get-PurviewEndpointDlpPrinterGroup -Name ([WildcardPattern]::Escape($Name)) -TenantId $TenantId)
                 Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
                 return $setting
             }
@@ -91,7 +91,7 @@ function Set-PurviewEndpointDlpPrinterGroup {
 
         if ($PassThru) {
             Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-            $setting = @(Get-PurviewEndpointDlpPrinterGroup -Name $Name -TenantId $TenantId)
+            $setting = @(Get-PurviewEndpointDlpPrinterGroup -Name ([WildcardPattern]::Escape($Name)) -TenantId $TenantId)
             Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
             return $setting
         }
