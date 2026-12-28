@@ -1,23 +1,30 @@
 function Get-PurviewAuditSearchEvent {
     <#
     .SYNOPSIS
-    Reads event metadata for a completed, single-page audit search.
+    Reads event metadata for a completed audit search.
 
     .DESCRIPTION
     Requires a verified account and tenant on the active portal connection.
     Checks up to ten history pages for a unique job. Validates the entire
-    event page against the job count before returning any records. A confirmed
+    event set against the job count before returning any records. A confirmed
     empty job emits nothing. Incomplete or unsupported results stop the read.
 
     .PARAMETER JobId
     The nonempty jobId GUID from a visible audit search history row.
+
+    .PARAMETER MaxPages
+    Maximum number of event pages (1 through 20). Each holds up to 150 records. Defaults to one.
+    The history lookup has a separate ten-page limit.
 
     .EXAMPLE
     Get-PurviewAuditSearchEvent -JobId '11111111-1111-4111-8111-111111111111'
     #>
     [CmdletBinding(PositionalBinding = $false)]
     [OutputType([pscustomobject])]
-    param([Parameter(Mandatory)][object]$JobId)
+    param(
+        [Parameter(Mandatory)][object]$JobId,
+        [ValidateRange(1, 20)][int]$MaxPages = 1
+    )
 
     $ErrorActionPreference = 'Stop'
     $session = $script:purviewPortalSession
@@ -38,24 +45,36 @@ function Get-PurviewAuditSearchEvent {
         $job.Status -cne 'Succeeded' -or $null -eq $job.CompletedTimeUtc) {
         throw 'Audit event reads require a matching successfully completed job.'
     }
-    if ($null -eq $job.TotalItemCount -or $job.TotalItemCount -gt 150) {
-        throw 'Audit job count is unknown or exceeds the single-page limit of 150.'
+    if ($null -eq $job.TotalItemCount -or $job.TotalItemCount -gt (150 * $MaxPages)) {
+        throw 'Audit job count is unknown or exceeds the requested page limit.'
     }
 
-    try {
-        $headers = Get-PurviewPageHeader -Page Audit -TenantId $guard.ConnectionTenantId -Debug:$false -Verbose:$false
+    $seen = [Collections.Generic.HashSet[guid]]::new()
+    $tokens = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $token = $null
+    # Capture the whole loop so a later failure cannot emit an earlier page.
+    $events = for ($number = 1; $number -le $MaxPages; $number++) {
+        try {
+            $headers = Get-PurviewPageHeader -Page Audit -TenantId $guard.ConnectionTenantId -Debug:$false -Verbose:$false
+            if ($token) { $headers['x-ms-continuationtoken'] = $token }
+            Assert-PurviewAuditReadConnection -Guard $guard -Session $session
+            $response = Invoke-PurviewRegisteredRoute -Name GetAuditRecords -RawResponse `
+                -TenantId $guard.ConnectionTenantId -Headers $headers -PlaceholderValues @{ RequestId = $job.RequestId.ToString('D') } `
+                -Debug:$false -Verbose:$false
+        }
+        catch {
+            Remove-PurviewRequestErrorRecord -Record $_
+            throw [System.IO.IOException]::new('Could not read audit events for the verified connection.')
+        }
         Assert-PurviewAuditReadConnection -Guard $guard -Session $session
-        # Retain status and headers locally to distinguish HTTP 200 from partial success.
-        $response = Invoke-PurviewRegisteredRoute -Name GetAuditRecords -RawResponse `
-            -TenantId $guard.ConnectionTenantId -Headers $headers -PlaceholderValues @{ RequestId = $job.RequestId.ToString('D') } `
-            -Debug:$false -Verbose:$false
+        $page = ConvertFrom-PurviewAuditEventPage -Response $response -Job $job -Seen $seen
+        $page.Events
+        $token = $page.Token
+        if (-not $token) { break }
+        if ($number -eq $MaxPages -or -not $tokens.Add($token)) {
+            throw 'Audit event results are incomplete or unsupported. No events were returned.'
+        }
     }
-    catch {
-        Remove-PurviewRequestErrorRecord -Record $_
-        throw [System.IO.IOException]::new('Could not read audit events for the verified connection.')
-    }
-    Assert-PurviewAuditReadConnection -Guard $guard -Session $session
-    $events = ConvertFrom-PurviewAuditEventPage -Response $response -Job $job
     Assert-PurviewAuditReadConnection -Guard $guard -Session $session
     $events
 }

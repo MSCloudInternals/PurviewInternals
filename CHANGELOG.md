@@ -6,7 +6,7 @@
 
 - `Search-PurviewActivityExplorer -AsPage` accepts `-MaxPages` (1–10) to buffer a report with continuation, limit status and counts of repeated and missing record identities.
 - `Get-PurviewAuditSearchJob -JobId` returns one job's identifiers, status, item count and timestamps after checking visible audit history for a unique match.
-- `Get-PurviewAuditSearchEvent -JobId` returns event metadata after validating the verified connection, job completion and all records on a single page of up to 150 events.
+- `Get-PurviewAuditSearchEvent -JobId` returns event metadata for a completed job on a verified connection. The default remains one page of up to 150 events. Set `-MaxPages` from 1 to 20 to read up to 3,000 events. All pages must pass count and uniqueness checks before output begins.
 
 ## [0.1.0] - 2026-12-26
 
