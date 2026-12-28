@@ -427,3 +427,84 @@ function Get-PurviewDlpKeywordDictionaryParameter {
     }
     return $parameters
 }
+
+function Assert-PurviewDlpPolicyStatusCollection {
+    param([object]$Response, [int]$RecordCount)
+
+    $invalid = 'Invalid or incomplete DLP policy status collection.'
+    if ($null -eq $Response) { throw $invalid }
+
+    $collection = $Response
+    if ($Response -isnot [array]) {
+        $fields = (Get-PurviewComplianceEnvelopeInfo -Record $Response).Fields
+        if ($fields.Count -ne 1) { throw $invalid }
+        $collection = $Response.($fields[0])
+        $code = $Response.ResultCode
+        $noContent = (($code -is [int] -or $code -is [long]) -and $code -eq 204) -or
+            ($code -is [string] -and $code -eq '204')
+
+        if ($null -ne $Response.LastPage -and ($Response.LastPage -isnot [bool] -or -not $Response.LastPage)) {
+            throw $invalid
+        }
+        if ($noContent -and $RecordCount -gt 0) { throw $invalid }
+        $properties = if ($Response -is [System.Collections.IDictionary]) {
+            $Response.psbase.Keys
+        }
+        else {
+            $Response.PSObject.Properties.Name
+        }
+        foreach ($field in 'RecordCount', 'TotalResultCount') {
+            if ($field -notin $properties) { continue }
+            $count = $Response.$field
+            if (($count -isnot [int] -and $count -isnot [long]) -or $count -notin -1, $RecordCount) {
+                throw $invalid
+            }
+        }
+        if ($noContent -and $fields[0] -eq 'ResultData' -and $null -eq $collection) { return }
+    }
+
+    # The shared resolver drops null rows and accepts singletons for other getters.
+    if ($collection -isnot [array] -or $collection.Length -ne $RecordCount) { throw $invalid }
+}
+
+function ConvertTo-PurviewDlpCompliancePolicyStatus {
+    param([object]$Record, [string]$Identity)
+
+    # The envelope check ignores domain-specific ResultCode fields in nested objects.
+    if ($null -ne $Record.ResultCode -and (Test-PurviewComplianceAdminError -Response $Record)) {
+        throw 'Purview reported an error in a DLP policy status record.'
+    }
+    $guid = Get-PurviewComplianceAssignedGuid -Value $Record.Guid
+    if (-not $guid -or $Record.Name -isnot [string] -or [string]::IsNullOrWhiteSpace($Record.Name)) {
+        throw 'DLP policy status requires a valid policy GUID and name.'
+    }
+
+    $status = [ordered]@{
+        PSTypeName = 'PurviewPortal.DlpCompliancePolicyStatus'
+        Name       = $Record.Name
+        Guid       = $guid
+    }
+    foreach ($field in 'Mode', 'DistributionStatus', 'DistributionSyncStatus', 'SimulationStatus') {
+        $value = $Record.$field
+        if ($null -ne $value -and ($value -isnot [string] -or [string]::IsNullOrWhiteSpace($value))) {
+            throw "Invalid DLP policy status field '$field'."
+        }
+        $status[$field] = $value
+    }
+    foreach ($field in 'ExpectedLocations', 'CompletedLocations', 'FailedLocations') {
+        $value = $Record.$field
+        if ($null -ne $value -and (($value -isnot [long] -and $value -isnot [int]) -or $value -lt 0)) {
+            throw "Invalid DLP policy location count '$field'."
+        }
+        $status[$field] = $value
+    }
+
+    if ($Identity) {
+        $identifiers = foreach ($field in 'Name', 'DisplayName', 'Identity', 'PolicyId', 'Guid', 'ImmutableId', 'Id') {
+            $value = $Record.$field
+            if ($value -is [string] -or $value -is [guid]) { $value }
+        }
+        if (-not (Test-PurviewDlpIdentifier -Values $identifiers -Target $Identity)) { return }
+    }
+    [pscustomobject]$status
+}

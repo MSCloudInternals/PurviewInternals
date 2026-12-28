@@ -351,6 +351,28 @@ Get-PurviewDlpComplianceRule -Policy '55555555-5555-5555-5555-555555555555'
 Get-PurviewDlpComplianceRule -Identity 'Devices Pilot Rule'
 ```
 
+### Check DLP policy status
+
+```powershell
+Get-PurviewDlpCompliancePolicy -Status |
+    Format-Table Name, Mode, DistributionStatus, DistributionSyncStatus
+Get-PurviewDlpCompliancePolicy -Status -Identity 'Devices Pilot' -TenantId $tenantId
+```
+
+`-Status` reads the full list once with the existing permissions. It cannot be combined with `-Summary` or `-Raw`. `-Identity` uses a case-insensitive exact match against `Name`, `DisplayName`, `Guid`, `PolicyId`, `ImmutableId`, `Id` or `Identity` before projection. Each `PurviewPortal.DlpCompliancePolicyStatus` has the following fields.
+
+- `Name` and `Guid` identify the policy. Every row requires a nonblank string name and a valid, assigned GUID. An invalid row stops the entire report.
+- `Mode`, `DistributionStatus`, `DistributionSyncStatus` and `SimulationStatus` preserve separate service values. For example, `DistributionStatus` can remain `Pending` while `DistributionSyncStatus` is `Success` and the portal shows **Sync completed**.
+- `ExpectedLocations`, `CompletedLocations` and `FailedLocations` are nonnegative integer counts when reported. Missing or null counts and states remain null. Integer zero is a reported count. Floating-point values such as `0.0` are invalid.
+
+The command checks the full collection before filtering. Each supplied `RecordCount` or `TotalResultCount` must be an integer equal to the number of rows or `-1` for unknown. A missing count is allowed. An explicit null count is invalid.
+
+An empty array is valid. An explicit null `ResultData` is valid only with `ResultCode` 204, consistent paging and counts, and no service errors. A null `value` is always invalid, even with 204. The status view also rejects missing responses, missing collections, single records outside an array, null rows and responses indicating more pages.
+
+Neither sync success nor location counts establish deployment or enforcement. The report omits location details, error metadata and the raw response.
+
+### Manage DLP policies and rules
+
 The lifecycle commands support `-WhatIf`, which previews the operation without making a request. `New` and `Set` support `-PassThru` to read back the affected record after an approved write. When no matching record is visible or a transient read fails, `-PassThru` makes up to three read attempts, 1.5 seconds apart. An ambiguous result stops readback immediately. If readback cannot confirm exactly one record, the cmdlet reports that the write completed and readback failed. Use `-AdditionalParameters` for advanced Admin API options. `-AdvancedRule` accepts JSON text or a PowerShell object or array to serialize.
 
 ```powershell

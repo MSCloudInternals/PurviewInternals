@@ -18,6 +18,8 @@ Work merged since 0.1.0 covers the [empty DLP Standard list and offline check](p
 | 2 | Read an existing audit job by ID, then page through its events. Keep the current history and summary commands compatible. | Show that a completed job with zero events differs from a pending, failed or expired job. Reconcile a populated job with the portal export using the same UTC range and deduplicate by stable event identity. |
 | 3 | Retrieve Data Explorer counts by classification, workload and location. Extend Activity Explorer navigation where supported. | Compare a label and a sensitive information type with the same portal filters and reporting timestamp. With list-only access, return authorized aggregates without fetching file contents. |
 
+The [DLP policy status view](usage-reference.md#check-dlp-policy-status) starts the policy impact milestone. [Portal comparisons](portal-coverage.md#dlp-policy-sync-status) cover completed and in-progress sync. Verify a failed distribution and populated simulation results before adding failure details or reporting policy impact.
+
 **Next evidence to collect**
 
 - **DLP alerts.** Capture a populated Standard list and one detail response with the same synthetic alert ID. Record filters, paging fields, role, license and any Defender handoff.
