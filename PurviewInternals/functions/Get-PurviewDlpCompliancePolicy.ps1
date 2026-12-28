@@ -52,6 +52,7 @@ function Get-PurviewDlpCompliancePolicy {
 
     if ($Status) {
         $records = @(Resolve-PurviewDataInsightsResult -Response $response -ResourceName $routeName -ValidateRecordEnvelope)
+        Assert-PurviewDlpPolicyStatusCollection -Response $response -RecordCount $records.Count
         # Validate the whole response before emitting even a filtered result.
         $results = foreach ($record in $records) {
             ConvertTo-PurviewDlpCompliancePolicyStatus -Record $record -Identity $Identity

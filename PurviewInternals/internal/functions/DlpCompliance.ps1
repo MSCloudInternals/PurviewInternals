@@ -428,6 +428,40 @@ function Get-PurviewDlpKeywordDictionaryParameter {
     return $parameters
 }
 
+function Assert-PurviewDlpPolicyStatusCollection {
+    param([object]$Response, [int]$RecordCount)
+
+    $invalid = 'Invalid or incomplete DLP policy status collection.'
+    if ($null -eq $Response) { throw $invalid }
+
+    $collection = $Response
+    if ($Response -isnot [array]) {
+        $fields = (Get-PurviewComplianceEnvelopeInfo -Record $Response).Fields
+        if ($fields.Count -ne 1) { throw $invalid }
+        $collection = $Response.($fields[0])
+        $code = $Response.ResultCode
+        $noContent = (($code -is [int] -or $code -is [long]) -and $code -eq 204) -or
+            ($code -is [string] -and $code -eq '204')
+
+        if ($null -ne $Response.LastPage -and ($Response.LastPage -isnot [bool] -or -not $Response.LastPage)) {
+            throw $invalid
+        }
+        if ($noContent -and $RecordCount -gt 0) { throw $invalid }
+        if ($RecordCount -eq 0) {
+            foreach ($field in 'RecordCount', 'TotalResultCount') {
+                $count = $Response.$field
+                if ($null -ne $count -and (($count -isnot [int] -and $count -isnot [long]) -or $count -notin -1, 0)) {
+                    throw $invalid
+                }
+            }
+            if ($noContent -and $fields[0] -eq 'ResultData' -and $null -eq $collection) { return }
+        }
+    }
+
+    # The shared resolver drops null rows and accepts singletons for other getters.
+    if ($collection -isnot [array] -or $collection.Length -ne $RecordCount) { throw $invalid }
+}
+
 function ConvertTo-PurviewDlpCompliancePolicyStatus {
     param([object]$Record, [string]$Identity)
 

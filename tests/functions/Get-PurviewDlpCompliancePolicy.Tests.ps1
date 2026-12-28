@@ -116,6 +116,56 @@ Describe 'Get-PurviewDlpCompliancePolicy status' {
         $null -eq $row.DistributionSyncStatus | Should -BeTrue
     }
 
+    It 'accepts a genuine empty <Shape>' -ForEach @(
+        @{ Shape = 'array'; Payload = @() }
+        @{ Shape = 'ResultData array'; Payload = @{ ResultData = @() } }
+        @{ Shape = 'value array'; Payload = @{ value = @() } }
+        @{ Shape = '204 response'; Payload = [pscustomobject]@{
+            ResultCode = 204L; ResultData = $null; LastPage = $true; RecordCount = 0; TotalResultCount = -1L
+            ErrorData = @{ ErrorMessage = '' }
+        } }
+    ) {
+        Mock Invoke-PurviewRegisteredRoute { return ,$Payload } -ModuleName PurviewInternals
+        @(Get-PurviewDlpCompliancePolicy -Status) | Should -HaveCount 0
+    }
+
+    It 'rejects <Shape> for status' -ForEach @(
+        @{ Shape = 'null transport'; Payload = $null }
+        @{ Shape = 'missing collection'; Payload = @{ ResultCode = 204 } }
+        @{ Shape = 'null ResultData'; Payload = @{ ResultCode = 200; ResultData = $null } }
+        @{ Shape = 'null value'; Payload = @{ ResultCode = 204; value = $null } }
+        @{ Shape = 'non-scalar code'; Payload = @{ ResultCode = @(204); ResultData = $null } }
+        @{ Shape = '204 with errors'; Payload = @{ ResultCode = 204; ResultData = $null; ErrorData = @{ ErrorMessage = 'private' } } }
+        @{ Shape = '204 with more pages'; Payload = @{ ResultCode = 204; ResultData = $null; LastPage = $false } }
+        @{ Shape = '204 with records'; Payload = @{ ResultCode = 204; ResultData = $null; RecordCount = 1 } }
+        @{ Shape = 'empty array with positive total'; Payload = @{ ResultData = @(); TotalResultCount = 1 } }
+        @{ Shape = 'null row'; Payload = @($null) }
+    ) {
+        Mock Invoke-PurviewRegisteredRoute { return ,$Payload } -ModuleName PurviewInternals
+        $failure = { Get-PurviewDlpCompliancePolicy -Status } | Should -Throw -PassThru
+        $failure.Exception.Message | Should -Not -Match 'private'
+    }
+
+    It 'rejects partial or singleton data only in the status view' {
+        foreach ($payload in $policy, @{ ResultData = $policy }, @{ value = $policy },
+            @($policy, $null), @{ ResultData = @($policy, $null) }, @{ value = @($null, $policy) },
+            @{ ResultCode = 204; ResultData = @($policy) }) {
+            Mock Invoke-PurviewRegisteredRoute { return ,$payload } -ModuleName PurviewInternals
+            $seen = [Collections.Generic.List[object]]::new()
+            { Get-PurviewDlpCompliancePolicy -Status -Identity Pilot | ForEach-Object { $seen.Add($_) } } |
+                Should -Throw '*Invalid or incomplete*'
+            $seen.Count | Should -Be 0
+            (Get-PurviewDlpCompliancePolicy).Name | Should -Be 'Pilot'
+        }
+    }
+
+    It 'keeps default null transport and null ResultData behavior' {
+        Mock Invoke-PurviewRegisteredRoute { $null } -ModuleName PurviewInternals
+        @(Get-PurviewDlpCompliancePolicy) | Should -HaveCount 0
+        Mock Invoke-PurviewRegisteredRoute { @{ ResultData = $null } } -ModuleName PurviewInternals
+        @(Get-PurviewDlpCompliancePolicy) | Should -HaveCount 0
+    }
+
     It 'rejects ambiguous envelopes and nested collections' {
         $response.value = @($policy)
         { Get-PurviewDlpCompliancePolicy -Status } | Should -Throw '*Ambiguous*'

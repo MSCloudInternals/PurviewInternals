@@ -365,6 +365,8 @@ Get-PurviewDlpCompliancePolicy -Status -Identity 'Devices Pilot' -TenantId $tena
 - `Mode`, `DistributionStatus`, `DistributionSyncStatus` and `SimulationStatus` preserve separate service values. For example, `DistributionStatus` can remain `Pending` while `DistributionSyncStatus` is `Success` and the portal shows **Sync completed**.
 - `ExpectedLocations`, `CompletedLocations` and `FailedLocations` are nonnegative integer counts when reported. Missing or null counts and states remain null. Zero is a reported count.
 
+An empty array or an error-free `ResultCode` of `204` with explicit null `ResultData` can represent an empty list. The status view rejects missing responses, missing collections, single records outside an array, null rows and contradictory paging or empty-result counts before returning any policies.
+
 Neither sync success nor location counts establish deployment or enforcement. The report omits location details, error metadata and the raw response.
 
 ### Manage DLP policies and rules
