@@ -122,7 +122,7 @@ Describe 'Purview audit event read' {
                 $context.Problem = ''
                 Mock Invoke-PurviewProxyRequest {
                     $previous = $context.Number
-                    $expected = if ($previous) { "opaque-canary+/%2b=$previous" }
+                    $expected = if ($previous) { "opaque-canary  +/%2b=$previous" }
                     if ($Headers['x-ms-continuationtoken'] -cne $expected -or
                         $AuditEventRequestId -ne [guid]$fixtureJob.requestId -or
                         $Path -cne "/adtsch/auditrecords/$($fixtureJob.requestId)?pageSize=150" -or
@@ -143,7 +143,7 @@ Describe 'Purview audit event read' {
                         }
                     })
                     $body.continuationToken = if ($offset + $size -lt $fixtureJob.totalItemCount) {
-                        "opaque-canary+/%2b=$($context.Number)"
+                        "opaque-canary  +/%2b=$($context.Number)"
                     }
                     if ($previous -eq 0) { $context.FirstId = $body.pageResult[0].recordId }
                     if ($previous -eq 1) {
@@ -153,6 +153,12 @@ Describe 'Purview audit event read' {
                             'early end' { $body.continuationToken = $null }
                             'control' { $body.continuationToken = "opaque-canary`r`n" }
                             'blank' { $body.continuationToken = ' ' }
+                            'leading space' { $body.continuationToken = ' opaque-canary' }
+                            'trailing space' { $body.continuationToken = 'opaque-canary ' }
+                            'tab' { $body.continuationToken = "opaque`tcanary" }
+                            'nonbreaking space' { $body.continuationToken = "opaque`u{a0}canary" }
+                            'non-ASCII' { $body.continuationToken = "opaque`u{2013}canary" }
+                            'DEL' { $body.continuationToken = "opaque`u{7f}canary" }
                             'numeric' { $body.continuationToken = 1 }
                             'header' { $wire.Headers['X-MS-ContinuationToken'] = '' }
                             'oversize' { $body.pageResult += $body.pageResult[0] }
@@ -183,7 +189,8 @@ Describe 'Purview audit event read' {
             }
 
             It 'withholds all rows and stops on second-page <Problem>' -ForEach @(
-                foreach ($name in 'duplicate','repeat','early end','control','blank','numeric','header','oversize',
+                foreach ($name in 'duplicate','repeat','early end','control','blank','leading space','trailing space',
+                    'tab','nonbreaking space','non-ASCII','DEL','numeric','header','oversize',
                     'short','counter','changed','unverified','transport') { @{ Problem = $name } }
             ) {
                 $context.Problem = $Problem
@@ -464,7 +471,7 @@ Describe 'Purview audit event continuation transport' {
             $transport = @{ Session = [Microsoft.PowerShell.Commands.WebRequestSession]::new() }
             $requestId = [guid]::NewGuid()
             $transport.Path = "/adtsch/auditrecords/${requestId}?pageSize=150"
-            $transport.Headers = @{ 'x-ms-continuationtoken' = 'opaque-canary+/%2b=' }
+            $transport.Headers = @{ 'x-ms-continuationtoken' = 'opaque-canary  +/%2b=' }
             Mock Get-PurviewPortalContextHeaders { @{} }
             Mock Invoke-WebRequest {
                 Write-Debug 'opaque-canary'
@@ -473,6 +480,51 @@ Describe 'Purview audit event continuation transport' {
         }
 
         AfterEach { $transport.Session.Dispose() }
+
+        It 'reads 301 events with no initial header, exact interior spaces and an empty terminal string' {
+            $previousSession = $script:purviewPortalSession
+            $script:purviewPortalSession = $transport.Session
+            $transport.Tenant = [guid]::NewGuid().ToString()
+            $transport.Job = [pscustomobject]@{
+                JobId = [guid]::NewGuid()
+                RequestId = $requestId
+                Status = 'Succeeded'
+                CompletedTimeUtc = [datetime]::UtcNow
+                TotalItemCount = 301
+            }
+            $transport.Tokens = [Collections.Generic.List[string]]::new()
+            Mock Resolve-PurviewSessionTenantId { $transport.Tenant }
+            Mock Test-PurviewConnectionRefreshRequired { $false }
+            Mock Get-PurviewConnection {
+                [pscustomobject]@{ Connected = $true; AccountVerification = 'Verified'; ResourceTenantVerification = 'Verified' }
+            }
+            Mock Find-PurviewAuditSearchJob { $transport.Job }
+            Mock Get-PurviewPageHeader { @{} }
+            Mock Invoke-WebRequest {
+                $key = 'x-ms-continuationtoken'
+                if ($key -in $WebSession.Headers.psbase.Keys) { throw 'Unexpected inherited token' }
+                if ($Headers.ContainsKey($key)) { $transport.Tokens.Add($Headers[$key]) }
+                else { $transport.Tokens.Add('<absent>') }
+                $number = $transport.Tokens.Count
+                $size = if ($number -eq 3) { 1 } else { 150 }
+                $body = @{
+                    pageNumber = 0; totalPages = 0; pageSize = 0; currentPageResultCount = 0
+                    resultIndexOffset = 0; totalCount = 0; auditSearchRequestMetadata = $null
+                    continuationToken = @('a b', 'c  d', '')[$number - 1]
+                    pageResult = @(foreach ($index in 1..$size) {
+                        @{ recordId = [guid]::NewGuid(); creationDate = '2026-12-28T01:01:00Z'; operation = 'Read'; recordType = 1 }
+                    })
+                }
+                [pscustomobject]@{ StatusCode = 200; Headers = @{}; Content = ($body | ConvertTo-Json -Depth 5 -Compress) }
+            }
+            try {
+                $events = @(Get-PurviewAuditSearchEvent -JobId $transport.Job.JobId -MaxPages 4)
+                $events.Count | Should -Be 301
+                $transport.Tokens | Should -BeExactly @('<absent>', 'a b', 'c  d')
+                Should -Invoke Invoke-WebRequest -Exactly -Times 3
+            }
+            finally { $script:purviewPortalSession = $previousSession }
+        }
 
         It 'sends the registered continuation once on an isolated session and refuses redirects' {
             $failure = {
@@ -483,7 +535,7 @@ Describe 'Purview audit event continuation transport' {
             Should -Invoke Invoke-WebRequest -Exactly -Times 1
             Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter {
                 $Uri -ceq "https://purview.microsoft.com/apiproxy/adtsch/auditrecords/${requestId}?pageSize=150" -and
-                $Headers['x-ms-continuationtoken'] -ceq 'opaque-canary+/%2b=' -and
+                $Headers['x-ms-continuationtoken'] -ceq 'opaque-canary  +/%2b=' -and
                 $WebSession -ne $transport.Session -and $MaximumRedirection -eq 0 -and $MaximumRetryCount -eq 0
             }
             $transport.Session.Headers.ContainsKey('x-ms-continuationtoken') | Should -BeFalse

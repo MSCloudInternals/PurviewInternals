@@ -642,7 +642,7 @@ function ConvertFrom-PurviewAuditEventPage {
         if ($root.GetPropertyCount() -ne 9 -or
             $rows.GetArrayLength() -ne [Math]::Min(150L, [long]$remaining) -or
             [bool]$token -ne ($remaining -gt 150) -or
-            ($token -and $token -cmatch '[^\x21-\x7e]') -or
+            ($token -and $token -cmatch '\A | \z|[^\x20-\x7e]') -or
             $root.GetProperty('auditSearchRequestMetadata').ValueKind -ne [System.Text.Json.JsonValueKind]::Null) {
             throw 'Unexpected audit envelope.'
         }
