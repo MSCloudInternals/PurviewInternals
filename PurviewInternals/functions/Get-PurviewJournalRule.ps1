@@ -35,17 +35,20 @@ function Get-PurviewJournalRule {
     }
 
     Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
-    $transportConfigResponse = Invoke-PurviewAdminApiCommand @request -CmdletName 'Get-TransportConfig'
+    $transportConfigResponse = Invoke-PurviewAdminApiCommand @request -CmdletName 'Get-TransportConfig' -PreserveJsonArray
     Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
     if (Test-PurviewComplianceAdminError -Response $transportConfigResponse) {
         throw 'Purview reported that Get-TransportConfig failed.'
     }
-    $transportConfig = if ($transportConfigResponse.value) {
-        @($transportConfigResponse.value | Select-Object -First 1)[0]
-    }
-    else {
-        $null
-    }
+    $configs = @(Resolve-PurviewRecordCollection -Response $transportConfigResponse -RequireValueArray `
+            -RecordProperties 'JournalingReportNdrTo', 'VoicemailJournalingEnabled' `
+            -AdditionalEnvelopeIdentityProperties @(
+                Get-PurviewComplianceStableIdentityField
+                Get-PurviewComplianceRecordOwnershipField
+                Get-PurviewComplianceRecordDisplayField
+            ))
+    if ($configs.Count -gt 1) { throw 'Ambiguous configuration response.' }
+    $transportConfig = $configs[0]
     $alternateMailbox = if ($transportConfig -and $transportConfig.JournalingReportNdrTo -and $transportConfig.JournalingReportNdrTo -ne '<>') {
         [string]$transportConfig.JournalingReportNdrTo
     }

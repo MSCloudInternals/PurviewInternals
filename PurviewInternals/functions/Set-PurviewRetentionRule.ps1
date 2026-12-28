@@ -13,6 +13,7 @@ function Set-PurviewRetentionRule {
 
     .PARAMETER InputObject
     A single retention rule record or a response envelope containing records.
+    Policy-scoped records require an assigned rule identifier.
     Pipe multiple records as separate pipeline items.
 
     .PARAMETER AdditionalParameters
@@ -60,7 +61,7 @@ function Set-PurviewRetentionRule {
 
     process {
         $identities = if ($PSCmdlet.ParameterSetName -eq 'InputObject') {
-            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RuleId' -PolicyOwnedRule -IncludeSourceField
+            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RuleId' -PolicyOwnedRule -PreferAssignedGuid -ValidatePolicyOwnership -ValidateRetentionIdentity -IncludeSourceField
         }
         else {
             Resolve-PurviewCompliancePipelineIdentity -Identity $Identity -IncludeSourceField
