@@ -889,7 +889,12 @@ function Resolve-PurviewGraphCollection {
                     'PurviewCollectionResponseInvalid', 'InvalidData', $null)
             }
             foreach ($row in $Response.value) {
-                if ($row.id -isnot [string] -or [string]::IsNullOrWhiteSpace($row.id)) {
+                # Administrative unit summaries can identify a row by display name alone.
+                $key = $row.id
+                if ($Collection -eq 'directory/administrativeUnits' -and $null -eq $key) {
+                    $key = $row.displayName
+                }
+                if ($key -isnot [string] -or [string]::IsNullOrWhiteSpace($key)) {
                     throw [System.Management.Automation.ErrorRecord]::new(
                         [System.IO.InvalidDataException]::new('Purview Graph returned an invalid inventory record.'),
                         'PurviewCollectionResponseInvalid', 'InvalidData', $null)

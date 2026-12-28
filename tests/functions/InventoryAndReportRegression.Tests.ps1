@@ -39,6 +39,13 @@ Describe 'Purview report and inventory normalization' {
         (Get-PurviewReceivedShare -Id one -Name 'a*').Id | Should -Be one
     }
 
+    It 'preserves administrative units identified by a display name alone' {
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{ value = @([pscustomobject]@{ displayName = 'West' }) }
+        }
+        (Get-PurviewAdministrativeUnit).DisplayName | Should -Be 'West'
+    }
+
     It 'withholds <Command> inventory on malformed initial and subsequent pages' -ForEach @(
         @{ Command = 'Get-PurviewAdministrativeUnit'; Collection = 'directory/administrativeUnits' }
         @{ Command = 'Get-PurviewFileQuarantineSite'; Collection = 'sites' }
@@ -47,6 +54,7 @@ Describe 'Purview report and inventory normalization' {
         Mock Invoke-PurviewProxyRequest -ModuleName PurviewInternals { $badPage }
         $received = [Collections.Generic.List[object]]::new()
         foreach ($pageJson in @('null', '{"error":{"message":"failed"}}', '{"value":null}', '{"value":[{}]}',
+                '{"value":[{"displayName":" "}]}', '{"value":[{"id":[],"displayName":"West"}]}',
                 '{"value":[],"ResultCode":500}', '{"value":{"id":"one"}}')) {
             $badPage = $pageJson | ConvertFrom-Json
             $firstPage = $badPage
