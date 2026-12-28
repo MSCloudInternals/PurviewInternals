@@ -5,9 +5,13 @@ function Get-PurviewAuditSearchResult {
 
     .DESCRIPTION
     Returns an empty page when the service supplies an empty or null pageResult.
-    For failed jobs with valid job and request IDs, the command clears the
-    job error text in both Records and Raw before checking for service errors.
-    A response without a usable pageResult stops the command.
+    An unusable pageResult or a claim of more pages without a usable token
+    stops the command. By default, nonempty job error messages reject the page.
+
+    .PARAMETER RedactFailedJobErrors
+    Clear string errorMessage on copies of Failed rows with valid job and
+    request GUIDs in Records and Raw before service error checks. Other fields,
+    including search requests, remain unchanged.
 
     .PARAMETER PageSize
     The requested number of rows per page. Defaults to 150. Use the same page
@@ -29,7 +33,9 @@ function Get-PurviewAuditSearchResult {
         [string]$ContinuationToken = '',
 
         [ValidateRange(1, [int]::MaxValue)]
-        [int]$PageSize = 150
+        [int]$PageSize = 150,
+
+        [switch]$RedactFailedJobErrors
     )
 
     $headers = Get-PurviewPageHeader -Page 'Audit' -TenantId $TenantId -IncludeAcceptedStatusCode
@@ -42,7 +48,7 @@ function Get-PurviewAuditSearchResult {
     }
     # A failed job can carry its own error text on an otherwise successful page.
     # Copy only the affected rows and their containers, preserving all other errors.
-    if ($null -ne $page -and $page.Value -is [array]) {
+    if ($RedactFailedJobErrors -and $null -ne $page -and $page.Value -is [array]) {
         $rows = $null
         for ($index = 0; $index -lt $page.Value.Length; $index++) {
             $row = $page.Value[$index]
@@ -67,6 +73,7 @@ function Get-PurviewAuditSearchResult {
     }
     if ($null -eq $page -or ($null -ne $page.Value -and $page.Value -isnot [array]) -or
         ($null -ne $response.continuationToken -and $response.continuationToken -isnot [string]) -or
+        ((ConvertFrom-PurviewBooleanValue $response.hasMorePages) -and [string]::IsNullOrWhiteSpace($response.continuationToken)) -or
         (Test-PurviewComplianceAdminError -Response $response) -or
         @($page.Value | Where-Object { $null -ne $_ -and $_ -isnot [System.Management.Automation.PSCustomObject] } | Select-Object -First 1).Count -gt 0) {
         $ErrorActionPreference = 'Stop'

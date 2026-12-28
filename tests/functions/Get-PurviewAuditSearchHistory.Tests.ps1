@@ -393,6 +393,8 @@ Describe 'Purview audit search history paging' {
         @{ Shape = 'an error envelope'; ResponseJson = '{"pageResult":null,"error":{"message":"fixture-canary"}}' }
         @{ Shape = 'a scalar pageResult'; ResponseJson = '{"pageResult":"fixture-canary"}' }
         @{ Shape = 'a scalar row'; ResponseJson = '{"pageResult":["fixture-canary"]}' }
+        @{ Shape = 'missing promised continuation'; ResponseJson = '{"pageResult":[],"hasMorePages":true}' }
+        @{ Shape = 'blank promised continuation'; ResponseJson = '{"pageResult":[],"hasMorePages":true,"continuationToken":"  "}' }
         @{ Shape = 'a non-string continuation'; ResponseJson = '{"pageResult":[],"continuationToken":{"value":"fixture-canary"}}' }
     ) {
         $fixtureResponse = ConvertFrom-Json $ResponseJson
@@ -706,18 +708,27 @@ Describe 'Purview audit search job lookup' {
         }
     }
 
-    It 'reads both jobs on a mixed page and clears failed job text only on the returned copy' {
+    It 'rejects a mixed page by default and redacts only failed job text on a copy when requested' {
         $failed = [pscustomobject]@{
             jobId = $requestGuid
             requestId = $jobGuid
             status = 'Failed'
             errorMessage = 'failed-job-canary'
         }
-        $envelope = [pscustomobject]@{ pageResult = @($failed, $row) }
+        $envelope = [pscustomobject]@{
+            pageResult = @($failed, $row)
+            auditSearchRequestMetadata = [pscustomobject]@{ state = 'synthetic' }
+            totalCount = 2
+        }
         Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { $envelope }
 
-        $page = Get-PurviewAuditSearchResult
+        { Get-PurviewAuditSearchResult } | Should -Throw -ErrorId 'PurviewAuditSearchResponseInvalid*'
+        $page = Get-PurviewAuditSearchResult -RedactFailedJobErrors
         $page.RecordCount | Should -Be 2
+        $page.TotalCount | Should -Be 2
+        $page.AuditSearchRequestMetadata.state | Should -BeExactly 'synthetic'
+        [object]::ReferenceEquals($row, $page.Records[1]) | Should -BeTrue
+        [object]::ReferenceEquals($envelope, $page.Raw) | Should -BeFalse
         $page.Records[0].errorMessage | Should -BeNullOrEmpty
         $page.Raw.pageResult[0].errorMessage | Should -BeNullOrEmpty
         ($page | Get-PurviewAuditSearchSummary).RecordCount | Should -Be 2
@@ -752,7 +763,7 @@ Describe 'Purview audit search job lookup' {
             'object error message' { $row.errorMessage = [pscustomobject]@{ message = 'service-canary' } }
         }
         Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { $envelope }
-        { Get-PurviewAuditSearchResult } | Should -Throw -ErrorId 'PurviewAuditSearchResponseInvalid*'
+        { Get-PurviewAuditSearchResult -RedactFailedJobErrors } | Should -Throw -ErrorId 'PurviewAuditSearchResponseInvalid*'
         $failure = { Get-PurviewAuditSearchJob -JobId $jobGuid } |
             Should -Throw -ExpectedMessage 'Could not read audit search history.*' -PassThru
         ($failure | Out-String) | Should -Not -Match 'canary'
@@ -803,11 +814,14 @@ Describe 'Purview audit search job lookup' {
     It 'rejects malformed job and request IDs' {
         $row.requestId = @($requestGuid)
         { Get-PurviewAuditSearchJob -JobId $jobGuid } | Should -Throw '*valid request ID*'
+        $row.jobId = 42
+        { Get-PurviewAuditSearchJob -JobId $jobGuid } | Should -Throw 'Audit history contained an invalid job ID.'
         $row.jobId = 'private-canary'
         { Get-PurviewAuditSearchJob -JobId $jobGuid } | Should -Throw 'Audit history contained an invalid job ID.'
     }
 
     It 'leaves malformed status and <Kind> item count null' -ForEach @(
+        @{ Kind = 'whole-valued double'; BadStatus = 'In-Progress'; BadCount = [double]42 }
         @{ Kind = 'fractional'; BadStatus = 'Failed: private-canary'; BadCount = 1.5 }
         @{ Kind = 'string'; BadStatus = @('Succeeded'); BadCount = '42' }
     ) {
@@ -837,6 +851,7 @@ Describe 'Purview audit search job lookup' {
     }
 
     It 'withholds the first match on <Problem>' -ForEach @(
+        @{ Problem = 'missing continuation'; Limit = 2; Message = '*Could not read audit search history*'; Calls = 1 }
         @{ Problem = 'same-page duplicate'; Limit = 1; Message = '*Multiple audit history records*'; Calls = 1 }
         @{ Problem = 'limit'; Limit = 1; Message = '*incomplete at the MaxPages limit*'; Calls = 1 }
         @{ Problem = 'cycle'; Limit = 3; Message = '*repeated a continuation token*'; Calls = 2 }
@@ -844,7 +859,11 @@ Describe 'Purview audit search job lookup' {
         @{ Problem = 'failure'; Limit = 2; Message = '*Could not read audit search history*'; Calls = 2 }
     ) {
         Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
-            if ($Problem -eq 'same-page duplicate') { return [pscustomobject]@{ pageResult = @($row, $row) } }
+            if ($Problem -eq 'missing continuation') { return [pscustomobject]@{ pageResult = @($row); hasMorePages = $true } }
+            if ($Problem -eq 'same-page duplicate') {
+                $duplicate = [pscustomobject]@{ jobId = $jobGuid; requestId = 'cccccccc-3333-4333-8333-333333333333' }
+                return [pscustomobject]@{ pageResult = @($row, $duplicate) }
+            }
             if ($Headers['x-ms-continuationtoken']) {
                 if ($Problem -eq 'failure') { throw 'private-canary' }
                 if ($Problem -eq 'cycle') { return [pscustomobject]@{ pageResult = @(); continuationToken = 'private-canary' } }

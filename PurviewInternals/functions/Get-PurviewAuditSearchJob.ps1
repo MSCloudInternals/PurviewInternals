@@ -51,7 +51,7 @@ function Get-PurviewAuditSearchJob {
     $job = $null
     for ($number = 1; $number -le $MaxPages; $number++) {
         try {
-            $page = Get-PurviewAuditSearchResult -TenantId $TenantId -PageSize $PageSize -ContinuationToken $token -ErrorAction Stop -Debug:$false -Verbose:$false
+            $page = Get-PurviewAuditSearchResult -TenantId $TenantId -PageSize $PageSize -ContinuationToken $token -RedactFailedJobErrors -ErrorAction Stop -Debug:$false -Verbose:$false
         }
         catch {
             throw [System.IO.IOException]::new('Could not read audit search history. Check the connection and access, then retry from the first page.')
