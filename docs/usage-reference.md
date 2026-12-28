@@ -533,7 +533,21 @@ The result contains only `JobId`, `RequestId`, `Status`, `TotalItemCount`, `Crea
 
 `Status` accepts names of 1–64 ASCII characters starting with a letter and continuing with letters, digits or underscores. `TotalItemCount` accepts only nonnegative `Int32` or `Int64` values. Missing or unsupported values stay null, including hyphenated statuses, numeric strings and floating-point counts. The lookup enables `-RedactFailedJobErrors` on each history read.
 
-On 2026-12-28 the native portal returned one seeded job from `GET /apiproxy/adtsch/AuditLogSearch` with distinct IDs, status `Succeeded` and `totalItemCount` of zero. Opening the job used `GET /apiproxy/adtsch/auditrecords/{requestId}` with a page size. The lookup is tested with mocked history reads. Other job states are synthetic examples.
+A portal history read with `-PageSize 1` returned two distinct jobs across two pages. The lookup found the second job on the terminal page. The portal reported `Active` while a search was running.
+
+### Read events from a completed audit search
+
+Use the existing job's `jobId`. The active connection must have both account and resource tenant verification set to `Verified`. Check the local verdicts with `Get-PurviewConnection -Status`. If needed, run `Get-PurviewConnection -VerifyIdentity` before the read.
+
+```powershell
+Get-PurviewAuditSearchEvent -JobId '11111111-1111-4111-8111-111111111111'
+```
+
+The command checks up to ten history pages for a unique job on the same connection. It requires `Succeeded`, a completion time, an integer item count from 0 through 150 and an explicit Boolean `false` for `isRecordCountLimitExceeded`. The job's validated request ID selects the event page. Each output object contains only `JobId`, `RecordId`, `CreationDateUtc`, `Operation` and `RecordType`.
+
+The Standard portal returned HTTP 200 from `GET /apiproxy/adtsch/auditrecords/{requestId}?pageSize=150` for two empty jobs and one job with two records. All six page counters were zero even on the populated page. The reader currently requires JSON integer `0` for `pageNumber`, `totalPages`, `pageSize`, `currentPageResultCount`, `resultIndexOffset` and `totalCount`. It rejects decimal values such as `0.0` and strings such as `"0"`.
+
+The command compares the length of the `pageResult` array with the job's `totalItemCount`. It separately checks that each `recordId` is a nonempty GUID and appears only once. Each `recordType` must be a JSON integer from 0 through 2,147,483,647. A confirmed empty result emits nothing. A continuation, duplicate, count mismatch or unsupported response stops the command before any events are emitted. Event paging remains unverified.
 
 ### Graph v1.0 audit history transport
 

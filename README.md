@@ -134,6 +134,7 @@ The local Purview MCP server exposes curated read-only tools for bounded reads. 
 | `Get-PurviewManagementRole`, `New-PurviewManagementRole`, `Remove-PurviewManagementRole` | List Exchange roles, create a custom role from a parent, or remove a role. |
 | `Get-PurviewAuditSearchResult` | Read one page of audit search history. |
 | `Get-PurviewAuditSearchJob` | Look up one existing job by job ID across visible history (unreleased). |
+| `Get-PurviewAuditSearchEvent` | [Read event metadata](docs/usage-reference.md#read-events-from-a-completed-audit-search) from a complete single-page job (unreleased). |
 | `Get-PurviewAuditSearchSummary` | Summarize audit search jobs, including from a page already in memory. |
 | `Get-PurviewCopilotDataShareSetting` | Read the Security Copilot data-sharing settings payload from the Purview portal. |
 | `Get-PurviewDevice` | Query endpoint device inventory with bounded paging. |

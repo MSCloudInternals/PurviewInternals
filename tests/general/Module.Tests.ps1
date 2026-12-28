@@ -24,6 +24,7 @@ Describe 'PurviewInternals module' {
             'Get-PurviewAuditEventAggregate',
             'Get-PurviewAuditLogRetentionPolicy',
             'Get-PurviewAuditOverview',
+            'Get-PurviewAuditSearchEvent',
             'Get-PurviewAuditSearchJob',
             'Get-PurviewAuditSearchResult',
             'Get-PurviewAuditSearchSummary',
