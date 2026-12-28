@@ -54,7 +54,11 @@ Every request returned HTTP 200 with exactly three fields. `AggregateType` match
 
 For a seven-day window defined by `$end = [datetime]::UtcNow` and `$start = $end.AddDays(-7)`, `$first = Search-PurviewActivityExplorer -StartTime $start -EndTime $end -AsPage -PageSize 1` returned one record. Running `$params = $first.NextPageParameters` followed by `Search-PurviewActivityExplorer @params` returned one more. Both pages reported `HasMorePages: true`. The two distinct, nonempty `RecordIdentity` values matched the first two in order at `-PageSize 50` for the same window.
 
-In a separate seven-day UTC window, `-PageSize 50` returned 49 records with `HasMorePages: true`. Splatting `NextPageParameters` returned 9 records with `HasMorePages: false` and null `NextPageParameters`. Together, these two values indicated the terminal page. All 58 `RecordIdentity` values were nonempty and distinct.
+Three separate seven-day UTC runs at `-PageSize 50` each returned 49 records with `HasMorePages: true`, then 9 on the terminal page. In the first run, `HasMorePages: false` and null `NextPageParameters` together indicated the end of continuation.
+
+The first run had 58 distinct, nonempty `RecordIdentity` values. In the second, all 58 records had IDs, but one ID repeated (57 distinct). In the third, the pages had no overlap and the 58 distinct IDs exactly matched the ID set from a single terminal `-PageSize 100` request with identical UTC bounds.
+
+A terminal page establishes only that continuation ended. It cannot establish uniqueness or a complete source inventory. The repeat alone establishes neither its cause nor whether any records were dropped.
 
 ## Audit, investigations and insider risk
 

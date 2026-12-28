@@ -10,7 +10,7 @@ This is a proposed sequence. Milestones describe user outcomes and can ship in s
 
 Work merged since 0.1.0 covers the [empty DLP Standard list and offline check](portal-coverage.md#dlp-alerts-standard-tab), [audit job lookup](usage-reference.md#look-up-an-existing-audit-search-job) with `Get-PurviewAuditSearchJob` and [single-page event metadata](usage-reference.md#read-events-from-a-completed-audit-search) with `Get-PurviewAuditSearchEvent`. The [Data Explorer observation](portal-coverage.md#data-explorer-aggregates) documents empty responses for four classification types. Defer implementation until populated results can be verified.
 
-[Activity Explorer paging](portal-coverage.md#activity-explorer-paging) confirmed continuation at page size 1. In a separate seven-day UTC window at page size 50, the first page returned 49 records with `HasMorePages: true` and the terminal page returned 9 more, for 58 distinct records in that window. A short page alone does not signal completion.
+[Activity Explorer paging](portal-coverage.md#activity-explorer-paging) confirmed continuation at page size 1. Three separate seven-day UTC runs at page size 50 each returned 49 records followed by 9 on the terminal page. Distinct ID counts were 58, 57 and 58. The second run had one repeat and no missing IDs. In the third run, the ID set exactly matched a single terminal page at size 100 with identical bounds.
 
 | Order | Deliverable | Acceptance test |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ Work merged since 0.1.0 covers the [empty DLP Standard list and offline check](p
 - **DLP alerts.** Capture a populated Standard list and one detail response with the same synthetic alert ID. Record filters, paging fields, role, license and any Defender handoff.
 - **Audit events.** Capture a completed job spanning multiple event pages, including the terminal response. Verify event continuation independently of history paging.
 - **Data Explorer.** Identify count fields, snapshot timestamps and any workload or location grouping in populated records.
-- **Activity Explorer.** Verify that bounded multi-page reporting marks results as incomplete when a page limit stops the read with `HasMorePages: true` and complete when `HasMorePages` is false and `NextPageParameters` is null.
+- **Activity Explorer.** Regression-test bounded reporting with a short page that still has continuation, a page limit and a repeated `RecordIdentity`. Distinguish truncation from the end of continuation. Flag repeats even when paging ends normally and withhold claims of uniqueness or source completeness based on terminal status alone.
 
 ## Subsequent milestones
 
