@@ -530,17 +530,3 @@ function Resolve-PurviewRecordCollection {
         }
     }
 }
-
-function Assert-PurviewGraphInventoryPage {
-    param($Response)
-
-    if ($Response -isnot [pscustomobject] -or $Response.value -isnot [array] -or
-        (Test-PurviewComplianceAdminError -Response $Response)) {
-        throw 'Purview Graph did not return a usable inventory page.'
-    }
-    foreach ($row in $Response.value) {
-        if ($row -isnot [pscustomobject] -or $row.id -isnot [string] -or [string]::IsNullOrWhiteSpace($row.id)) {
-            throw 'Purview Graph returned an invalid inventory record.'
-        }
-    }
-}

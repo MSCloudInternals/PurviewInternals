@@ -50,12 +50,12 @@ Describe 'Purview report and inventory normalization' {
                 '{"value":[],"ResultCode":500}', '{"value":{"id":"one"}}')) {
             $badPage = $pageJson | ConvertFrom-Json
             $firstPage = $badPage
-            { & $Command | ForEach-Object { $received.Add($_) } } | Should -Throw '*inventory*'
+            { & $Command | ForEach-Object { $received.Add($_) } } | Should -Throw -ErrorId 'PurviewCollectionResponseInvalid*'
             $firstPage = [pscustomobject]@{
                 value = @([pscustomobject]@{ id = 'one' })
                 '@odata.nextLink' = "https://graph.microsoft.com/v1.0/${Collection}?page=2"
             }
-            { & $Command | ForEach-Object { $received.Add($_) } } | Should -Throw '*inventory*'
+            { & $Command | ForEach-Object { $received.Add($_) } } | Should -Throw -ErrorId 'PurviewCollectionResponseInvalid*'
         }
         $received.Count | Should -Be 0
     }

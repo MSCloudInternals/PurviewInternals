@@ -40,23 +40,9 @@ function Get-PurviewAdministrativeUnit {
         }
     }
 
-    $seenLinks = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $headers = Get-PurviewPageHeader -Page 'AdministrativeUnit' -TenantId $TenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewAdministrativeUnit' -Headers $headers -TenantId $TenantId
-    $administrativeUnits = [System.Collections.Generic.List[object]]::new()
-
-    while ($true) {
-        Assert-PurviewGraphInventoryPage -Response $response
-        $administrativeUnits.AddRange($response.value)
-
-        $nextLink = $response.PSObject.Properties['@odata.nextLink'].Value
-        if ($null -eq $nextLink -or ($nextLink -is [string] -and [string]::IsNullOrWhiteSpace($nextLink))) {
-            break
-        }
-
-        $uri = Resolve-PurviewGraphNextLink -NextLink $nextLink -Collection 'directory/administrativeUnits' -SeenLinks $seenLinks
-        $response = Invoke-PurviewProxyRequest -Uri $uri -GraphContinuation -Method Get -Headers $headers -TenantId $TenantId
-    }
+    $administrativeUnits = @(Resolve-PurviewGraphCollection -Collection 'directory/administrativeUnits' -Response $response -Headers $headers -TenantId $TenantId)
 
     $output = @($administrativeUnits | ForEach-Object { ConvertTo-PurviewAdministrativeUnitRecord -AdministrativeUnit $_ })
 

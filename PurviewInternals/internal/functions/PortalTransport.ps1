@@ -882,6 +882,20 @@ function Resolve-PurviewGraphCollection {
     $records = [System.Collections.Generic.List[object]]::new()
     for ($page = 1; $page -le $MaxPages; $page++) {
         Assert-PurviewCollectionEnvelope -Response $Response -Field 'value'
+        if ($Collection -in 'directory/administrativeUnits', 'sites') {
+            if (Test-PurviewComplianceAdminError -Response $Response) {
+                throw [System.Management.Automation.ErrorRecord]::new(
+                    [System.IO.InvalidDataException]::new('Purview Graph reported a failed inventory page.'),
+                    'PurviewCollectionResponseInvalid', 'InvalidData', $null)
+            }
+            foreach ($row in $Response.value) {
+                if ($row.id -isnot [string] -or [string]::IsNullOrWhiteSpace($row.id)) {
+                    throw [System.Management.Automation.ErrorRecord]::new(
+                        [System.IO.InvalidDataException]::new('Purview Graph returned an invalid inventory record.'),
+                        'PurviewCollectionResponseInvalid', 'InvalidData', $null)
+                }
+            }
+        }
         $records.AddRange($Response.value)
 
         $nextLink = $Response.'@odata.nextLink'

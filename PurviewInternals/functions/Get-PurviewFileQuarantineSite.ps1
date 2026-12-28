@@ -39,7 +39,6 @@ function Get-PurviewFileQuarantineSite {
         }
     }
 
-    $seenLinks = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $headers = Get-PurviewPageHeader -Page 'FileQuarantine' -TenantId $TenantId
     $placeholderValues = @{
         EncodedSiteSearch = [uri]::EscapeDataString([string]$Search)
@@ -47,20 +46,7 @@ function Get-PurviewFileQuarantineSite {
     }
 
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewFileQuarantineSite' -Headers $headers -TenantId $TenantId -PlaceholderValues $placeholderValues
-    $sites = [System.Collections.Generic.List[object]]::new()
-
-    while ($true) {
-        Assert-PurviewGraphInventoryPage -Response $response
-        $sites.AddRange($response.value)
-
-        $nextLink = $response.PSObject.Properties['@odata.nextLink'].Value
-        if ($null -eq $nextLink -or ($nextLink -is [string] -and [string]::IsNullOrWhiteSpace($nextLink))) {
-            break
-        }
-
-        $uri = Resolve-PurviewGraphNextLink -NextLink $nextLink -Collection 'sites' -SeenLinks $seenLinks
-        $response = Invoke-PurviewProxyRequest -Uri $uri -GraphContinuation -Method Get -Headers $headers -TenantId $TenantId
-    }
+    $sites = @(Resolve-PurviewGraphCollection -Collection 'sites' -Response $response -Headers $headers -TenantId $TenantId)
 
     $output = @($sites | ForEach-Object { ConvertTo-PurviewFileQuarantineSiteRecord -Site $_ })
 
