@@ -12,6 +12,20 @@ Describe 'Purview report and inventory normalization' {
         { Get-PurviewDlpAlertInsight } | Should -Throw -ErrorId 'PurviewDlpAlertInsightUnavailable*'
     }
 
+    It 'distinguishes per-policy status from a failed report' {
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            '{"ResultCode":200,"ResultData":[{"Policies":[{"ResultStatus":"Failed","AlertsGenerated":2}]}]}' | ConvertFrom-Json
+        }
+        (Get-PurviewDlpAlertInsight).TotalAlertsGenerated | Should -Be 2
+    }
+
+    It 'prefers the explicit allowed list over a legacy counterpart' {
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            '{"ResultData":[{"ApplicationMode":"Allow","SegmentsAllowed":["Allowed"],"SegmentB":"Blocked"}]}' | ConvertFrom-Json
+        }
+        (Get-PurviewInformationBarrierPolicy).SegmentB | Should -Be Allowed
+    }
+
     It 'infers Allow and selects the first populated counterpart' {
         Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
             [pscustomobject]@{ ResultData = @([pscustomobject]@{

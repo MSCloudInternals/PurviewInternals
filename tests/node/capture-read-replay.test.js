@@ -48,6 +48,8 @@ test('saved admin writes fail before any replay, even with mutation flows enable
     { CmdletInput: { CmdletName: 'New-AdaptiveScope' } },
     { CmdletInput: { CmdletName: 'Remove-AdaptiveScope' } },
     { CmdletInput: { CmdletName: 'Set-JournalRule' } },
+    { CmdletInput: { CmdletName: 'Get-JournalRule' }, Parameters: { Identity: 'x' } },
+    { CmdletInput: { CmdletName: 'Get-JournalRule', Parameters: { Identity: 'x' } } },
     '{"CmdletInput":{"CmdletName":"Remove-AdaptiveScope"}}',
     {},
   ]) {
@@ -59,4 +61,14 @@ test('saved admin writes fail before any replay, even with mutation flows enable
       }), /Only parameterless Get cmdlets/);
     }
   }
+});
+
+test('admin reads must target the configured portal origin', async () => {
+  const request = {
+    Method: 'POST', Path: 'https://other.example.test/InvokeCommand',
+    Body: { CmdletInput: { CmdletName: 'Get-JournalRule' } },
+  };
+  await assert.rejects(runPurviewBrowserCapture({ page: {} }, {
+    discoveryPlan: {}, capturePlan: { Requests: { replay: [request] } },
+  }), /Only parameterless Get cmdlets/);
 });

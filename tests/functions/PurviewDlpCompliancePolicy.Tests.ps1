@@ -766,6 +766,23 @@ Describe 'DLP mutation target selection' {
         }
     }
 
+    It 'keeps name-only records separate from assigned IDs in the same response' {
+        Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals {
+            if ($CmdletName -eq 'Get-DlpComplianceRule') {
+                return @{ value = @(@{ RuleId = 'r1'; Name = 'First' }, @{ Name = 'Second' }) }
+            }
+            @{ value = @() }
+        }
+        $batch = @{ value = @(@{ RuleId = 'r1' }, @{ Name = 'Second' }) }
+        $result = $batch | Set-PurviewDlpComplianceRule -Priority 0 -PassThru -Confirm:$false
+        $result.Name | Should -Be @('First', 'Second')
+        foreach ($id in 'r1','Second') {
+            Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+                $CmdletName -eq 'Set-DlpComplianceRule' -and $Parameters.Identity -eq $id
+            }
+        }
+    }
+
     It 'rejects failed, duplicate and malformed batches before the first dispatch' {
         foreach ($batch in @(
             @{ ResultStatus = 'Failed'; value = @(@{ Name = 'Pilot' }) }

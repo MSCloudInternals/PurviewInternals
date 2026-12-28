@@ -740,13 +740,14 @@ function loadCaptureInputs() {
 // Validate saved plans too. Mutation opt-in applies only to dedicated flows,
 // where disposable names and ownership can be verified before cleanup.
 function assertReadOnlyReplay(request, origin) {
-  const pathname = decodeURIComponent(new URL(request.Path, origin).pathname);
+  const target = new URL(request.Path, origin);
+  const pathname = decodeURIComponent(target.pathname);
   const body = request.Body;
   if (!/\/InvokeCommand(?:\/|$)/i.test(pathname) && !body?.CmdletInput) {
     return;
   }
   const input = body?.CmdletInput;
-  if (request.Method !== 'POST' || typeof input?.CmdletName !== 'string'
+  if (target.origin !== origin || request.Method !== 'POST' || typeof input?.CmdletName !== 'string'
       || !/^Get-[a-z0-9]+$/i.test(input.CmdletName)
       || Object.keys(body).length !== 1 || Object.keys(input).length !== 1) {
     throw new Error('Only parameterless Get cmdlets are allowed in admin replay.');
