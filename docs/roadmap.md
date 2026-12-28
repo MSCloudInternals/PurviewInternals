@@ -21,7 +21,7 @@ Work merged since 0.1.0 covers the [empty DLP Standard list and offline check](p
 **Next evidence to collect**
 
 - **DLP alerts.** Capture a populated Standard list and one detail response with the same synthetic alert ID. Record filters, paging fields, role, license and any Defender handoff.
-- **Audit events.** The portal showed 1,838 distinct events across 13 pages. Verify the paged cmdlet against a completed job and reconcile its record IDs with an export.
+- **Audit events.** After the cmdlet began preserving interior ASCII spaces in continuation tokens, [live validation](portal-coverage.md#audit-investigations-and-insider-risk) matched all 1,838 record IDs across 13 portal pages. All 135 audit tests passed, including loopback tests. Reconciliation with a CSV export remains open.
 - **Data Explorer.** Identify count fields, snapshot timestamps and any workload or location grouping in populated records.
 - **Activity Explorer.** Offline tests for [bounded reports](usage-reference.md#activity-explorer-paging) cover short pages, truncation and repeated identities. Compare workload totals with the portal for identical UTC bounds and filters. A terminal page alone cannot establish source completeness.
 
