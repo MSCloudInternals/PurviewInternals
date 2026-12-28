@@ -1,0 +1,125 @@
+Describe 'Get-PurviewDlpCompliancePolicy status' {
+    BeforeEach {
+        $policy = @{
+            Name = 'Pilot'; Guid = '11111111-1111-1111-1111-111111111111'
+            Mode = 'TestWithNotifications'; DistributionStatus = 'Pending'; DistributionSyncStatus = 'Success'
+            SimulationStatus = $null; ExpectedLocations = 0L; CompletedLocations = 0L; FailedLocations = 0L
+            ErrorMetadata = @{ Detail = 'private' }; DistributionResults = @('private'); ExchangeLocation = @('private')
+        }
+        $response = @{ ResultData = @($policy) }
+        Mock Invoke-PurviewRegisteredRoute { $response } -ModuleName PurviewInternals
+    }
+
+    It 'keeps default records, raw envelopes and summary routing unchanged' {
+        $policy.Remove('Guid')
+        [object]::ReferenceEquals((Get-PurviewDlpCompliancePolicy -Identity pilot), $policy) | Should -BeTrue
+        [object]::ReferenceEquals((Get-PurviewDlpCompliancePolicy -Raw), $response) | Should -BeTrue
+        [object]::ReferenceEquals((Get-PurviewDlpCompliancePolicy -Summary), $policy) | Should -BeTrue
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $Name -eq 'GetDlpCompliancePolicySummary'
+        }
+    }
+
+    It 'rejects conflicting switches before dispatch' {
+        { Get-PurviewDlpCompliancePolicy -Status -Raw } | Should -Throw '*-Status*'
+        { Get-PurviewDlpCompliancePolicy -Status -Summary } | Should -Throw '*-Status*'
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 0
+    }
+
+    It 'reports only independent service fields from a single detail read' {
+        $row = Get-PurviewDlpCompliancePolicy -Status -TenantId 'example' -Name pilot
+        $row.PSObject.TypeNames[0] | Should -Be 'PurviewPortal.DlpCompliancePolicyStatus'
+        $row.PSObject.Properties.Name | Should -Be @('Name','Guid','Mode','DistributionStatus','DistributionSyncStatus','SimulationStatus','ExpectedLocations','CompletedLocations','FailedLocations')
+        $row.Name | Should -BeExactly 'Pilot'
+        $row.Guid | Should -Be $policy.Guid
+        $row.Mode | Should -Be 'TestWithNotifications'
+        $row.DistributionStatus | Should -Be 'Pending'
+        $row.DistributionSyncStatus | Should -Be 'Success'
+        $null -eq $row.SimulationStatus | Should -BeTrue
+        foreach ($field in 'ExpectedLocations','CompletedLocations','FailedLocations') {
+            $row.$field | Should -BeOfType [long]
+            $row.$field | Should -Be 0
+        }
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter {
+            $Name -eq 'GetDlpCompliancePolicy' -and $TenantId -eq 'example' -and $PreserveJsonArray
+        }
+    }
+
+    It 'does not infer success from enabled mode, missing counts or zero failures' {
+        $policy.Mode = 'Enable'
+        $policy.DistributionSyncStatus = 'Pending'
+        $policy.ExpectedLocations = $null
+        $policy.Remove('CompletedLocations')
+        Mock Invoke-PurviewRegisteredRoute { [pscustomobject]@{ value = @([pscustomobject]$policy) } } -ModuleName PurviewInternals
+        $row = Get-PurviewDlpCompliancePolicy -Status -Guid $policy.Guid
+        $row.DistributionSyncStatus | Should -Be 'Pending'
+        $null -eq $row.ExpectedLocations | Should -BeTrue
+        $null -eq $row.CompletedLocations | Should -BeTrue
+        $row.FailedLocations | Should -Be 0
+    }
+
+    It 'matches only literal scalar identifiers before projection' {
+        $policy.PolicyId = @('hidden')
+        $policy.DisplayName = 'Other'
+        $policy.Id = $true
+        (Get-PurviewDlpCompliancePolicy -Status -Identity OTHER).Name | Should -Be 'Pilot'
+        foreach ($target in 'hidden','True','Pil*','Pilo') {
+            @(Get-PurviewDlpCompliancePolicy -Status -Identity $target) | Should -HaveCount 0
+        }
+    }
+
+    It 'rejects <Field> safely before returning a match' -ForEach @(
+        @{ Field = 'Guid'; Bad = $null }
+        @{ Field = 'Guid'; Bad = [guid]::Empty }
+        @{ Field = 'Guid'; Bad = 'private' }
+        @{ Field = 'Name'; Bad = ' ' }
+        @{ Field = 'Name'; Bad = @('private') }
+        @{ Field = 'Mode'; Bad = @{ text = 'private' } }
+        @{ Field = 'DistributionStatus'; Bad = $true }
+        @{ Field = 'DistributionSyncStatus'; Bad = @('Success') }
+        @{ Field = 'SimulationStatus'; Bad = 1 }
+        @{ Field = 'ExpectedLocations'; Bad = '0' }
+        @{ Field = 'CompletedLocations'; Bad = -1 }
+        @{ Field = 'FailedLocations'; Bad = 0.5 }
+        @{ Field = 'FailedLocations'; Bad = @(0) }
+        @{ Field = 'ResultCode'; Bad = 403 }
+        @{ Field = 'error'; Bad = @{ message = 'private' } }
+    ) {
+        $other = $policy.Clone()
+        $other.Name = 'Other'
+        $other.Guid = '22222222-2222-2222-2222-222222222222'
+        $other[$Field] = $Bad
+        $response.ResultData += $other
+        $seen = [Collections.Generic.List[object]]::new()
+        $failure = { Get-PurviewDlpCompliancePolicy -Status -Identity Pilot | ForEach-Object { $seen.Add($_) } } |
+            Should -Throw -PassThru
+        $failure.Exception.Message | Should -Not -Match 'private'
+        $seen.Count | Should -Be 0
+    }
+
+    It 'keeps service and transport error details out of the status response' {
+        $response.ResultCode = 'Failed'
+        $response.ErrorMessage = 'private'
+        { Get-PurviewDlpCompliancePolicy -Status } | Should -Throw "Purview DataInsights reported an error for 'GetDlpCompliancePolicy'."
+        Mock Invoke-PurviewRegisteredRoute { throw 'private' } -ModuleName PurviewInternals
+        { Get-PurviewDlpCompliancePolicy -Status } | Should -Throw 'Unable to retrieve DLP policy status.'
+        { Get-PurviewDlpCompliancePolicy } | Should -Throw 'private'
+    }
+
+    It 'preserves an unknown sync state and positive counts without deriving a result' {
+        $policy.Remove('DistributionSyncStatus')
+        $policy.ExpectedLocations = 3L
+        $policy.CompletedLocations = 3L
+        $row = Get-PurviewDlpCompliancePolicy -Status
+        $row.ExpectedLocations | Should -Be 3
+        $row.CompletedLocations | Should -Be 3
+        $null -eq $row.DistributionSyncStatus | Should -BeTrue
+    }
+
+    It 'rejects ambiguous envelopes and nested collections' {
+        $response.value = @($policy)
+        { Get-PurviewDlpCompliancePolicy -Status } | Should -Throw '*Ambiguous*'
+        $response = @{ ResultData = @(,@($policy)) }
+        { Get-PurviewDlpCompliancePolicy -Status } | Should -Throw '*Invalid record*'
+    }
+}

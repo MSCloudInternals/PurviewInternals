@@ -351,6 +351,24 @@ Get-PurviewDlpComplianceRule -Policy '55555555-5555-5555-5555-555555555555'
 Get-PurviewDlpComplianceRule -Identity 'Devices Pilot Rule'
 ```
 
+### Check DLP policy status
+
+```powershell
+Get-PurviewDlpCompliancePolicy -Status |
+    Format-Table Name, Mode, DistributionStatus, DistributionSyncStatus
+Get-PurviewDlpCompliancePolicy -Status -Identity 'Devices Pilot' -TenantId $tenantId
+```
+
+`-Status` reads the full list once with the existing permissions. It accepts the same exact identity filter and cannot be combined with `-Summary` or `-Raw`. Each `PurviewPortal.DlpCompliancePolicyStatus` has the following fields.
+
+- `Name` and `Guid` identify the policy. A missing or blank name or an invalid or unassigned GUID stops the report before any rows are returned.
+- `Mode`, `DistributionStatus`, `DistributionSyncStatus` and `SimulationStatus` preserve separate service values. For example, `DistributionStatus` can remain `Pending` while `DistributionSyncStatus` is `Success` and the portal shows **Sync completed**.
+- `ExpectedLocations`, `CompletedLocations` and `FailedLocations` are nonnegative integer counts when reported. Missing or null counts and states remain null. Zero is a reported count.
+
+Neither sync success nor location counts establish deployment or enforcement. The report omits location details, error metadata and the raw response.
+
+### Manage DLP policies and rules
+
 The lifecycle commands support `-WhatIf`, which previews the operation without making a request. `New` and `Set` support `-PassThru` to read back the affected record after an approved write. When no matching record is visible or a transient read fails, `-PassThru` makes up to three read attempts, 1.5 seconds apart. An ambiguous result stops readback immediately. If readback cannot confirm exactly one record, the cmdlet reports that the write completed and readback failed. Use `-AdditionalParameters` for advanced Admin API options. `-AdvancedRule` accepts JSON text or a PowerShell object or array to serialize.
 
 ```powershell

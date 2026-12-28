@@ -427,3 +427,45 @@ function Get-PurviewDlpKeywordDictionaryParameter {
     }
     return $parameters
 }
+
+function ConvertTo-PurviewDlpCompliancePolicyStatus {
+    param([object]$Record, [string]$Identity)
+
+    # The envelope check ignores domain-specific ResultCode fields in nested objects.
+    if ($null -ne $Record.ResultCode -and (Test-PurviewComplianceAdminError -Response $Record)) {
+        throw 'Purview reported an error in a DLP policy status record.'
+    }
+    $guid = Get-PurviewComplianceAssignedGuid -Value $Record.Guid
+    if (-not $guid -or $Record.Name -isnot [string] -or [string]::IsNullOrWhiteSpace($Record.Name)) {
+        throw 'DLP policy status requires a valid policy GUID and name.'
+    }
+
+    $status = [ordered]@{
+        PSTypeName = 'PurviewPortal.DlpCompliancePolicyStatus'
+        Name       = $Record.Name
+        Guid       = $guid
+    }
+    foreach ($field in 'Mode', 'DistributionStatus', 'DistributionSyncStatus', 'SimulationStatus') {
+        $value = $Record.$field
+        if ($null -ne $value -and ($value -isnot [string] -or [string]::IsNullOrWhiteSpace($value))) {
+            throw "Invalid DLP policy status field '$field'."
+        }
+        $status[$field] = $value
+    }
+    foreach ($field in 'ExpectedLocations', 'CompletedLocations', 'FailedLocations') {
+        $value = $Record.$field
+        if ($null -ne $value -and (($value -isnot [long] -and $value -isnot [int]) -or $value -lt 0)) {
+            throw "Invalid DLP policy location count '$field'."
+        }
+        $status[$field] = $value
+    }
+
+    if ($Identity) {
+        $identifiers = foreach ($field in 'Name', 'DisplayName', 'Identity', 'PolicyId', 'Guid', 'ImmutableId', 'Id') {
+            $value = $Record.$field
+            if ($value -is [string] -or $value -is [guid]) { $value }
+        }
+        if (-not (Test-PurviewDlpIdentifier -Values $identifiers -Target $Identity)) { return }
+    }
+    [pscustomobject]$status
+}

@@ -3,6 +3,15 @@ function Get-PurviewDlpCompliancePolicy {
     .SYNOPSIS
     Gets DLP compliance policies from Purview.
 
+    .PARAMETER Status
+    Shows reported policy mode, distribution and sync states, simulation status and location counts.
+    Counts and sync success do not establish enforcement. Cannot be combined with Summary or Raw.
+
+    .EXAMPLE
+    Get-PurviewDlpCompliancePolicy -Status -Identity 'Devices Pilot'
+
+    Checks reported status using the full policy list.
+
     .EXAMPLE
     Get-PurviewDlpCompliancePolicy -Identity 'Finance DLP policy'
 
@@ -19,15 +28,37 @@ function Get-PurviewDlpCompliancePolicy {
         [ValidateNotNullOrEmpty()]
         [string]$Identity,
 
-        [switch]$Raw
+        [switch]$Raw,
+
+        [switch]$Status
     )
+
+    if ($Status -and ($Summary -or $Raw)) {
+        throw '-Status cannot be combined with -Summary or -Raw.'
+    }
 
     if ($Raw -and ($Identity)) {
         throw '-Raw cannot be combined with -Identity.'
     }
 
     $routeName = if ($Summary) { 'GetDlpCompliancePolicySummary' } else { 'GetDlpCompliancePolicy' }
-    $response = Invoke-PurviewRegisteredRoute -Name $routeName -TenantId $TenantId -PreserveJsonArray
+    try {
+        $response = Invoke-PurviewRegisteredRoute -Name $routeName -TenantId $TenantId -PreserveJsonArray
+    }
+    catch {
+        if ($Status) { throw 'Unable to retrieve DLP policy status.' }
+        throw
+    }
+
+    if ($Status) {
+        $records = @(Resolve-PurviewDataInsightsResult -Response $response -ResourceName $routeName -ValidateRecordEnvelope)
+        # Validate the whole response before emitting even a filtered result.
+        $results = foreach ($record in $records) {
+            ConvertTo-PurviewDlpCompliancePolicyStatus -Record $record -Identity $Identity
+        }
+        $results
+        return
+    }
 
     if (-not ($Identity)) {
         Resolve-PurviewDataInsightsResult -Response $response -Raw:$Raw -ResourceName $routeName
