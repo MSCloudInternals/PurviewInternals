@@ -102,7 +102,7 @@ function Search-PurviewActivityExplorer {
     $bodyJson = ConvertTo-Json -InputObject $body -Depth 10 -Compress
     $response = Invoke-PurviewPageRequest -Method Post -Path $path -Headers $headers -Body $bodyJson -ContentType 'text/plain' -PreserveJsonArray -PreserveJsonDateStrings
 
-    if ($response -is [pscustomobject] -and $response.ErrorData.ErrorMessage) {
+    if (Test-PurviewComplianceAdminError -Response $response) {
         throw 'Activity Explorer search is unavailable.'
     }
 

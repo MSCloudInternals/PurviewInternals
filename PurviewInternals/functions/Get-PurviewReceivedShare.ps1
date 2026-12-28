@@ -37,7 +37,7 @@ function Get-PurviewReceivedShare {
     }
 
     if (-not [string]::IsNullOrWhiteSpace($Id)) {
-        return @($shares | Where-Object { $_.Id -eq $Id })
+        $shares = @($shares | Where-Object { $_.Id -eq $Id })
     }
 
     if (-not [string]::IsNullOrWhiteSpace($Name)) {

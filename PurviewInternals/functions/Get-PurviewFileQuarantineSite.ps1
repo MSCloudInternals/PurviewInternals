@@ -49,13 +49,9 @@ function Get-PurviewFileQuarantineSite {
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewFileQuarantineSite' -Headers $headers -TenantId $TenantId -PlaceholderValues $placeholderValues
     $sites = [System.Collections.Generic.List[object]]::new()
 
-    while ($null -ne $response) {
-        if ($response.PSObject.Properties.Name -contains 'value') {
-            $sites.AddRange(@($response.value))
-        }
-        else {
-            $sites.AddRange(@($response))
-        }
+    while ($true) {
+        Assert-PurviewGraphInventoryPage -Response $response
+        $sites.AddRange($response.value)
 
         $nextLink = $response.PSObject.Properties['@odata.nextLink'].Value
         if ($null -eq $nextLink -or ($nextLink -is [string] -and [string]::IsNullOrWhiteSpace($nextLink))) {

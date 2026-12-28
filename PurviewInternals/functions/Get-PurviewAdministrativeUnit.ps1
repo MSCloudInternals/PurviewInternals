@@ -45,13 +45,9 @@ function Get-PurviewAdministrativeUnit {
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewAdministrativeUnit' -Headers $headers -TenantId $TenantId
     $administrativeUnits = [System.Collections.Generic.List[object]]::new()
 
-    while ($null -ne $response) {
-        if ($response.PSObject.Properties.Name -contains 'value') {
-            $administrativeUnits.AddRange(@($response.value))
-        }
-        else {
-            $administrativeUnits.AddRange(@($response))
-        }
+    while ($true) {
+        Assert-PurviewGraphInventoryPage -Response $response
+        $administrativeUnits.AddRange($response.value)
 
         $nextLink = $response.PSObject.Properties['@odata.nextLink'].Value
         if ($null -eq $nextLink -or ($nextLink -is [string] -and [string]::IsNullOrWhiteSpace($nextLink))) {

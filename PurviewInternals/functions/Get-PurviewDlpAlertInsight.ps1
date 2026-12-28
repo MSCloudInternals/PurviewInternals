@@ -33,21 +33,15 @@ function Get-PurviewDlpAlertInsight {
     }
 
     $resultData = $null
-    $failedStatus = $false
-    $hasServiceError = $false
-    if ($response -is [pscustomobject]) {
-        $resultData = $response.PSObject.Properties['ResultData'].Value
-        $httpStatus = [System.Net.HttpStatusCode]::OK
-        $failedStatus = [Enum]::TryParse([System.Net.HttpStatusCode], [string]$response.ResultCode, $true, [ref]$httpStatus) -and
-            [int]$httpStatus -ge 400 -and [int]$httpStatus -lt 600
-        $hasServiceError = -not [string]::IsNullOrWhiteSpace([string]$response.ErrorData.ErrorMessage)
-    }
+    if ($response -is [pscustomobject]) { $resultData = $response.ResultData }
 
     # Older success envelopes may omit ResultCode. An empty ResultData array is still a report.
     $insight = $resultData | Where-Object { $null -ne $_ } | Select-Object -First 1
     $validResult = ($resultData -is [array] -or $resultData -is [pscustomobject]) -and
         ($null -eq $insight -or $insight -is [pscustomobject])
-    if (-not $validResult -or $failedStatus -or $hasServiceError) {
+    # Report entries can themselves carry a failure code without a nested ResultData field.
+    if (-not $validResult -or (Test-PurviewComplianceAdminError -Response $response) -or
+        (Test-PurviewComplianceAdminError -Response $resultData)) {
         $ErrorActionPreference = 'Stop'
         throw [System.Management.Automation.ErrorRecord]::new(
             [InvalidOperationException]::new('Purview did not return a usable DLP alert insight report. Check the Purview connection and the report in the portal, then retry.'),
