@@ -2,6 +2,8 @@
 
 Start with the [project README](../README.md) for installation and a first connection. This page covers session behavior, advanced examples, route qualification, and contributor workflows.
 
+Version 0.2.0 introduces [audit job lookup](#look-up-an-existing-audit-search-job), [event metadata](#read-events-from-a-completed-audit-search), [bounded Activity Explorer reports](#activity-explorer-paging) and [DLP policy status](#check-dlp-policy-status). If your installed Gallery module is still 0.1.0, use the [source checkout](../README.md#from-github) for these examples.
+
 ## Usage
 
 For proxy requests through `Invoke-PurviewRestMethod`, an explicit `-TenantId` supplies the default `tenantid` and `x-tid` headers. DI proxy requests also use that value to add a missing `tenantid` query parameter. Headers supplied through `-Headers` take precedence for the corresponding header.
@@ -546,7 +548,7 @@ Token-bearing requests go only to the Purview audit history endpoint. If a reque
 Use the `jobId` from a history row. Replace the example GUID with the ID of the job you want to check.
 
 ```powershell
-Get-PurviewAuditSearchJob -JobId '11111111-1111-4111-8111-111111111111' -MaxPages 10
+$job = Get-PurviewAuditSearchJob -JobId '11111111-1111-4111-8111-111111111111' -MaxPages 10
 ```
 
 The command reads visible history from the first page through the last, even after a match. It requests 150 jobs per page by default (`-PageSize 1` through `150`) and reads up to 10 pages by default (`-MaxPages 1` through `100`). A remaining continuation at the limit, a repeated token, an invalid job ID, a duplicate match or a rejected page stops the lookup without returning a partial result. A completed scan with no match means the job was absent from visible history. It does not establish expiration.
