@@ -131,6 +131,27 @@ Describe 'Purview audit event read' {
                 ($events | ConvertTo-Json) | Should -Not -Match 'canary'
             }
 
+            It 'returns all <Size> unique records on one page with a null continuation token' -ForEach @(
+                @{ Size = 1 }
+                @{ Size = 150 }
+            ) {
+                $fixtureJob.totalItemCount = $Size
+                $template = $page.pageResult[0]
+                $page.pageResult = @(foreach ($index in 1..$Size) {
+                    $record = $template.Clone()
+                    $record.recordId = 'dddddddd-1111-4111-8111-{0:D12}' -f $index
+                    $record
+                })
+                $wire.Content = $page | ConvertTo-Json -Depth 5 -Compress
+
+                $events = @(Get-PurviewAuditSearchEvent -JobId $fixtureJob.jobId)
+                $events.Count | Should -Be $Size
+                $events.RecordId | Should -Be ([guid[]]$page.pageResult.recordId)
+                Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 1 -ParameterFilter {
+                    $Path -like '/adtsch/auditrecords/*'
+                }
+            }
+
             It 'withholds every row on <Problem>' -ForEach @(
                 @{ Problem = 'duplicate' }
                 @{ Problem = 'row error' }
