@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `Get-PurviewAuditSearchJob -JobId` returns one job's identifiers, status, item count and timestamps after checking visible audit history for a unique match.
+
 ## [0.1.0] - 2026-12-26
 
 ### Added

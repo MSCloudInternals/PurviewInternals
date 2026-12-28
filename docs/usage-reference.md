@@ -517,6 +517,20 @@ By default, `Get-PurviewAuditSearchResult`, `Get-PurviewAuditSearchSummary`, and
 
 Token-bearing requests go only to the Purview audit history endpoint. If a request fails or the portal redirects, use `Connect-PurviewPortal` to reconnect and retry from the first page.
 
+### Look up an existing audit search job
+
+Use the `jobId` from a history row. Replace the example GUID with the ID of the job you want to check.
+
+```powershell
+Get-PurviewAuditSearchJob -JobId '11111111-1111-4111-8111-111111111111' -MaxPages 10
+```
+
+The command reads visible history from the first page through the last, even after a match. It requests 150 jobs per page by default (`-PageSize 1` through `150`) and reads up to 10 pages by default (`-MaxPages 1` through `100`). A remaining continuation at the limit, a repeated token, an invalid job ID, a duplicate match or a rejected page stops the lookup without returning a partial result. A completed scan with no match means the job was absent from visible history. It does not establish expiration.
+
+The result contains only `JobId`, `RequestId`, `Status`, `TotalItemCount`, `CreatedTimeUtc` and `CompletedTimeUtc`. Both IDs must be distinct, nonempty GUIDs. Only `JobId` selects a job. The portal uses `RequestId` when opening its records. This command makes no event requests. Read the service's item count alongside status. A missing count stays null. History page counts describe jobs.
+
+On 2026-12-28 the native portal returned one seeded job from `GET /apiproxy/adtsch/AuditLogSearch` with distinct IDs, status `Succeeded` and `totalItemCount` of zero. Opening the job used `GET /apiproxy/adtsch/auditrecords/{requestId}` with a page size. The lookup is tested with mocked history reads. Other job states are synthetic examples. The existing history reader rejects pages containing a nonempty job error message, so those pages cause a read failure.
+
 ### Graph v1.0 audit history transport
 
 PurviewInternals intentionally uses portal-only authentication. Its audit-history cmdlets do not require Graph API permissions. The table describes the separate Graph API for reference.

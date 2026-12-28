@@ -654,3 +654,122 @@ Describe 'Audit continuation at a cross-origin redirect' {
         }
     }
 }
+
+Describe 'Purview audit search job lookup' {
+    BeforeEach {
+        $jobGuid = 'aaaaaaaa-1111-4111-8111-111111111111'
+        $requestGuid = 'bbbbbbbb-2222-4222-8222-222222222222'
+        $row = [pscustomobject]@{
+            jobId = $jobGuid.ToUpperInvariant()
+            requestId = $requestGuid
+            status = 'Succeeded'
+            totalItemCount = 0
+            createdTimeUtc = '2026-12-28T01:00:00Z'
+            completedTimeUtc = '2026-12-28T01:02:00Z'
+            request = '{"query":"private-canary"}'
+            searchUser = 'private-canary'
+            errorMessage = $null
+        }
+        Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} }
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{ pageResult = @($row); auditSearchRequestMetadata = 'private-canary' }
+        }
+    }
+
+    It 'reads only history and returns a safe typed job after an exact opaque continuation' {
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{
+                pageResult = @([pscustomobject]@{ jobId = $requestGuid; requestId = $jobGuid })
+                continuationToken = 'private-canary+/%2b=='
+                totalCount = 0
+                totalPages = 0
+            }
+        } -ParameterFilter { $Headers['x-ms-continuationtoken'] -ceq '' }
+
+        $job = Get-PurviewAuditSearchJob -JobId ([guid]$jobGuid) -TenantId synthetic -PageSize 1 -MaxPages 2
+        $job.PSObject.TypeNames[0] | Should -BeExactly 'PurviewPortal.AuditSearchJob'
+        $job.JobId | Should -BeOfType ([guid])
+        $job.JobId | Should -Be ([guid]$jobGuid)
+        $job.RequestId | Should -BeOfType ([guid])
+        $job.RequestId | Should -Be ([guid]$requestGuid)
+        $job.Status | Should -BeExactly Succeeded
+        $job.TotalItemCount | Should -Be 0
+        $job.CreatedTimeUtc.Kind | Should -Be 'Utc'
+        $job.CompletedTimeUtc | Should -Be ([datetime]'2026-12-28T01:02:00Z')
+        $job.PSObject.Properties.Name | Should -Be @('JobId','RequestId','Status','TotalItemCount','CreatedTimeUtc','CompletedTimeUtc')
+        ($job | ConvertTo-Json) | Should -Not -Match 'canary'
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 2 -ParameterFilter {
+            $Name -eq 'GetAuditLogSearch' -and $TenantId -eq 'synthetic' -and $PlaceholderValues.PageSize -eq 1
+        }
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $Headers['x-ms-continuationtoken'] -ceq 'private-canary+/%2b=='
+        }
+    }
+
+    It 'keeps a rejected history page distinct from a job with no results' {
+        $row.errorMessage = 'private-canary'
+        $failure = { Get-PurviewAuditSearchJob -JobId $jobGuid } |
+            Should -Throw -ExpectedMessage 'Could not read audit search history.*' -PassThru
+        ($failure | Out-String) | Should -Not -Match 'canary'
+    }
+
+    It 'reports an empty terminal history as no visible match' {
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { [pscustomobject]@{ pageResult = @() } }
+        { Get-PurviewAuditSearchJob -JobId $jobGuid } | Should -Throw '*No matching job*'
+    }
+
+    It 'never treats a request ID as a match' {
+        { Get-PurviewAuditSearchJob -JobId $requestGuid } | Should -Throw '*No matching job*'
+    }
+
+    It 'keeps unknown counts and completion times null for synthetic <State> jobs' -ForEach @(
+        @{ State = 'Pending' }, @{ State = 'Failed' }, @{ State = 'Expired' }
+    ) {
+        $row.status = $State
+        $row.totalItemCount = $null
+        $row.completedTimeUtc = $null
+        $job = Get-PurviewAuditSearchJob -JobId $jobGuid
+        $job.Status | Should -BeExactly $State
+        $job.TotalItemCount | Should -BeNullOrEmpty
+        $job.CompletedTimeUtc | Should -BeNullOrEmpty
+    }
+
+    It 'rejects invalid input before reading history' {
+        { Get-PurviewAuditSearchJob -JobId 'private-canary' } | Should -Throw 'Supply a nonempty audit search job GUID.'
+        { Get-PurviewAuditSearchJob -JobId ([guid]::Empty) } | Should -Throw
+        { Get-PurviewAuditSearchJob -JobId $jobGuid -MaxPages 0 } | Should -Throw
+        { Get-PurviewAuditSearchJob -JobId $jobGuid -PageSize 0 } | Should -Throw
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It 'rejects malformed or conflated identities' {
+        $row.requestId = $jobGuid
+        { Get-PurviewAuditSearchJob -JobId $jobGuid } | Should -Throw '*distinct request ID*'
+        $row.requestId = @($requestGuid)
+        { Get-PurviewAuditSearchJob -JobId $jobGuid } | Should -Throw '*distinct request ID*'
+        $row.jobId = 'private-canary'
+        { Get-PurviewAuditSearchJob -JobId $jobGuid } | Should -Throw 'Audit history contained an invalid job ID.'
+    }
+
+    It 'withholds the first match on <Problem>' -ForEach @(
+        @{ Problem = 'limit'; Limit = 1; Message = '*incomplete at the MaxPages limit*'; Calls = 1 }
+        @{ Problem = 'cycle'; Limit = 3; Message = '*repeated a continuation token*'; Calls = 2 }
+        @{ Problem = 'duplicate'; Limit = 2; Message = '*Multiple audit history records*'; Calls = 2 }
+        @{ Problem = 'failure'; Limit = 2; Message = '*Could not read audit search history*'; Calls = 2 }
+    ) {
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            if ($Headers['x-ms-continuationtoken']) {
+                if ($Problem -eq 'failure') { throw 'private-canary' }
+                if ($Problem -eq 'cycle') { return [pscustomobject]@{ pageResult = @(); continuationToken = 'private-canary' } }
+                return [pscustomobject]@{ pageResult = @([pscustomobject]@{ jobId = $jobGuid }) }
+            }
+            [pscustomobject]@{ pageResult = @($row); continuationToken = 'private-canary' }
+        }
+        $emitted = [System.Collections.Generic.List[object]]::new()
+        $failure = { Get-PurviewAuditSearchJob -JobId $jobGuid -MaxPages $Limit -ErrorAction Ignore | ForEach-Object { $emitted.Add($_) } } |
+            Should -Throw -ExpectedMessage $Message -PassThru
+        $emitted | Should -BeNullOrEmpty
+        ($failure | Out-String) | Should -Not -Match 'canary'
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times $Calls
+    }
+}
