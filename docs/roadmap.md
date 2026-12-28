@@ -10,7 +10,7 @@ This is a proposed sequence. Milestones describe user outcomes and can ship in s
 
 Work merged since 0.1.0 covers the [empty DLP Standard list and offline check](portal-coverage.md#dlp-alerts-standard-tab), [audit job lookup](usage-reference.md#look-up-an-existing-audit-search-job) with `Get-PurviewAuditSearchJob` and [single-page event metadata](usage-reference.md#read-events-from-a-completed-audit-search) with `Get-PurviewAuditSearchEvent`. The [Data Explorer observation](portal-coverage.md#data-explorer-aggregates) documents empty responses for four classification types. Defer implementation until populated results can be verified.
 
-Activity Explorer continuation worked from page 1 to page 2. Both pages reported `HasMorePages: true`, so the terminal page remains unverified.
+[Activity Explorer paging](portal-coverage.md#activity-explorer-paging) confirmed continuation at page size 1 and a terminal page at page size 50. At size 50, the first page returned 49 records with `HasMorePages: true`. The final 9 brought the total to 58 distinct records. A short page alone does not signal completion.
 
 | Order | Deliverable | Acceptance test |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ Activity Explorer continuation worked from page 1 to page 2. Both pages reported
 - **DLP alerts.** Capture a populated Standard list and one detail response with the same synthetic alert ID. Record filters, paging fields, role, license and any Defender handoff.
 - **Audit events.** Capture a completed job spanning multiple event pages, including the terminal response. Verify event continuation independently of history paging.
 - **Data Explorer.** Identify count fields, snapshot timestamps and any workload or location grouping in populated records.
-- **Activity Explorer.** Follow `NextPageParameters` through a terminal page and verify how a bounded read distinguishes a page limit from completion.
+- **Activity Explorer.** Verify that bounded multi-page reporting marks results as incomplete when a page limit stops the read with `HasMorePages: true` and complete when `HasMorePages` is false and `NextPageParameters` is null.
 
 ## Subsequent milestones
 

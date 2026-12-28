@@ -20,7 +20,7 @@ This is a source and documentation review. It includes features that may be hidd
 | [Sensitivity labels](https://learn.microsoft.com/en-us/purview/whats-new) | Label, publishing policy, auto-label policy and rule commands, tenant and SharePoint settings | **Gap.** Simulation results, policy insights, distribution failures and per-location publishing status. **Verify** encryption, container settings, defaults and label dependencies before edits. |
 | [Classifiers](https://learn.microsoft.com/en-us/purview/data-classification-overview) | SITs, rule packages, dictionaries, EDM schemas, trainable classifiers, OCR and classification types | **Gap.** Classifier test and training status, EDM upload and indexing health, fingerprint management and usage references. **Verify** schema reads across tenants. |
 | [Data Explorer](https://learn.microsoft.com/en-us/purview/data-classification-data-explorer) and [Content Explorer](https://learn.microsoft.com/en-us/purview/data-classification-content-explorer) | `Get-PurviewDataSecurityOverview` uses separate Home aggregates. `Get-PurviewMipSavedQuery` reads saved queries. | **Gap.** The [empty Data Explorer responses](#data-explorer-aggregates) leave classification counts unverified. Other gaps include location hierarchy, bounded item metadata and saved-query execution. Treat list and content privileges separately. |
-| [Activity Explorer](https://learn.microsoft.com/en-us/purview/data-classification-activity-explorer) | In a seven-day UTC window, `Search-PurviewActivityExplorer -AsPage -PageSize 1` returned one record. Splatting the first page’s `NextPageParameters` returned one record on page 2. Both pages reported `HasMorePages: true`. | **Verify** terminal page behavior, activity types, date ranges, filters and totals by workload. **Gap.** Bounded multi-page reporting with explicit completion status. |
+| [Activity Explorer](https://learn.microsoft.com/en-us/purview/data-classification-activity-explorer) | [Activity Explorer paging](#activity-explorer-paging) confirmed continuation and a terminal page. A short page alone does not establish completion. | **Verify** activity types, date ranges, filters and totals by workload. **Gap.** Bounded multi-page reporting with explicit completion status. |
 | [Information barriers](https://learn.microsoft.com/en-us/purview/whats-new) | Segments, policies, policy applications and analytics settings | **Gap.** Compliance report status, scoped results, failed applications and impacted resources. Keep report generation separate from retrieval. |
 
 ### DLP Alerts Standard tab
@@ -49,6 +49,12 @@ Every request returned HTTP 200 with exactly three fields. `AggregateType` match
 ```
 
 **Sensitivity labels** and **Sensitive info types** both showed “No data available”. No file was opened. These observations establish neither a measured zero nor a reporting timestamp. Populated record fields, workload and location grouping, and list-only access remain unverified.
+
+### Activity Explorer paging
+
+For a seven-day window defined by `$end = [datetime]::UtcNow` and `$start = $end.AddDays(-7)`, `$first = Search-PurviewActivityExplorer -StartTime $start -EndTime $end -AsPage -PageSize 1` returned one record. Running `$params = $first.NextPageParameters` followed by `Search-PurviewActivityExplorer @params` returned one more. Both pages reported `HasMorePages: true`. The two distinct, nonempty `RecordIdentity` values matched the first two in order at `-PageSize 50` for the same window.
+
+In a separate seven-day UTC window, `-PageSize 50` returned 49 records with `HasMorePages: true`. Splatting `NextPageParameters` returned 9 records with `HasMorePages: false` and null `NextPageParameters`. All 58 `RecordIdentity` values were nonempty and distinct.
 
 ## Audit, investigations and insider risk
 
