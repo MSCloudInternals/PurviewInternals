@@ -28,6 +28,8 @@ function Invoke-PurviewProxyRequest {
 
         [switch]$GraphContinuation,
 
+        [guid]$AuditEventRequestId,
+
         [switch]$RawResponse,
 
         [switch]$PreserveJsonArray,
@@ -147,7 +149,16 @@ function Invoke-PurviewProxyRequest {
     }
     $hasAuditContinuation = [bool]$mergedHeaders['x-ms-continuationtoken']
     $continuationSession = $null
-    if ($hasAuditContinuation) {
+    if ($PSBoundParameters.ContainsKey('AuditEventRequestId')) {
+        # Bind the registered request ID to the full destination, including the fixed query.
+        $excludedHeaders += 'x-ms-continuationtoken'
+        $expectedUri = "https://purview.microsoft.com/apiproxy/adtsch/auditrecords/$($AuditEventRequestId.ToString('D'))?pageSize=150"
+        if ($AuditEventRequestId -eq [guid]::Empty -or $Method -ne 'Get' -or
+            $PSCmdlet.ParameterSetName -ne 'Path' -or -not $requestUri.Equals($expectedUri, [StringComparison]::Ordinal)) {
+            throw 'Unexpected audit event destination.'
+        }
+    }
+    elseif ($hasAuditContinuation) {
         $ErrorActionPreference = 'Stop'
         $continuationUri = $null
         if (
@@ -191,6 +202,11 @@ function Invoke-PurviewProxyRequest {
     $statusCode = $null
     try {
         Assert-PurviewConnectionNotDisconnected @connectionGuard
+        if ($usesActiveSession -and $PSBoundParameters.ContainsKey('AuditEventRequestId')) {
+            # A refresh during request preparation must not invalidate the verified read.
+            $connectionGuard.ConnectionTenantId = $TenantId
+            Assert-PurviewAuditReadConnection -Guard $connectionGuard -Session $resolvedSession
+        }
         $dispatchStarted = $true
         $response = Invoke-PurviewSessionWebRequest -Request $invokeParams -ExcludeDefaultHeaders $excludedHeaders
         $statusCode = $response.StatusCode

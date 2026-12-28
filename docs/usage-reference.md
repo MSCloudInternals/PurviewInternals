@@ -537,17 +537,25 @@ A portal history read with `-PageSize 1` returned two distinct jobs across two p
 
 ### Read events from a completed audit search
 
-Use the existing job's `jobId`. The active connection must have both account and resource tenant verification set to `Verified`. Check the local verdicts with `Get-PurviewConnection -Status`. If needed, run `Get-PurviewConnection -VerifyIdentity` before the read.
+Use the `JobId` of an existing job returned by `Get-PurviewAuditSearchJob`, shown here as `$job`. The active connection must have both account and resource tenant verification set to `Verified`. Check the local verdicts with `Get-PurviewConnection -Status`. If needed, run `Get-PurviewConnection -VerifyIdentity` before the read.
 
 ```powershell
-Get-PurviewAuditSearchEvent -JobId '11111111-1111-4111-8111-111111111111'
+Get-PurviewAuditSearchEvent -JobId $job.JobId
 ```
 
-The command checks up to ten history pages for a unique job on the same connection. It requires `Succeeded`, a completion time, an integer item count from 0 through 150 and an explicit Boolean `false` for `isRecordCountLimitExceeded`. The job's validated request ID selects the event page. Each output object contains only `JobId`, `RecordId`, `CreationDateUtc`, `Operation` and `RecordType`.
+The default reads a complete job of up to 150 events. For larger jobs, set `-MaxPages` from 1 through 20. For example, a job with 1,838 events needs 13 pages.
 
-The Standard portal returned HTTP 200 from `GET /apiproxy/adtsch/auditrecords/{requestId}?pageSize=150` for two empty jobs and one job with two records. All six page counters were zero even on the populated page. The reader currently requires JSON integer `0` for `pageNumber`, `totalPages`, `pageSize`, `currentPageResultCount`, `resultIndexOffset` and `totalCount`. It rejects decimal values such as `0.0` and strings such as `"0"`.
+```powershell
+Get-PurviewAuditSearchEvent -JobId $job.JobId -MaxPages 13
+```
 
-The command compares the length of the `pageResult` array with the job's `totalItemCount`. It separately checks that each `recordId` is a nonempty GUID and appears only once. Each `recordType` must be a JSON integer from 0 through 2,147,483,647. A confirmed empty result emits nothing. A continuation, duplicate, count mismatch or unsupported response stops the command before any events are emitted. Event paging remains unverified.
+The command searches up to ten history pages for a unique job, independently of the event budget. The job must have status `Succeeded`, a completion time, an explicit Boolean `false` for `isRecordCountLimitExceeded` and an integer `totalItemCount` between zero and `150 × MaxPages`. Larger jobs fail before the first event request. A confirmed empty job emits nothing.
+
+The portal returned twelve pages of 150 records and a final page of 38, all with distinct record IDs. Each request used `GET /apiproxy/adtsch/auditrecords/{requestId}?pageSize=150` with the job's validated request ID. Each follow-up sent the preceding body's opaque `continuationToken` unchanged in `x-ms-continuationtoken`. The terminal token was null. The reader also accepts an empty terminal string.
+
+Each page must return HTTP 200 with no continuation header, null `auditSearchRequestMetadata` and integer zero for all six counters (`pageNumber`, `totalPages`, `pageSize`, `currentPageResultCount`, `resultIndexOffset` and `totalCount`). Nonterminal pages must contain 150 rows. The final page must account for the exact remainder. A repeated token, duplicate or empty record GUID, unsupported response or change to the verified connection stops the read before any output.
+
+Only `JobId`, `RecordId`, `CreationDateUtc`, `Operation` and `RecordType` are returned. Operation labels start with an ASCII letter and allow ASCII letters, digits, underscores, periods, spaces, hyphens and en dashes up to 128 characters. Trailing spaces are preserved. Record types must be JSON integers from 0 through 2,147,483,647.
 
 ### Graph v1.0 audit history transport
 

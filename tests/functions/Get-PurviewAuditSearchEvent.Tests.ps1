@@ -51,7 +51,7 @@ Describe 'Purview audit event read' {
             $script:purviewConnectionRevision = $context.SavedRevision
         }
 
-        It 'only accepts a job ID and never dispatches on invalid input' {
+        It 'keeps routing private and rejects invalid job IDs' {
             $parameters = (Get-Command Get-PurviewAuditSearchEvent).Parameters.Keys
             foreach ($name in 'Raw','RequestId','TenantId','WebSession','ContinuationToken','PageSize') {
                 $parameters | Should -Not -Contain $name
@@ -101,6 +101,101 @@ Describe 'Purview audit event read' {
             Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 0 -ParameterFilter { $Path -like '/adtsch/auditrecords/*' }
         }
 
+        It 'rejects out-of-range budgets before history and oversized jobs before events' {
+            foreach ($limit in 0,21) {
+                { Get-PurviewAuditSearchEvent -JobId $fixtureJob.jobId -MaxPages $limit } | Should -Throw
+            }
+            Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 0
+            $fixtureJob.totalItemCount = 1838
+            { Get-PurviewAuditSearchEvent -JobId $fixtureJob.jobId -MaxPages 12 } | Should -Throw '*count*'
+            $fixtureJob.totalItemCount = 3001
+            { Get-PurviewAuditSearchEvent -JobId $fixtureJob.jobId -MaxPages 20 } | Should -Throw '*count*'
+            Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 0 -ParameterFilter { $Path -like '/adtsch/auditrecords/*' }
+        }
+
+        Context 'Bounded event pages' {
+            BeforeEach {
+                $fixtureJob.totalItemCount = 301
+                $context.Number = 0
+                $context.Body = $page
+                $context.Label = "Test  label `u{2013} v1. "
+                $context.Problem = ''
+                Mock Invoke-PurviewProxyRequest {
+                    $previous = $context.Number
+                    $expected = if ($previous) { "opaque-canary+/%2b=$previous" }
+                    if ($Headers['x-ms-continuationtoken'] -cne $expected -or
+                        $AuditEventRequestId -ne [guid]$fixtureJob.requestId -or
+                        $Path -cne "/adtsch/auditrecords/$($fixtureJob.requestId)?pageSize=150" -or
+                        $Method -cne 'GET' -or -not $RawResponse -or $TenantId -ne $context.Tenant) {
+                        throw 'Unexpected event request'
+                    }
+                    $context.Number++
+                    $body = $context.Body
+                    $offset = 150 * $previous
+                    $size = [Math]::Min(150, $fixtureJob.totalItemCount - $offset)
+                    $body.pageResult = @(foreach ($index in 1..$size) {
+                        @{
+                            recordId = [guid]::NewGuid().ToString()
+                            creationDate = '2026-12-28T01:01:00Z'
+                            operation = $context.Label
+                            recordType = 1
+                            auditData = 'private-canary'
+                        }
+                    })
+                    $body.continuationToken = if ($offset + $size -lt $fixtureJob.totalItemCount) {
+                        "opaque-canary+/%2b=$($context.Number)"
+                    }
+                    if ($previous -eq 0) { $context.FirstId = $body.pageResult[0].recordId }
+                    if ($previous -eq 1) {
+                        switch ($context.Problem) {
+                            'duplicate' { $body.pageResult[149].recordId = $context.FirstId.ToUpperInvariant() }
+                            'repeat' { $body.continuationToken = $expected }
+                            'early end' { $body.continuationToken = $null }
+                            'control' { $body.continuationToken = "opaque-canary`r`n" }
+                            'blank' { $body.continuationToken = ' ' }
+                            'numeric' { $body.continuationToken = 1 }
+                            'header' { $wire.Headers['X-MS-ContinuationToken'] = '' }
+                            'oversize' { $body.pageResult += $body.pageResult[0] }
+                            'short' { $body.pageResult = $body.pageResult[0..148] }
+                            'counter' { $body.pageNumber = 2 }
+                            'changed' { $script:purviewConnectionRevision = [object]::new() }
+                            'unverified' { $context.Status.AccountVerification = 'Unknown' }
+                            'transport' { throw $expected }
+                        }
+                    }
+                    $wire.Content = $body | ConvertTo-Json -Depth 5 -Compress
+                    $wire
+                } -ParameterFilter { $Path -like '/adtsch/auditrecords/*' }
+            }
+
+            It 'reads <Count> records in <Limit> pages with exact opaque tokens and labels' -ForEach @(
+                @{ Count = 1838; Limit = 13 }
+                @{ Count = 3000; Limit = 20 }
+            ) {
+                $fixtureJob.totalItemCount = $Count
+                $events = @(Get-PurviewAuditSearchEvent -JobId $fixtureJob.jobId -MaxPages $Limit -Debug -Verbose *>&1)
+                $context.Number | Should -Be $Limit
+                $events.Count | Should -Be $Count
+                $events[0].RecordId | Should -Be ([guid]$context.FirstId)
+                $events[-1].Operation | Should -BeExactly $context.Label
+                $events[-1].PSObject.Properties.Name | Should -Be @('JobId','RecordId','CreationDateUtc','Operation','RecordType')
+                ($events | ConvertTo-Json -Compress) | Should -Not -Match 'canary'
+            }
+
+            It 'withholds all rows and stops on second-page <Problem>' -ForEach @(
+                foreach ($name in 'duplicate','repeat','early end','control','blank','numeric','header','oversize',
+                    'short','counter','changed','unverified','transport') { @{ Problem = $name } }
+            ) {
+                $context.Problem = $Problem
+                $emitted = [Collections.Generic.List[object]]::new()
+                $failure = { Get-PurviewAuditSearchEvent -JobId $fixtureJob.jobId -MaxPages 3 -ErrorAction Ignore -Debug -Verbose *>&1 |
+                    ForEach-Object { $emitted.Add($_) } } | Should -Throw -PassThru
+                $context.Number | Should -Be 2
+                $emitted.Count | Should -Be 0
+                $failure.ToString() | Should -Not -Match 'canary'
+            }
+        }
+
         Context 'Populated single page' {
             BeforeEach {
                 $fixtureJob.totalItemCount = 2
@@ -119,6 +214,14 @@ Describe 'Purview audit event read' {
                     }
                 }
                 $wire.Content = $page | ConvertTo-Json -Depth 5 -Compress
+            }
+
+            It 'rejects unsafe or malformed operation labels' {
+                foreach ($label in ' ', '1test', ' Test', "Test`r", "Test`t", "Test`u{2028}", "Test`u{202e}", 'Test@domain', 'Test{}', ('A' * 129), $null) {
+                    $page.pageResult[1].operation = $label
+                    $wire.Content = $page | ConvertTo-Json -Depth 5 -Compress
+                    { Get-PurviewAuditSearchEvent -JobId $fixtureJob.jobId } | Should -Throw '*incomplete*'
+                }
             }
 
             It 'projects two typed rows despite zero service counters and omits all other fields' {
@@ -315,7 +418,7 @@ Describe 'Purview audit event read' {
         }
 
         It 'requires every field and integer zero counters' {
-            @(ConvertFrom-PurviewAuditEventPage -Response $wire -Job $fixtureJob).Count | Should -Be 0
+            (ConvertFrom-PurviewAuditEventPage -Response $wire -Job $fixtureJob).Events | Should -BeNullOrEmpty
             $original = $wire.Content
             foreach ($key in $page.Keys) {
                 $copy = $page.Clone()
@@ -351,6 +454,72 @@ Describe 'Purview audit event read' {
             $wire.StatusCode = 200
             $wire.Headers['x-ms-continuationtoken'] = 'next'
             { ConvertFrom-PurviewAuditEventPage -Response $wire -Job $fixtureJob } | Should -Throw '*incomplete*'
+        }
+    }
+}
+
+Describe 'Purview audit event continuation transport' {
+    InModuleScope PurviewInternals {
+        BeforeEach {
+            $transport = @{ Session = [Microsoft.PowerShell.Commands.WebRequestSession]::new() }
+            $requestId = [guid]::NewGuid()
+            $transport.Path = "/adtsch/auditrecords/${requestId}?pageSize=150"
+            $transport.Headers = @{ 'x-ms-continuationtoken' = 'opaque-canary+/%2b=' }
+            Mock Get-PurviewPortalContextHeaders { @{} }
+            Mock Invoke-WebRequest {
+                Write-Debug 'opaque-canary'
+                [pscustomobject]@{ StatusCode = 302; Headers = @{ Location = 'https://example.test/' } }
+            }
+        }
+
+        AfterEach { $transport.Session.Dispose() }
+
+        It 'sends the registered continuation once on an isolated session and refuses redirects' {
+            $failure = {
+                Invoke-PurviewRegisteredRoute -Name GetAuditRecords -PlaceholderValues @{ RequestId = $requestId } -RawResponse `
+                    -Headers $transport.Headers -WebSession $transport.Session -Debug
+            } | Should -Throw '*HTTP 302*' -PassThru
+            $failure.ToString() | Should -Not -Match 'canary'
+            Should -Invoke Invoke-WebRequest -Exactly -Times 1
+            Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter {
+                $Uri -ceq "https://purview.microsoft.com/apiproxy/adtsch/auditrecords/${requestId}?pageSize=150" -and
+                $Headers['x-ms-continuationtoken'] -ceq 'opaque-canary+/%2b=' -and
+                $WebSession -ne $transport.Session -and $MaximumRedirection -eq 0 -and $MaximumRetryCount -eq 0
+            }
+            $transport.Session.Headers.ContainsKey('x-ms-continuationtoken') | Should -BeFalse
+        }
+
+        It 'rechecks verification after proxy preparation before sending the continuation' {
+            $previousSession = $script:purviewPortalSession
+            $script:purviewPortalSession = $transport.Session
+            $tenant = [guid]::NewGuid().ToString()
+            Mock Resolve-PurviewSessionTenantId { $tenant }
+            Mock Test-PurviewConnectionRefreshRequired { $false }
+            Mock Get-PurviewConnection {
+                [pscustomobject]@{ Connected = $true; AccountVerification = 'Unknown'; ResourceTenantVerification = 'Verified' }
+            }
+            try {
+                {
+                    Invoke-PurviewRegisteredRoute -Name GetAuditRecords -PlaceholderValues @{ RequestId = $requestId } -RawResponse `
+                        -TenantId $tenant -Headers $transport.Headers
+                } | Should -Throw '*continuation failed*'
+                Should -Invoke Get-PurviewConnection -Exactly -Times 1 -ParameterFilter { $Status }
+                Should -Invoke Invoke-WebRequest -Exactly -Times 0
+            }
+            finally { $script:purviewPortalSession = $previousSession }
+        }
+
+        It 'rejects unregistered, changed or foreign destinations before dispatch' {
+            $options = @{ Headers = $transport.Headers; WebSession = $transport.Session }
+            { Invoke-PurviewProxyRequest @options -Path $transport.Path } | Should -Throw '*history endpoint*'
+            $options.AuditEventRequestId = $requestId
+            foreach ($bad in "$($transport.Path)&extra=1", "$($transport.Path)#fragment", $transport.Path.Replace('150','151'),
+                "/adtsch/auditrecords/$([guid]::NewGuid())?pageSize=150", '/adtsch/AuditLogSearch?pageSize=150',
+                "https://example.test/apiproxy$($transport.Path)", "http://purview.microsoft.com/apiproxy$($transport.Path)") {
+                { Invoke-PurviewProxyRequest @options -Path $bad } | Should -Throw '*destination*'
+            }
+            { Invoke-PurviewProxyRequest @options -Method Post -Path $transport.Path } | Should -Throw '*destination*'
+            Should -Invoke Invoke-WebRequest -Exactly -Times 0
         }
     }
 }

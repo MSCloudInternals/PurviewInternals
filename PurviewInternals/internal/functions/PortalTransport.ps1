@@ -768,6 +768,9 @@ function Invoke-PurviewRegisteredRoute {
                    # Preserve singleton JSON arrays so status validation can reject them.
                    return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray)
                }
+               if ($Name -eq 'GetAuditRecords') {
+                   $invokeParams.AuditEventRequestId = [guid]$resolvedPlaceholders.RequestId
+               }
                if ($Name -eq 'GetAuditLogSearch') {
                    return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray -OpaqueJsonProperty continuationToken)
                }

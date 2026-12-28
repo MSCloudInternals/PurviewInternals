@@ -624,32 +624,35 @@ function Find-PurviewAuditSearchJob {
 }
 
 function ConvertFrom-PurviewAuditEventPage {
-    param($Response, $Job)
+    param($Response, $Job, [Collections.Generic.HashSet[guid]]$Seen = [Collections.Generic.HashSet[guid]]::new())
 
     $document = $null
     try {
         if ($Response.StatusCode -ne 200 -or $Response.Content -isnot [string] -or
-            $Response.Headers['x-ms-continuationtoken']) {
+            $null -eq $Response.Headers -or 'x-ms-continuationtoken' -in $Response.Headers.psbase.Keys) {
             throw 'Unexpected audit response.'
         }
         $options = [System.Text.Json.JsonDocumentOptions]@{ AllowDuplicateProperties = $false }
         $document = [System.Text.Json.JsonDocument]::Parse($Response.Content, $options)
         $root = $document.RootElement
         $rows = $root.GetProperty('pageResult')
+        $token = $root.GetProperty('continuationToken').GetString()
+        $remaining = $Job.TotalItemCount - $Seen.Count
+        # Only full nonterminal pages and an exact terminal remainder are supported.
         if ($root.GetPropertyCount() -ne 9 -or
-            $rows.GetArrayLength() -ne $Job.TotalItemCount -or
-            $root.GetProperty('continuationToken').GetRawText() -cnotin '""','null' -or
+            $rows.GetArrayLength() -ne [Math]::Min(150L, [long]$remaining) -or
+            [bool]$token -ne ($remaining -gt 150) -or
+            ($token -and $token -cmatch '[^\x21-\x7e]') -or
             $root.GetProperty('auditSearchRequestMetadata').ValueKind -ne [System.Text.Json.JsonValueKind]::Null) {
             throw 'Unexpected audit envelope.'
         }
-        # Even populated terminal pages report zero for all six counters.
+        # Even populated pages report zero for all six counters.
         foreach ($name in 'pageNumber','totalPages','pageSize','currentPageResultCount','resultIndexOffset','totalCount') {
             if ($root.GetProperty($name).GetInt64() -ne 0) {
                 throw 'Unexpected audit counter.'
             }
         }
 
-        $seen = [System.Collections.Generic.HashSet[guid]]::new()
         $styles = [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal
         $events = foreach ($row in $rows.EnumerateArray()) {
             # Inspect names only. Never decode embedded audit data or identity fields.
@@ -664,8 +667,8 @@ function ConvertFrom-PurviewAuditEventPage {
             $operation = $row.GetProperty('operation').GetString()
             $recordType = $row.GetProperty('recordType').GetInt32()
             if (-not [guid]::TryParseExact($row.GetProperty('recordId').GetString(), 'D', [ref]$id) -or
-                $id -eq [guid]::Empty -or -not $seen.Add($id) -or $recordType -lt 0 -or
-                $operation -cnotmatch '\A[A-Za-z][A-Za-z0-9_.-]{0,127}\z' -or
+                $id -eq [guid]::Empty -or -not $Seen.Add($id) -or $recordType -lt 0 -or
+                $operation -cnotmatch '\A[A-Za-z][A-Za-z0-9_. \u2013-]{0,127}\z' -or
                 -not [datetime]::TryParseExact($row.GetProperty('creationDate').GetString(),
                     "yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture, $styles, [ref]$created)) {
                 throw 'Unexpected audit record.'
@@ -687,5 +690,5 @@ function ConvertFrom-PurviewAuditEventPage {
     finally {
         if ($document) { $document.Dispose() }
     }
-    $events
+    [pscustomobject]@{ Events = $events; Token = $token }
 }
