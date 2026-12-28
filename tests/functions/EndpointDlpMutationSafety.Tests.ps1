@@ -55,6 +55,7 @@ Describe 'Endpoint DLP mutation safety' {
         @{ Failure = 'invalid record'; Payload = '{"ResultData":[{}]}' }
         @{ Failure = 'OData error'; Payload = '{"error":{"code":"Denied"},"ResultData":[]}' }
         @{ Failure = 'record failure'; Payload = '{"ResultData":[{"ResultStatus":"Failed","Name":"Jit"}]}' }
+        @{ Failure = 'multiple settings'; Payload = '{"ResultData":[{"Name":"One","Enabled":true},{"Name":"Two","Enabled":false}]}' }
         @{ Failure = 'missing result'; Payload = '{}' }
     ) {
         $fixture.Response = ConvertFrom-Json $Payload
@@ -81,6 +82,16 @@ Describe 'Endpoint DLP mutation safety' {
         { $partial | Set-PurviewEndpointDlpApplicationGroup -Description Updated -Confirm:$false } | Should -Throw '*omit existing group members*'
         Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly 0
         Set-PurviewEndpointDlpApplicationGroup -Name Pilot -Application $partial.Applications -Confirm:$false
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly 1
+    }
+
+    It 'rejects stale piped membership even when the member count is unchanged' {
+        $record | Add-Member DlpAppGroupsPsws @('{"Name":"Pilot","Apps":[{"Name":"A","ExecutableName":"a.exe"},{"Name":"B","ExecutableName":"b.exe"}]}')
+        $original = Get-PurviewEndpointDlpApplicationGroup -Name Pilot
+        $record.DlpAppGroupsPsws = @('{"Name":"Pilot","Apps":[{"Name":"A","ExecutableName":"a.exe"},{"Name":"C","ExecutableName":"c.exe"}]}')
+        { $original | Set-PurviewEndpointDlpApplicationGroup -Description Updated -Confirm:$false } | Should -Throw '*explicitly*'
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly 0
+        Get-PurviewEndpointDlpApplicationGroup -Name Pilot | Set-PurviewEndpointDlpApplicationGroup -Description Updated -Confirm:$false
         Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly 1
     }
 

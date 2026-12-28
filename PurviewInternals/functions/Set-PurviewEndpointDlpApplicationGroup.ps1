@@ -3,6 +3,10 @@ function Set-PurviewEndpointDlpApplicationGroup {
     .SYNOPSIS
     Updates the Endpoint DLP application group in Purview.
 
+    .DESCRIPTION
+    Piped applications must match the current group, including order and flags.
+    To replace membership, pass the complete list explicitly with -Application.
+
     .EXAMPLE
     Set-PurviewEndpointDlpApplicationGroup -Name 'Approved finance apps' -Application @{ Name = 'Archive'; ExecutableName = 'archive.exe' } -WhatIf
 
@@ -43,9 +47,12 @@ function Set-PurviewEndpointDlpApplicationGroup {
             throw "Multiple endpoint DLP application groups matched '$Name'. Use a unique group name."
         }
 
-        if (-not $explicitApplication -and $matchingGroups.Count -eq 1 -and
-            $normalizedApplications.Count -lt @($matchingGroups[0].Apps).Count) {
-            throw 'Piped applications omit existing group members. Specify -Application explicitly to replace the full list.'
+        if (-not $explicitApplication -and $matchingGroups.Count -eq 1) {
+            $currentApps = @($matchingGroups[0].Apps | ForEach-Object { ConvertTo-PurviewEndpointDlpApplicationRecord -InputObject $_ })
+            if ((ConvertTo-Json -InputObject $normalizedApplications -Compress) -cne
+                (ConvertTo-Json -InputObject $currentApps -Compress)) {
+                throw 'Piped applications differ from or omit existing group members. Specify -Application explicitly to replace the full list.'
+            }
         }
 
         $resolvedDescription = if ($PSBoundParameters.ContainsKey('Description')) { [string]$Description } elseif ($matchingGroups.Count -eq 1 -and $matchingGroups[0].PSObject.Properties.Name -contains 'Description') { [string]$matchingGroups[0].Description } else { '' }

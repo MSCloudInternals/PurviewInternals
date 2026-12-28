@@ -18,7 +18,8 @@ function Get-PurviewEndpointDlpJustInTimeProtectionSetting {
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewEndpointDlpJustInTimeProtection' -Headers $headers -TenantId $TenantId
 
     # Only a successful empty result represents an absent configuration.
-    if ($null -eq $response.ResultData -or (Test-PurviewComplianceAdminError -Response $response)) {
+    if ($null -eq $response.ResultData -or @($response.ResultData).Count -gt 1 -or
+        (Test-PurviewComplianceAdminError -Response $response)) {
         throw 'Just-in-time protection settings are unavailable.'
     }
 

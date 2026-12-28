@@ -137,7 +137,7 @@ function Set-PurviewDlpCompliancePolicy {
 
             $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch; ConnectionRevision = $script:purviewConnectionRevision }
             if ($PSCmdlet.ShouldProcess($targetIdentity, 'Update Purview DLP compliance policy')) {
-                Invoke-PurviewDlpComplianceChange -CmdletName 'Set-DlpCompliancePolicy' -Parameters $parameters -TenantId $TenantId -ConnectionGuard $connectionGuard -PassThru:$PassThru -ReadbackIdentity $targetIdentity
+                Invoke-PurviewDlpComplianceChange -CmdletName 'Set-DlpCompliancePolicy' -Parameters $parameters -TenantId $TenantId -ConnectionGuard $connectionGuard -PassThru:$PassThru -ReadbackIdentity $targetIdentity -InputRecord $target.Record
             }
         }
     }

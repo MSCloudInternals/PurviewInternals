@@ -5,7 +5,8 @@ function Resolve-PurviewDlpMutationTarget {
         throw 'Supply a single DLP record or response envelope. Pipe records individually to process a collection.'
     }
 
-    $identityProperties = @($ResourceField, 'Guid', 'ImmutableId', 'Identity', 'Name', 'DisplayName')
+    $stableFields = @($ResourceField, 'Guid', 'ImmutableId', 'ExchangeObjectId')
+    $identityProperties = $stableFields + @('Identity', 'Name', 'DisplayName')
     $properties = if ($InputObject -is [System.Collections.IDictionary]) { $InputObject.Keys } else { $InputObject.PSObject.Properties.Name }
     $envelopeProperties = @('ResultData', 'value') | Where-Object { $_ -in $properties }
     if (@($envelopeProperties).Count -gt 1 -or
@@ -37,21 +38,27 @@ function Resolve-PurviewDlpMutationTarget {
                 throw 'A DLP response envelope must contain records, not nested envelopes.'
             }
         }
-        $recordIdentity = foreach ($property in $identityProperties) {
-            if ($null -ne $record.$property -and $record.$property -isnot [string] -and $record.$property -isnot [guid]) {
+        $recordIdentity = $null
+        $aliases = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($property in $identityProperties) {
+            $value = $record.$property
+            if ($null -ne $value -and $value -isnot [string] -and $value -isnot [guid]) {
                 throw 'A DLP mutation target must have a scalar identity.'
             }
-            if (Test-PurviewDlpAssignedIdentifier -Value $record.$property) {
-                [string]$record.$property
-                break
+            if (-not (Test-PurviewDlpAssignedIdentifier -Value $value)) { continue }
+            $guid = Get-PurviewComplianceAssignedGuid -Value $value
+            if (-not $recordIdentity -or $property -in $stableFields -or ($property -eq 'Identity' -and $guid)) {
+                $null = $aliases.Add(($guid ?? [string]$value))
             }
+            $recordIdentity ??= [string]$value
         }
         if (-not $recordIdentity) {
             throw 'The DLP input contains a record without an identity.'
         }
-        if (-not $seen.Add($recordIdentity)) {
+        if ($seen.Overlaps($aliases)) {
             throw 'A DLP response contains duplicate mutation targets.'
         }
+        $seen.UnionWith($aliases)
         @{ Identity = $recordIdentity; Record = $record }
     }
 }
@@ -72,7 +79,7 @@ function Invoke-PurviewDlpComplianceChange {
 
         [string]$ReadbackPolicy,
 
-        [object]$InputRule,
+        [object]$InputRecord,
 
         [ValidateRange(1, 3)]
         [int]$ReadbackMaxAttempts = 3,
@@ -114,8 +121,8 @@ function Invoke-PurviewDlpComplianceChange {
         $idProperty = if ($isRule) { 'RuleId' } else { 'PolicyId' }
         $stableProperties = @($idProperty, 'Guid', 'ImmutableId', 'ExchangeObjectId')
         $writeRecords = @($response) + @($response.value)
-        if ($null -ne $InputRule) {
-            $writeRecords += $InputRule
+        if ($null -ne $InputRecord) {
+            $writeRecords += $InputRecord
         }
         $writeIdentifiers = @{}
         foreach ($property in $stableProperties) {
@@ -158,7 +165,7 @@ function Invoke-PurviewDlpComplianceChange {
             $stableRecords = [Collections.Generic.List[object]]::new()
             $identityRecords = @(
                 foreach ($record in $readback.value) {
-                    if ($null -ne $InputRule -and -not (Test-PurviewDlpInputRulePolicy -Rule $record -InputRule $InputRule)) {
+                    if ($isRule -and $null -ne $InputRecord -and -not (Test-PurviewDlpInputRulePolicy -Rule $record -InputRule $InputRecord)) {
                         continue
                     }
                     if ($isRule -and -not (Test-PurviewDlpRulePolicy -Rule $record -Policy $ReadbackPolicy -WriteRecords $writeRecords)) {
@@ -169,8 +176,8 @@ function Invoke-PurviewDlpComplianceChange {
                     foreach ($property in $writeIdentifiers.Keys) {
                         $actual = [string]$record.$property
                         if (-not (Test-PurviewDlpAssignedIdentifier -Value $actual)) {
-                            # Never fall back to a name when an input rule ID is missing.
-                            if ($null -ne $InputRule -and (Test-PurviewDlpAssignedIdentifier -Value $InputRule.$property)) {
+                            # Never fall back to a name when an input ID is missing.
+                            if ($null -ne $InputRecord -and (Test-PurviewDlpAssignedIdentifier -Value $InputRecord.$property)) {
                                 $stableMatch = $false
                                 break
                             }

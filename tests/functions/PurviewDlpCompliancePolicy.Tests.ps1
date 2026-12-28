@@ -798,13 +798,40 @@ Describe 'DLP mutation target selection' {
         }
     }
 
+    It 'accepts a policy readback with the assigned ID under a new name' {
+        Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals {
+            if ($CmdletName -like 'Get-*') { return @{ value = @(@{ PolicyId = 'p1'; Name = 'New' }) } }
+            @{ value = @() }
+        }
+        $result = @{ PolicyId = 'p1'; Name = 'Old' } | Set-PurviewDlpCompliancePolicy -Priority 0 -PassThru -Confirm:$false
+        $result.Name | Should -Be 'New'
+    }
+
+    It 'requires the piped policy ID even when the readback name matches (<Scenario>)' -ForEach @(
+        @{ Scenario = 'conflicting ID'; Row = @{ PolicyId = 'p2'; Name = 'p1' } }
+        @{ Scenario = 'missing ID'; Row = @{ Name = 'p1' } }
+    ) {
+        Mock Start-Sleep -ModuleName PurviewInternals {}
+        Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals {
+            if ($CmdletName -like 'Get-*') { return @{ value = @($Row) } }
+            @{ value = @() }
+        }
+        { @{ PolicyId = 'p1' } | Set-PurviewDlpCompliancePolicy -Priority 0 -PassThru -Confirm:$false } |
+            Should -Throw '*could not confirm*'
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $CmdletName -eq 'Set-DlpCompliancePolicy'
+        }
+    }
+
     It 'rejects failed, duplicate and malformed batches before the first dispatch' {
         foreach ($batch in @(
             @{ ResultStatus = 'Failed'; value = @(@{ Name = 'Pilot' }) }
             @{ value = @(@{ RuleId = 'r1' }, @{ RuleId = 'R1' }) }
+            @{ value = @(@{ RuleId = 'r1'; Guid = 'g1' }, @{ Guid = 'g1' }) }
             @{ value = @(@{ RuleId = 'r1' }, @{ RuleId = @('r2') }) }
         )) {
             { $batch | Set-PurviewDlpComplianceRule -Priority 0 -Confirm:$false } | Should -Throw
+            { $batch | Remove-PurviewDlpComplianceRule -Confirm:$false } | Should -Throw
         }
         Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 0
     }
