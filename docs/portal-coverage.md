@@ -54,7 +54,7 @@ Every request returned HTTP 200 with exactly three fields. `AggregateType` match
 
 For a seven-day window defined by `$end = [datetime]::UtcNow` and `$start = $end.AddDays(-7)`, `$first = Search-PurviewActivityExplorer -StartTime $start -EndTime $end -AsPage -PageSize 1` returned one record. Running `$params = $first.NextPageParameters` followed by `Search-PurviewActivityExplorer @params` returned one more. Both pages reported `HasMorePages: true`. The two distinct, nonempty `RecordIdentity` values matched the first two in order at `-PageSize 50` for the same window.
 
-In a separate seven-day UTC window, `-PageSize 50` returned 49 records with `HasMorePages: true`. Splatting `NextPageParameters` returned 9 records with `HasMorePages: false` and null `NextPageParameters`. All 58 `RecordIdentity` values were nonempty and distinct.
+In a separate seven-day UTC window, `-PageSize 50` returned 49 records with `HasMorePages: true`. Splatting `NextPageParameters` returned 9 records with `HasMorePages: false` and null `NextPageParameters`. Together, these two values indicated the terminal page. All 58 `RecordIdentity` values were nonempty and distinct.
 
 ## Audit, investigations and insider risk
 

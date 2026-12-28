@@ -10,7 +10,7 @@ This is a proposed sequence. Milestones describe user outcomes and can ship in s
 
 Work merged since 0.1.0 covers the [empty DLP Standard list and offline check](portal-coverage.md#dlp-alerts-standard-tab), [audit job lookup](usage-reference.md#look-up-an-existing-audit-search-job) with `Get-PurviewAuditSearchJob` and [single-page event metadata](usage-reference.md#read-events-from-a-completed-audit-search) with `Get-PurviewAuditSearchEvent`. The [Data Explorer observation](portal-coverage.md#data-explorer-aggregates) documents empty responses for four classification types. Defer implementation until populated results can be verified.
 
-[Activity Explorer paging](portal-coverage.md#activity-explorer-paging) confirmed continuation at page size 1 and a terminal page at page size 50. At size 50, the first page returned 49 records with `HasMorePages: true`. The final 9 brought the total to 58 distinct records. A short page alone does not signal completion.
+[Activity Explorer paging](portal-coverage.md#activity-explorer-paging) confirmed continuation at page size 1. In a separate seven-day UTC window at page size 50, the first page returned 49 records with `HasMorePages: true` and the terminal page returned 9 more, for 58 distinct records in that window. A short page alone does not signal completion.
 
 | Order | Deliverable | Acceptance test |
 | --- | --- | --- |
