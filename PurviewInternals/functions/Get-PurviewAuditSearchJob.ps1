@@ -9,8 +9,8 @@ function Get-PurviewAuditSearchJob {
     job raises a terminating error. This command does not read audit events.
 
     .PARAMETER JobId
-    The jobId GUID from a Get-PurviewAuditSearchResult record. The separate
-    requestId returned for the job is never used for matching.
+    The jobId GUID from a Get-PurviewAuditSearchResult record. The requestId
+    field is validated independently and never used for matching.
 
     .PARAMETER TenantId
     Tenant to use for every history page.
@@ -85,8 +85,8 @@ function Get-PurviewAuditSearchJob {
 
     $requestId = [guid]::Empty
     if ($job.requestId -isnot [string] -or -not [guid]::TryParse($job.requestId, [ref]$requestId) -or
-        $requestId -eq [guid]::Empty -or $requestId -eq $target) {
-        throw [System.IO.InvalidDataException]::new('The audit search job lacks a valid distinct request ID.')
+        $requestId -eq [guid]::Empty) {
+        throw [System.IO.InvalidDataException]::new('The audit search job lacks a valid request ID.')
     }
 
     [pscustomobject]@{

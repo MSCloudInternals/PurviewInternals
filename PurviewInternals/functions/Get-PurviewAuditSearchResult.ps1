@@ -5,6 +5,8 @@ function Get-PurviewAuditSearchResult {
 
     .DESCRIPTION
     Returns an empty page when the service supplies an empty or null pageResult.
+    For failed jobs with valid job and request IDs, the command clears the
+    job error text in both Records and Raw before checking for service errors.
     A response without a usable pageResult stops the command.
 
     .PARAMETER PageSize
@@ -37,6 +39,31 @@ function Get-PurviewAuditSearchResult {
     $page = $null
     if ($response -is [System.Management.Automation.PSCustomObject]) {
         $page = $response.PSObject.Properties['pageResult']
+    }
+    # A failed job can carry its own error text on an otherwise successful page.
+    # Copy only the affected rows and their containers, preserving all other errors.
+    if ($null -ne $page -and $page.Value -is [array]) {
+        $rows = $null
+        for ($index = 0; $index -lt $page.Value.Length; $index++) {
+            $row = $page.Value[$index]
+            $jobId = [guid]::Empty
+            $requestId = [guid]::Empty
+            if ($row -isnot [System.Management.Automation.PSCustomObject] -or
+                $row.errorMessage -isnot [string] -or $row.status -isnot [string] -or
+                -not [string]::Equals($row.status, 'Failed', [StringComparison]::Ordinal) -or
+                $row.jobId -isnot [string] -or -not [guid]::TryParse($row.jobId, [ref]$jobId) -or $jobId -eq [guid]::Empty -or
+                $row.requestId -isnot [string] -or -not [guid]::TryParse($row.requestId, [ref]$requestId) -or $requestId -eq [guid]::Empty) {
+                continue
+            }
+            $rows ??= $page.Value.Clone()
+            $rows[$index] = $row.PSObject.Copy()
+            $rows[$index].errorMessage = $null
+        }
+        if ($null -ne $rows) {
+            $response = $response.PSObject.Copy()
+            $page = $response.PSObject.Properties['pageResult']
+            $page.Value = $rows
+        }
     }
     if ($null -eq $page -or ($null -ne $page.Value -and $page.Value -isnot [array]) -or
         ($null -ne $response.continuationToken -and $response.continuationToken -isnot [string]) -or

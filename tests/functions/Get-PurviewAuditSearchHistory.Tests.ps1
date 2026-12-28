@@ -706,7 +706,59 @@ Describe 'Purview audit search job lookup' {
         }
     }
 
-    It 'keeps a rejected history page distinct from a job with no results' {
+    It 'reads both jobs on a mixed page and clears failed job text only on the returned copy' {
+        $failed = [pscustomobject]@{
+            jobId = $requestGuid
+            requestId = $jobGuid
+            status = 'Failed'
+            errorMessage = 'failed-job-canary'
+        }
+        $envelope = [pscustomobject]@{ pageResult = @($failed, $row) }
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { $envelope }
+
+        $page = Get-PurviewAuditSearchResult
+        $page.RecordCount | Should -Be 2
+        $page.Records[0].errorMessage | Should -BeNullOrEmpty
+        $page.Raw.pageResult[0].errorMessage | Should -BeNullOrEmpty
+        ($page | Get-PurviewAuditSearchSummary).RecordCount | Should -Be 2
+        $failedJob = Get-PurviewAuditSearchJob -JobId $requestGuid
+        $failedJob.Status | Should -BeExactly 'Failed'
+        $failedJob.TotalItemCount | Should -BeNullOrEmpty
+        $neighbor = Get-PurviewAuditSearchJob -JobId $jobGuid
+        $neighbor.Status | Should -BeExactly 'Succeeded'
+        $neighbor.TotalItemCount | Should -Be 0
+        ($page, $failedJob, $neighbor | ConvertTo-Json -Depth 8) | Should -Not -Match 'failed-job-canary'
+        $envelope.pageResult[0].errorMessage | Should -BeExactly 'failed-job-canary'
+        $failed.errorMessage | Should -BeExactly 'failed-job-canary'
+    }
+
+    It 'still rejects <Problem> on a page containing a failed job' -ForEach @(
+        @{ Problem = 'service error' }
+        @{ Problem = 'nested ErrorData' }
+        @{ Problem = 'zero job ID' }
+        @{ Problem = 'invalid request ID' }
+        @{ Problem = 'array status' }
+        @{ Problem = 'object error message' }
+    ) {
+        $row.status = 'Failed'
+        $row.errorMessage = 'failed-job-canary'
+        $envelope = [pscustomobject]@{ pageResult = @($row) }
+        switch ($Problem) {
+            'service error' { $envelope | Add-Member -NotePropertyName errorMessage -NotePropertyValue 'service-canary' }
+            'nested ErrorData' { $row | Add-Member -NotePropertyName details -NotePropertyValue ([pscustomobject]@{ ErrorData = 'service-canary' }) }
+            'zero job ID' { $row.jobId = [guid]::Empty.ToString() }
+            'invalid request ID' { $row.requestId = 'invalid' }
+            'array status' { $row.status = @('Failed') }
+            'object error message' { $row.errorMessage = [pscustomobject]@{ message = 'service-canary' } }
+        }
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { $envelope }
+        { Get-PurviewAuditSearchResult } | Should -Throw -ErrorId 'PurviewAuditSearchResponseInvalid*'
+        $failure = { Get-PurviewAuditSearchJob -JobId $jobGuid } |
+            Should -Throw -ExpectedMessage 'Could not read audit search history.*' -PassThru
+        ($failure | Out-String) | Should -Not -Match 'canary'
+    }
+
+    It 'rejects a nonempty error message on a Succeeded job' {
         $row.errorMessage = 'private-canary'
         $failure = { Get-PurviewAuditSearchJob -JobId $jobGuid } |
             Should -Throw -ExpectedMessage 'Could not read audit search history.*' -PassThru
@@ -742,11 +794,15 @@ Describe 'Purview audit search job lookup' {
         Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 0
     }
 
-    It 'rejects malformed or conflated identities' {
+    It 'accepts independently valid IDs even when their values coincide' {
         $row.requestId = $jobGuid
-        { Get-PurviewAuditSearchJob -JobId $jobGuid } | Should -Throw '*distinct request ID*'
+        $job = Get-PurviewAuditSearchJob -JobId $jobGuid
+        $job.RequestId | Should -Be $job.JobId
+    }
+
+    It 'rejects malformed job and request IDs' {
         $row.requestId = @($requestGuid)
-        { Get-PurviewAuditSearchJob -JobId $jobGuid } | Should -Throw '*distinct request ID*'
+        { Get-PurviewAuditSearchJob -JobId $jobGuid } | Should -Throw '*valid request ID*'
         $row.jobId = 'private-canary'
         { Get-PurviewAuditSearchJob -JobId $jobGuid } | Should -Throw 'Audit history contained an invalid job ID.'
     }
