@@ -9,29 +9,53 @@ permissions:
   contents: read
 
 jobs:
-  offline:
-    name: PowerShell ${{ matrix.version }} offline suites
+  changes:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - version: '7.6.6'
-            sha256: ddbc4a2d113bbd46d283cfedcbcd117a70caefd7673f41f2b4e0000badf103bc
-          - version: '7.7.0'
-            sha256: c89d9c682d2c403dfe726f3df948e359675235a5bd6fab535776de69729ca0cb
+    timeout-minutes: 5
+    outputs:
+      offline: ${{ steps.inputs.outputs.offline }}
+      browser: ${{ steps.inputs.outputs.browser }}
+      signature: ${{ steps.inputs.outputs.signature }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Install PowerShell ${{ matrix.version }}
-        shell: bash
+          fetch-depth: 0
+      - name: Test job selection
+        run: python3 .github/test-offline-inputs.py
+      - name: Select checks for changed inputs
+        id: inputs
         env:
-          PWSH_VERSION: ${{ matrix.version }}
-          PWSH_SHA256: ${{ matrix.sha256 }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 .github/offline-inputs.py | tee -a "$GITHUB_OUTPUT"
+        shell: bash
+      - name: Check README eDiscovery command inventory
+        if: steps.inputs.outputs.readme == 'true'
+        shell: pwsh
+        run: ./build/test-purview-read-documentation.ps1
+
+  # Static names keep both required checks visible when a job is skipped before matrix expansion.
+  offline-766:
+    name: PowerShell 7.6.6 offline suites
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.offline == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PWSH_VERSION: '7.6.6'
+      PWSH_SHA256: ddbc4a2d113bbd46d283cfedcbcd117a70caefd7673f41f2b4e0000badf103bc
+    steps: &offline-steps
+      - name: Require successful input and documentation checks
+        if: needs.changes.result != 'success'
+        run: exit 1
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install PowerShell ${{ env.PWSH_VERSION }}
+        shell: bash
         run: |
           archive="powershell-$PWSH_VERSION-linux-x64.tar.gz"
           curl --fail --show-error --silent --location --retry 3 \
@@ -43,8 +67,6 @@ jobs:
 
       - name: Install Pester and PSScriptAnalyzer
         shell: bash
-        env:
-          PWSH_VERSION: ${{ matrix.version }}
         run: |
           "$RUNNER_TEMP/purview-pwsh/pwsh" -NoProfile -Command '
             if ($PSVersionTable.PSVersion.ToString() -ne $env:PWSH_VERSION) {
@@ -53,21 +75,30 @@ jobs:
             Install-Module -Name Pester -RequiredVersion 6.2.0 -Repository PSGallery -Scope CurrentUser -Force -ErrorAction Stop
             Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.25.0 -Repository PSGallery -Scope CurrentUser -Force -ErrorAction Stop'
 
-      - name: Check README eDiscovery command inventory
-        shell: bash
-        run: '"$RUNNER_TEMP/purview-pwsh/pwsh" -NoProfile -File ./build/test-purview-read-documentation.ps1'
-
       - name: Run focused offline suite
         shell: bash
         run: '"$RUNNER_TEMP/purview-pwsh/pwsh" -NoProfile -File ./tests/pester.ps1 -Focused -Output Normal'
 
       - name: Run full offline suite
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.changes.result == 'success' }}
         shell: bash
         run: |
           "$RUNNER_TEMP/purview-pwsh/pwsh" -NoProfile -File ./tests/pester.ps1 -Output Normal
 
+  offline-770:
+    name: PowerShell 7.7.0 offline suites
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.offline == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PWSH_VERSION: '7.7.0'
+      PWSH_SHA256: c89d9c682d2c403dfe726f3df948e359675235a5bd6fab535776de69729ca0cb
+    steps: *offline-steps
+
   browser-capture:
+    needs: changes
+    if: needs.changes.outputs.browser == 'true'
     name: Offline browser capture regressions
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -103,6 +134,8 @@ jobs:
           node "$NODE_PATH/playwright/cli.js" test --config build/playwright.offline.config.js
 
   signature-verification:
+    needs: changes
+    if: needs.changes.outputs.signature == 'true'
     name: Windows release signature verification
     runs-on: windows-2025
     timeout-minutes: 10

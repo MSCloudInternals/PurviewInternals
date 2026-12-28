@@ -3,14 +3,24 @@ name: Read-only MCP
 on:
   pull_request:
     paths:
-      - 'mcp/**'
+      - 'mcp/package*.json'
+      - 'mcp/tsconfig.json'
+      - 'mcp/bridge/**/*.ps1'
+      - 'mcp/src/**/*.ts'
+      - 'mcp/tests/**/*.mjs'
+      - 'mcp/tests/fixtures/**'
       - 'PurviewInternals/**'
       - 'build/metadata/purview-surface-registry.json'
       - '.github/workflows/mcp.yml'
   push:
     branches: [main]
     paths:
-      - 'mcp/**'
+      - 'mcp/package*.json'
+      - 'mcp/tsconfig.json'
+      - 'mcp/bridge/**/*.ps1'
+      - 'mcp/src/**/*.ts'
+      - 'mcp/tests/**/*.mjs'
+      - 'mcp/tests/fixtures/**'
       - 'PurviewInternals/**'
       - 'build/metadata/purview-surface-registry.json'
       - '.github/workflows/mcp.yml'
