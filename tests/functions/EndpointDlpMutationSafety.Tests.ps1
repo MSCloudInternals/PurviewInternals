@@ -85,6 +85,20 @@ Describe 'Endpoint DLP mutation safety' {
         Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly 1
     }
 
+    It 'prevents a stale pipeline from recreating or replacing a group after deletion' {
+        $group = '{"Id":"original","Name":"Pilot","Apps":[{"Name":"A","ExecutableName":"a.exe"}]}'
+        $record | Add-Member DlpAppGroupsPsws @($group)
+        $original = Get-PurviewEndpointDlpApplicationGroup -Name Pilot
+        $record.DlpAppGroupsPsws = @()
+        { $original | Set-PurviewEndpointDlpApplicationGroup -Description Updated -Confirm:$false } | Should -Throw '*no longer matches*'
+        $record.DlpAppGroupsPsws = @($group.Replace('original','replacement'))
+        { $original | Set-PurviewEndpointDlpApplicationGroup -Description Updated -Confirm:$false } | Should -Throw '*no longer matches*'
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly 0
+        $record.DlpAppGroupsPsws = @()
+        Set-PurviewEndpointDlpApplicationGroup -Name Pilot -Application $original.Applications -Confirm:$false
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly 1
+    }
+
     It 'rejects stale piped membership even when the member count is unchanged' {
         $record | Add-Member DlpAppGroupsPsws @('{"Name":"Pilot","Apps":[{"Name":"A","ExecutableName":"a.exe"},{"Name":"B","ExecutableName":"b.exe"}]}')
         $original = Get-PurviewEndpointDlpApplicationGroup -Name Pilot

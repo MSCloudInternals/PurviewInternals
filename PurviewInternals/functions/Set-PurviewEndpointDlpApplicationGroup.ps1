@@ -47,7 +47,11 @@ function Set-PurviewEndpointDlpApplicationGroup {
             throw "Multiple endpoint DLP application groups matched '$Name'. Use a unique group name."
         }
 
-        if (-not $explicitApplication -and $matchingGroups.Count -eq 1) {
+        if (-not $explicitApplication) {
+            if ($matchingGroups.Count -eq 0 -or
+                ($PSItem.Id -and $PSItem.Id -ne $matchingGroups[0].Id)) {
+                throw 'The piped application group no longer matches an existing group. Refresh it or specify -Application explicitly.'
+            }
             $currentApps = @($matchingGroups[0].Apps | ForEach-Object { ConvertTo-PurviewEndpointDlpApplicationRecord -InputObject $_ })
             if ((ConvertTo-Json -InputObject $normalizedApplications -Compress) -cne
                 (ConvertTo-Json -InputObject $currentApps -Compress)) {
