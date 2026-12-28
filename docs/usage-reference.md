@@ -577,6 +577,21 @@ while ($page.HasMorePages) {
 
 The next-page parameters carry the resolved tenant, UTC time window, page size, and opaque watermark. The initial call defaults the end to the current UTC time and the start to one day before that end. Splatting the parameters reuses those same times on later calls. Manual callers can still pass `-WaterMark` with the original tenant, window, and page size.
 
+For one buffered report, specify both `-AsPage` and `-MaxPages` (1–10). Even `-MaxPages 1` selects the report format.
+
+```powershell
+$report = Search-PurviewActivityExplorer -AsPage -PageSize 50 -MaxPages 2
+$report | Select-Object PagesRead, HasMorePages, LimitReached, DuplicateRecordCount, MissingIdentityCount
+if ($report.HasMorePages) {
+    $next = $report.NextPageParameters
+    $page = Search-PurviewActivityExplorer @next
+}
+```
+
+`Records` retains every record in service order. `PagesRead` includes short and empty pages. `LimitReached` is true only when the limit stops the batch with continuation available. `NextPageParameters` resumes one page unless you supply a new limit. A failed page, oversized response, repeated continuation cursor or connection change stops the batch without emitting a partial report.
+
+`DuplicateRecordCount` counts each occurrence after the first of a nonblank `RecordIdentity` within this batch, using ordinal comparison without trimming. `MissingIdentityCount` counts absent, null, empty or whitespace-only identities. Object or array identities invalidate the batch. Ending continuation guarantees neither uniqueness nor source completeness.
+
 The Activity Explorer response uses the Boolean `LastPage` to signal termination. A terminal response can still contain a nonempty `WaterMark`. The page object sets `HasMorePages` to false and clears `NextPageParameters` when `LastPage` is true.
 
 Use only the cursor captured from a successful nonterminal response to the same query. If a resume throws, keep the last successful page and its continuation parameters. Microsoft documents the same `LastPage` check for the separate Security & Compliance PowerShell cmdlet `Export-ActivityExplorerData`. Its documented 120-second `PageCookie` lifetime applies to that cmdlet. The portal watermark lifetime remains unknown. [Microsoft Learn](https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/export-activityexplorerdata?view=exchange-ps#-pagecookie)
