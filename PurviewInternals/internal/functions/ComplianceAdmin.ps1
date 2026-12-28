@@ -378,7 +378,7 @@ function Resolve-PurviewCompliancePipelineIdentity {
             if ($validateIdentifiers) {
                 throw 'Supply decoded compliance records or a native response envelope.'
             }
-            $collection = ConvertFrom-PurviewComplianceEnvelopeJson -Value $collection -AsHashtable
+            $collection = ConvertFrom-PurviewComplianceEnvelopeJson -Value $collection -AsHashtable -PreserveJsonDateStrings
         }
         if ($null -ne $collection -and $collection -isnot [System.Collections.IList]) {
             throw 'A compliance response envelope must contain a collection of records.'

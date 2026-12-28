@@ -6,6 +6,8 @@ Start with the [project README](../README.md) for installation and a first conne
 
 For proxy requests through `Invoke-PurviewRestMethod`, an explicit `-TenantId` supplies the default `tenantid` and `x-tid` headers. DI proxy requests also use that value to add a missing `tenantid` query parameter. Headers supplied through `-Headers` take precedence for the corresponding header.
 
+For JSON requests, `Invoke-PurviewRestMethod` rejects object bodies that exceed the serialization depth of 20 before sending a request. For deeper structures, serialize the body explicitly with `ConvertTo-Json -Depth` and inspect the resulting string before passing it to `-Body`.
+
 When displayed on their own, access token, package descriptor, audit page, and audit summary objects use views that show selected metadata. Their full properties remain available to scripts. PowerShell can choose a different view for mixed output. Select only the fields you intend to share before combining, exporting, or serializing these objects.
 
 Use `-WhatIf` to preview a tenant change. `New-PurviewAdaptiveScope` makes no service request during the preview and returns no scope. `Set-PurviewDlpAlertAggregationSetting` reads the current settings to prepare its preview. If you add `-PassThru` to that preview, it returns the current settings. File quarantine also reads current settings during a preview. After a write, its `-PassThru` output comes from readback that confirms the requested settings.
@@ -562,7 +564,7 @@ Both runs print the executable, PowerShell version, loaded Pester version, and t
 
 ## Maintainer discovery workflow
 
-Regenerate any saved adaptive scope plans that include create or remove requests. Admin command replay accepts only parameterless Get commands. The mutation option applies only to separately defined flows.
+Regenerate any saved adaptive scope plans that include create or remove requests. Admin command replay accepts only parameterless Get commands. An absolute admin request URL must use the configured portal origin. The mutation option applies only to separately defined flows.
 
 The repo now includes a minimal registry-backed Playwright capture workflow under `build\` and `tests\playwright\`:
 

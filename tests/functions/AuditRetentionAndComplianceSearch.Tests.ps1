@@ -610,6 +610,17 @@ Describe 'Opaque names in dated responses' {
         }
     }
 
+    It 'preserves opaque names when decoding a JSON string inside ResultData' {
+        InModuleScope PurviewInternals {
+            $name = '2026-01-09T01:02:03Z'
+            $response = @{ ResultData = '[{"Name":"2026-01-09T01:02:03Z","createdDateTime":"2026-01-09T01:02:03Z"}]' }
+            $record = Get-PurviewComplianceAdminRecord -Response $response
+            $record.Name | Should -BeExactly $name
+            $record.createdDateTime | Should -BeOfType [datetime]
+            (Resolve-PurviewCompliancePipelineIdentity -InputObject $response) | Should -BeExactly $name
+        }
+    }
+
     It 'projects identical activity identifiers from encoded and native records' {
         Mock Invoke-PurviewPageRequest -ModuleName PurviewInternals {
             $row = '{"RecordIdentity":"2026-01-09T01:02:03Z","Happened":"2026-01-09T01:02:03Z"}'

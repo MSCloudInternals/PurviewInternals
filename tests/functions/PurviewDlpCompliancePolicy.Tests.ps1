@@ -129,6 +129,21 @@ Describe 'DLP compliance policy and rule commands' {
         }
     }
 
+    It 'accepts an omitted policy name only when the assigned parent ID matches' {
+        $policyId = '11111111-1111-1111-1111-111111111111'
+        $rule = @{ RuleId = 'r1'; PolicyId = $policyId; PolicyName = 'Pilot' }
+        Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals {
+            if ($CmdletName -like 'Get-*') { return @{ value = @(@{ RuleId = 'r1'; Policy = $policyId }) } }
+            @{ value = @() }
+        }
+        (Set-PurviewDlpComplianceRule -InputObject $rule -Priority 0 -PassThru -Confirm:$false).RuleId | Should -Be 'r1'
+        & (Get-Module PurviewInternals) {
+            param($inputRule)
+            Test-PurviewDlpInputRulePolicy -InputRule $inputRule -Rule @{ Policy = $inputRule.PolicyId; PolicyName = 'Other' }
+            Test-PurviewDlpInputRulePolicy -InputRule $inputRule -Rule @{ PolicyName = 'Pilot' }
+        } $rule | Should -Be @($false, $false)
+    }
+
     It 'retries until both input identifiers agree for each rule in an envelope' {
         $rows = [Collections.Generic.Queue[object]]::new()
         $rows.Enqueue(@{ Name = 'Shared'; RuleId = 'r1'; ParentPolicyId = 'p2' })

@@ -279,7 +279,8 @@ function Test-PurviewDlpInputRulePolicy {
     $idFields = @('PolicyId', 'PolicyGuid', 'ParentPolicyId')
     $nameFields = @('PolicyName', 'ParentPolicyName')
     $guid = [guid]::Empty
-    foreach ($field in $idFields + $nameFields + 'Policy') {
+    $matchedId = $false
+    foreach ($field in $idFields + 'Policy' + $nameFields) {
         $expected = [string]$InputRule.$field
         if (-not (Test-PurviewDlpAssignedIdentifier -Value $expected)) {
             continue
@@ -298,9 +299,13 @@ function Test-PurviewDlpInputRulePolicy {
                 $found = $true
             }
         }
-        if (-not $found) {
-            return $false
+        # A confirmed ID is sufficient if the service omitted the name.
+        # Conflicting aliases still fail, and names cannot stand in for an ID.
+        if ($isId) {
+            if (-not $found) { return $false }
+            $matchedId = $true
         }
+        elseif (-not $found -and -not $matchedId) { return $false }
     }
     return $true
 }
