@@ -3239,6 +3239,16 @@
       "evidence": "playwright-live-empty"
     },
     {
+      "name": "GetAuditRecords",
+      "surface": "Proxy",
+      "family": "adtsch",
+      "method": "GET",
+      "path": "/adtsch/auditrecords/{RequestId}?pageSize=150",
+      "confidence": "medium",
+      "stable": true,
+      "evidence": "portal-live-empty-and-populated"
+    },
+    {
       "name": "GetOverallProtectionStatus",
       "surface": "Proxy",
       "family": "purviewplatform",
