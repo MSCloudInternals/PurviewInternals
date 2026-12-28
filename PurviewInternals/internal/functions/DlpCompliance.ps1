@@ -1,3 +1,61 @@
+function Resolve-PurviewDlpMutationTarget {
+    param([object]$InputObject, [string]$ResourceField)
+
+    if ($InputObject -is [System.Collections.IEnumerable] -and $InputObject -isnot [System.Collections.IDictionary]) {
+        throw 'Supply a single DLP record or response envelope. Pipe records individually to process a collection.'
+    }
+
+    $identityProperties = @($ResourceField, 'Guid', 'ImmutableId', 'Identity', 'Name', 'DisplayName')
+    $properties = if ($InputObject -is [System.Collections.IDictionary]) { $InputObject.Keys } else { $InputObject.PSObject.Properties.Name }
+    $envelopeProperties = @('ResultData', 'value') | Where-Object { $_ -in $properties }
+    if (@($envelopeProperties).Count -gt 1 -or
+        ($envelopeProperties -and ($identityProperties | Where-Object { $_ -in $properties }))) {
+        throw 'Ambiguous DLP input. Supply a record with identity properties or an envelope containing records.'
+    }
+
+    if (Test-PurviewComplianceAdminError -Response $InputObject) {
+        throw 'Cannot use a failed DLP response as a mutation target.'
+    }
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $records = if ($envelopeProperties) {
+        $collection = $InputObject.$envelopeProperties
+        if ($null -ne $collection -and $collection -isnot [System.Collections.IList]) {
+            throw 'A DLP response envelope must contain a collection of records.'
+        }
+        $collection
+    }
+    else {
+        $InputObject
+    }
+    foreach ($record in $records) {
+        if ($record -is [System.Collections.IEnumerable] -and $record -isnot [System.Collections.IDictionary]) {
+            throw 'A DLP response envelope must contain individual records.'
+        }
+        if ($envelopeProperties) {
+            $recordProperties = if ($record -is [System.Collections.IDictionary]) { $record.Keys } else { $record.PSObject.Properties.Name }
+            if ('ResultData' -in $recordProperties -or 'value' -in $recordProperties) {
+                throw 'A DLP response envelope must contain records, not nested envelopes.'
+            }
+        }
+        $recordIdentity = foreach ($property in $identityProperties) {
+            if ($null -ne $record.$property -and $record.$property -isnot [string] -and $record.$property -isnot [guid]) {
+                throw 'A DLP mutation target must have a scalar identity.'
+            }
+            if (Test-PurviewDlpAssignedIdentifier -Value $record.$property) {
+                [string]$record.$property
+                break
+            }
+        }
+        if (-not $recordIdentity) {
+            throw 'The DLP input contains a record without an identity.'
+        }
+        if (-not $seen.Add($recordIdentity)) {
+            throw 'A DLP response contains duplicate mutation targets.'
+        }
+        @{ Identity = $recordIdentity; Record = $record }
+    }
+}
+
 function Invoke-PurviewDlpComplianceChange {
     param(
         [string]$CmdletName,

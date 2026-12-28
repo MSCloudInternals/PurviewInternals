@@ -752,3 +752,28 @@ Describe 'DataInsights DLP getter filter validation' {
         ($failure | Out-String) | Should -Not -Match 'private-service-message'
     }
 }
+
+Describe 'DLP mutation target selection' {
+    BeforeEach { Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals { @{ value = @() } } }
+
+    It 'dispatches the assigned rule identifier even when names overlap' {
+        $inputRules = @{ ResultData = @(@{ Identity = 'Same'; RuleId = 'r1' }, @{ Identity = 'Same'; RuleId = 'r2' }) }
+        $inputRules | Remove-PurviewDlpComplianceRule -Confirm:$false
+        foreach ($id in 'r1','r2') {
+            Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+                $Parameters.Identity -eq $id
+            }
+        }
+    }
+
+    It 'rejects failed, duplicate and malformed batches before the first dispatch' {
+        foreach ($batch in @(
+            @{ ResultStatus = 'Failed'; value = @(@{ Name = 'Pilot' }) }
+            @{ value = @(@{ RuleId = 'r1' }, @{ RuleId = 'R1' }) }
+            @{ value = @(@{ RuleId = 'r1' }, @{ RuleId = @('r2') }) }
+        )) {
+            { $batch | Set-PurviewDlpComplianceRule -Priority 0 -Confirm:$false } | Should -Throw
+        }
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 0
+    }
+}
