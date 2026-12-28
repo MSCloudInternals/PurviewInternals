@@ -5336,7 +5336,7 @@ Describe 'initial Purview cmdlets' {
                 @(
                     [pscustomobject]@{
                         ComputerDnsName                    = 'desktop-elp1toi'
-                        DlpUpn                             = 'nathan@sharemylabs.com'
+                        DlpUpn                             = 'nathan@example.test'
                         OsPlatform                         = 'Windows11'
                         OsVersion                          = '25H2'
                         HealthStatus                       = 'Active'
@@ -5359,7 +5359,7 @@ Describe 'initial Purview cmdlets' {
                     },
                     [pscustomobject]@{
                         ComputerDnsName               = 'Aarons-Virtual-Machine'
-                        DlpUpn                        = 'aaron@sharemylabs.com'
+                        DlpUpn                        = 'aaron@example.test'
                         OsPlatform                    = 'macOS'
                         OsVersion                     = 'Tahoe 26.3'
                         HealthStatus                  = 'InactiveRecent'
@@ -5390,7 +5390,7 @@ Describe 'initial Purview cmdlets' {
             $result = Get-PurviewDevice -ActiveOnly -OsPlatform 'Windows11'
             $result | Should -HaveCount 1
             $result[0].Name | Should -Be 'desktop-elp1toi'
-            $result[0].UserPrincipalName | Should -Be 'nathan@sharemylabs.com'
+            $result[0].UserPrincipalName | Should -Be 'nathan@example.test'
             $result[0].LastSeen | Should -Be ([datetime]'2026-05-30T03:24:22.7316736Z')
             $result[0].IsDefenderRealTimeProtectionEnabled | Should -BeTrue
             $result[0].Raw.SenseMachineId | Should -Be 'machine-1'

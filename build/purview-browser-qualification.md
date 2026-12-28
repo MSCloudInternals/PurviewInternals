@@ -231,7 +231,7 @@ The existing `endpoint-dlp-settings` Playwright plan opens the page and replays 
 
 ### December 26, 2026 lab qualification — all 13 Endpoint DLP write slices
 
-Following the owner's authorization to lift the ShareMyLabs write freeze and after PR `#92` (`c75901b`) integrated the `#60`/`#61` PolicyConfig write hardening, all 13 remaining Endpoint DLP write slices were live-qualified against ShareMyLabs on `main` (`de96f10`) using `Connect-PurviewPortal -KeyFilePath` with `Validated=True`, `AccountVerification=Verified`, and `ResourceTenantVerification=Verified`.
+Following the owner's authorization to lift the write freeze and after PR `#92` (`c75901b`) integrated the `#60`/`#61` PolicyConfig write hardening, all 13 remaining Endpoint DLP write slices were live-qualified against on `main` (`de96f10`) using `Connect-PurviewPortal -KeyFilePath` with `Validated=True`, `AccountVerification=Verified`, and `ResourceTenantVerification=Verified`.
 
 - **Baseline and restoration:** Two consecutive independent full `PolicyConfig` snapshots matched byte-for-byte before testing and again after all reversals completed, confirming zero leftover disposable entries and unchanged sibling settings and groups.
 - **Write pacing observation:** Back-to-back `Set-PolicyConfig` writes issued within ~1–2 seconds triggered transient Exchange Online `HTTP 500` concurrency errors, and immediate readbacks occasionally lagged replication by 1–3 seconds. Spacing consecutive writes by ~5 seconds and polling independent readback converged cleanly across all 13 slices.
@@ -252,7 +252,7 @@ Following the owner's authorization to lift the ShareMyLabs write freeze and aft
 
 - **Audit history (`de96f10`).** `Get-PurviewAuditSearchResult` and `Get-PurviewAuditSearchSummary` returned zero active portal audit jobs. A historical Graph v1.0 listing attempt returned HTTP 403. The comparison follow-up is closed. PurviewInternals deliberately uses portal-only authentication and does not require Graph API permissions.
 
-## December 26, 2026 ShareMyLabs sparse workload qualification
+## December 26, 2026 sparse workload qualification
 
 Source revision `79bca1f`. The run used PowerShell without a profile and a sequential software-passkey portal session. Portal validation succeeded, the connection account matched the intended lab account, and the portal organization configuration matched the lab domain. The run used portal workload routes without granting Graph API permissions or querying Graph. Counts below are observed record counts. Identifiers and response values that could identify tenant data are omitted.
 
@@ -290,15 +290,15 @@ With no app policy present, `New-PurviewAppRetentionPolicy -Enabled:$false` atte
 
 ## December 26, 2026 native Purview UI wire-shape qualification
 
-Read-only browser inspection against the signed-in ShareMyLabs Chromium session (`paseo-browser.service`) on `main` (`612bc20`), with zero Graph API permissions and zero writes:
+Read-only browser inspection against the signed-in a test tenant Chromium session (`paseo-browser.service`) on `main` (`612bc20`), with zero Graph API permissions and zero writes:
 
 - **Devices inventory:** Both `GET /apiproxy/mtp/ndr/dlpmachines` and `GET /apiproxy/edlp/dlpInternalApi/api/cloud/dlp/machines` sent `pageIndex=1`, `pageSize=50`, `lookingBackInDays=30`, and `lastPolicyUpdateTime`, returning HTTP 200 with **9 records each** in a **top-level JSON array** (no collection key, no continuation header, and no UI Next control because the count is below `pageSize=50`). Second-page and terminal-page behavior (>50 devices) remain unverified.
 - **Audit Search History:** `GET /apiproxy/adtsch/AuditLogSearch` sent `pageSize=150` and returned HTTP 200 with **0 records** in `pageResult`. Confirmed top-level response keys: `pageResult`, `continuationToken`, `pageNumber`, `totalPages`, `pageSize`, `currentPageResultCount`, `resultIndexOffset`, `totalCount`, and `auditSearchRequestMetadata`. `continuationToken` was empty, `x-ms-continuationtoken` was absent in both directions, and no UI Next control appeared.
 - **Communication Compliance notice templates:** The UI displayed “No data available.” The native request returned HTTP 200 with top-level keys `@odata.context` and `value` (**0 templates**), matching the portal cmdlet read.
 
-## December 26, 2026 seeded ShareMyLabs fixtures and app retention qualification
+## December 26, 2026 seeded fixtures and app retention qualification
 
-Created three persistent lab fixtures in ShareMyLabs through the signed-in Purview Chromium UI (`9a7ee76`, zero Graph API permissions) and verified populated reads and App Retention CRUD through the portal-only PowerShell cmdlets:
+Created three persistent lab fixtures in a test tenant through the signed-in Purview Chromium UI (`9a7ee76`, zero Graph API permissions) and verified populated reads and App Retention CRUD through the portal-only PowerShell cmdlets:
 
 - **Communication Compliance notice template (`PurviewInternals Lab Notice Template`):**
   - Native UI `POST /apiproxy/gws/CommsComplianceService/api/v1/Supervision/CommunicationTemplate` and `GET /apiproxy/gws/CommsComplianceService/api//v1/Supervision/CommunicationTemplate?$top=...` both returned HTTP 200.
