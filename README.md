@@ -21,9 +21,16 @@ This is a community project. It is not affiliated with, endorsed by, or supporte
 
 Requires PowerShell **7.6 or later** (`pwsh`). Offline CI exercises PowerShell 7.6 and 7.7. Windows PowerShell 5.1 is not supported.
 
-For now, install from GitHub. After the first PowerShell Gallery release, you can install the module for your account with `Install-PSResource -Name PurviewInternals -Repository PSGallery -Scope CurrentUser`.
+Install the signed module from the [PowerShell Gallery](https://www.powershellgallery.com/packages/PurviewInternals).
+
+```powershell
+Install-PSResource -Name PurviewInternals -Repository PSGallery -Scope CurrentUser
+Import-Module PurviewInternals
+```
 
 ### From GitHub
+
+The source checkout is unsigned. Only import from a clone you trust.
 
 ```powershell
 git clone https://github.com/MSCloudInternals/PurviewInternals.git

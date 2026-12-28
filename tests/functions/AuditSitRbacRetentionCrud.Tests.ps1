@@ -392,7 +392,7 @@ Describe 'Wave 16A audit, SIT rule package, role assignment policy, and retentio
                 RuleCollectionName = 'Microsoft Rule Package'
             }
             $custom = @{
-                Identity = 'FFO.extest.microsoft.com/Microsoft Exchange Hosted Organizations/ShareMyLabs/5DA58D7A-9DB0-4A0B-AE58-9C74EFD66D31'
+                Identity = 'FFO.extest.microsoft.com/Microsoft Exchange Hosted Organizations/Example/5DA58D7A-9DB0-4A0B-AE58-9C74EFD66D31'
                 Name = ''
                 Publisher = 'Share My Labs'
                 RuleCollectionName = 'Microsoft.SCCManaged.CustomRulePack'

@@ -6,14 +6,14 @@ This file tracks the remaining follow-up work that benefits from live tenant int
 
 - [x] Good state for an initial push / PR.
 - [x] Good state for a private preview release if the scope is framed around authenticated discovery, read-heavy coverage, and the write paths already backed by live evidence.
-- [x] All 13 Endpoint DLP Settings write slices have been live-qualified on ShareMyLabs at `de96f10` (following merged PR `#92` `c75901b`) with apply, independent readback, restoration, and double-read full baseline verification. [Closed Issue #4][dlp-issue] · [December 26, 2026 qualification receipt][dlp-dec26]
+- [x] All 13 Endpoint DLP Settings write slices have been live-qualified in a test tenant at `de96f10` (following merged PR `#92` `c75901b`) with apply, independent readback, restoration, and double-read full baseline verification. [Closed Issue #4][dlp-issue] · [December 26, 2026 qualification receipt][dlp-dec26]
 
 ## Manual or live-assisted follow-up
 
 ### Endpoint DLP Settings write qualification
 
 - [x] Capture native create, edit, and delete for file extension, printer, and removable media groups. The repeatable Playwright flows and offline request fixtures are recorded in the [committed receipt][dlp-evidence].
-- [x] **Lift the shared lab write freeze and qualify all 13 remaining Endpoint DLP write slices on `main` (`de96f10`).** Authorized by the owner on 2026-12-26 after PR `#92` (`c75901b`) integrated the superseded `#60`/`#61` work. Verified `Validated=True`, `AccountVerification=Verified`, and `ResourceTenantVerification=Verified` on ShareMyLabs, confirmed two matching baseline snapshots, qualified all 13 slices below with independent readback and restoration, and confirmed two consecutive post-restore full `PolicyConfig` snapshots matched the original baseline byte-for-byte. Spacing consecutive `Set-PolicyConfig` writes by ~5 seconds avoided transient HTTP 500 concurrency conflicts. [Issue #4][dlp-issue] · [December 26, 2026 qualification receipt][dlp-dec26]
+- [x] **Lift the shared lab write freeze and qualify all 13 remaining Endpoint DLP write slices on `main` (`de96f10`).** Authorized by the owner on 2026-12-26 after PR `#92` (`c75901b`) integrated the superseded `#60`/`#61` work. Verified `Validated=True`, `AccountVerification=Verified`, and `ResourceTenantVerification=Verified` in a test tenant, confirmed two matching baseline snapshots, qualified all 13 slices below with independent readback and restoration, and confirmed two consecutive post-restore full `PolicyConfig` snapshots matched the original baseline byte-for-byte. Spacing consecutive `Set-PolicyConfig` writes by ~5 seconds avoided transient HTTP 500 concurrency conflicts. [Issue #4][dlp-issue] · [December 26, 2026 qualification receipt][dlp-dec26]
 
 | Slice | Demonstrated evidence | Status |
 | --- | --- | --- |
@@ -40,18 +40,18 @@ This file tracks the remaining follow-up work that benefits from live tenant int
 
 ### Other lab follow-up
 
-- [x] Record the Communication Compliance portal reads, eDiscovery role mappings, and Insider Risk live shapes and counts. [ShareMyLabs receipt][sparse-lab]
-- [x] Qualify disposable eDiscovery case create, readback, and removal. Two independent reads matched the empty baseline. [ShareMyLabs receipt][sparse-lab]
-- [x] Record app retention policy and rule response shapes and verify the baseline after the disposable create attempt. [ShareMyLabs receipt][sparse-lab]
+- [x] Record the Communication Compliance portal reads, eDiscovery role mappings, and Insider Risk live shapes and counts. [Verification receipt][sparse-lab]
+- [x] Qualify disposable eDiscovery case create, readback, and removal. Two independent reads matched the empty baseline. [Verification receipt][sparse-lab]
+- [x] Record app retention policy and rule response shapes and verify the baseline after the disposable create attempt. [Verification receipt][sparse-lab]
 - [x] Capture a populated Communication Compliance notice-template response. Seeded persistent `PurviewInternals Lab Notice Template` via the Purview portal and verified populated readback through `Get-PurviewCommunicationComplianceNoticeTemplate` (1 template) plus native POST/GET wire shapes. [Lab fixtures receipt][lab-fixtures]
 - [x] Seed a populated Audit Search job (`PurviewInternals Lab Audit Search`) via the Purview portal and verify populated readback through `Get-PurviewAuditSearchResult` and `Get-PurviewAuditSearchSummary` (1 history record). [Lab fixtures receipt][lab-fixtures]
 - [ ] Qualify per-case eDiscovery membership when a portal read surface is available. This revision does not export `Get-PurviewComplianceCaseMember`.
-- [ ] Qualify the live eDiscovery MCP projection with portal-only operator verification. The current bridge operator guard returned `not_connected`. [ShareMyLabs receipt][sparse-lab]
+- [ ] Qualify the live eDiscovery MCP projection with portal-only operator verification. The current bridge operator guard returned `not_connected`. [Verification receipt][sparse-lab]
 - [x] Qualify app retention policy create, readback, and removal. Seeded persistent `PurviewInternals Lab App Retention` via the Purview portal, verified `Get-PurviewAppRetentionPolicy` (1 policy), and live-qualified disposable `New-PurviewAppRetentionPolicy -PassThru` (with `-Applications` and `-AdditionalParameters @{ ExchangeLocation = @(...); RestrictiveRetention = $false }`) plus `Remove-PurviewAppRetentionPolicy` (`Mode=PendingDeletion`). [Lab fixtures receipt][lab-fixtures]
 - [x] Reconciled Endpoint DLP lab state against the verified baseline after lifting the write freeze; all disposable qualification artifacts were removed and confirmed absent across two consecutive full `PolicyConfig` reads (`de96f10`).
 
-[sparse-lab]: build/purview-browser-qualification.md#december-26-2026-sharemylabs-sparse-workload-qualification
-[lab-fixtures]: build/purview-browser-qualification.md#december-26-2026-seeded-sharemylabs-fixtures-and-app-retention-qualification
+[sparse-lab]: build/purview-browser-qualification.md#december-26-2026-sparse-workload-qualification
+[lab-fixtures]: build/purview-browser-qualification.md#december-26-2026-seeded-fixtures-and-app-retention-qualification
 
 ## Non-interactive follow-up
 

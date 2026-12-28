@@ -410,7 +410,7 @@ when it is unsupplied. Live behavior with the lookback omitted remains unverifie
 
 ## Live-verified portal getters
 
-These proxy GET routes were verified with HTTP 200 JSON in ShareMyLabs. Each
+These proxy GET routes were verified with HTTP 200 JSON in a test tenant. Each
 cmdlet accepts `-TenantId` and defaults to the connected tenant.
 
 | Cmdlet | Purpose |

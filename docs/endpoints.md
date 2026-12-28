@@ -4,7 +4,7 @@ See the [Purview endpoint reference](purview-read-endpoints.md) for the other wo
 
 ## Insider Risk, Cloud Apps and Graph
 
-These read-only commands send GET requests through `https://purview.microsoft.com/apiproxy`. Each accepts `-TenantId`. ShareMyLabs returned HTTP 200 with JSON for all seven endpoints during route verification.
+These read-only commands send GET requests through `https://purview.microsoft.com/apiproxy`. Each accepts `-TenantId`. The service returned HTTP 200 with JSON for all seven endpoints during route verification.
 
 | Cmdlet | Path after `/apiproxy` | Page profile | Local filters |
 | --- | --- | --- | --- |
@@ -31,7 +31,7 @@ Each getter sends one POST to `https://purview.microsoft.com` with the JSON body
 | `Get-PurviewComplianceManagerAssessment` | `/apiproxy/cpm/v1.0/Assessments/List` | 100, 1–500 | `Name`, `RegulationName`, `GroupName` |
 | `Get-PurviewComplianceManagerImprovementAction` | `/apiproxy/cpm/v1.0/ImprovementActions/List` | 500, 1–1000 | `Title`, `ServiceName`, `ActionStatus` |
 
-ShareMyLabs returned HTTP 200 and a JSON array from each endpoint during route verification. Assessment records included `name`, `groupName`, `groupId`, `productId`, `productName`, `regulationId`, `regulationName`, and `templateId`. Improvement action records included `id`, `title`, `serviceId`, `serviceName`, `score`, `maxScore`, `actionStatus`, and `AssignedTo`.
+The service returned HTTP 200 and a JSON array from each endpoint during route verification. Assessment records included `name`, `groupName`, `groupId`, `productId`, `productName`, `regulationId`, `regulationName`, and `templateId`. Improvement action records included `id`, `title`, `serviceId`, `serviceName`, `score`, `maxScore`, `actionStatus`, and `AssignedTo`.
 
 ## Purview Ucc Admin API
 
@@ -59,7 +59,7 @@ These commands POST to `/apiproxy/admin/Beta/{tenantId}/InvokeCommand` with `x-s
 
 Add or remove a single eDiscovery case administrator with `-User` or pipe a record from the getter. The getter recognizes user IDs, user principal names, and primary SMTP addresses. Both writes accept `-AdditionalParameters`, support `-WhatIf` and `-Confirm`, and verify the acknowledgement before returning any `-Raw` output. Removal has high confirmation impact. For an addition, choose `-PassThru` instead of `-Raw` to confirm the administrator in up to three reads. Use `Update-PurviewEDiscoveryCaseAdmin` only to replace the entire list.
 
-The case hold rule getter recognizes `RuleId` as an identity and matches `Policy` against the policy name and identifier fields. These getters returned HTTP 200 during ShareMyLabs verification.
+The case hold rule getter recognizes `RuleId` as an identity and matches `Policy` against the policy name and identifier fields. These getters returned HTTP 200 during verification.
 
 | Case hold cmdlet | Admin command | Referer path | Client page |
 | --- | --- | --- | --- |
@@ -136,7 +136,7 @@ All twelve connector and domain writes support `-WhatIf` and `-Confirm`. Removal
 
 Create a custom management role with `-Name`, a required `-Parent` role, and an optional `-Description`. Remove a role by `-Identity` or pipe the getter into `Remove-PurviewManagementRole`. Removal has high confirmation impact. Specify `-Recurse` to include child roles.
 
-ShareMyLabs returned 218 management role assignments and one role assignment policy during route verification. The role assignee filter matches `RoleAssignee` or `RoleAssigneeName`.
+The service returned 218 management role assignments and one role assignment policy during route verification. The role assignee filter matches `RoleAssignee` or `RoleAssigneeName`.
 
 Create a management role assignment with `-Role` and exactly one assignee. Specify it with `-User`, `-SecurityGroup`, `-Policy`, or a supported assignee key in `-AdditionalParameters`. Supply `-Name` to choose the assignment name. An assignment created with a server-generated name requires an assigned identifier in the write acknowledgement. Removal takes `-Identity`, `-Name`, or records piped from `Get-PurviewManagementRoleAssignment`. To update an assignment, supply `-Identity` or pipe a record into `Set-PurviewManagementRoleAssignment`. Use `-Name` to rename it, `-Enabled` to change its state, or set a write scope with `-CustomRecipientWriteScope`, `-CustomConfigWriteScope`, `-RecipientRelativeWriteScope`, `-ExclusiveRecipientWriteScope`, or `-ExclusiveConfigWriteScope`. All three writes verify acknowledgements and support `-WhatIf` and `-Confirm`. Creation and update accept `-PassThru`.
 
