@@ -71,6 +71,82 @@ Describe 'DLP compliance policy and rule commands' {
         }
     }
 
+    It '<Verb> <Kind> skips empty GUIDs before the resource ID' -ForEach @($operations | Where-Object Verb -ne New) {
+        Mock Invoke-PurviewAdminApiCommand { @{ value = @() } } -ModuleName PurviewInternals
+        $record = @{ Identity = [guid]::Empty; Guid = [guid]::Empty.ToString('B'); Name = 'Other' }
+        $record["${Kind}Id"] = 'resource-id'
+        $arguments = @{ InputObject = $record; Confirm = $false }
+        if ($Verb -eq 'Set') { $arguments.Priority = 0 }
+
+        & "$Verb-PurviewDlpCompliance$Kind" @arguments
+
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $Parameters.Identity -eq 'resource-id'
+        }
+    }
+
+    It '<Verb> <Kind> stops on an OData row error before readback' -ForEach $operations {
+        Mock Invoke-PurviewAdminApiCommand {
+            @{ value = @(@{ ResultStatus = 'Success' }, @{ error = @{ code = 'Denied'; message = 'private-detail' } }) }
+        } -ModuleName PurviewInternals
+        $arguments = $Options.Clone()
+        if ($Verb -ne 'Remove') { $arguments.PassThru = $true }
+
+        { & "$Verb-PurviewDlpCompliance$Kind" @arguments -Confirm:$false } |
+            Should -Throw "Purview reported that $Verb-DlpCompliance$Kind failed."
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 1
+    }
+
+    It 'stops on an OData error beside a matching readback row' {
+        Mock Invoke-PurviewAdminApiCommand {
+            if ($CmdletName -like 'Get-*') {
+                return @{ value = @(@{ Name = 'Shared' }, @{ error = @{ message = 'private-detail' } }) }
+            }
+            @{ value = @() }
+        } -ModuleName PurviewInternals
+
+        { Set-PurviewDlpComplianceRule -Identity Shared -Priority 0 -PassThru -Confirm:$false } |
+            Should -Throw 'Set-DlpComplianceRule completed, but PassThru could not confirm a unique record.'
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 2
+    }
+
+    It 'rejects same-name rule readbacks with <Scenario> on every attempt' -ForEach @(
+        @{ Scenario = 'another parent'; Row = @{ Name = 'Shared'; RuleId = 'r1'; PolicyId = 'p2' } }
+        @{ Scenario = 'another rule'; Row = @{ Name = 'Shared'; RuleId = 'r2'; PolicyId = 'p1' } }
+        @{ Scenario = 'no rule ID'; Row = @{ Name = 'Shared'; PolicyId = 'p1' } }
+        @{ Scenario = 'no parent ID'; Row = @{ Name = 'Shared'; RuleId = 'r1' } }
+        @{ Scenario = 'no identifiers'; Row = @{ Name = 'Shared' } }
+    ) {
+        Mock Invoke-PurviewAdminApiCommand {
+            if ($CmdletName -like 'Get-*') { return @{ value = @($Row) } }
+            @{ value = @() }
+        } -ModuleName PurviewInternals
+        $rule = @{ Identity = 'Shared'; RuleId = 'r1'; PolicyId = 'p1' }
+        { Set-PurviewDlpComplianceRule -InputObject $rule -Priority 0 -PassThru -Confirm:$false } |
+            Should -Throw '*PassThru could not confirm a unique record.'
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Times 3 -Exactly -ParameterFilter {
+            $CmdletName -eq 'Get-DlpComplianceRule'
+        }
+    }
+
+    It 'retries until both input identifiers agree for each rule in an envelope' {
+        $rows = [Collections.Generic.Queue[object]]::new()
+        $rows.Enqueue(@{ Name = 'Shared'; RuleId = 'r1'; ParentPolicyId = 'p2' })
+        $rows.Enqueue(@{ Name = 'Shared'; RuleId = 'r1'; ParentPolicyId = 'p1' })
+        $rows.Enqueue(@{ Name = 'Shared'; RuleId = 'r2'; ParentPolicyId = 'p2' })
+        Mock Invoke-PurviewAdminApiCommand {
+            if ($CmdletName -like 'Get-*') { return @{ value = @($rows.Dequeue()) } }
+            @{ value = @() }
+        } -ModuleName PurviewInternals
+        $envelope = @{ ResultData = @(
+            @{ Identity = 'Shared'; RuleId = 'r1'; PolicyId = 'p1' }
+            @{ Identity = 'Shared'; RuleId = 'r2'; PolicyId = 'p2' }
+        ) }
+        $result = Set-PurviewDlpComplianceRule -InputObject $envelope -Priority 0 -PassThru -Confirm:$false
+        $result.ParentPolicyId | Should -Be @('p1', 'p2')
+        Should -Invoke Start-Sleep -ModuleName PurviewInternals -Times 1 -Exactly
+    }
+
     It '<Verb> policy/rule <Kind> sends the Admin API command and bound parameters' -ForEach $operations {
         $arguments = $Options.Clone()
         $expectedParameters = $Expected.Clone()

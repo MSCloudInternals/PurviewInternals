@@ -88,7 +88,7 @@ function Set-PurviewDlpComplianceRule {
     )
 
     process {
-        $identities = if ($PSCmdlet.ParameterSetName -eq 'InputObject') {
+        $targets = if ($PSCmdlet.ParameterSetName -eq 'InputObject') {
             if ($InputObject -is [System.Collections.IEnumerable] -and $InputObject -isnot [System.Collections.IDictionary]) {
                 throw 'Supply a single DLP record or response envelope. Pipe records individually to process a collection.'
             }
@@ -122,7 +122,7 @@ function Set-PurviewDlpComplianceRule {
                     }
                 }
                 $recordIdentity = foreach ($property in $identityProperties) {
-                    if (-not [string]::IsNullOrWhiteSpace([string]$record.$property)) {
+                    if (Test-PurviewDlpAssignedIdentifier -Value $record.$property) {
                         [string]$record.$property
                         break
                     }
@@ -130,16 +130,17 @@ function Set-PurviewDlpComplianceRule {
                 if (-not $recordIdentity) {
                     throw 'The DLP input contains a record without an identity.'
                 }
-                $recordIdentity
+                @{ Identity = $recordIdentity; Rule = $record }
             }
         }
         else {
-            $Identity
+            @{ Identity = $Identity; Rule = $null }
         }
 
         $boundParameters = @{} + $PSBoundParameters
         $boundParameters.Remove('InputObject')
-        foreach ($targetIdentity in $identities) {
+        foreach ($target in $targets) {
+            $targetIdentity = $target.Identity
             $boundParameters.Identity = $targetIdentity
             $parameters = Get-PurviewDlpCommandParameter -Command $PSCmdlet.MyInvocation.MyCommand -BoundParameters $boundParameters
             if ($parameters.Count -eq 1) {
@@ -148,7 +149,7 @@ function Set-PurviewDlpComplianceRule {
 
             $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch; ConnectionRevision = $script:purviewConnectionRevision }
             if ($PSCmdlet.ShouldProcess($targetIdentity, 'Update Purview DLP compliance rule')) {
-                Invoke-PurviewDlpComplianceChange -CmdletName 'Set-DlpComplianceRule' -Parameters $parameters -TenantId $TenantId -ConnectionGuard $connectionGuard -PassThru:$PassThru -ReadbackIdentity $targetIdentity
+                Invoke-PurviewDlpComplianceChange -CmdletName 'Set-DlpComplianceRule' -Parameters $parameters -TenantId $TenantId -ConnectionGuard $connectionGuard -PassThru:$PassThru -ReadbackIdentity $targetIdentity -InputRule $target.Rule
             }
         }
     }

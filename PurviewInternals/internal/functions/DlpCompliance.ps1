@@ -14,6 +14,8 @@ function Invoke-PurviewDlpComplianceChange {
 
         [string]$ReadbackPolicy,
 
+        [object]$InputRule,
+
         [ValidateRange(1, 3)]
         [int]$ReadbackMaxAttempts = 3,
 
@@ -35,7 +37,7 @@ function Invoke-PurviewDlpComplianceChange {
     $response = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $CmdletName -Parameters $Parameters
     Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
 
-    if ((Get-PurviewAdminApiErrorMessage -Response $response) -or $response.ResultStatus -in 'Failed', 'Failure', 'Error') {
+    if ((Get-PurviewAdminApiErrorMessage -Response $response) -or (Test-PurviewComplianceAdminError -Response $response)) {
         # Service error details can include request data.
         throw "Purview reported that $CmdletName failed."
     }
@@ -54,6 +56,9 @@ function Invoke-PurviewDlpComplianceChange {
         $idProperty = if ($isRule) { 'RuleId' } else { 'PolicyId' }
         $stableProperties = @($idProperty, 'Guid', 'ImmutableId', 'ExchangeObjectId')
         $writeRecords = @($response) + @($response.value)
+        if ($null -ne $InputRule) {
+            $writeRecords += $InputRule
+        }
         $writeIdentifiers = @{}
         foreach ($property in $stableProperties) {
             $identifiers = @(
@@ -88,13 +93,16 @@ function Invoke-PurviewDlpComplianceChange {
             }
             Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
 
-            if ((Get-PurviewAdminApiErrorMessage -Response $readback) -or $readback.ResultStatus -in 'Failed', 'Failure', 'Error') {
+            if ((Get-PurviewAdminApiErrorMessage -Response $readback) -or (Test-PurviewComplianceAdminError -Response $readback)) {
                 throw $readbackFailure
             }
 
             $stableRecords = [Collections.Generic.List[object]]::new()
             $identityRecords = @(
                 foreach ($record in $readback.value) {
+                    if ($null -ne $InputRule -and -not (Test-PurviewDlpInputRulePolicy -Rule $record -InputRule $InputRule)) {
+                        continue
+                    }
                     if ($isRule -and -not (Test-PurviewDlpRulePolicy -Rule $record -Policy $ReadbackPolicy -WriteRecords $writeRecords)) {
                         continue
                     }
@@ -103,6 +111,11 @@ function Invoke-PurviewDlpComplianceChange {
                     foreach ($property in $writeIdentifiers.Keys) {
                         $actual = [string]$record.$property
                         if (-not (Test-PurviewDlpAssignedIdentifier -Value $actual)) {
+                            # Never fall back to a name when an input rule ID is missing.
+                            if ($null -ne $InputRule -and (Test-PurviewDlpAssignedIdentifier -Value $InputRule.$property)) {
+                                $stableMatch = $false
+                                break
+                            }
                             continue
                         }
                         $differences = $writeIdentifiers[$property] | Where-Object {
@@ -199,6 +212,39 @@ function Get-PurviewDlpCommandParameter {
     }
 
     return $parameters
+}
+
+function Test-PurviewDlpInputRulePolicy {
+    param([object]$Rule, [object]$InputRule)
+
+    # Policy can hold either a GUID or a name. Compare like fields across aliases.
+    $idFields = @('PolicyId', 'PolicyGuid', 'ParentPolicyId')
+    $nameFields = @('PolicyName', 'ParentPolicyName')
+    $guid = [guid]::Empty
+    foreach ($field in $idFields + $nameFields + 'Policy') {
+        $expected = [string]$InputRule.$field
+        if (-not (Test-PurviewDlpAssignedIdentifier -Value $expected)) {
+            continue
+        }
+        $isId = $field -in $idFields -or ($field -eq 'Policy' -and [guid]::TryParse($expected, [ref]$guid))
+        $aliases = if ($isId) { $idFields } else { $nameFields }
+        if ($isId -eq [guid]::TryParse([string]$Rule.Policy, [ref]$guid)) {
+            $aliases += 'Policy'
+        }
+        $found = $false
+        foreach ($alias in $aliases) {
+            if (Test-PurviewDlpAssignedIdentifier -Value $Rule.$alias) {
+                if (-not [string]::Equals($expected, $Rule.$alias, [StringComparison]::OrdinalIgnoreCase)) {
+                    return $false
+                }
+                $found = $true
+            }
+        }
+        if (-not $found) {
+            return $false
+        }
+    }
+    return $true
 }
 
 function Test-PurviewDlpRulePolicy {

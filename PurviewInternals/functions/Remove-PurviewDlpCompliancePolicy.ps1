@@ -69,7 +69,7 @@ function Remove-PurviewDlpCompliancePolicy {
                     }
                 }
                 $recordIdentity = foreach ($property in $identityProperties) {
-                    if (-not [string]::IsNullOrWhiteSpace([string]$record.$property)) {
+                    if (Test-PurviewDlpAssignedIdentifier -Value $record.$property) {
                         [string]$record.$property
                         break
                     }
