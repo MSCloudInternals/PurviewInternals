@@ -807,13 +807,44 @@ Describe 'Purview audit search job lookup' {
         { Get-PurviewAuditSearchJob -JobId $jobGuid } | Should -Throw 'Audit history contained an invalid job ID.'
     }
 
+    It 'leaves malformed status and <Kind> item count null' -ForEach @(
+        @{ Kind = 'fractional'; BadStatus = 'Failed: private-canary'; BadCount = 1.5 }
+        @{ Kind = 'string'; BadStatus = @('Succeeded'); BadCount = '42' }
+    ) {
+        $row.status = $BadStatus
+        $row.totalItemCount = $BadCount
+        $job = Get-PurviewAuditSearchJob -JobId $jobGuid
+        $job.JobId | Should -Be ([guid]$jobGuid)
+        $job.Status | Should -Be $null
+        $job.TotalItemCount | Should -Be $null
+    }
+
+    It 'emits the first page match only after reading a clean terminal page' {
+        $steps = [System.Collections.Generic.List[string]]::new()
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            if ($Headers['x-ms-continuationtoken'] -ceq 'next') {
+                $steps.Add('terminal')
+                return [pscustomobject]@{ pageResult = @() }
+            }
+            [pscustomobject]@{ pageResult = @($row); continuationToken = 'next' }
+        }
+        $job = Get-PurviewAuditSearchJob -JobId $jobGuid -MaxPages 2 | ForEach-Object {
+            $steps.Add('emitted')
+            $_
+        }
+        $steps | Should -Be @('terminal', 'emitted')
+        $job.JobId | Should -Be ([guid]$jobGuid)
+    }
+
     It 'withholds the first match on <Problem>' -ForEach @(
+        @{ Problem = 'same-page duplicate'; Limit = 1; Message = '*Multiple audit history records*'; Calls = 1 }
         @{ Problem = 'limit'; Limit = 1; Message = '*incomplete at the MaxPages limit*'; Calls = 1 }
         @{ Problem = 'cycle'; Limit = 3; Message = '*repeated a continuation token*'; Calls = 2 }
         @{ Problem = 'duplicate'; Limit = 2; Message = '*Multiple audit history records*'; Calls = 2 }
         @{ Problem = 'failure'; Limit = 2; Message = '*Could not read audit search history*'; Calls = 2 }
     ) {
         Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            if ($Problem -eq 'same-page duplicate') { return [pscustomobject]@{ pageResult = @($row, $row) } }
             if ($Headers['x-ms-continuationtoken']) {
                 if ($Problem -eq 'failure') { throw 'private-canary' }
                 if ($Problem -eq 'cycle') { return [pscustomobject]@{ pageResult = @(); continuationToken = 'private-canary' } }
