@@ -1,0 +1,27 @@
+{
+  "page": "/datalossprevention/alertspage",
+  "method": "GET",
+  "path": "/apiproxy/di/find/Alert",
+  "query": {
+    "tenantid": "[redacted]",
+    "Filter": " AlertSource eq 'Office 365 Security & Compliance' and AlertCategory any 1 and StartDate eq 2026-11-28T19:45:03.076Z and EndDate eq 2026-12-28T23:59:59.999Z and ExcludeSimulationAlerts eq true ",
+    "pagesize": "200"
+  },
+  "httpStatus": 200,
+  "body": {
+    "DataType": "[redacted]",
+    "Database": "[redacted]",
+    "WaterMark": "[redacted]",
+    "Session": "[redacted]",
+    "LastPage": true,
+    "TotalResultCount": -1,
+    "RecordCount": -1,
+    "ErrorData": {
+      "ErrorMessage": "",
+      "ErrorType": "",
+      "ExceptionName": ""
+    },
+    "ResultCode": 204,
+    "ResultData": null
+  }
+}

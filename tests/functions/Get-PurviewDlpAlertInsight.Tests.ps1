@@ -29,6 +29,34 @@ Describe 'Get-PurviewDlpAlertInsight report counts' {
         }
     }
 
+    It 'returns one report with the original time window and totals for the selected policy' {
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{
+                ResultData = @([pscustomobject]@{
+                    StartTime = '2026-05-23T00:00:00Z'
+                    EndTime = '2026-05-30T00:00:00Z'
+                    Policies = @(
+                        [pscustomobject]@{ PolicyName = 'First'; AlertsGenerated = 3; Rules = @([pscustomobject]@{ RuleName = 'A' }, [pscustomobject]@{ RuleName = 'B' }) }
+                        [pscustomobject]@{ PolicyName = 'Second'; AlertsGenerated = 5; Rules = @() }
+                    )
+                })
+            }
+        } -ParameterFilter { $Name -eq 'GetDlpAlertAgentPolicyInsight' }
+
+        $reports = @(Get-PurviewDlpAlertInsight -PolicyName 'First')
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $Name -eq 'GetDlpAlertAgentPolicyInsight'
+        }
+        $reports | Should -HaveCount 1
+        $reports[0].StartTime | Should -BeExactly '2026-05-23T00:00:00Z'
+        $reports[0].EndTime | Should -BeExactly '2026-05-30T00:00:00Z'
+        $reports[0].Policies | Should -HaveCount 1
+        $reports[0].Policies[0].PolicyName | Should -BeExactly 'First'
+        $reports[0].PolicyCount | Should -Be 1
+        $reports[0].RuleCount | Should -Be 2
+        $reports[0].TotalAlertsGenerated | Should -Be 3
+    }
+
     It 'counts only present rules and recalculates totals after filtering' {
         Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
             ConvertFrom-Json @'

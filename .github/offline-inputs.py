@@ -19,6 +19,7 @@ INPUTS = {
     "signature": RELEASE,
     "browser": (
         ".github/offline-browser-capture/*", "build/capture-purview-browser-endpoints.js",
+        "build/check-dlp-alert-empty.js", "tests/node/fixtures/*.json",
         "build/playwright.offline.config.js", "build/PurviewSurfaceRegistry.ps1",
         "build/metadata/purview-surface-registry.json", "tests/node/*.js", "tests/playwright/*.js",
     ),

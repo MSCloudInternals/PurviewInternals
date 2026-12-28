@@ -12,7 +12,7 @@ This is a source and documentation review. It includes features that may be hidd
 
 | Portal task | 0.1.0 starting point | Remaining work |
 | --- | --- | --- |
-| [DLP alert triage](https://learn.microsoft.com/en-us/purview/dlp-alerts-dashboard-learn) | `Get-PurviewAlertPolicy`, `Get-PurviewDlpAlertInsight`, aggregation settings | **Gap.** Alert instances, detail, policy and rule correlation, assignment and status history. Verify where Defender takes over. Start with metadata. |
+| [DLP alert triage](https://learn.microsoft.com/en-us/purview/dlp-alerts-dashboard-learn) | `Get-PurviewAlertPolicy`, `Get-PurviewDlpAlertInsight`, aggregation settings | **Gap.** Only the [empty Standard list](#dlp-alerts-standard-tab) was observed. Verify populated rows, detail, policy and rule correlation, assignment and status history. |
 | [DLP policy evaluation](https://learn.microsoft.com/en-us/purview/dlp-learn-about-dlp) | DLP policy and rule commands, settings, email templates and workflow inventory | **Gap.** Simulation matches, distribution errors, policy tips, overrides and exception reporting. **Verify** workload-specific actions and template coverage before adding parameters. |
 | [Endpoint DLP settings](https://learn.microsoft.com/en-us/purview/dlp-configure-endpoint-settings) | Combined settings, app and browser restrictions, domain lists, exclusions, printer, file extension and removable media groups, evidence and diagnostics | **Verify** network share groups and exclusions, Bluetooth apps, file scanning limits, advanced label protection and grouped domains against the combined response. Preserve unknown group fields on edits. |
 | [Device operations](https://learn.microsoft.com/en-us/purview/whats-new) | Device inventory, health, package, status history, tenant and configuration policies | **Gap.** Per-device policy deployment and onboarding failures, scan history and permission readiness. **Verify** native multi-page inventory and coverage of FTP and SFTP controls. |
@@ -22,6 +22,14 @@ This is a source and documentation review. It includes features that may be hidd
 | [Data Explorer](https://learn.microsoft.com/en-us/purview/data-classification-data-explorer) and [Content Explorer](https://learn.microsoft.com/en-us/purview/data-classification-content-explorer) | Home aggregates and `Get-PurviewMipSavedQuery` | **Gap.** Classification counts, location hierarchy, bounded item metadata and saved-query execution. Treat list and content privileges separately. |
 | [Activity Explorer](https://learn.microsoft.com/en-us/purview/data-classification-activity-explorer) | `Search-PurviewActivityExplorer -AsPage` returns a page and next parameters | **Verify** activity types, date ranges, filters, continuation and totals by workload. **Gap.** Bounded multi-page reporting with explicit completion status. |
 | [Information barriers](https://learn.microsoft.com/en-us/purview/whats-new) | Segments, policies, policy applications and analytics settings | **Gap.** Compliance report status, scoped results, failed applications and impacted resources. Keep report generation separate from retrieval. |
+
+### DLP Alerts Standard tab
+
+On 2026-12-28 the native Purview page `/datalossprevention/alertspage` showed **“No alerts to show”** on the Standard tab. Repeated `GET /apiproxy/di/find/Alert` requests with `pagesize=200` returned HTTP 200. The JSON body had `ResultCode: 204`, `ResultData: null`, `LastPage: true`, both counts at `-1` and empty error strings. The counts do not establish a numeric total.
+
+For an offline comparison, use the [sanitized fixture](../tests/node/fixtures/dlp-alert-empty.json) as the input format. Verify that `query.tenantid`, `body.DataType`, `body.Database`, `body.WaterMark` and `body.Session` are strings, then replace each value with exactly `[redacted]`. Preserve all key names and all other non-date values, including the decoded filter’s outer spaces. Key order does not matter. Only the two filter dates may vary. Use UTC timestamps with millisecond precision and a start strictly before the end. Run `node build/check-dlp-alert-empty.js < sanitized.json` from the repository root in Bash. Exit code 0 means the observation matches. Any mismatch or invalid input returns 1.
+
+Minimum permissions and license are unknown. A populated window is needed to establish row fields, stable IDs, severity and status filters, continuation, detail navigation and any Defender handoff. The empty response alone cannot establish access or completeness.
 
 ## Audit, investigations and insider risk
 
