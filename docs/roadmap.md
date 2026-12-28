@@ -23,7 +23,7 @@ Work merged since 0.1.0 covers the [empty DLP Standard list and offline check](p
 - **DLP alerts.** Capture a populated Standard list and one detail response with the same synthetic alert ID. Record filters, paging fields, role, license and any Defender handoff.
 - **Audit events.** Capture a completed job spanning multiple event pages, including the terminal response. Verify event continuation independently of history paging.
 - **Data Explorer.** Identify count fields, snapshot timestamps and any workload or location grouping in populated records.
-- **Activity Explorer.** Regression-test bounded reporting with a short page that still has continuation, a page limit and a repeated `RecordIdentity`. Distinguish truncation from the end of continuation. Flag repeats even when paging ends normally and withhold claims of uniqueness or source completeness based on terminal status alone.
+- **Activity Explorer.** Offline tests for [bounded reports](usage-reference.md#activity-explorer-paging) cover short pages, truncation and repeated identities. Compare workload totals with the portal for identical UTC bounds and filters. A terminal page alone cannot establish source completeness.
 
 ## Subsequent milestones
 

@@ -1,7 +1,7 @@
 function Search-PurviewActivityExplorer {
     <#
     .SYNOPSIS
-    Searches one page of Purview Activity Explorer records.
+    Searches Purview Activity Explorer records.
 
     .DESCRIPTION
     Emits individual activity records by default. Use AsPage to receive one
@@ -13,6 +13,12 @@ function Search-PurviewActivityExplorer {
     .PARAMETER EndTime
     End of the search window. Defaults to the current UTC time.
 
+    .PARAMETER PageSize
+    Requested records per page, from 1 to 500. Defaults to 100.
+
+    .PARAMETER TenantId
+    Tenant to query. Defaults to the active connection's tenant.
+
     .PARAMETER WaterMark
     Opaque cursor from a previous response. For manual paging, reuse the same
     tenant, start time, end time, and page size. AsPage supplies these parameters.
@@ -21,6 +27,18 @@ function Search-PurviewActivityExplorer {
     Returns a page object. Splat NextPageParameters into this command for the
     next page. The parameters preserve the resolved UTC window, including
     defaulted times, and are null when the service indicates the last page.
+
+    .PARAMETER MaxPages
+    Requires -AsPage. Buffers 1 to 10 pages in one report, retaining all Records
+    in order. PagesRead includes empty pages. LimitReached means continuation
+    remains at the limit. NextPageParameters resumes one page. DuplicateRecordCount
+    counts each repeat of a nonblank RecordIdentity using ordinal comparison
+    within the batch. MissingIdentityCount includes absent, null, empty and
+    whitespace-only identities. Object or array identities invalidate the batch.
+    End of continuation does not guarantee source completeness.
+
+    .EXAMPLE
+    Search-PurviewActivityExplorer -AsPage -PageSize 50 -MaxPages 2
 
     .EXAMPLE
     $page = Search-PurviewActivityExplorer -AsPage
@@ -43,8 +61,138 @@ function Search-PurviewActivityExplorer {
 
         [string]$TenantId,
 
-        [switch]$AsPage
+        [switch]$AsPage,
+
+        [ValidateRange(1, 10)]
+        [int]$MaxPages
     )
+
+    function Get-PurviewActivityExplorerPage {
+        param(
+            [datetime]$StartTime,
+            [datetime]$EndTime,
+            [int]$PageSize,
+            [string]$TenantId,
+            [string]$WaterMark,
+            [hashtable]$ConnectionGuard
+        )
+
+        $headers = Get-PurviewPortalRequestHeader -TenantId $TenantId -RefererPath '/datalossprevention/activityexplorer' -ClientPage 'datalosspreventionactivityexplorer@mip'
+        $headers['x-featurename'] = 'MIPActivityExplorer'
+        if ($ConnectionGuard) {
+            Assert-PurviewConnectionNotDisconnected @ConnectionGuard
+        }
+        $resolvedTenantId = Resolve-PurviewSessionTenantId -TenantId $TenantId
+
+        if ([string]::IsNullOrWhiteSpace($resolvedTenantId)) {
+            throw 'No Purview tenant ID is available. Run Connect-PurviewPortal first or provide -TenantId.'
+        }
+
+        $path = '/apiproxy/di/search/LabelAnalyticsActivityData?tenantid={0}&startTime={1}&endTime={2}&StoreType=DataInsightsKusto' -f [uri]::EscapeDataString($resolvedTenantId), [uri]::EscapeDataString($StartTime.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [System.Globalization.CultureInfo]::InvariantCulture)), [uri]::EscapeDataString($EndTime.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [System.Globalization.CultureInfo]::InvariantCulture))
+        $body = @{
+            QueryFilter = @{
+                Filter = @{
+                    Name      = 'Activity'
+                    Value     = 'Any'
+                    ValueType = 'string'
+                    Op        = 'eq'
+                }
+            }
+            SortBy      = @(
+                @{
+                    key   = 'CreationTime'
+                    value = 'Descending'
+                }
+            )
+            PageSize    = $PageSize
+            WaterMark   = $WaterMark
+        }
+        $bodyJson = ConvertTo-Json -InputObject $body -Depth 10 -Compress
+        $response = Invoke-PurviewPageRequest -Method Post -Path $path -Headers $headers -Body $bodyJson -ContentType 'text/plain' -PreserveJsonArray -PreserveJsonDateStrings
+
+        if (Test-PurviewComplianceAdminError -Response $response) {
+            throw 'Activity Explorer search is unavailable.'
+        }
+
+        if ($response -is [array] -or $response -isnot [pscustomobject] -or
+            $response.LastPage -isnot [bool] -or $response.ResultData -isnot [array]) {
+            throw 'Activity Explorer did not return a usable page with LastPage and ResultData.'
+        }
+
+        if (-not $response.LastPage -and ($response.WaterMark -isnot [string] -or [string]::IsNullOrWhiteSpace($response.WaterMark))) {
+            throw 'Activity Explorer indicated another page but did not return a usable WaterMark.'
+        }
+
+        if ($ConnectionGuard -and $response.ResultData.Length -gt $PageSize) {
+            throw 'Activity Explorer exceeded the requested page size.'
+        }
+
+        $records = @(foreach ($item in $response.ResultData) {
+            $record = $item
+            if ($item -is [string]) {
+                $record = ConvertFrom-PurviewComplianceEnvelopeJson -Value $item -PreserveJsonDateStrings
+            }
+            if ($ConnectionGuard) {
+                # Validate before PowerShell can enumerate singleton arrays or stringify identities.
+                if ($record.psobject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) {
+                    throw 'Activity Explorer returned an invalid record.'
+                }
+                $identity = $record.RecordIdentity
+                if ($identity -is [array] -or $identity -is [System.Collections.IDictionary] -or
+                    $identity.psobject.BaseObject -is [System.Management.Automation.PSCustomObject]) {
+                    throw 'Activity Explorer returned a non-scalar record identity.'
+                }
+            }
+            elseif ($record -is [array]) {
+                # Preserve the original single-page pipeline's array enumeration.
+                $record = $($record)
+            }
+
+            [pscustomobject][ordered]@{
+                RecordIdentity     = if ($record.PSObject.Properties.Name -contains 'RecordIdentity') { [string]$record.RecordIdentity } else { $null }
+                Activity           = if ($record.PSObject.Properties.Name -contains 'Activity') { [string]$record.Activity } else { $null }
+                ActivityId         = if ($record.PSObject.Properties.Name -contains 'ActivityId') { [string]$record.ActivityId } else { $null }
+                Happened           = ConvertFrom-PurviewDateTimeValue $record.Happened
+                User               = if ($record.PSObject.Properties.Name -contains 'User') { [string]$record.User } else { $null }
+                Workload           = if ($record.PSObject.Properties.Name -contains 'Workload') { [string]$record.Workload } else { $null }
+                ItemName           = if ($record.PSObject.Properties.Name -contains 'ItemName') { [string]$record.ItemName } else { $null }
+                FilePath           = if ($record.PSObject.Properties.Name -contains 'FilePath') { [string]$record.FilePath } else { $null }
+                TargetFilePath     = if ($record.PSObject.Properties.Name -contains 'TargetFilePath') { [string]$record.TargetFilePath } else { $null }
+                FileExtension      = if ($record.PSObject.Properties.Name -contains 'FileExtension') { [string]$record.FileExtension } else { $null }
+                FileType           = if ($record.PSObject.Properties.Name -contains 'FileType') { [string]$record.FileType } else { $null }
+                Platform           = if ($record.PSObject.Properties.Name -contains 'Platform') { [string]$record.Platform } else { $null }
+                DeviceName         = if ($record.PSObject.Properties.Name -contains 'DeviceName') { [string]$record.DeviceName } else { $null }
+                Application        = if ($record.PSObject.Properties.Name -contains 'Application') { [string]$record.Application } else { $null }
+                EnforcementMode    = if ($record.PSObject.Properties.Name -contains 'EnforcementMode') { [string]$record.EnforcementMode } else { $null }
+                JitTriggered       = $true -eq (ConvertFrom-PurviewBooleanValue $record.JitTriggered)
+                AssociatedAdminUnits = if ($record.PSObject.Properties.Name -contains 'AssociatedAdminUnits') { @($record.AssociatedAdminUnits) } else { @() }
+                Raw                = $record
+            }
+        })
+
+        $nextPageParameters = $null
+        if (-not $response.LastPage) {
+            $nextPageParameters = @{
+                StartTime = $StartTime
+                EndTime   = $EndTime
+                PageSize  = $PageSize
+                WaterMark = $response.WaterMark
+                TenantId  = $resolvedTenantId
+                AsPage    = $true
+            }
+        }
+
+        [pscustomobject]@{
+            Records            = $records
+            HasMorePages       = -not $response.LastPage
+            NextPageParameters = $nextPageParameters
+        }
+    }
+
+    $bounded = $PSBoundParameters.ContainsKey('MaxPages')
+    if ($bounded -and -not $AsPage) {
+        throw 'MaxPages requires -AsPage.'
+    }
 
     $resolvedEndTime = if ($PSBoundParameters.ContainsKey('EndTime')) {
         $EndTime.ToUniversalTime()
@@ -64,104 +212,67 @@ function Search-PurviewActivityExplorer {
         throw 'StartTime must be less than or equal to EndTime.'
     }
 
-    $headers = Get-PurviewPortalRequestHeader -TenantId $TenantId -RefererPath '/datalossprevention/activityexplorer' -ClientPage 'datalosspreventionactivityexplorer@mip'
-    $headers['x-featurename'] = 'MIPActivityExplorer'
-    $resolvedTenantId = if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
-        $TenantId
+    $query = @{
+        StartTime = $resolvedStartTime
+        EndTime   = $resolvedEndTime
+        PageSize  = $PageSize
+        TenantId  = $TenantId
+        WaterMark = $WaterMark
     }
-    elseif ($script:purviewPortalConnection -and $script:purviewPortalConnection.PSObject.Properties['TenantId']) {
-        [string]$script:purviewPortalConnection.TenantId
-    }
-    else {
-        $null
-    }
-
-    if ([string]::IsNullOrWhiteSpace($resolvedTenantId)) {
-        throw 'No Purview tenant ID is available. Run Connect-PurviewPortal first or provide -TenantId.'
+    if (-not $bounded) {
+        $page = Get-PurviewActivityExplorerPage @query
+        if ($AsPage) { return $page }
+        return $page.Records
     }
 
-    $path = '/apiproxy/di/search/LabelAnalyticsActivityData?tenantid={0}&startTime={1}&endTime={2}&StoreType=DataInsightsKusto' -f [uri]::EscapeDataString($resolvedTenantId), [uri]::EscapeDataString($resolvedStartTime.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [System.Globalization.CultureInfo]::InvariantCulture)), [uri]::EscapeDataString($resolvedEndTime.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [System.Globalization.CultureInfo]::InvariantCulture))
-    $body = @{
-        QueryFilter = @{
-            Filter = @{
-                Name      = 'Activity'
-                Value     = 'Any'
-                ValueType = 'string'
-                Op        = 'eq'
+    $ErrorActionPreference = 'Stop'
+    $guard = @{
+        Epoch              = $script:purviewDisconnectEpoch
+        ConnectionRevision = $script:purviewConnectionRevision
+        ConnectionTenantId = Resolve-PurviewSessionTenantId
+    }
+    $cursors = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $null = $cursors.Add($WaterMark)
+    $identities = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $records = [System.Collections.Generic.List[object]]::new()
+    $duplicates = $missing = $pagesRead = 0
+    do {
+        Assert-PurviewConnectionNotDisconnected @guard
+        try {
+            $page = Get-PurviewActivityExplorerPage @query -ConnectionGuard $guard
+        }
+        catch {
+            Remove-PurviewRequestErrorRecord -Record $_
+            Assert-PurviewConnectionNotDisconnected @guard
+            throw 'Activity Explorer could not read a usable page. No report was returned.'
+        }
+        Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
+        $pagesRead++
+        foreach ($record in $page.Records) {
+            $records.Add($record)
+            if ([string]::IsNullOrWhiteSpace($record.RecordIdentity)) {
+                $missing++
+            }
+            elseif (-not $identities.Add($record.RecordIdentity)) {
+                $duplicates++
             }
         }
-        SortBy      = @(
-            @{
-                key   = 'CreationTime'
-                value = 'Descending'
-            }
-        )
-        PageSize    = $PageSize
-        WaterMark   = if ($PSBoundParameters.ContainsKey('WaterMark')) { $WaterMark } else { '' }
-    }
-    $bodyJson = ConvertTo-Json -InputObject $body -Depth 10 -Compress
-    $response = Invoke-PurviewPageRequest -Method Post -Path $path -Headers $headers -Body $bodyJson -ContentType 'text/plain' -PreserveJsonArray -PreserveJsonDateStrings
 
-    if (Test-PurviewComplianceAdminError -Response $response) {
-        throw 'Activity Explorer search is unavailable.'
-    }
-
-    if ($response -is [array] -or $response -isnot [pscustomobject] -or
-        $response.LastPage -isnot [bool] -or $response.ResultData -isnot [array]) {
-        throw 'Activity Explorer did not return a usable page with LastPage and ResultData.'
-    }
-
-    if (-not $response.LastPage -and ($response.WaterMark -isnot [string] -or [string]::IsNullOrWhiteSpace($response.WaterMark))) {
-        throw 'Activity Explorer indicated another page but did not return a usable WaterMark.'
-    }
-
-    $records = @(foreach ($item in $response.ResultData) {
-        $record = if ($item -is [string]) {
-            ConvertFrom-PurviewComplianceEnvelopeJson -Value $item -PreserveJsonDateStrings
+        if (-not $page.HasMorePages) { break }
+        $query.TenantId = $page.NextPageParameters.TenantId
+        $query.WaterMark = $page.NextPageParameters.WaterMark
+        if (-not $cursors.Add($query.WaterMark)) {
+            throw 'Activity Explorer returned a repeated continuation cursor.'
         }
-        else { $item }
-
-        [pscustomobject][ordered]@{
-            RecordIdentity     = if ($record.PSObject.Properties.Name -contains 'RecordIdentity') { [string]$record.RecordIdentity } else { $null }
-            Activity           = if ($record.PSObject.Properties.Name -contains 'Activity') { [string]$record.Activity } else { $null }
-            ActivityId         = if ($record.PSObject.Properties.Name -contains 'ActivityId') { [string]$record.ActivityId } else { $null }
-            Happened           = ConvertFrom-PurviewDateTimeValue $record.Happened
-            User               = if ($record.PSObject.Properties.Name -contains 'User') { [string]$record.User } else { $null }
-            Workload           = if ($record.PSObject.Properties.Name -contains 'Workload') { [string]$record.Workload } else { $null }
-            ItemName           = if ($record.PSObject.Properties.Name -contains 'ItemName') { [string]$record.ItemName } else { $null }
-            FilePath           = if ($record.PSObject.Properties.Name -contains 'FilePath') { [string]$record.FilePath } else { $null }
-            TargetFilePath     = if ($record.PSObject.Properties.Name -contains 'TargetFilePath') { [string]$record.TargetFilePath } else { $null }
-            FileExtension      = if ($record.PSObject.Properties.Name -contains 'FileExtension') { [string]$record.FileExtension } else { $null }
-            FileType           = if ($record.PSObject.Properties.Name -contains 'FileType') { [string]$record.FileType } else { $null }
-            Platform           = if ($record.PSObject.Properties.Name -contains 'Platform') { [string]$record.Platform } else { $null }
-            DeviceName         = if ($record.PSObject.Properties.Name -contains 'DeviceName') { [string]$record.DeviceName } else { $null }
-            Application        = if ($record.PSObject.Properties.Name -contains 'Application') { [string]$record.Application } else { $null }
-            EnforcementMode    = if ($record.PSObject.Properties.Name -contains 'EnforcementMode') { [string]$record.EnforcementMode } else { $null }
-            JitTriggered       = $true -eq (ConvertFrom-PurviewBooleanValue $record.JitTriggered)
-            AssociatedAdminUnits = if ($record.PSObject.Properties.Name -contains 'AssociatedAdminUnits') { @($record.AssociatedAdminUnits) } else { @() }
-            Raw                = $record
-        }
-    })
-
-    if (-not $AsPage) {
-        return $records
-    }
-
-    $nextPageParameters = $null
-    if (-not $response.LastPage) {
-        $nextPageParameters = @{
-            StartTime = $resolvedStartTime
-            EndTime   = $resolvedEndTime
-            PageSize  = $PageSize
-            WaterMark = $response.WaterMark
-            TenantId  = $resolvedTenantId
-            AsPage    = $true
-        }
-    }
+    } while ($pagesRead -lt $MaxPages)
 
     [pscustomobject]@{
-        Records            = $records
-        HasMorePages       = -not $response.LastPage
-        NextPageParameters = $nextPageParameters
+        Records              = $records.ToArray()
+        PagesRead            = $pagesRead
+        HasMorePages         = $page.HasMorePages
+        NextPageParameters   = $page.NextPageParameters
+        LimitReached         = $page.HasMorePages -and $pagesRead -eq $MaxPages
+        DuplicateRecordCount = $duplicates
+        MissingIdentityCount = $missing
     }
 }
