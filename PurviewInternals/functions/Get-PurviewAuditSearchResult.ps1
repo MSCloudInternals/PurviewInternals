@@ -5,7 +5,13 @@ function Get-PurviewAuditSearchResult {
 
     .DESCRIPTION
     Returns an empty page when the service supplies an empty or null pageResult.
-    A response without a usable pageResult stops the command.
+    An unusable pageResult or a claim of more pages without a usable token
+    stops the command. By default, nonempty job error messages reject the page.
+
+    .PARAMETER RedactFailedJobErrors
+    Clear string errorMessage on copies of Failed rows with valid job and
+    request GUIDs in Records and Raw before service error checks. Other fields,
+    including search requests, remain unchanged.
 
     .PARAMETER PageSize
     The requested number of rows per page. Defaults to 150. Use the same page
@@ -27,7 +33,9 @@ function Get-PurviewAuditSearchResult {
         [string]$ContinuationToken = '',
 
         [ValidateRange(1, [int]::MaxValue)]
-        [int]$PageSize = 150
+        [int]$PageSize = 150,
+
+        [switch]$RedactFailedJobErrors
     )
 
     $headers = Get-PurviewPageHeader -Page 'Audit' -TenantId $TenantId -IncludeAcceptedStatusCode
@@ -38,8 +46,34 @@ function Get-PurviewAuditSearchResult {
     if ($response -is [System.Management.Automation.PSCustomObject]) {
         $page = $response.PSObject.Properties['pageResult']
     }
+    # A failed job can carry its own error text on an otherwise successful page.
+    # Copy only the affected rows and their containers, preserving all other errors.
+    if ($RedactFailedJobErrors -and $null -ne $page -and $page.Value -is [array]) {
+        $rows = $null
+        for ($index = 0; $index -lt $page.Value.Length; $index++) {
+            $row = $page.Value[$index]
+            $jobId = [guid]::Empty
+            $requestId = [guid]::Empty
+            if ($row -isnot [System.Management.Automation.PSCustomObject] -or
+                $row.errorMessage -isnot [string] -or $row.status -isnot [string] -or
+                -not [string]::Equals($row.status, 'Failed', [StringComparison]::Ordinal) -or
+                $row.jobId -isnot [string] -or -not [guid]::TryParse($row.jobId, [ref]$jobId) -or $jobId -eq [guid]::Empty -or
+                $row.requestId -isnot [string] -or -not [guid]::TryParse($row.requestId, [ref]$requestId) -or $requestId -eq [guid]::Empty) {
+                continue
+            }
+            $rows ??= $page.Value.Clone()
+            $rows[$index] = $row.PSObject.Copy()
+            $rows[$index].errorMessage = $null
+        }
+        if ($null -ne $rows) {
+            $response = $response.PSObject.Copy()
+            $page = $response.PSObject.Properties['pageResult']
+            $page.Value = $rows
+        }
+    }
     if ($null -eq $page -or ($null -ne $page.Value -and $page.Value -isnot [array]) -or
         ($null -ne $response.continuationToken -and $response.continuationToken -isnot [string]) -or
+        ((ConvertFrom-PurviewBooleanValue $response.hasMorePages) -and [string]::IsNullOrWhiteSpace($response.continuationToken)) -or
         (Test-PurviewComplianceAdminError -Response $response) -or
         @($page.Value | Where-Object { $null -ne $_ -and $_ -isnot [System.Management.Automation.PSCustomObject] } | Select-Object -First 1).Count -gt 0) {
         $ErrorActionPreference = 'Stop'
