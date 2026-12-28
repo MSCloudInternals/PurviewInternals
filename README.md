@@ -273,7 +273,7 @@ Get-Help Connect-PurviewPortal -Full
 
 ## Contributing
 
-See the [roadmap](docs/roadmap.md) and [open work](TODO.md). The [usage reference](docs/usage-reference.md) includes advanced examples, route qualification notes, and the [offline test commands](docs/usage-reference.md#tests). Keep tenant data, credentials, and raw diagnostic captures out of issues and pull requests.
+See the [roadmap](docs/roadmap.md), [portal coverage by solution](docs/portal-coverage.md), and [open verification work](TODO.md). The [usage reference](docs/usage-reference.md) includes advanced examples, route qualification notes, and the [offline test commands](docs/usage-reference.md#tests). Keep tenant data, credentials, and raw diagnostic captures out of issues and pull requests.
 
 Related modules: [XDRInternals](https://github.com/MSCloudInternals/XDRInternals) and [M365Internals](https://github.com/MSCloudInternals/M365Internals).
 

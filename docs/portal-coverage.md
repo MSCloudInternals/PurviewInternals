@@ -1,0 +1,76 @@
+# Microsoft Purview portal coverage
+
+[Roadmap and priorities](roadmap.md) · [0.1.0 source](https://github.com/MSCloudInternals/PurviewInternals/tree/v0.1.0) · [Public command inventory](../PurviewInternals/PurviewInternals.psd1) · [MCP tools](../mcp/README.md)
+
+Reviewed 2026-12-28 against **361 exported commands**. The [registry](../build/metadata/purview-surface-registry.json) contains 45 discovery views and 132 routes, 129 marked stable. Those counts measure different things. A view can call several routes, and one route can serve many commands. None is a denominator for portal parity.
+
+The tables compare documented portal tasks with the shipped public PowerShell surface. Examples are representative. **Gap** means no dedicated public workflow was identified for that task. **Verify** means related data or a generic command exists and needs a closer comparison before adding anything. A read does not imply write support. Several [Admin API writes](purview-read-endpoints.md) remain preview operations.
+
+This is a source and documentation review. It includes features that may be hidden by license, role, region, rollout or billing. It does not certify every blade in a live tenant. Links in the first column describe the Microsoft feature, not a promise that it exposes an automatable portal interface.
+
+## Security and information protection
+
+| Portal task | 0.1.0 starting point | Remaining work |
+| --- | --- | --- |
+| [DLP alert triage](https://learn.microsoft.com/en-us/purview/dlp-alerts-dashboard-learn) | `Get-PurviewAlertPolicy`, `Get-PurviewDlpAlertInsight`, aggregation settings | **Gap.** Alert instances, detail, policy and rule correlation, assignment and status history. Verify where Defender takes over. Start with metadata. |
+| [DLP policy evaluation](https://learn.microsoft.com/en-us/purview/dlp-learn-about-dlp) | DLP policy and rule commands, settings, email templates and workflow inventory | **Gap.** Simulation matches, distribution errors, policy tips, overrides and exception reporting. **Verify** workload-specific actions and template coverage before adding parameters. |
+| [Endpoint DLP settings](https://learn.microsoft.com/en-us/purview/dlp-configure-endpoint-settings) | Combined settings, app and browser restrictions, domain lists, exclusions, printer, file extension and removable media groups, evidence and diagnostics | **Verify** network share groups and exclusions, Bluetooth apps, file scanning limits, advanced label protection and grouped domains against the combined response. Preserve unknown group fields on edits. |
+| [Device operations](https://learn.microsoft.com/en-us/purview/whats-new) | Device inventory, health, package, status history, tenant and configuration policies | **Gap.** Per-device policy deployment and onboarding failures, scan history and permission readiness. **Verify** native multi-page inventory and coverage of FTP and SFTP controls. |
+| [Network Data Security](https://learn.microsoft.com/en-us/purview/dlp-network-data-security-learn) | Shared DLP policy and rule structures | **Verify** network-specific locations, browser and connected-app coverage. **Gap.** Dedicated integration health, policy evaluation and network activity reports. Keep external setup with the owning service. |
+| [Sensitivity labels](https://learn.microsoft.com/en-us/purview/whats-new) | Label, publishing policy, auto-label policy and rule commands, tenant and SharePoint settings | **Gap.** Simulation results, policy insights, distribution failures and per-location publishing status. **Verify** encryption, container settings, defaults and label dependencies before edits. |
+| [Classifiers](https://learn.microsoft.com/en-us/purview/data-classification-overview) | SITs, rule packages, dictionaries, EDM schemas, trainable classifiers, OCR and classification types | **Gap.** Classifier test and training status, EDM upload and indexing health, fingerprint management and usage references. **Verify** schema reads across tenants. |
+| [Data Explorer](https://learn.microsoft.com/en-us/purview/data-classification-data-explorer) and [Content Explorer](https://learn.microsoft.com/en-us/purview/data-classification-content-explorer) | Home aggregates and `Get-PurviewMipSavedQuery` | **Gap.** Classification counts, location hierarchy, bounded item metadata and saved-query execution. Treat list and content privileges separately. |
+| [Activity Explorer](https://learn.microsoft.com/en-us/purview/data-classification-activity-explorer) | `Search-PurviewActivityExplorer -AsPage` returns a page and next parameters | **Verify** activity types, date ranges, filters, continuation and totals by workload. **Gap.** Bounded multi-page reporting with explicit completion status. |
+| [Information barriers](https://learn.microsoft.com/en-us/purview/whats-new) | Segments, policies, policy applications and analytics settings | **Gap.** Compliance report status, scoped results, failed applications and impacted resources. Keep report generation separate from retrieval. |
+
+## Audit, investigations and insider risk
+
+| Portal task | 0.1.0 starting point | Remaining work |
+| --- | --- | --- |
+| [Audit searches](https://learn.microsoft.com/en-us/purview/audit-search) and [exports](https://learn.microsoft.com/en-us/purview/audit-log-export-records) | Audit configuration, retention and history. `Get-PurviewAuditSearchResult` returns jobs. `Get-PurviewAuditEventAggregate` groups those jobs. | **Gap.** Completed-job event rows and export status. Later add job submission and cancellation if supported. **Verify** continuation across populated history pages independently of event paging. |
+| [eDiscovery access](https://learn.microsoft.com/en-us/purview/edisc-compliance-boundaries) | Cases, case administrators and role mappings | **Gap.** Per-case members and groups, scoped access, data sources and custodians. **Verify** administrative unit and compliance boundary effects. Case administrators alone cannot establish case membership. |
+| [Holds](https://learn.microsoft.com/en-us/purview/edisc-hold-report) and [processes](https://learn.microsoft.com/en-us/purview/edisc-process-managers) | Compliance case, hold policy, case hold rule, search and search action commands | **Gap.** Hold distribution reports, location failures, case process queue, collection statistics and export readiness. Reconcile modern case IDs with compliance search IDs. |
+| [Review sets](https://learn.microsoft.com/en-us/purview/edisc-review-set-manage) | Case and search inventory | **Gap.** Review sets, loads, queries, tags, analytics status and export manifests. Do not retrieve legal content by default. |
+| [Communication Compliance](https://learn.microsoft.com/en-us/purview/communication-compliance-investigate-remediate) | Policies, overview, settings, notice templates and supervisory review commands | **Gap.** Alerts, review queues, assigned reviewers, resolution and escalation history. **Verify** policy continuation beyond the first window. Separate notice creation from sending a notice. |
+| [Insider Risk Management](https://learn.microsoft.com/en-us/purview/insider-risk-management-adaptive-protection) | Policy metrics, indicators, profiles, settings, tags and activity aggregates | **Gap.** Alerts, cases, workload queues, risk-level policy configuration and Adaptive Protection integrations. **Verify** inventory completeness. Preserve pseudonymization. |
+| [Forensic evidence](https://learn.microsoft.com/en-us/purview/insider-risk-management-forensic-evidence-configure) | Endpoint DLP evidence collection settings address a separate feature | **Gap.** Insider Risk evidence policy, approval status and device health. Exclude recordings and playback from default inventory. |
+| [Data Security Investigations](https://learn.microsoft.com/en-us/purview/data-security-investigations-get-started) | `Get-PurviewInvestigation` lists and filters investigations | **Gap.** Scope, searches, evaluation status, aggregate findings, mitigation history and consumption. Keep paid analysis and mitigation out of ordinary reads. |
+
+## AI, posture and administration
+
+| Portal task | 0.1.0 starting point | Remaining work |
+| --- | --- | --- |
+| [Current DSPM](https://learn.microsoft.com/en-us/purview/data-security-posture-management-learn-about) | Security overview, AI baseline, recommendations, oversharing assessment and action status | **Verify** classic versus current resource IDs. **Gap.** Objectives, asset explorer, setup tasks, risk assessments, remediation progress and report trends. |
+| [AI observability](https://learn.microsoft.com/en-us/purview/data-security-posture-management-learn-about) | AI workspace, Copilot data sharing setting and agent risk aggregates | **Gap.** Individual app and agent inventory, cloud and local coverage, agent activity and sensitive-data exposure summaries. Do not collect prompts or responses by default. |
+| [Security Copilot agents](https://learn.microsoft.com/en-us/purview/copilot-in-purview-agents-overview) | AI Hub status and recommendations | **Gap.** Triage and Posture agent availability, configuration, execution history, partial outcomes and usage. Distinguish agents managing security from agents under observation. |
+| [Compliance Manager](https://learn.microsoft.com/en-us/purview/compliance-manager-improvement-actions) | Assessments, regulations, templates, actions, automation and overview | **Verify** owner, test status and score fields. **Gap.** Assessment-to-control relationships, evidence metadata, testing history, action assignment and remediation tracking. |
+| [Home and Settings](https://learn.microsoft.com/en-us/purview/purview-portal) | Tenant context, tasks, announcements, account features, overview cards and settings split across solutions | **Verify** tenant-visible solutions and settings by role. **Gap.** Search across users and resources, recommendation progress and a cross-solution configuration report. Defer navigation preferences and learning cards. |
+| [Roles and scope](https://learn.microsoft.com/en-us/purview/purview-portal) | Roles, groups, members, role assignments, administrative units and selected permission tests | **Gap.** Explain observed access by resource, assignments and scope. Separate inferred rights from a successful operation. Track role, license and tenant limitations independently. |
+| [Usage and billing](https://learn.microsoft.com/en-us/purview/purview-billing-models) | Premium usage, billing configuration, accounts and SKUs | **Verify** which meters the portal exposes. **Gap.** Per-solution consumption, usage trends and billing readiness. Keep actual Azure charges distinct from portal usage estimates. |
+| Connectors and ingestion | `Get-PurviewDataConnector`, `Get-PurviewDataConnectorStatus`, cloud app connectors | **Verify** per-connector job detail. **Gap.** Cross-connector failure history, freshness, affected solutions and configuration drift. No connector credentials in reports. |
+
+## Retention and records
+
+| Portal task | 0.1.0 starting point | Remaining work |
+| --- | --- | --- |
+| [Retention and policy lookup](https://learn.microsoft.com/en-us/purview/retention) | Policies, rules, labels, label policies, adaptive scopes, app policies and rules | **Gap.** Per-location policy lookup, distribution detail, resolved scope membership and label publication status. Distinguish configured scope from observed application. |
+| [Records and disposition](https://learn.microsoft.com/en-us/purview/disposition) | Settings, file plan property commands, retention events, disposition statistics | **Gap.** Event types and processing results, pending reviews by stage, reviewers, due dates, decision history and proof of disposition. Defer approval and destruction. |
+| [Priority cleanup](https://learn.microsoft.com/en-us/purview/data-lifecycle-management) | Retention and compliance search actions | **Gap.** Policy inventory, simulations, approval chain and job state. A search purge is a different operation. Keep irreversible execution outside the initial scope. |
+| [Archive, import and legacy controls](https://learn.microsoft.com/en-us/purview/data-lifecycle-management) | Exchange retention tags and policies, journaling, transport rules and connectors | **Verify** portal ownership of archive status, inactive mailboxes and PST import jobs. Leave Exchange-only administration with its native tools. |
+
+## Data governance
+
+| Portal task | 0.1.0 starting point | Remaining work |
+| --- | --- | --- |
+| [Unified Catalog](https://learn.microsoft.com/en-us/purview/unified-catalog) | Catalog overview, type definitions, `Search-PurviewCatalog`, custom tags | **Gap.** Governance domains, owners, products, critical data elements, glossary terms, objectives and relationships. Validate each against the current catalog experience. |
+| [Data quality and estate health](https://learn.microsoft.com/en-us/purview/unified-catalog) | Catalog overview | **Gap.** Quality rules, profiling and run results, scores, health controls, actions and owners. Keep scan execution separate from history. |
+| [Data Map](https://learn.microsoft.com/en-us/purview/data-map-scan-data-sources) | Account and collection permissions, catalog search and classifications | **Gap.** Domains and collections, registered sources, scan rules, schedules, run failures, integration runtimes and asset lineage. Report inaccessible collections as unknown. |
+| [Access and sharing](https://learn.microsoft.com/en-us/purview/how-to-workflow-manage-requests-approvals) | Received shares and collection permissions | **Verify** current versus classic workflows. **Gap.** Sent shares, access policies, requests, approval history and expiry. Preserve the distinction between catalog visibility and data access. |
+
+## Scope boundaries
+
+- Treat Content Search as part of eDiscovery. Track a portal handoff separately from a missing command. [Microsoft's portal guide](https://learn.microsoft.com/en-us/purview/purview-portal) identifies relocated features and related portals, including Priva, Defender, Fabric and Service Trust.
+- Record which settings can actually be read in Purview before planning commands for adjacent services such as [Customer Key](https://learn.microsoft.com/en-us/purview/customer-key-manage). A link to another service does not justify a new permission requirement.
+- Count a task as verified only for the tested operation, scope and version. Start with aggregate or configuration reads. Evidence access, approval decisions and changes to enforcement each require their own qualification.
+
+[Return to the delivery sequence](roadmap.md)
