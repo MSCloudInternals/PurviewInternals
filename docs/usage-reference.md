@@ -545,7 +545,9 @@ Get-PurviewAuditSearchEvent -JobId '11111111-1111-4111-8111-111111111111'
 
 The command checks up to ten history pages for a unique job on the same connection. It requires `Succeeded`, a completion time, an integer item count from 0 through 150 and an explicit Boolean `false` for `isRecordCountLimitExceeded`. The job's validated request ID selects the event page. Each output object contains only `JobId`, `RecordId`, `CreationDateUtc`, `Operation` and `RecordType`.
 
-The Standard portal returned HTTP 200 from `GET /apiproxy/adtsch/auditrecords/{requestId}?pageSize=150` for two empty jobs and one job with two records. All six numeric page counters were zero even on the populated page. The command checks the actual array length and unique record IDs against the job count. A confirmed empty result emits nothing. A continuation, duplicate, count mismatch or unsupported response stops the command before any events are emitted. Event paging remains unverified.
+The Standard portal returned HTTP 200 from `GET /apiproxy/adtsch/auditrecords/{requestId}?pageSize=150` for two empty jobs and one job with two records. All six page counters were zero even on the populated page. The reader currently requires JSON integer `0` for `pageNumber`, `totalPages`, `pageSize`, `currentPageResultCount`, `resultIndexOffset` and `totalCount`. It rejects decimal values such as `0.0` and strings such as `"0"`.
+
+The command compares the length of the `pageResult` array with the job's `totalItemCount`. It separately checks that each `recordId` is a nonempty GUID and appears only once. Each `recordType` must be a JSON integer from 0 through 2,147,483,647. A confirmed empty result emits nothing. A continuation, duplicate, count mismatch or unsupported response stops the command before any events are emitted. Event paging remains unverified.
 
 ### Graph v1.0 audit history transport
 

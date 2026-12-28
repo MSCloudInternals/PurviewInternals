@@ -61,6 +61,15 @@ Describe 'Purview audit event read' {
             Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 0
         }
 
+        It 'emits nothing for a one-page empty job with a null event continuation token' {
+            $page.continuationToken = $null
+            $wire.Content = $page | ConvertTo-Json -Compress
+
+            @(Get-PurviewAuditSearchEvent -JobId $fixtureJob.jobId).Count | Should -Be 0
+            Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 1 -ParameterFilter { $Path -like '/adtsch/AuditLogSearch*' }
+            Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 1 -ParameterFilter { $Path -like '/adtsch/auditrecords/*' }
+        }
+
         It 'resolves a second-page job and sends only its request ID on the same tenant' {
             Mock Invoke-PurviewProxyRequest {
                 [pscustomobject]@{
@@ -234,6 +243,24 @@ Describe 'Purview audit event read' {
             Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 1
         }
 
+        It 'blocks event dispatch when tenant verification expires on the second history response' {
+            Mock Invoke-PurviewProxyRequest {
+                if ($Headers['x-ms-continuationtoken'] -ceq '') {
+                    return [pscustomobject]@{
+                        pageResult = @([pscustomobject]@{ jobId = $fixtureJob.requestId; requestId = $fixtureJob.jobId })
+                        continuationToken = 'opaque-canary'
+                    }
+                }
+                $context.Status.ResourceTenantVerification = 'Unknown'
+                [pscustomobject]@{ pageResult = @($fixtureJob); continuationToken = '' }
+            } -ParameterFilter { $Path -like '/adtsch/AuditLogSearch*' }
+
+            { Get-PurviewAuditSearchEvent -JobId $fixtureJob.jobId } | Should -Throw '*verified*'
+            Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 2 -ParameterFilter { $Path -like '/adtsch/AuditLogSearch*' }
+            Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 1 -ParameterFilter { $Headers['x-ms-continuationtoken'] -ceq 'opaque-canary' }
+            Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 0 -ParameterFilter { $Path -like '/adtsch/auditrecords/*' }
+        }
+
         It 'refuses a different job even when the requested ID appears as its request ID' {
             Mock Find-PurviewAuditSearchJob {
                 [pscustomobject]@{
@@ -287,16 +314,23 @@ Describe 'Purview audit event read' {
             $failure.ToString() | Should -Not -Match 'private-canary'
         }
 
-        It 'requires every field and strictly numeric zero counters' {
+        It 'requires every field and integer zero counters' {
+            @(ConvertFrom-PurviewAuditEventPage -Response $wire -Job $fixtureJob).Count | Should -Be 0
+            $original = $wire.Content
             foreach ($key in $page.Keys) {
                 $copy = $page.Clone()
                 $copy.Remove($key)
                 $wire.Content = $copy | ConvertTo-Json -Compress
                 { ConvertFrom-PurviewAuditEventPage -Response $wire -Job $fixtureJob } | Should -Throw '*incomplete*'
                 if ($page[$key] -is [int]) {
-                    foreach ($value in 1, '0', $null, $false) {
-                        $copy[$key] = $value
-                        $wire.Content = $copy | ConvertTo-Json -Compress
+                    foreach ($literal in '1', '0.0', '0.5', '"0"', 'null', 'false') {
+                        $prefix = '"{0}":' -f $key
+                        $wire.Content = $original.Replace($prefix + '0', $prefix + $literal)
+                        $document = [System.Text.Json.JsonDocument]::Parse($wire.Content)
+                        try {
+                            $document.RootElement.GetProperty($key).GetRawText() | Should -BeExactly $literal
+                        }
+                        finally { $document.Dispose() }
                         { ConvertFrom-PurviewAuditEventPage -Response $wire -Job $fixtureJob } | Should -Throw '*incomplete*'
                     }
                 }
