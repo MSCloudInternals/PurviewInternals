@@ -9,7 +9,7 @@ Describe 'Endpoint DLP cap write confirmation' {
             @{ Scenario = 'a persisted cap with a leading plus'; MatchAt = 1; SavedValue = '+1100'; PassThru = $true; Writes = 1; Reads = 2 }
             @{ Scenario = 'a duplicate cap before persistence'; MatchAt = 2; Duplicate = $true; PassThru = $true; Writes = 1; Reads = 3 }
             @{ Scenario = 'persistent stale readback'; MatchAt = 6; PassThru = $false; Writes = 1; Reads = 6 }
-            @{ Scenario = 'an identical numeric cap'; Baseline = '01100'; Writes = 0; Reads = 1 }
+            @{ Scenario = 'an identical numeric cap'; Baseline = '01100'; PassThru = $false; Writes = 0; Reads = 1 }
             @{ Scenario = 'a matching value stored as a one-element array'; Baseline = '1100'; ArrayBaseline = $true; MatchAt = 2; PassThru = $true; Writes = 1; Reads = 3 }
             @{ Scenario = 'WhatIf'; WhatIf = $true; PassThru = $true; Writes = 0; Reads = 2 }
         ) {
