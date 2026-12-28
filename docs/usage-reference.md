@@ -562,6 +562,8 @@ Both runs print the executable, PowerShell version, loaded Pester version, and t
 
 ## Maintainer discovery workflow
 
+Regenerate any saved adaptive scope plans that include create or remove requests. Admin command replay accepts only parameterless Get commands. The mutation option applies only to separately defined flows.
+
 The repo now includes a minimal registry-backed Playwright capture workflow under `build\` and `tests\playwright\`:
 
 ```powershell
