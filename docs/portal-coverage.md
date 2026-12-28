@@ -2,7 +2,7 @@
 
 [Roadmap and priorities](roadmap.md) · [0.1.0 source](https://github.com/MSCloudInternals/PurviewInternals/tree/v0.1.0) · [Public command inventory](../PurviewInternals/PurviewInternals.psd1) · [MCP tools](../mcp/README.md)
 
-Reviewed 2026-12-28 against **361 exported commands** in 0.1.0. The unreleased audit job lookup brings the source inventory to 362. The [registry](../build/metadata/purview-surface-registry.json) contains 45 discovery views and 132 routes, 129 marked stable. Those counts measure different things. A view can call several routes, and one route can serve many commands. None is a denominator for portal parity.
+Reviewed 2026-12-28 against **361 exported commands** in 0.1.0. The unreleased audit job and event commands bring the source inventory to 363. The [registry](../build/metadata/purview-surface-registry.json) contains 45 discovery views (`discoveryRoutes`) and 133 routes, 130 marked stable. Those counts measure different things. A view can call several routes, and one route can serve many commands. None is a denominator for portal parity.
 
 The tables compare documented portal tasks with the shipped public PowerShell surface. Examples are representative. **Gap** means no dedicated public workflow was identified for that task. **Verify** means related data or a generic command exists and needs a closer comparison before adding anything. A read does not imply write support. Several [Admin API writes](purview-read-endpoints.md) remain preview operations.
 
@@ -19,8 +19,8 @@ This is a source and documentation review. It includes features that may be hidd
 | [Network Data Security](https://learn.microsoft.com/en-us/purview/dlp-network-data-security-learn) | Shared DLP policy and rule structures | **Verify** network-specific locations, browser and connected-app coverage. **Gap.** Dedicated integration health, policy evaluation and network activity reports. Keep external setup with the owning service. |
 | [Sensitivity labels](https://learn.microsoft.com/en-us/purview/whats-new) | Label, publishing policy, auto-label policy and rule commands, tenant and SharePoint settings | **Gap.** Simulation results, policy insights, distribution failures and per-location publishing status. **Verify** encryption, container settings, defaults and label dependencies before edits. |
 | [Classifiers](https://learn.microsoft.com/en-us/purview/data-classification-overview) | SITs, rule packages, dictionaries, EDM schemas, trainable classifiers, OCR and classification types | **Gap.** Classifier test and training status, EDM upload and indexing health, fingerprint management and usage references. **Verify** schema reads across tenants. |
-| [Data Explorer](https://learn.microsoft.com/en-us/purview/data-classification-data-explorer) and [Content Explorer](https://learn.microsoft.com/en-us/purview/data-classification-content-explorer) | Home aggregates and `Get-PurviewMipSavedQuery` | **Gap.** Classification counts, location hierarchy, bounded item metadata and saved-query execution. Treat list and content privileges separately. |
-| [Activity Explorer](https://learn.microsoft.com/en-us/purview/data-classification-activity-explorer) | `Search-PurviewActivityExplorer -AsPage` returns a page and next parameters | **Verify** activity types, date ranges, filters, continuation and totals by workload. **Gap.** Bounded multi-page reporting with explicit completion status. |
+| [Data Explorer](https://learn.microsoft.com/en-us/purview/data-classification-data-explorer) and [Content Explorer](https://learn.microsoft.com/en-us/purview/data-classification-content-explorer) | `Get-PurviewDataSecurityOverview` uses separate Home aggregates. `Get-PurviewMipSavedQuery` reads saved queries. | **Gap.** The [empty Data Explorer responses](#data-explorer-aggregates) leave classification counts unverified. Other gaps include location hierarchy, bounded item metadata and saved-query execution. Treat list and content privileges separately. |
+| [Activity Explorer](https://learn.microsoft.com/en-us/purview/data-classification-activity-explorer) | In a seven-day UTC window, `Search-PurviewActivityExplorer -AsPage -PageSize 1` returned one record. Splatting the first page’s `NextPageParameters` returned one record on page 2. Both pages reported `HasMorePages: true`. | **Verify** terminal page behavior, activity types, date ranges, filters and totals by workload. **Gap.** Bounded multi-page reporting with explicit completion status. |
 | [Information barriers](https://learn.microsoft.com/en-us/purview/whats-new) | Segments, policies, policy applications and analytics settings | **Gap.** Compliance report status, scoped results, failed applications and impacted resources. Keep report generation separate from retrieval. |
 
 ### DLP Alerts Standard tab
@@ -30,6 +30,25 @@ On 2026-12-28 the native Purview page `/datalossprevention/alertspage` showed **
 For an offline comparison, use the [sanitized fixture](../tests/node/fixtures/dlp-alert-empty.json) as the input format. Verify that `query.tenantid`, `body.DataType`, `body.Database`, `body.WaterMark` and `body.Session` are strings, then replace each value with exactly `[redacted]`. Preserve all key names and all other non-date values, including the decoded filter’s outer spaces. Key order does not matter. Only the two filter dates may vary. Use UTC timestamps with millisecond precision and a start strictly before the end. Run `node build/check-dlp-alert-empty.js < sanitized.json` from the repository root in Bash. Exit code 0 means the observation matches. Any mismatch or invalid input returns 1.
 
 Minimum permissions and license are unknown. A populated window is needed to establish row fields, stable IDs, severity and status filters, continuation, detail navigation and any Defender handoff. The empty response alone cannot establish access or completeness.
+
+### Data Explorer aggregates
+
+On two independent visits to the native Data Explorer page at `/datalossprevention/investigation/multicloudcontentexplorer`, the portal sent four requests per visit to `POST /apiproxy/purviewplatform/api/v1/insight/GetTypeAggregatesV2` with no query string. Each body contained only `type`, once each for `SensitiveInformationType`, `Sensitivity`, `Retention` and `TrainableClassifier`.
+
+Every request returned HTTP 200 with exactly three fields. `AggregateType` matched the requested type and both arrays were empty. One sanitized request and response pair follows.
+
+```json
+{
+  "requestBody": { "type": "Sensitivity" },
+  "responseBody": {
+    "AggregateType": "Sensitivity",
+    "Records": [],
+    "SnapshotTimeStamps": []
+  }
+}
+```
+
+**Sensitivity labels** and **Sensitive info types** both showed “No data available”. No file was opened. These observations establish neither a measured zero nor a reporting timestamp. Populated record fields, workload and location grouping, and list-only access remain unverified.
 
 ## Audit, investigations and insider risk
 

@@ -8,7 +8,9 @@ This is a proposed sequence. Milestones describe user outcomes and can ship in s
 
 ## First milestone · Alerts, audit events and sensitive data
 
-Start with DLP alert inventory. It builds on existing policy and rule reads, has a useful metadata-only result, and exercises paging and permissions without launching jobs or modifying policy. Audit events come next because an existing command name can easily lead users to mistake search history for event data. Explorer counts follow because list and content access need separate verification.
+Work merged since 0.1.0 covers the [empty DLP Standard list and offline check](portal-coverage.md#dlp-alerts-standard-tab), [audit job lookup](usage-reference.md#look-up-an-existing-audit-search-job) with `Get-PurviewAuditSearchJob` and [single-page event metadata](usage-reference.md#read-events-from-a-completed-audit-search) with `Get-PurviewAuditSearchEvent`. The [Data Explorer observation](portal-coverage.md#data-explorer-aggregates) documents empty responses for four classification types. Defer implementation until populated results can be verified.
+
+Activity Explorer continuation worked from page 1 to page 2. Both pages reported `HasMorePages: true`, so the terminal page remains unverified.
 
 | Order | Deliverable | Acceptance test |
 | --- | --- | --- |
@@ -16,11 +18,12 @@ Start with DLP alert inventory. It builds on existing policy and rule reads, has
 | 2 | Read an existing audit job by ID, then page through its events. Keep the current history and summary commands compatible. | Show that a completed job with zero events differs from a pending, failed or expired job. Reconcile a populated job with the portal export using the same UTC range and deduplicate by stable event identity. |
 | 3 | Retrieve Data Explorer counts by classification, workload and location. Extend Activity Explorer navigation where supported. | Compare a label and a sensitive information type with the same portal filters and reporting timestamp. With list-only access, return authorized aggregates without fetching file contents. |
 
-**First pull request.** Record the DLP alert list and detail contracts with redacted fixtures. Establish which fields and filters the service supplies, how paging terminates, and which role and license were tested. Propose the smallest typed list command only after that evidence exists. If the portal hands off to Defender, document the boundary and advance the audit work instead of introducing a second authentication requirement.
+**Next evidence to collect**
 
-**What the existing reads establish.** `GetProtectionAlert` returns policy configuration. Its severity and optional `DlpRuleId` describe the policy. `GetDlpAlertAgentPolicyInsight` supplies a report window and per-policy counts. Aggregation settings control grouping. None of these reads establishes an individual alert ID or a detail lookup.
-
-**Next evidence to collect.** The [Standard tab observation](portal-coverage.md#dlp-alerts-standard-tab) covers an empty list. For one populated UTC window, record a redacted list request and response, then open one row and record the corresponding detail request and response. Preserve the method, path, filter names, paging fields and the same synthetic ID across both samples. Omit matched content. If opening the list or row transfers control to Defender, record the handoff point.
+- **DLP alerts.** Capture a populated Standard list and one detail response with the same synthetic alert ID. Record filters, paging fields, role, license and any Defender handoff.
+- **Audit events.** Capture a completed job spanning multiple event pages, including the terminal response. Verify event continuation independently of history paging.
+- **Data Explorer.** Identify count fields, snapshot timestamps and any workload or location grouping in populated records.
+- **Activity Explorer.** Follow `NextPageParameters` through a terminal page and verify how a bounded read distinguishes a page limit from completion.
 
 ## Subsequent milestones
 
