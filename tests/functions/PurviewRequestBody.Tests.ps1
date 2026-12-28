@@ -116,6 +116,13 @@ Describe 'Portal, Service, and Proxy request bodies at the web boundary' {
             if ($restParams.WebSession) { $restParams.WebSession.Dispose() }
         }
 
+        It 'rejects a deep body before dispatch instead of serializing a type name' {
+            $payload = @{ name = 'leaf' }
+            1..22 | ForEach-Object { $payload = @{ next = $payload } }
+            { Invoke-PurviewRestMethod @restParams -Method Post -Body $payload } | Should -Throw
+            Should -Invoke Invoke-WebRequest -Times 0 -Exactly -ModuleName PurviewInternals
+        }
+
         It 'defaults a supplied single-item body to a JSON array' {
             $request = (Invoke-PurviewRestMethod @restParams -Method Post -Body @('root')).Request
             $request.ContentType | Should -Be 'application/json'

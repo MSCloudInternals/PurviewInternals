@@ -1,3 +1,68 @@
+function Resolve-PurviewDlpMutationTarget {
+    param([object]$InputObject, [string]$ResourceField)
+
+    if ($InputObject -is [System.Collections.IEnumerable] -and $InputObject -isnot [System.Collections.IDictionary]) {
+        throw 'Supply a single DLP record or response envelope. Pipe records individually to process a collection.'
+    }
+
+    $stableFields = @($ResourceField, 'Guid', 'ImmutableId', 'ExchangeObjectId')
+    $identityProperties = $stableFields + @('Identity', 'Name', 'DisplayName')
+    $properties = if ($InputObject -is [System.Collections.IDictionary]) { $InputObject.Keys } else { $InputObject.PSObject.Properties.Name }
+    $envelopeProperties = @('ResultData', 'value') | Where-Object { $_ -in $properties }
+    if (@($envelopeProperties).Count -gt 1 -or
+        ($envelopeProperties -and ($identityProperties | Where-Object { $_ -in $properties }))) {
+        throw 'Ambiguous DLP input. Supply a record with identity properties or an envelope containing records.'
+    }
+
+    if (Test-PurviewComplianceAdminError -Response $InputObject) {
+        throw 'Cannot use a failed DLP response as a mutation target.'
+    }
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $records = if ($envelopeProperties) {
+        $collection = $InputObject.$envelopeProperties
+        if ($null -ne $collection -and $collection -isnot [System.Collections.IList]) {
+            throw 'A DLP response envelope must contain a collection of records.'
+        }
+        $collection
+    }
+    else {
+        $InputObject
+    }
+    foreach ($record in $records) {
+        if ($record -is [System.Collections.IEnumerable] -and $record -isnot [System.Collections.IDictionary]) {
+            throw 'A DLP response envelope must contain individual records.'
+        }
+        if ($envelopeProperties) {
+            $recordProperties = if ($record -is [System.Collections.IDictionary]) { $record.Keys } else { $record.PSObject.Properties.Name }
+            if ('ResultData' -in $recordProperties -or 'value' -in $recordProperties) {
+                throw 'A DLP response envelope must contain records, not nested envelopes.'
+            }
+        }
+        $recordIdentity = $null
+        $aliases = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($property in $identityProperties) {
+            $value = $record.$property
+            if ($null -ne $value -and $value -isnot [string] -and $value -isnot [guid]) {
+                throw 'A DLP mutation target must have a scalar identity.'
+            }
+            if (-not (Test-PurviewDlpAssignedIdentifier -Value $value)) { continue }
+            $guid = Get-PurviewComplianceAssignedGuid -Value $value
+            if (-not $recordIdentity -or $property -in $stableFields -or ($property -eq 'Identity' -and $guid)) {
+                $null = $aliases.Add(($guid ?? [string]$value))
+            }
+            $recordIdentity ??= [string]$value
+        }
+        if (-not $recordIdentity) {
+            throw 'The DLP input contains a record without an identity.'
+        }
+        if ($seen.Overlaps($aliases)) {
+            throw 'A DLP response contains duplicate mutation targets.'
+        }
+        $seen.UnionWith($aliases)
+        @{ Identity = $recordIdentity; Record = $record }
+    }
+}
+
 function Invoke-PurviewDlpComplianceChange {
     param(
         [string]$CmdletName,
@@ -13,6 +78,8 @@ function Invoke-PurviewDlpComplianceChange {
         [string]$ReadbackIdentity,
 
         [string]$ReadbackPolicy,
+
+        [object]$InputRecord,
 
         [ValidateRange(1, 3)]
         [int]$ReadbackMaxAttempts = 3,
@@ -35,7 +102,7 @@ function Invoke-PurviewDlpComplianceChange {
     $response = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $CmdletName -Parameters $Parameters
     Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
 
-    if ((Get-PurviewAdminApiErrorMessage -Response $response) -or $response.ResultStatus -in 'Failed', 'Failure', 'Error') {
+    if ((Get-PurviewAdminApiErrorMessage -Response $response) -or (Test-PurviewComplianceAdminError -Response $response)) {
         # Service error details can include request data.
         throw "Purview reported that $CmdletName failed."
     }
@@ -54,6 +121,9 @@ function Invoke-PurviewDlpComplianceChange {
         $idProperty = if ($isRule) { 'RuleId' } else { 'PolicyId' }
         $stableProperties = @($idProperty, 'Guid', 'ImmutableId', 'ExchangeObjectId')
         $writeRecords = @($response) + @($response.value)
+        if ($null -ne $InputRecord) {
+            $writeRecords += $InputRecord
+        }
         $writeIdentifiers = @{}
         foreach ($property in $stableProperties) {
             $identifiers = @(
@@ -88,13 +158,16 @@ function Invoke-PurviewDlpComplianceChange {
             }
             Assert-PurviewConnectionNotDisconnected @ConnectionGuard -AfterDispatch
 
-            if ((Get-PurviewAdminApiErrorMessage -Response $readback) -or $readback.ResultStatus -in 'Failed', 'Failure', 'Error') {
+            if ((Get-PurviewAdminApiErrorMessage -Response $readback) -or (Test-PurviewComplianceAdminError -Response $readback)) {
                 throw $readbackFailure
             }
 
             $stableRecords = [Collections.Generic.List[object]]::new()
             $identityRecords = @(
                 foreach ($record in $readback.value) {
+                    if ($isRule -and $null -ne $InputRecord -and -not (Test-PurviewDlpInputRulePolicy -Rule $record -InputRule $InputRecord)) {
+                        continue
+                    }
                     if ($isRule -and -not (Test-PurviewDlpRulePolicy -Rule $record -Policy $ReadbackPolicy -WriteRecords $writeRecords)) {
                         continue
                     }
@@ -103,6 +176,11 @@ function Invoke-PurviewDlpComplianceChange {
                     foreach ($property in $writeIdentifiers.Keys) {
                         $actual = [string]$record.$property
                         if (-not (Test-PurviewDlpAssignedIdentifier -Value $actual)) {
+                            # Never fall back to a name when an input ID is missing.
+                            if ($null -ne $InputRecord -and (Test-PurviewDlpAssignedIdentifier -Value $InputRecord.$property)) {
+                                $stableMatch = $false
+                                break
+                            }
                             continue
                         }
                         $differences = $writeIdentifiers[$property] | Where-Object {
@@ -199,6 +277,44 @@ function Get-PurviewDlpCommandParameter {
     }
 
     return $parameters
+}
+
+function Test-PurviewDlpInputRulePolicy {
+    param([object]$Rule, [object]$InputRule)
+
+    # Policy can hold either a GUID or a name. Compare like fields across aliases.
+    $idFields = @('PolicyId', 'PolicyGuid', 'ParentPolicyId')
+    $nameFields = @('PolicyName', 'ParentPolicyName')
+    $guid = [guid]::Empty
+    $matchedId = $false
+    foreach ($field in $idFields + 'Policy' + $nameFields) {
+        $expected = [string]$InputRule.$field
+        if (-not (Test-PurviewDlpAssignedIdentifier -Value $expected)) {
+            continue
+        }
+        $isId = $field -in $idFields -or ($field -eq 'Policy' -and [guid]::TryParse($expected, [ref]$guid))
+        $aliases = if ($isId) { $idFields } else { $nameFields }
+        if ($isId -eq [guid]::TryParse([string]$Rule.Policy, [ref]$guid)) {
+            $aliases += 'Policy'
+        }
+        $found = $false
+        foreach ($alias in $aliases) {
+            if (Test-PurviewDlpAssignedIdentifier -Value $Rule.$alias) {
+                if (-not [string]::Equals($expected, $Rule.$alias, [StringComparison]::OrdinalIgnoreCase)) {
+                    return $false
+                }
+                $found = $true
+            }
+        }
+        # A confirmed ID is sufficient if the service omitted the name.
+        # Conflicting aliases still fail, and names cannot stand in for an ID.
+        if ($isId) {
+            if (-not $found) { return $false }
+            $matchedId = $true
+        }
+        elseif (-not $found -and -not $matchedId) { return $false }
+    }
+    return $true
 }
 
 function Test-PurviewDlpRulePolicy {

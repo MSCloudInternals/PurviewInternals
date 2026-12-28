@@ -29,8 +29,9 @@ function Remove-PurviewEndpointDlpUnallowedApplication {
 
     process {
         # Getter records identify literal entries. Explicit filters still accept wildcards.
-        $nameFilter = if ('Name' -in $pipelineParameters) {
-            $Name | Where-Object { -not [string]::IsNullOrEmpty($_) } | ForEach-Object { [WildcardPattern]::Escape($_) }
+        $literalName = 'Name' -in $pipelineParameters
+        $nameFilter = if ($literalName) {
+            $Name | Where-Object { -not [string]::IsNullOrEmpty($_) }
         }
         else {
             $Name
@@ -66,7 +67,7 @@ function Remove-PurviewEndpointDlpUnallowedApplication {
                 continue
             }
 
-            if (Test-PurviewEndpointDlpUnallowedEntryFilter -Row $setting -Name $nameFilter -Executable $executableFilter) {
+            if (Test-PurviewEndpointDlpUnallowedEntryFilter -Row $setting -Name $nameFilter -Executable $executableFilter -LiteralName:$literalName) {
                 $matchedApplications.Add($setting)
                 continue
             }
@@ -90,7 +91,7 @@ function Remove-PurviewEndpointDlpUnallowedApplication {
             } -Matches {
                 param($actual)
 
-                Test-PurviewEndpointDlpUnallowedEntryReadback -Record $actual.Raw -Expected @($updatedSettings) -RemovedSetting 'UnallowedApp' -Name $nameFilter -Executable $executableFilter
+                Test-PurviewEndpointDlpUnallowedEntryReadback -Record $actual.Raw -Expected @($updatedSettings) -RemovedSetting 'UnallowedApp' -Name $nameFilter -Executable $executableFilter -LiteralName:$literalName
             }
             if ($PassThru) {
                 return $saved.UnallowedApps

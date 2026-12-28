@@ -17,12 +17,14 @@ function Get-PurviewEndpointDlpJustInTimeProtectionSetting {
     $headers = Get-PurviewPageHeader -Page 'JustInTimeProtection' -TenantId $TenantId
     $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewEndpointDlpJustInTimeProtection' -Headers $headers -TenantId $TenantId
 
-    if ($response.ErrorData.ErrorMessage) {
-        throw "Just-in-time protection settings are unavailable. $($response.ErrorData.ErrorMessage)"
+    # Only a successful empty result represents an absent configuration.
+    if ($null -eq $response.ResultData -or @($response.ResultData).Count -gt 1 -or
+        (Test-PurviewComplianceAdminError -Response $response)) {
+        throw 'Just-in-time protection settings are unavailable.'
     }
 
     $record = @($response.ResultData)[0]
-    if ($null -eq $record) {
+    if ($response.ResultData -is [array] -and $response.ResultData.Count -eq 0) {
         return [pscustomobject][ordered]@{
             Name                      = $null
             Identity                  = $null
@@ -119,21 +121,22 @@ function Get-PurviewEndpointDlpJustInTimeProtectionSetting {
     }
 
     $hasIdentity = -not [string]::IsNullOrWhiteSpace($identity) -or -not [string]::IsNullOrWhiteSpace($name)
+    if (-not $hasIdentity) {
+        throw 'Just-in-time protection settings are unavailable.'
+    }
+
     $enabled = ConvertFrom-PurviewBooleanValue $record.Enabled
     $status = if ($mode -eq 'PendingDeletion') {
         'PendingDeletion'
     }
-    elseif ($hasIdentity -and $null -eq $enabled) {
+    elseif ($null -eq $enabled) {
         'Unknown'
     }
-    elseif ($enabled -and $hasIdentity -and $scope.Count -gt 0) {
+    elseif ($enabled -and $scope.Count -gt 0) {
         'Enabled'
     }
-    elseif ($hasIdentity) {
-        'Disabled'
-    }
     else {
-        'NotConfigured'
+        'Disabled'
     }
 
     $fallbackAction = if ($null -ne $endpointDeviceConfig -and $endpointDeviceConfig.PSObject.Properties.Name -contains 'JitFallbackAction') {

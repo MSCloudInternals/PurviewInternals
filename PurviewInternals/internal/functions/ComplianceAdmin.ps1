@@ -110,6 +110,9 @@ function ConvertFrom-PurviewComplianceEnvelopeJson {
         }
         $dateKind = if ($PreserveJsonDateStrings) { 'String' } else { 'Default' }
         $decoded = ConvertFrom-Json -InputObject $Value -AsHashtable:$AsHashtable -NoEnumerate -Depth 100 -DateKind $dateKind -ErrorAction Stop
+        if (-not $AsHashtable -and -not $PreserveJsonDateStrings) {
+            Restore-PurviewJsonName -Record $decoded -Json $Value -Depth 100
+        }
         return ,$decoded
     }
     catch {
@@ -328,7 +331,10 @@ function Resolve-PurviewCompliancePipelineIdentity {
     $stableFields = @(Get-PurviewComplianceStableIdentityField -ResourceIdProperty $ResourceIdProperty)
     $identityOrder = $stableFields + @('Name', 'DisplayName')
     $opaqueIdFields = @($ResourceIdProperty | Where-Object { $_ }) + @('ImmutableId', 'ImmutableIdentity')
-    if ($validateIdentifiers -and -not $ValidateRetentionIdentity) {
+    if ($ValidateRetentionIdentity -and $PolicyOwnedRule) {
+        $opaqueIdFields += 'ExchangeObjectId', 'Id'
+    }
+    elseif ($validateIdentifiers -and -not $ValidateRetentionIdentity) {
         $opaqueIdFields += 'ExchangeObjectId', 'Guid', 'Id'
     }
     $opaqueIdOrder = $opaqueIdFields + $identityOrder.Where({ $_ -notin $opaqueIdFields })
@@ -372,7 +378,7 @@ function Resolve-PurviewCompliancePipelineIdentity {
             if ($validateIdentifiers) {
                 throw 'Supply decoded compliance records or a native response envelope.'
             }
-            $collection = ConvertFrom-PurviewComplianceEnvelopeJson -Value $collection -AsHashtable
+            $collection = ConvertFrom-PurviewComplianceEnvelopeJson -Value $collection -AsHashtable -PreserveJsonDateStrings
         }
         if ($null -ne $collection -and $collection -isnot [System.Collections.IList]) {
             throw 'A compliance response envelope must contain a collection of records.'
@@ -465,6 +471,10 @@ function Resolve-PurviewCompliancePipelineIdentity {
                 }
             }
             $usesFallback = -not $ruleIdentifiers.ContainsKey($resolved.SourceField)
+            if ($usesFallback -and $ValidateRetentionIdentity -and $PolicyOwnedRule -and
+                (Get-PurviewCompliancePolicyIdentifier -Record $record)) {
+                throw 'A policy-scoped retention rule requires an assigned rule identifier.'
+            }
             if ($usesFallback -and $seenDisplayIdentities.Contains($resolved.Identity)) {
                 throw 'Ambiguous compliance response. A fallback identity matches another record.'
             }
@@ -601,7 +611,7 @@ function Get-PurviewComplianceCommandParameter {
 }
 
 function Select-PurviewComplianceRule {
-    param($Response, [string]$Identity, [string]$Policy)
+    param($Response, [string]$Identity, [string]$Policy, [switch]$RequireUniqueAssignedIds)
 
     if ($Identity) {
         $Identity = Get-PurviewComplianceIdentifier -Value $Identity
@@ -614,12 +624,28 @@ function Select-PurviewComplianceRule {
 
     # A policy may have multiple aliases. A rule identifier must be scalar.
     $records = @(Get-PurviewComplianceAdminRecord -Response $Response -ResourceIdProperty 'RuleId')
-    $identityFields = @(Get-PurviewComplianceStableIdentityField -ResourceIdProperty 'RuleId') + @('Name', 'DisplayName')
+    $stableFields = @(Get-PurviewComplianceStableIdentityField -ResourceIdProperty 'RuleId')
+    $identityFields = $stableFields + @('Name', 'DisplayName')
+    if ($RequireUniqueAssignedIds) {
+        $seenIds = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    }
     foreach ($record in $records) {
         foreach ($field in $identityFields) {
             if ($null -ne $record.$field -and $record.$field -isnot [string] -and
                 $record.$field -isnot [int] -and $record.$field -isnot [long] -and $record.$field -isnot [guid]) {
                 throw 'A compliance rule contains a non-scalar identity or display name.'
+            }
+        }
+        # Set and Remove send only Identity, so a policy filter cannot disambiguate a reused ID.
+        if ($RequireUniqueAssignedIds) {
+            $recordIds = foreach ($field in $stableFields) {
+                if ($field -eq 'Identity') { Get-PurviewComplianceAssignedGuid -Value $record.Identity }
+                else { Get-PurviewComplianceIdentifier -Value $record.$field }
+            }
+            foreach ($id in ($recordIds | Sort-Object -Unique)) {
+                if (-not $seenIds.Add($id)) {
+                    throw 'Ambiguous rule identity. Multiple retention rules share an assigned identifier.'
+                }
             }
         }
     }
@@ -872,11 +898,12 @@ function Test-PurviewComplianceRulePolicy {
     param([object]$Rule, [object[]]$ExpectedIdentifiers, [string]$RequestedPolicy, [switch]$RequireMatch)
 
     foreach ($field in 'Policy', 'PolicyId', 'PolicyGuid', 'PolicyName') {
-        $value = $Rule.$field
-        if ($null -ne $value -and
-            ($value -isnot [string] -or -not [string]::IsNullOrWhiteSpace($value)) -and
-            -not (Get-PurviewComplianceIdentifier -Value $value)) {
-            return $false
+        foreach ($value in $Rule.$field) {
+            if ($null -ne $value -and
+                ($value -isnot [string] -or -not [string]::IsNullOrWhiteSpace($value)) -and
+                -not (Get-PurviewComplianceIdentifier -Value $value)) {
+                return $false
+            }
         }
     }
     $actual = @(Get-PurviewCompliancePolicyIdentifier -Record $Rule)
@@ -2035,7 +2062,7 @@ function Invoke-PurviewComplianceAdminChange {
     $targetGuid = if (-not $RequireCanonicalName) {
         Get-PurviewComplianceAssignedGuid -Value $Parameters['Identity']
     }
-    $requireExchangeTargetMatch = $UseExchangeAdmin -and $AllowReadbackById -and -not $targetGuid
+    $requireTargetMatch = -not $targetGuid -and (($UseExchangeAdmin -and $AllowReadbackById) -or $CmdletName -eq 'Set-ComplianceTag')
     $guidSource = if ($ReadbackIdentitySource -in $stableFields) { $ReadbackIdentitySource }
     if ($hasPolicyAliases -and $guidSource -eq 'PolicyGuid') {
         $guidSource = 'PolicyId'
@@ -2209,7 +2236,7 @@ function Invoke-PurviewComplianceAdminChange {
                     -not (Get-PurviewComplianceFilePlanParentEvidence -Record $record -ExpectedIdentifiers $filePlanParentIdentifiers)) {
                     continue
                 }
-                if ($requireExchangeTargetMatch -and
+                if ($requireTargetMatch -and
                     -not ($record.Name -is [string] -and [string]::Equals($record.Name, $expectedIdentity, [StringComparison]::OrdinalIgnoreCase)) -and
                     -not (Test-PurviewComplianceRecordIdentity -Record $record -Identity $expectedIdentity -StableFields $stableFields)) {
                     continue

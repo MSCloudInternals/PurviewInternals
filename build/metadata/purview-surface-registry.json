@@ -1554,53 +1554,6 @@
                 }
               },
               "timeoutMs": 20000
-            },
-            {
-              "name": "NewPurviewAdaptiveScope",
-              "pathTemplate": "/apiproxy/admin/beta/{TenantId}/InvokeCommand/",
-              "method": "POST",
-              "headerProfile": "proxy-default",
-              "headers": {
-                "Referer": "https://purview.microsoft.com/settings/adaptivescope?tid={TenantId}",
-                "x-clientpage": "adaptivescope@permission",
-                "x-clientpkgversion": "1.1.722.14",
-                "x-servicetype": "Ucc"
-              },
-              "contentType": "application/json",
-              "body": {
-                "CmdletInput": {
-                  "CmdletName": "New-AdaptiveScope",
-                  "Parameters": {
-                    "Name": "Copilot Temp Adaptive Scope",
-                    "Comment": "Disposable adaptive scope created during PurviewInternals validation.",
-                    "LocationType": "User",
-                    "RawQuery": "Department -eq 'CopilotNoMatch'"
-                  }
-                }
-              },
-              "timeoutMs": 20000
-            },
-            {
-              "name": "RemovePurviewAdaptiveScope",
-              "pathTemplate": "/apiproxy/admin/beta/{TenantId}/InvokeCommand/",
-              "method": "POST",
-              "headerProfile": "proxy-default",
-              "headers": {
-                "Referer": "https://purview.microsoft.com/settings/adaptivescope?tid={TenantId}",
-                "x-clientpage": "adaptivescope@permission",
-                "x-clientpkgversion": "1.1.722.14",
-                "x-servicetype": "Ucc"
-              },
-              "contentType": "application/json",
-              "body": {
-                "CmdletInput": {
-                  "CmdletName": "Remove-AdaptiveScope",
-                  "Parameters": {
-                    "Identity": "Copilot Temp Adaptive Scope"
-                  }
-                }
-              },
-              "timeoutMs": 20000
             }
           ]
         }
@@ -2971,7 +2924,7 @@
       "surface": "Proxy",
       "workload": "Permissions",
       "waitMs": 3000,
-      "notes": "Capture the adaptive scopes shell and replay the populated adaptive scope list request, the authenticated permission probe, and the disposable New-AdaptiveScope / Remove-AdaptiveScope mutations."
+      "notes": "Capture the adaptive scopes shell and replay the populated adaptive scope list request and the authenticated permission probe."
     },
     {
       "name": "DataConnectors",

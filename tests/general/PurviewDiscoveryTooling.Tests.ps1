@@ -165,9 +165,7 @@ Describe 'Purview discovery tooling' {
         (($plan.MutationFlows | Where-Object Name -eq 'EndpointDlpFileExtensionGroupFlow').FlowType | Select-Object -Unique) | Should -Be 'FileExtensionGroup'
         (($plan.MutationFlows | Where-Object Name -eq 'EndpointDlpPrinterGroupFlow').AddDialogLabel | Select-Object -Unique) | Should -Be 'Add printer to group'
         (($plan.MutationFlows | Where-Object Name -eq 'EndpointDlpRemovableMediaGroupFlow').DeviceTypeOption | Select-Object -Unique) | Should -Be 'Removable USB'
-        (($plan.Requests.AdaptiveScopes | Where-Object Name -eq 'NewPurviewAdaptiveScope').Path | Select-Object -Unique) | Should -Be '/apiproxy/admin/beta/11111111-1111-1111-1111-111111111111/InvokeCommand/'
-        (($plan.Requests.AdaptiveScopes | Where-Object Name -eq 'NewPurviewAdaptiveScope').Body.CmdletInput.CmdletName | Select-Object -Unique) | Should -Be 'New-AdaptiveScope'
-        (($plan.Requests.AdaptiveScopes | Where-Object Name -eq 'RemovePurviewAdaptiveScope').Body.CmdletInput.CmdletName | Select-Object -Unique) | Should -Be 'Remove-AdaptiveScope'
+        $plan.Requests.AdaptiveScopes | Should -HaveCount 2
         (($plan.Requests.InformationProtectionSettings | Where-Object Name -eq 'GetSensitivityLabel').Path | Select-Object -Unique) | Should -Be "/apiproxy/di/find/Label?filter=SkipValidation%20eq%20%27true%27&tenantid=11111111-1111-1111-1111-111111111111"
         (($plan.Requests.InformationProtectionSettings | Where-Object Name -eq 'GetDlpSetting').Path | Select-Object -Unique) | Should -Be '/apiproxy/di/find/PolicyConfig?tenantid=11111111-1111-1111-1111-111111111111'
         (($plan.Requests.TrainableClassifiers | Where-Object Name -eq 'GetTrainableClassifierMetadata').Path | Select-Object -Unique) | Should -Be '/apiproxy/gws/ipmlservice/CategoryTrainingModel/ModelMetadata?type=GlobalOOB%2CCustomizedOOB%2CCategoryModel'
@@ -256,8 +254,7 @@ Describe 'Purview discovery tooling' {
         (($plan.KnownRequests | Where-Object Name -eq 'GetPurviewDeviceUpdatedCountLast1Day').PathTemplate | Select-Object -Unique) | Should -Be '/apiproxy/mtp/ndr/dlpmachines/count?lookingBackInDays=1&configurationStatus=Updated'
         (($plan.KnownRequests | Where-Object Name -eq 'GetPurviewDeviceCountLast30Day').PathTemplate | Select-Object -Unique) | Should -Be '/apiproxy/mtp/ndr/dlpmachines/count?lookingBackInDays=30'
         (($plan.KnownRequests | Where-Object Name -eq 'GetExchangeRetentionTagAdminCommand').PathTemplate | Select-Object -Unique) | Should -Be '/apiproxy/admin/beta/{TenantId}/InvokeCommand/'
-        (($plan.KnownRequests | Where-Object Name -eq 'NewPurviewAdaptiveScope').PathTemplate | Select-Object -Unique) | Should -Be '/apiproxy/admin/beta/{TenantId}/InvokeCommand/'
-        (($plan.KnownRequests | Where-Object Name -eq 'RemovePurviewAdaptiveScope').PathTemplate | Select-Object -Unique) | Should -Be '/apiproxy/admin/beta/{TenantId}/InvokeCommand/'
+        ($plan.KnownRequests | Where-Object PlanId -eq 'adaptive-scopes') | Should -HaveCount 2
         (($plan.KnownRequests | Where-Object Name -eq 'GetSensitivityLabelPolicy').PathTemplate | Select-Object -Unique) | Should -Be '/apiproxy/di/find/LabelPolicy?filter=SkipBindings%20eq%20true%20AND%20SkipScopes%20eq%20true&tenantid={EncodedTenantId}'
         (($plan.KnownRequests | Where-Object Name -eq 'GetDlpSetting').PathTemplate | Select-Object -Unique) | Should -Be '/apiproxy/di/find/PolicyConfig?tenantid={EncodedTenantId}'
         (($plan.KnownRequests | Where-Object Name -eq 'GetTrainableClassifierModel').PathTemplate | Select-Object -Unique) | Should -Be '/apiproxy/gws/ipmlservice/CategoryTrainingModel/getAll'
@@ -273,6 +270,42 @@ Describe 'Purview discovery tooling' {
         (($plan.KnownRequests | Where-Object Name -eq 'GetPurviewCatalogTypeDefinition').PathTemplate | Select-Object -Unique) | Should -Be 'https://api.purview-service.microsoft.com/catalog/api/atlas/v2/types/typedefs?includeTermTemplate=true&api-version=2022-11-03'
         (($plan.KnownRequests | Where-Object Name -eq 'GetPurviewCatalogOverview').PathTemplate | Select-Object -Unique) | Should -Be 'https://api.purview-service.microsoft.com/catalog/api/search/query?api-version=2023-02-01-preview'
         (($plan.KnownRequests | Where-Object Name -eq 'SearchPurviewCatalog').PathTemplate | Select-Object -Unique) | Should -Be 'https://api.purview-service.microsoft.com/catalog/api/search/query?api-version=2023-02-01-preview&includeTermHierarchy=false'
+    }
+
+    It 'rejects an admin write disguised as a read in the registry' {
+        $registry = Import-PurviewSurfaceRegistry
+        $plan = $registry.playwrightPlans | Where-Object id -eq 'exchange-legacy-admin'
+        $request = $plan.groups.requests | Where-Object name -eq 'GetJournalRuleAdminCommand'
+        $request.body.CmdletInput.CmdletName = 'Set-JournalRule'
+        { Assert-PurviewSurfaceRegistry -Registry $registry } | Should -Throw '*UnsafeAdminReplay*'
+    }
+
+    It 'preserves <Count> cookies from a top-level array' -TestCases @(
+        @{ Count = 1 }
+        @{ Count = 2 }
+    ) {
+        param($Count)
+        $jar = Join-Path $TestDrive 'array.json'
+        $state = Join-Path $TestDrive 'state.json'
+        $cookies = @(1..$Count | ForEach-Object {
+            @{ name = "fixture$_"; value = 'synthetic'; domain = 'purview.microsoft.com' }
+        })
+        ConvertTo-Json -InputObject $cookies | Set-Content -LiteralPath $jar
+        & (Join-Path $PSScriptRoot '../../build/export-purview-playwright-storage-state.ps1') -CookieJarPath $jar -OutputPath $state -MetadataPath (Join-Path $TestDrive 'meta.json') | Out-Null
+        $result = Get-Content -Raw -LiteralPath $state | ConvertFrom-Json
+        ($result.cookies -is [array]) | Should -BeTrue
+        $result.cookies | Should -HaveCount $Count
+        $result.cookies[0].name | Should -Be 'fixture1'
+    }
+
+    It 'distinguishes an empty cookie array from an invalid bare object' {
+        $jar = Join-Path $TestDrive 'empty.json'
+        $export = Join-Path $PSScriptRoot '../../build/export-purview-playwright-storage-state.ps1'
+        $paths = @{ CookieJarPath = $jar; OutputPath = "$TestDrive/state.json"; MetadataPath = "$TestDrive/meta.json" }
+        '[]' | Set-Content -LiteralPath $jar
+        { & $export @paths } | Should -Throw '*does not contain any Purview or Entra cookies*'
+        '{"name":"fixture","domain":"purview.microsoft.com"}' | Set-Content -LiteralPath $jar
+        { & $export @paths } | Should -Throw '*must be a cookie array*'
     }
 
     It 'exports a minimal Playwright storage state from an sccauth cookie' {

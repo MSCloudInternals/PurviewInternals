@@ -295,7 +295,7 @@ Describe 'Exchange journal rule lifecycle' {
                 $Headers.ContainsKey('x-servicetype') | Should -BeFalse
                 $WebSession.Headers.ContainsKey('x-servicetype') | Should -BeFalse
             }
-            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"value":[{"Name":"Pilot"}]}' }
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"value":[{"Name":"Pilot","VoicemailJournalingEnabled":false}]}' }
         } -ModuleName PurviewInternals
 
         (Enable-PurviewJournalRule Pilot -PassThru).Name | Should -BeExactly 'Pilot'

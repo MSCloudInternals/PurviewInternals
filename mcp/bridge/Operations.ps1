@@ -2028,7 +2028,7 @@ function Invoke-PortalRead {
         }
         'list_alert_policies' {
             if ($Parameters.ContainsKey('severity')) {
-                $records = @($records | Where-Object { $_.Severity -ieq $Parameters.severity })
+                $records = @($records | Where-Object { $_.Severity -is [string] -and $_.Severity -ieq $Parameters.severity })
             }
         }
     }

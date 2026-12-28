@@ -32,6 +32,15 @@ Describe 'Get-PurviewCatalogTypeDefinition definition counts' {
         } -ParameterFilter { $Name -eq 'GetPurviewCatalogTypeDefinition' }
     }
 
+    It 'enumerates all real definitions when other categories are absent' {
+        $items = @(Get-PurviewCatalogTypeDefinition)
+        $items | Should -HaveCount 8
+        foreach ($category in 'Enum', 'Entity') {
+            $names = @($items | Where-Object TypeCategory -eq $category | ForEach-Object Name)
+            Should -ActualValue $names -Be @('missing', 'null', 'empty', 'populated')
+        }
+    }
+
     It 'reports zero counts for <Name> collections on <Category> definitions' -ForEach @(
         @{ Name = 'missing'; Category = 'Enum' }
         @{ Name = 'null'; Category = 'Enum' }

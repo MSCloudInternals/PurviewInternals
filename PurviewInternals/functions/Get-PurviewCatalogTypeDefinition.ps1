@@ -42,7 +42,7 @@ function Get-PurviewCatalogTypeDefinition {
     }
 
     $definitions = foreach ($category in $selectedCategories) {
-        $items = @($definitionMap[$category])
+        $items = @($definitionMap[$category] | Where-Object { $null -ne $_ })
         if (-not [string]::IsNullOrWhiteSpace($Name)) {
             $items = @($items | Where-Object { $_.name -like $Name })
         }

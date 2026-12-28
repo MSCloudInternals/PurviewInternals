@@ -107,9 +107,12 @@ function Update-PurviewConnectionSettings {
         } -ExcludeDefaultHeaders 'x-xsrf-token'
 
         $statusCode = $homeResponse.PSObject.Properties['StatusCode'].Value
-        $xsrfCookie = $refreshCookies.GetCookies($portalBaseUri)['XSRF-TOKEN']
+        # A successful response can also expire or clear the portal sign-in.
+        $portalCookies = $refreshCookies.GetCookies($portalBaseUri)
+        $xsrfCookie = $portalCookies['XSRF-TOKEN']
         if (($statusCode -isnot [int] -and $statusCode -isnot [System.Net.HttpStatusCode]) -or
             $statusCode -lt 200 -or $statusCode -ge 300 -or
+            [string]::IsNullOrWhiteSpace($portalCookies['sccauth']?.Value) -or
             -not $xsrfCookie -or $xsrfCookie.Value -match '%(?![a-fA-F0-9]{2})') {
             throw 'The Purview home response did not establish a valid session.'
         }

@@ -118,6 +118,9 @@ function Invoke-PurviewAdminApiCommand {
                 $document.Dispose()
             }
             $result = ConvertFrom-Json -InputObject $content -Depth 50 -NoEnumerate:$PreserveJsonArray -ErrorAction Stop
+            if ($CmdletName -in 'Get-ComplianceSearch', 'Get-ComplianceCase', 'Get-ComplianceSearchAction') {
+                Restore-PurviewJsonName -Record $result -Json $content -Depth 50
+            }
         }
 
         Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch

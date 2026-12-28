@@ -74,10 +74,10 @@ function Get-PurviewSurfacePropertyValue {
     }
 
     if ($InputObject -is [System.Collections.IDictionary]) {
-        return $InputObject[$Name]
+        return ,$InputObject[$Name]
     }
 
-    return $InputObject.$Name
+    return ,$InputObject.$Name
 }
 
 function Resolve-PurviewSurfaceTemplateString {
@@ -388,6 +388,15 @@ function Assert-PurviewSurfaceRegistry {
     foreach ($plan in @($Registry.PlaywrightPlans)) {
         foreach ($group in @($plan.Groups)) {
             foreach ($request in @($group.Requests)) {
+                if ($request.PathTemplate -match '/InvokeCommand(?:[/?#]|$)' -or $request.Body.CmdletInput) {
+                    $cmdlet = $request.Body.CmdletInput
+                    if ($request.Method -cne 'POST' -or $cmdlet.CmdletName -isnot [string] -or
+                        $cmdlet.CmdletName -notmatch '^Get-[A-Za-z0-9]+\z' -or
+                        @($request.Body.PSObject.Properties).Count -ne 1 -or @($cmdlet.PSObject.Properties).Count -ne 1) {
+                        $issues.Add((New-PurviewSurfaceValidationIssue -Code 'UnsafeAdminReplay' -Message "Request '$($request.Name)' must specify a parameterless Get cmdlet."))
+                    }
+                }
+
                 $headerProfileName = if (Test-PurviewSurfaceProperty -InputObject $request -Name 'HeaderProfile') {
                     [string](Get-PurviewSurfacePropertyValue -InputObject $request -Name 'HeaderProfile')
                 }

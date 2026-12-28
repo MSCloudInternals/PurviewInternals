@@ -44,8 +44,9 @@ function Get-PurviewInformationBarrierPolicy {
         $policyId = & $resolveValue $policy @('ImmutableIdentity', 'ExoPolicyId', 'Guid', 'Identity', 'Id')
         $identity = (& $resolveValue $policy @('Identity')) ?? $policyId
         $assignedSegment = & $resolveValue $policy @('AssignedSegment', 'SegmentA')
-        $segmentsBlocked = @($(if ($policy.PSObject.Properties.Name -contains 'SegmentsBlocked') { $policy.SegmentsBlocked } elseif ($policy.PSObject.Properties.Name -contains 'SegmentB' -and -not [string]::IsNullOrWhiteSpace([string]$policy.SegmentB)) { [string]$policy.SegmentB } else { @() }))
-        $segmentsAllowed = @($(if ($policy.PSObject.Properties.Name -contains 'SegmentsAllowed') { $policy.SegmentsAllowed } else { @() }))
+        $blocked = if ($policy.PSObject.Properties['SegmentsBlocked']) { $policy.SegmentsBlocked } else { $policy.SegmentB }
+        $segmentsBlocked = @($blocked | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        $segmentsAllowed = @($policy.SegmentsAllowed | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
         $applicationMode = if ($policy.PSObject.Properties.Name -contains 'ApplicationMode' -and -not [string]::IsNullOrWhiteSpace([string]$policy.ApplicationMode)) {
             [string]$policy.ApplicationMode
         }
@@ -57,6 +58,19 @@ function Get-PurviewInformationBarrierPolicy {
         }
         else {
             $null
+        }
+
+        $counterpart = if ($applicationMode -eq 'Allow' -and $segmentsAllowed.Count) {
+            [string]$segmentsAllowed[0]
+        }
+        elseif (-not [string]::IsNullOrWhiteSpace($policy.SegmentB)) {
+            [string]$policy.SegmentB
+        }
+        elseif ($segmentsBlocked.Count) {
+            [string]$segmentsBlocked[0]
+        }
+        elseif ($segmentsAllowed.Count) {
+            [string]$segmentsAllowed[0]
         }
 
         [pscustomobject][ordered]@{
@@ -71,7 +85,7 @@ function Get-PurviewInformationBarrierPolicy {
             SegmentsAllowed        = $segmentsAllowed
             SegmentsBlocked        = $segmentsBlocked
             SegmentA               = if ($policy.PSObject.Properties.Name -contains 'SegmentA') { [string]$policy.SegmentA } elseif ($null -ne $assignedSegment) { [string]$assignedSegment } else { $null }
-            SegmentB               = if ($policy.PSObject.Properties.Name -contains 'SegmentB') { [string]$policy.SegmentB } elseif ($segmentsBlocked.Count -gt 0) { [string]$segmentsBlocked[0] } elseif ($segmentsAllowed.Count -gt 0) { [string]$segmentsAllowed[0] } else { $null }
+            SegmentB               = $counterpart
             ApplicationMode        = $applicationMode
             BlockCommunication     = ConvertFrom-PurviewBooleanValue (& $resolveValue $policy @('BlockCommunication'))
             BlockVisibility        = ConvertFrom-PurviewBooleanValue (& $resolveValue $policy @('BlockVisibility'))

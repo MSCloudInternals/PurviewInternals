@@ -737,10 +737,33 @@ function loadCaptureInputs() {
   };
 }
 
+// Validate saved plans too. Mutation opt-in applies only to dedicated flows,
+// where disposable names and ownership can be verified before cleanup.
+function assertReadOnlyReplay(request, origin) {
+  const target = new URL(request.Path, origin);
+  const pathname = decodeURIComponent(target.pathname);
+  const body = request.Body;
+  if (!/\/InvokeCommand(?:\/|$)/i.test(pathname) && !body?.CmdletInput) {
+    return;
+  }
+  const input = body?.CmdletInput;
+  if (target.origin !== origin || request.Method !== 'POST' || typeof input?.CmdletName !== 'string'
+      || !/^Get-[a-z0-9]+$/i.test(input.CmdletName)
+      || Object.keys(body).length !== 1 || Object.keys(input).length !== 1) {
+    throw new Error('Only parameterless Get cmdlets are allowed in admin replay.');
+  }
+}
+
 async function runPurviewBrowserCapture({ page, context }, inputs = loadCaptureInputs()) {
   const { capturePlan, discoveryPlan, outputPath, includeMutationFlows } = inputs;
   const portalHost = capturePlan.PortalHost || discoveryPlan.PortalHost || 'purview.microsoft.com';
   const portalOrigin = `https://${portalHost}`;
+  const requestGroups = capturePlan.Requests || {};
+  for (const requests of Object.values(requestGroups)) {
+    for (const request of requests) {
+      assertReadOnlyReplay(request, portalOrigin);
+    }
+  }
   page = page || await selectPersistentCapturePage(context, portalOrigin);
   const trackedPrefixes = discoveryPlan.TrackedPrefixes || ['/api/', '/apiproxy/'];
   const mutationFlows = capturePlan.MutationFlows || [];
@@ -779,7 +802,6 @@ async function runPurviewBrowserCapture({ page, context }, inputs = loadCaptureI
   }
 
   const executedRequests = [];
-  const requestGroups = capturePlan.Requests || {};
   for (const [groupName, requests] of Object.entries(requestGroups)) {
     for (const request of requests) {
       const requestResult = await page.evaluate(async ({ baseUrl, requestDefinition, timeoutMs }) => {

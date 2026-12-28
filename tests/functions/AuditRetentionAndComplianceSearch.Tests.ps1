@@ -573,3 +573,64 @@ Describe 'Audit retention and compliance search Admin commands' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
     }
 }
+
+Describe 'Opaque names in dated responses' {
+    BeforeEach {
+        Mock Invoke-WebRequest -ModuleName PurviewInternals {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '{"value":[{"Name":"2026-01-09T01:02:03Z","displayName":"2026-01-09T01:02:03Z","createdDateTime":"2026-01-09T01:02:03Z"}]}' }
+        }
+        Mock Test-PurviewConnectionRefreshRequired -ModuleName PurviewInternals { $false }
+        Mock Get-PurviewPortalRequestHeader -ModuleName PurviewInternals { @{} }
+    }
+
+    It 'keeps date-shaped names searchable and retains typed creation dates' {
+        InModuleScope PurviewInternals {
+            & {
+                $old = $script:purviewPortalSession, $script:purviewPortalConnection, $script:purviewPortalHeaders
+                $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                try {
+                    $script:purviewPortalSession = $session
+                    $session.Cookies.Add([Net.Cookie]::new('XSRF-TOKEN', 'offline', '/', 'purview.microsoft.com'))
+                    $script:purviewPortalConnection = [pscustomobject]@{ TenantId = 'offline' }
+                    $script:purviewPortalHeaders = @{}
+                    $name = '2026-01-09T01:02:03Z'
+                    foreach ($command in 'Search','Case') {
+                        $record = if ($command -eq 'Search') { Get-PurviewComplianceSearch -Identity $name }
+                                  else { Get-PurviewEDiscoveryCase -Name $name }
+                        $record.displayName | Should -BeExactly $name
+                        $record.createdDateTime | Should -BeOfType [datetime]
+                    }
+                }
+                finally {
+                    $script:purviewPortalSession, $script:purviewPortalConnection, $script:purviewPortalHeaders = $old
+                    $session.Dispose()
+                }
+            }
+        }
+    }
+
+    It 'preserves opaque names when decoding a JSON string inside ResultData' {
+        InModuleScope PurviewInternals {
+            $name = '2026-01-09T01:02:03Z'
+            $response = @{ ResultData = '[{"Name":"2026-01-09T01:02:03Z","createdDateTime":"2026-01-09T01:02:03Z"}]' }
+            $record = Get-PurviewComplianceAdminRecord -Response $response
+            $record.Name | Should -BeExactly $name
+            $record.createdDateTime | Should -BeOfType [datetime]
+            (Resolve-PurviewCompliancePipelineIdentity -InputObject $response) | Should -BeExactly $name
+        }
+    }
+
+    It 'projects identical activity identifiers from encoded and native records' {
+        Mock Invoke-PurviewPageRequest -ModuleName PurviewInternals {
+            $row = '{"RecordIdentity":"2026-01-09T01:02:03Z","Happened":"2026-01-09T01:02:03Z"}'
+            [pscustomobject]@{ LastPage = $true; ResultData = @($row, ($row | ConvertFrom-Json -DateKind String)) }
+        }
+        $rows = @(Search-PurviewActivityExplorer -TenantId offline)
+        $rows.Count | Should -Be 2
+        foreach ($row in $rows) {
+            $row.RecordIdentity | Should -BeExactly '2026-01-09T01:02:03Z'
+            $row.Happened | Should -BeOfType [datetime]
+        }
+    }
+}

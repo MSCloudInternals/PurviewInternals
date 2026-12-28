@@ -6,6 +6,8 @@ Start with the [project README](../README.md) for installation and a first conne
 
 For proxy requests through `Invoke-PurviewRestMethod`, an explicit `-TenantId` supplies the default `tenantid` and `x-tid` headers. DI proxy requests also use that value to add a missing `tenantid` query parameter. Headers supplied through `-Headers` take precedence for the corresponding header.
 
+For JSON requests, `Invoke-PurviewRestMethod` rejects object bodies that exceed the serialization depth of 20 before sending a request. For deeper structures, serialize the body explicitly with `ConvertTo-Json -Depth` and inspect the resulting string before passing it to `-Body`.
+
 When displayed on their own, access token, package descriptor, audit page, and audit summary objects use views that show selected metadata. Their full properties remain available to scripts. PowerShell can choose a different view for mixed output. Select only the fields you intend to share before combining, exporting, or serializing these objects.
 
 Use `-WhatIf` to preview a tenant change. `New-PurviewAdaptiveScope` makes no service request during the preview and returns no scope. `Set-PurviewDlpAlertAggregationSetting` reads the current settings to prepare its preview. If you add `-PassThru` to that preview, it returns the current settings. File quarantine also reads current settings during a preview. After a write, its `-PassThru` output comes from readback that confirms the requested settings.
@@ -464,6 +466,14 @@ project explicit columns or keys and account for the two provenance fields.
 YAML rows are deduplicated by path and sorted by surface, family, and path.
 Packaged rows follow the JSON inventory order.
 
+## Selecting mutation targets
+
+- `Get-PurviewRoleGroup -Name` matches a group name or display name. To find groups containing a particular role, use `Get-PurviewRoleGroup | Where-Object { $_.RoleNames -contains 'Role name' }`.
+- For a retention rule scoped to a policy, pipe the full record with its assigned rule identifier. If the service provides only a name, verify the intended rule before supplying an explicit identity.
+- DLP rule and policy setters and removers prefer assigned identifiers in piped records. A failed response, duplicate target, or malformed identity stops processing of that envelope before the first change.
+- For an Endpoint DLP application group, pipe the complete group to update its description. Supplying `-Application` explicitly replaces the membership. Preview the full replacement with `-WhatIf`.
+- Piped restricted application and browser names are literal and case-sensitive. Explicit removal filters support wildcards.
+
 ## Guardrails
 
 - nodoc specs are treated as helper inventories only, never as ground truth
@@ -553,6 +563,8 @@ pwsh -NoProfile -File ./tests/pester.ps1 -Output Normal
 Both runs print the executable, PowerShell version, loaded Pester version, and test counts. The offline fixtures require loopback sockets.
 
 ## Maintainer discovery workflow
+
+Regenerate any saved adaptive scope plans that include create or remove requests. Admin command replay accepts only parameterless Get commands. An absolute admin request URL must use the configured portal origin. The mutation option applies only to separately defined flows.
 
 The repo now includes a minimal registry-backed Playwright capture workflow under `build\` and `tests\playwright\`:
 

@@ -34,8 +34,8 @@ $storageOrigins = @()
 
 if (-not [string]::IsNullOrWhiteSpace($CookieJarPath)) {
     $resolvedCookieJarPath = [string](Resolve-Path -LiteralPath $CookieJarPath)
-    $cookieState = Get-Content -LiteralPath $resolvedCookieJarPath -Raw | ConvertFrom-Json -Depth 100
-    $candidateCookies = if ($cookieState -is [System.Collections.IEnumerable] -and -not ($cookieState -is [string])) {
+    $cookieState = Get-Content -LiteralPath $resolvedCookieJarPath -Raw | ConvertFrom-Json -Depth 100 -NoEnumerate
+    $candidateCookies = if ($cookieState -is [array]) {
         @($cookieState)
     }
     elseif ($cookieState.PSObject.Properties.Name -contains 'cookies') {

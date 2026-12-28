@@ -394,9 +394,10 @@ Describe 'Sensitivity and retention CRUD' {
                 & $Command @Fields -PassThru -Confirm:$false
         } | Should -Throw '*could not confirm a unique record*'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
+        $expectedTarget = if ($Command -eq 'Set-PurviewRetentionRule') { $assigned } else { 'Pilot' }
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
             $sent = (ConvertFrom-Json -InputObject $Body).CmdletInput
-            $sent.CmdletName -eq $Backend -and $sent.Parameters.Identity -ceq 'Pilot'
+            $sent.CmdletName -eq $Backend -and $sent.Parameters.Identity -ceq $expectedTarget
         }
     }
 
@@ -478,7 +479,7 @@ Describe 'Sensitivity and retention CRUD' {
                     @{ Name = 'B'; $ParentField = '22222222-2222-2222-2222-222222222222'; RuleId = '33333333-3333-3333-3333-333333333333' }
                 }
                 else {
-                    @{ Name = 'A'; $ParentField = '22222222-2222-2222-2222-222222222222' }
+                    @{ Name = 'A'; RuleId = 'rule-A'; $ParentField = '22222222-2222-2222-2222-222222222222' }
                 }
             }
             @{
@@ -493,7 +494,7 @@ Describe 'Sensitivity and retention CRUD' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 5
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
             $sent = (ConvertFrom-Json -InputObject $Body).CmdletInput
-            $sent.CmdletName -eq 'Set-RetentionComplianceRule' -and $sent.Parameters.Identity -ceq 'A'
+            $sent.CmdletName -eq 'Set-RetentionComplianceRule' -and $sent.Parameters.Identity -ceq 'rule-A'
         }
     }
 
@@ -666,7 +667,7 @@ Describe 'Sensitivity and retention CRUD' {
                 @{
                     StatusCode = 200
                     Headers = @{ 'Content-Type' = 'application/json' }
-                    Content = '[{"Name":2,"Policy":"01"},{"Name":"02","Policy":1},{"Name":"02","Policy":[1,"Other"]},{"Name":"02","Policy":["Other","01"]}]'
+                    Content = '[{"Name":2,"Policy":"01"},{"Name":"02","Policy":1},{"Name":"02","Policy":[1,"Other"]},{"Name":"02","RuleId":"rule-02","Policy":["11111111-1111-1111-1111-111111111111","01"]}]'
                 }
             } -ModuleName PurviewInternals -ParameterFilter {
                 (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq 'Get-RetentionComplianceRule'
@@ -676,7 +677,7 @@ Describe 'Sensitivity and retention CRUD' {
             Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
             Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
                 $sent = (ConvertFrom-Json -InputObject $Body).CmdletInput
-                $sent.CmdletName -eq 'Remove-RetentionComplianceRule' -and $sent.Parameters.Identity -ceq '02'
+                $sent.CmdletName -eq 'Remove-RetentionComplianceRule' -and $sent.Parameters.Identity -ceq 'rule-02'
             }
         }
 

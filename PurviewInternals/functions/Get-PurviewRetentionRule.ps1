@@ -60,5 +60,5 @@ function Get-PurviewRetentionRule {
         return $response
     }
 
-    Select-PurviewComplianceRule -Response $response -Identity $Identity -Policy $Policy
+    Select-PurviewComplianceRule -Response $response -Identity $Identity -Policy $Policy -RequireUniqueAssignedIds
 }

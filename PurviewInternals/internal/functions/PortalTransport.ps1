@@ -111,6 +111,32 @@ function ConvertFrom-PurviewIntegerValue {
     return $null
 }
 
+function Restore-PurviewJsonName {
+    param([object]$Record, [string]$Json, [int]$Depth)
+
+    # Use the original text only when automatic date conversion could have changed
+    # a name. Keep genuine dates and the original envelope shape intact.
+    if ($Json -notmatch '"(?:Name|DisplayName|Identity|Id|SearchId|CaseName)"\s*:\s*"\d{4}-\d{2}-\d{2}T') { return }
+    $source = ConvertFrom-Json -InputObject $Json -DateKind String -Depth $Depth -NoEnumerate -ErrorAction Stop
+    $restore = {
+        param($item, $original)
+        if ($item -is [array]) {
+            for ($i = 0; $i -lt $item.Length; $i++) {
+                & $restore $item[$i] $original[$i]
+            }
+        }
+        elseif ($item.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]) {
+            foreach ($field in 'Name','DisplayName','Identity','Id','SearchId','CaseName') {
+                if ($item.$field -is [datetime]) { $item.$field = $original.$field }
+            }
+            foreach ($field in 'value','ResultData') {
+                if ($null -ne $item.$field) { & $restore $item.$field $original.$field }
+            }
+        }
+    }
+    & $restore $Record $source
+}
+
 function ConvertFrom-PurviewJsonValue {
     [CmdletBinding()]
     [OutputType([object])]
@@ -856,6 +882,25 @@ function Resolve-PurviewGraphCollection {
     $records = [System.Collections.Generic.List[object]]::new()
     for ($page = 1; $page -le $MaxPages; $page++) {
         Assert-PurviewCollectionEnvelope -Response $Response -Field 'value'
+        if ($Collection -in 'directory/administrativeUnits', 'sites') {
+            if (Test-PurviewComplianceAdminError -Response $Response) {
+                throw [System.Management.Automation.ErrorRecord]::new(
+                    [System.IO.InvalidDataException]::new('Purview Graph reported a failed inventory page.'),
+                    'PurviewCollectionResponseInvalid', 'InvalidData', $null)
+            }
+            foreach ($row in $Response.value) {
+                # Administrative unit summaries can identify a row by display name alone.
+                $key = $row.id
+                if ($Collection -eq 'directory/administrativeUnits' -and $null -eq $key) {
+                    $key = $row.displayName
+                }
+                if ($key -isnot [string] -or [string]::IsNullOrWhiteSpace($key)) {
+                    throw [System.Management.Automation.ErrorRecord]::new(
+                        [System.IO.InvalidDataException]::new('Purview Graph returned an invalid inventory record.'),
+                        'PurviewCollectionResponseInvalid', 'InvalidData', $null)
+                }
+            }
+        }
         $records.AddRange($Response.value)
 
         $nextLink = $Response.'@odata.nextLink'
@@ -923,7 +968,7 @@ function Set-PurviewWebRequestBody {
     if ($contentType -match '^\s*(?:application/json|[^/;\s]+/[^/;\s]+\+json)\s*(?:;|$)' -and
         -not $isRawContent -and $body -isnot [string]) {
         # Binding InputObject directly preserves empty and single-item arrays.
-        $Request.Body = ConvertTo-Json -InputObject $body -Depth 20 -Compress
+        $Request.Body = ConvertTo-PurviewRequestJson -InputObject $body -Depth 20 -Description 'Purview request body'
     }
 }
 

@@ -33,7 +33,7 @@ function Get-PurviewAuditLogRetentionPolicy {
         Raw             = $Raw
         BoundParameters = $PSBoundParameters
         FilterProperties = [ordered]@{
-            Identity = 'Identity', 'Name', 'DisplayName', 'UnrestrictedName', 'Guid', 'ImmutableId', 'ExchangeObjectId', 'Id', 'PolicyId'
+            Identity = 'Identity', 'Name', 'DisplayName', 'UnrestrictedName', 'Guid', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id', 'PolicyId'
         }
     }
     Invoke-PurviewComplianceAdminRead @read

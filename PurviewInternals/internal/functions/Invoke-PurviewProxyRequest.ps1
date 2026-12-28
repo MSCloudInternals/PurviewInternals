@@ -255,6 +255,9 @@ function Invoke-PurviewProxyRequest {
             }
             $dateKind = if ($PreserveJsonDateStrings) { 'String' } else { 'Default' }
             $result = $content | ConvertFrom-Json -Depth 50 -NoEnumerate:$PreserveJsonArray -DateKind $dateKind -AsHashtable:$JsonAsHashtable -ErrorAction Stop
+            if ($Path -like '*/aedmcc/ediscovery/v1/purviewcases*') {
+                Restore-PurviewJsonName -Record $result -Json $content -Depth 50
+            }
             if ($OpaqueJsonProperty -and $result.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]) {
                 $property = $result.PSObject.Properties[$OpaqueJsonProperty]
                 # Recover only the opaque field if JSON date decoding changed its type.

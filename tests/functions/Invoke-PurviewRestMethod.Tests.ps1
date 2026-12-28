@@ -101,6 +101,12 @@ Describe 'Invoke-PurviewRestMethod surface selection' {
         }
     }
 
+    It 'selects the registered dispatcher for every stable path' {
+        foreach ($route in Get-PurviewDiscoveryRoute -StableOnly) {
+            Invoke-PurviewRestMethod -Path $route.Path | Should -Be $route.Surface -Because $route.Name
+        }
+    }
+
     It 'routes <Path> with <Surface> to <Dispatcher>' -TestCases @(
         @{ Path = '/share/receivedShares/detached'; Surface = 'Auto'; Dispatcher = 'Service' }
         @{ Path = '/share/receivedShares'; Surface = 'Auto'; Dispatcher = 'Proxy' }

@@ -293,8 +293,8 @@ Describe 'Safe projections for role, compliance, connector, audit and tenant dat
         (Get-PurviewRoleGroup -Type Custom).DisplayName | Should -BeExactly 'Custom'
         $result = Get-PurviewRoleGroup -Name Pilot -Detailed
         $result.IsEnabled | Should -BeFalse
-        $result.IsBuiltIn | Should -BeFalse
-        $result.IsCustom | Should -BeFalse
+        $result.IsBuiltIn | Should -BeNullOrEmpty
+        $result.IsCustom | Should -BeNullOrEmpty
         $result.IsUserRole | Should -BeFalse
         $result.CreatedDateTime | Should -BeNullOrEmpty
         $result.LastModifiedDateTime | Should -BeNullOrEmpty
@@ -317,8 +317,14 @@ Describe 'Safe projections for role, compliance, connector, audit and tenant dat
         )
         $rows = @(& $Getter)
         foreach ($row in $rows[0..3]) {
-            $row.IsCustom | Should -BeFalse
-            $row.IsBuiltIn | Should -BeFalse
+            if ($Getter -eq 'Get-PurviewRoleGroup') {
+                $row.IsCustom | Should -BeNullOrEmpty
+                $row.IsBuiltIn | Should -BeNullOrEmpty
+            }
+            else {
+                $row.IsCustom | Should -BeFalse
+                $row.IsBuiltIn | Should -BeFalse
+            }
             $row.IsEnabled | Should -BeNullOrEmpty
         }
         @(& $Getter -Type Custom).DisplayName | Should -Be @('Custom')

@@ -12,6 +12,7 @@ function Remove-PurviewRetentionRule {
 
     .PARAMETER InputObject
     A single retention rule record or a response envelope containing records.
+    Policy-scoped records require an assigned rule identifier.
     Pipe multiple records as separate pipeline items.
 
     .EXAMPLE
@@ -40,7 +41,7 @@ function Remove-PurviewRetentionRule {
 
     process {
         $identities = if ($PSCmdlet.ParameterSetName -eq 'InputObject') {
-            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RuleId' -PolicyOwnedRule
+            Resolve-PurviewCompliancePipelineIdentity -InputObject $InputObject -ResourceIdProperty 'RuleId' -PolicyOwnedRule -PreferAssignedGuid -ValidatePolicyOwnership -ValidateRetentionIdentity
         }
         else {
             Resolve-PurviewCompliancePipelineIdentity -Identity $Identity

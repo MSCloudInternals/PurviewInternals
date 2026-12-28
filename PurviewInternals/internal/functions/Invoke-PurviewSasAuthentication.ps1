@@ -146,8 +146,9 @@ function Invoke-PurviewSasPushNotificationPolling {
     $processAuthPollEnd = $null
 
     while ((Get-Date) -lt $Deadline) {
-        $pollCount++
         Start-Sleep -Seconds $PollingIntervalSeconds
+        if ((Get-Date) -ge $Deadline) { break }
+        $pollCount++
 
         $pollStarted = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
 
@@ -178,6 +179,7 @@ function Invoke-PurviewSasPushNotificationPolling {
             )
 
             if ($shouldFallbackToPostPolling) {
+                if ((Get-Date) -ge $Deadline) { break }
                 Write-Verbose 'Initial GET-based push polling failed without continuation state. Falling back to POST-based polling.'
                 $useGetForPushPolling = $false
                 $pollBody = @{

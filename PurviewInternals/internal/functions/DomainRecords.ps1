@@ -127,12 +127,19 @@ function ConvertTo-PurviewInsiderRiskPolicyScoringRecord {
         $ScoringDefault
     )
 
+    function Get-GroupingCategoryCount {
+        param($Categories)
+
+        if ($Categories -isnot [array]) { return $null }
+        return @($Categories | Where-Object { $null -ne $_ }).Count
+    }
+
     return [pscustomobject][ordered]@{
         Scenario                                 = [string]$ScoringDefault.scenario
-        TriggerGroupingCategoryCount             = @($ScoringDefault.triggerGroupingCategories).Count
-        IndicatorGroupingCategoryCount           = @($ScoringDefault.indicatorGroupingCategories).Count
-        ExtensibleIndicatorGroupingCategoryCount = @($ScoringDefault.extensibleIndicatorGroupingCategories).Count
-        ExtensibleTriggerGroupingCategoryCount   = @($ScoringDefault.extensibleTriggerGroupingCategories).Count
+        TriggerGroupingCategoryCount             = Get-GroupingCategoryCount $ScoringDefault.triggerGroupingCategories
+        IndicatorGroupingCategoryCount           = Get-GroupingCategoryCount $ScoringDefault.indicatorGroupingCategories
+        ExtensibleIndicatorGroupingCategoryCount = Get-GroupingCategoryCount $ScoringDefault.extensibleIndicatorGroupingCategories
+        ExtensibleTriggerGroupingCategoryCount   = Get-GroupingCategoryCount $ScoringDefault.extensibleTriggerGroupingCategories
         Raw                                      = $ScoringDefault
     }
 }

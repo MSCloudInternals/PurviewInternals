@@ -40,8 +40,8 @@ function Get-PurviewRoleGroup {
             RoleId               = [string]$roleIdentifier.RoleId
             RoleType             = [string]$roleIdentifier.RoleType
             IsEnabled            = ConvertFrom-PurviewBooleanValue $RoleGroup.IsEnabled
-            IsBuiltIn            = $true -eq $builtIn
-            IsCustom             = $false -eq $builtIn
+            IsBuiltIn            = $builtIn
+            IsCustom             = if ($null -ne $builtIn) { -not $builtIn }
             IsUserRole           = $true -eq (ConvertFrom-PurviewBooleanValue $RoleGroup.IsUserRole)
             Description          = [string]$RoleGroup.Description
             RoleSet              = [string]$RoleGroup.RoleSet
@@ -89,8 +89,7 @@ function Get-PurviewRoleGroup {
         $filtered = @(
             $filtered | Where-Object {
                 $_.DisplayName -like $Name -or
-                $_.Name -like $Name -or
-                @($_.RoleNames | Where-Object { $_ -like $Name }).Count -gt 0
+                $_.Name -like $Name
             }
         )
     }

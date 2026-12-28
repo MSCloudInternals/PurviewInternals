@@ -34,8 +34,9 @@ function Get-PurviewComplianceSearch {
         TenantId        = $TenantId
         Raw             = $Raw
         BoundParameters = $PSBoundParameters
+        ResourceIdentityProperties = @('SearchId')
         FilterProperties = [ordered]@{
-            Identity = 'Identity', 'Name', 'DisplayName', 'UnrestrictedName', 'Guid', 'ImmutableId', 'ExchangeObjectId', 'Id', 'SearchId'
+            Identity = 'Identity', 'Name', 'DisplayName', 'UnrestrictedName', 'Guid', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id', 'SearchId'
             Case     = 'Case', 'CaseId', 'CaseName'
         }
     }

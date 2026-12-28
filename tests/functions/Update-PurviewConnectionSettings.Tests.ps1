@@ -98,7 +98,7 @@ Describe 'Purview refresh diagnostics' {
                     $script:purviewPortalHeaders = @{}
                     $script:purviewPortalSession.Cookies.Add([System.Net.Cookie]::new('XSRF-TOKEN', 'fixture-xsrf', '/', 'purview.microsoft.com'))
                     $script:refreshRequests = [System.Collections.Generic.List[object]]::new()
-                    function script:Find-PurviewSessionCookie { [pscustomobject]@{ Value = 'synthetic-cookie' } }
+                    $script:purviewPortalSession.Cookies.Add([System.Net.Cookie]::new('sccauth', 'synthetic-cookie', '/', 'purview.microsoft.com'))
                     function script:Invoke-WebRequest {
                         [CmdletBinding()]
                         param($Uri, $Method, $WebSession, $Headers, $ConnectionTimeoutSeconds, $OperationTimeoutSeconds, $MaximumRedirection, $MaximumRetryCount, [switch]$SkipHttpErrorCheck)

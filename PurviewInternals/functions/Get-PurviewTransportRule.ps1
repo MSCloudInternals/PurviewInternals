@@ -25,7 +25,7 @@ function Get-PurviewTransportRule {
     )
 
     $filters = [ordered]@{
-        Identity = @('Identity', 'Name', 'DisplayName', 'Guid', 'ImmutableId', 'Id', 'RuleId')
+        Identity = @('Identity', 'Name', 'DisplayName', 'Guid', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id', 'RuleId')
         Name = @('Name')
         State = @('State')
         Mode = @('Mode')

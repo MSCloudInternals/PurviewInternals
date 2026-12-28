@@ -23,7 +23,7 @@ function Get-PurviewCaseHoldRule {
     )
 
     $filters = [ordered]@{
-        Identity = @('Identity', 'Name', 'DisplayName', 'Guid', 'RuleId', 'ImmutableId', 'Id')
+        Identity = @('Identity', 'Name', 'DisplayName', 'Guid', 'RuleId', 'ImmutableId', 'ImmutableIdentity', 'Id')
         Name = @('Name')
         Policy = @('Policy', 'PolicyName', 'PolicyId', 'PolicyGuid')
     }
