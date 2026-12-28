@@ -370,6 +370,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns compliance alert policies through the registry-backed route' {
         InModuleScope PurviewInternals {
+            Mock Invoke-PurviewRegisteredRoute { throw 'Unexpected alert policy request.' }
             Mock Invoke-PurviewRegisteredRoute {
                 [pscustomobject]@{
                     ResultData = @(
@@ -402,8 +403,12 @@ Describe 'initial Purview cmdlets' {
             } -ParameterFilter { $Page -eq 'ComplianceAlerts' }
 
             $result = Get-PurviewAlertPolicy -EnabledOnly
+            Should -Invoke Invoke-PurviewRegisteredRoute -Exactly -Times 1 -ParameterFilter { $Name -eq 'GetProtectionAlert' }
             $result | Should -HaveCount 1
             $result[0].Name | Should -Be 'DLP-Endpoint DLP - Patriot High'
+            $result[0].Policy | Should -Be 'Endpoint DLP'
+            $result[0].Severity | Should -Be 'High'
+            $result[0].Operations | Should -Contain 'DlpRuleGenerateAlertMatch'
             $result[0].Enabled | Should -BeTrue
             $result[0].DlpRuleId | Should -Be '4976af21-0718-47c3-80e8-757a5bd21d9d'
         }

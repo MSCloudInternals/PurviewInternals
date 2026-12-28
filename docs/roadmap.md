@@ -18,6 +18,10 @@ Start with DLP alert inventory. It builds on existing policy and rule reads, has
 
 **First pull request.** Record the DLP alert list and detail contracts with redacted fixtures. Establish which fields and filters the service supplies, how paging terminates, and which role and license were tested. Propose the smallest typed list command only after that evidence exists. If the portal hands off to Defender, document the boundary and advance the audit work instead of introducing a second authentication requirement.
 
+**What the existing reads establish.** `GetProtectionAlert` returns policy configuration. Its severity and optional `DlpRuleId` describe the policy. `GetDlpAlertAgentPolicyInsight` supplies a report window and per-policy counts. Aggregation settings control grouping. None of these reads establishes an individual alert ID or a detail lookup.
+
+**Next evidence to collect.** The [Standard tab observation](portal-coverage.md#dlp-alerts-standard-tab) covers an empty list. For one populated UTC window, record a redacted list request and response, then open one row and record the corresponding detail request and response. Preserve the method, path, filter names, paging fields and the same synthetic ID across both samples. Omit matched content. If opening the list or row transfers control to Defender, record the handoff point.
+
 ## Subsequent milestones
 
 | Order | Admin question | Scope | Evidence that closes the milestone |
