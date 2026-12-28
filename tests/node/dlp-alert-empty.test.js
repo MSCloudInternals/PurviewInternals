@@ -1,7 +1,24 @@
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const { readFileSync } = require('node:fs');
 const { test } = require('node:test');
 const { matchesEmptyObservation } = require('../../build/check-dlp-alert-empty');
 const fixture = require('./fixtures/dlp-alert-empty.json');
+
+test('CLI accepts the original fixture bytes and rejects malformed JSON without echoing input', () => {
+  const cli = require.resolve('../../build/check-dlp-alert-empty');
+  const bytes = readFileSync(require.resolve('./fixtures/dlp-alert-empty.json'));
+  for (const [input, status, message] of [
+    [bytes, 0, 'Matched DLP alert no-data observation.'],
+    ['{"synthetic-canary":', 1, 'Observation did not match.']
+  ]) {
+    const result = spawnSync(process.execPath, [cli], { input, encoding: 'utf8', timeout: 5000 });
+    assert.ifError(result.error);
+    assert.equal(result.status, status);
+    assert.equal(result.stdout, message + '\n');
+    assert.equal(result.stderr, '');
+  }
+});
 
 test('matches the sanitized HTTP 200 observation with a 204 result regardless of key order', () => {
   const { page, ...rest } = fixture;
