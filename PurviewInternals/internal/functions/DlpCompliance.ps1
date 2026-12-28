@@ -447,15 +447,20 @@ function Assert-PurviewDlpPolicyStatusCollection {
             throw $invalid
         }
         if ($noContent -and $RecordCount -gt 0) { throw $invalid }
-        if ($RecordCount -eq 0) {
-            foreach ($field in 'RecordCount', 'TotalResultCount') {
-                $count = $Response.$field
-                if ($null -ne $count -and (($count -isnot [int] -and $count -isnot [long]) -or $count -notin -1, 0)) {
-                    throw $invalid
-                }
-            }
-            if ($noContent -and $fields[0] -eq 'ResultData' -and $null -eq $collection) { return }
+        $properties = if ($Response -is [System.Collections.IDictionary]) {
+            $Response.psbase.Keys
         }
+        else {
+            $Response.PSObject.Properties.Name
+        }
+        foreach ($field in 'RecordCount', 'TotalResultCount') {
+            if ($field -notin $properties) { continue }
+            $count = $Response.$field
+            if (($count -isnot [int] -and $count -isnot [long]) -or $count -notin -1, $RecordCount) {
+                throw $invalid
+            }
+        }
+        if ($noContent -and $fields[0] -eq 'ResultData' -and $null -eq $collection) { return }
     }
 
     # The shared resolver drops null rows and accepts singletons for other getters.

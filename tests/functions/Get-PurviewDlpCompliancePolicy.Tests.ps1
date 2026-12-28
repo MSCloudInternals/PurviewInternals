@@ -58,6 +58,33 @@ Describe 'Get-PurviewDlpCompliancePolicy status' {
         $row.FailedLocations | Should -Be 0
     }
 
+    It 'rejects a numeric name even when the requested identity is its string representation' {
+        $policy.Name = 123
+        { Get-PurviewDlpCompliancePolicy -Status -Identity '123' } | Should -Throw '*valid policy GUID and name*'
+    }
+
+    It 'matches the exact <Field> before projecting the policy' -ForEach @(
+        @{ Field = 'Guid' }
+        @{ Field = 'PolicyId' }
+        @{ Field = 'ImmutableId' }
+        @{ Field = 'Id' }
+        @{ Field = 'Identity' }
+    ) {
+        $policy[$Field] = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+        $target = $policy[$Field].ToUpperInvariant()
+        (Get-PurviewDlpCompliancePolicy -Status -Identity $target).Name | Should -Be 'Pilot'
+        @(Get-PurviewDlpCompliancePolicy -Status -Identity $target.Substring(1)) | Should -HaveCount 0
+    }
+
+    It 'preserves an Int32 zero and rejects a double zero for location counts' {
+        $policy.ExpectedLocations = [int]0
+        $row = Get-PurviewDlpCompliancePolicy -Status
+        $row.ExpectedLocations | Should -BeOfType [int]
+        $row.ExpectedLocations | Should -Be 0
+        $policy.ExpectedLocations = [double]0.0
+        { Get-PurviewDlpCompliancePolicy -Status } | Should -Throw '*Invalid DLP policy location count*'
+    }
+
     It 'matches only literal scalar identifiers before projection' {
         $policy.PolicyId = @('hidden')
         $policy.DisplayName = 'Other'
@@ -114,6 +141,41 @@ Describe 'Get-PurviewDlpCompliancePolicy status' {
         $row.ExpectedLocations | Should -Be 3
         $row.CompletedLocations | Should -Be 3
         $null -eq $row.DistributionSyncStatus | Should -BeTrue
+    }
+
+    It 'uses the shared error check even for an empty response with a zero count' {
+        $response.ResultCode = 500
+        $response.RecordCount = 0
+        $response.ResultData = @()
+        { Get-PurviewDlpCompliancePolicy -Status } | Should -Throw "Purview DataInsights reported an error for 'GetDlpCompliancePolicy'."
+    }
+
+    It 'checks the full nine-row collection before filtering and permits unknown totals' {
+        $response.LastPage = $true
+        $response.RecordCount = 9L
+        $response.TotalResultCount = -1L
+        $response.ResultData = foreach ($number in 1..9) {
+            [pscustomobject]@{ Name = "Pilot $number"; Guid = [guid]::NewGuid().ToString() }
+        }
+        (Get-PurviewDlpCompliancePolicy -Status -Identity 'Pilot 3').Name | Should -Be 'Pilot 3'
+    }
+
+    It 'accepts an unknown record count and matching total in a value envelope' {
+        Mock Invoke-PurviewRegisteredRoute {
+            [pscustomobject]@{ value = @($policy); RecordCount = -1; TotalResultCount = 1 }
+        } -ModuleName PurviewInternals
+        (Get-PurviewDlpCompliancePolicy -Status).Name | Should -Be 'Pilot'
+    }
+
+    It 'rejects mismatched or malformed <Field> on populated status responses only' -ForEach @(
+        @{ Field = 'RecordCount' }
+        @{ Field = 'TotalResultCount' }
+    ) {
+        foreach ($bad in 0, 2L, -2, '1', [double]1.0, $true, @(1), $null) {
+            $response[$Field] = $bad
+            { Get-PurviewDlpCompliancePolicy -Status -Identity Pilot } | Should -Throw '*Invalid or incomplete*'
+            (Get-PurviewDlpCompliancePolicy).Name | Should -Be 'Pilot'
+        }
     }
 
     It 'accepts a genuine empty <Shape>' -ForEach @(

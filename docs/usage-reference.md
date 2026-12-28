@@ -359,13 +359,15 @@ Get-PurviewDlpCompliancePolicy -Status |
 Get-PurviewDlpCompliancePolicy -Status -Identity 'Devices Pilot' -TenantId $tenantId
 ```
 
-`-Status` reads the full list once with the existing permissions. It accepts the same exact identity filter and cannot be combined with `-Summary` or `-Raw`. Each `PurviewPortal.DlpCompliancePolicyStatus` has the following fields.
+`-Status` reads the full list once with the existing permissions. It cannot be combined with `-Summary` or `-Raw`. `-Identity` uses a case-insensitive exact match against `Name`, `DisplayName`, `Guid`, `PolicyId`, `ImmutableId`, `Id` or `Identity` before projection. Each `PurviewPortal.DlpCompliancePolicyStatus` has the following fields.
 
-- `Name` and `Guid` identify the policy. A missing or blank name or an invalid or unassigned GUID stops the report before any rows are returned.
+- `Name` and `Guid` identify the policy. Every row requires a nonblank string name and a valid, assigned GUID. An invalid row stops the entire report.
 - `Mode`, `DistributionStatus`, `DistributionSyncStatus` and `SimulationStatus` preserve separate service values. For example, `DistributionStatus` can remain `Pending` while `DistributionSyncStatus` is `Success` and the portal shows **Sync completed**.
-- `ExpectedLocations`, `CompletedLocations` and `FailedLocations` are nonnegative integer counts when reported. Missing or null counts and states remain null. Zero is a reported count.
+- `ExpectedLocations`, `CompletedLocations` and `FailedLocations` are nonnegative integer counts when reported. Missing or null counts and states remain null. Integer zero is a reported count. Floating-point values such as `0.0` are invalid.
 
-An empty array or an error-free `ResultCode` of `204` with explicit null `ResultData` can represent an empty list. The status view rejects missing responses, missing collections, single records outside an array, null rows and contradictory paging or empty-result counts before returning any policies.
+The command checks the full collection before filtering. Each supplied `RecordCount` or `TotalResultCount` must be an integer equal to the number of rows or `-1` for unknown. A missing count is allowed. An explicit null count is invalid.
+
+An empty array is valid. An explicit null `ResultData` is valid only with `ResultCode` 204, consistent paging and counts, and no service errors. A null `value` is always invalid, even with 204. The status view also rejects missing responses, missing collections, single records outside an array, null rows and responses indicating more pages.
 
 Neither sync success nor location counts establish deployment or enforcement. The report omits location details, error metadata and the raw response.
 
