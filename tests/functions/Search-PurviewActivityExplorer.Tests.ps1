@@ -28,6 +28,45 @@ Describe 'Bounded Activity Explorer' {
             Should -Invoke Get-PurviewPortalRequestHeader -Times 0 -Exactly
         }
 
+        It 'sends an empty JSON watermark and reads exactly one page in <Mode> mode' -ForEach @(
+            @{ Mode = 'normal'; Options = @{} }
+            @{ Mode = 'bounded'; Options = @{ MaxPages = 1 } }
+        ) {
+            $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":false,"WaterMark":"next","ResultData":[{"RecordIdentity":"a"},{"RecordIdentity":"a"},{}]}'))
+            $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":true,"ResultData":[{"RecordIdentity":"a"}]}'))
+            $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":true,"ResultData":[]}'))
+
+            $first = Search-PurviewActivityExplorer -AsPage -PageSize 3 @Options
+            Should -Invoke Invoke-PurviewPageRequest -Exactly -Times 1
+            $script:pages.Count | Should -Be 2
+            $script:requests[0].Body.WaterMark | Should -BeOfType [string]
+            $script:requests[0].Body.WaterMark | Should -BeExactly ''
+            $first.HasMorePages | Should -BeTrue
+            $next = $first.NextPageParameters
+            $next.WaterMark | Should -BeExactly 'next'
+            $next.PageSize | Should -Be 3
+            $next.AsPage | Should -BeTrue
+            $next.ContainsKey('MaxPages') | Should -BeFalse
+            if ($Mode -eq 'bounded') {
+                $first.PagesRead | Should -Be 1
+                $first.LimitReached | Should -BeTrue
+                $first.DuplicateRecordCount | Should -Be 1
+                $first.MissingIdentityCount | Should -Be 1
+            }
+
+            $resumed = Search-PurviewActivityExplorer @next -MaxPages 3
+            Should -Invoke Invoke-PurviewPageRequest -Exactly -Times 2
+            $script:pages.Count | Should -Be 1
+            $script:requests[1].Path | Should -BeExactly $script:requests[0].Path
+            $script:requests[1].Body.WaterMark | Should -BeExactly 'next'
+            $resumed.PagesRead | Should -Be 1
+            $resumed.HasMorePages | Should -BeFalse
+            $resumed.LimitReached | Should -BeFalse
+            $resumed.NextPageParameters | Should -BeNullOrEmpty
+            $resumed.DuplicateRecordCount | Should -Be 0
+            $resumed.MissingIdentityCount | Should -Be 0
+        }
+
         It 'keeps 49 then 9 records in order with <Repeats> repeats' -ForEach @(
             @{ FirstOnSecond = 50; Repeats = 0 }
             @{ FirstOnSecond = 49; Repeats = 1 }
@@ -112,6 +151,7 @@ Describe 'Bounded Activity Explorer' {
             @{ Case = 'encoded array identity'; Json = '{"LastPage":true,"ResultData":["{\"RecordIdentity\":[]}"]}' }
             @{ Case = 'encoded scalar'; Json = '{"LastPage":true,"ResultData":["123"]}' }
             @{ Case = 'encoded null'; Json = '{"LastPage":true,"ResultData":["null"]}' }
+            @{ Case = 'null item'; Json = '{"LastPage":true,"ResultData":[null]}' }
             @{ Case = 'scalar'; Json = '{"LastPage":true,"ResultData":[1]}' }
             @{ Case = 'dispatch failure' }
             @{ Case = 'terminal revision swap' }
@@ -143,6 +183,8 @@ Describe 'Bounded Activity Explorer' {
             }
             if ($Case -eq 'dispatch failure') {
                 Should -Invoke Invoke-PurviewPageRequest -Exactly -Times 2
+                $failure.Exception.Message | Should -BeExactly 'Activity Explorer could not read a usable page. No report was returned.'
+                $failure.Exception.InnerException | Should -BeNullOrEmpty
             }
             if ($Case -like '*change') { $script:requests.Count | Should -Be 1 }
             elseif ($Json) { $script:requests.Count | Should -Be 2 }

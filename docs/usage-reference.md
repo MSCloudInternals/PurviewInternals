@@ -584,11 +584,16 @@ $report = Search-PurviewActivityExplorer -AsPage -PageSize 50 -MaxPages 2
 $report | Select-Object PagesRead, HasMorePages, LimitReached, DuplicateRecordCount, MissingIdentityCount
 if ($report.HasMorePages) {
     $next = $report.NextPageParameters
-    $page = Search-PurviewActivityExplorer @next
+    # Resume with another bounded report.
+    $batch = Search-PurviewActivityExplorer @next -MaxPages 2
+    # To resume with one ordinary page instead, use this command.
+    # $page = Search-PurviewActivityExplorer @next
 }
 ```
 
-`Records` retains every record in service order. `PagesRead` includes short and empty pages. `LimitReached` is true only when the limit stops the batch with continuation available. `NextPageParameters` resumes one page unless you supply a new limit. A failed page, oversized response, repeated continuation cursor or connection change stops the batch without emitting a partial report.
+`Records` retains every record in service order. `PagesRead` includes short and empty pages. `LimitReached` is true only when the limit stops the batch with continuation available. `NextPageParameters` resumes one page unless you supply a new limit. Page and identity counters restart with each batch, even when you resume from a previous report.
+
+A failed page, oversized response, repeated continuation cursor or connection change stops the batch without emitting a partial report. To protect identifiers and cursors, bounded page read failures use a generic error message and omit the inner exception.
 
 `DuplicateRecordCount` counts each occurrence after the first of a nonblank `RecordIdentity` within this batch, using ordinal comparison without trimming. `MissingIdentityCount` counts absent, null, empty or whitespace-only identities. Object or array identities invalidate the batch. Ending continuation guarantees neither uniqueness nor source completeness.
 

@@ -58,6 +58,8 @@ Three separate seven-day UTC runs at `-PageSize 50` each returned 49 records wit
 
 The first run had 58 distinct, nonempty `RecordIdentity` values. In the second, all 58 records had IDs, but one ID repeated (57 distinct). In the third, the pages had no overlap and the 58 distinct IDs exactly matched the ID set from a single terminal `-PageSize 100` request with identical UTC bounds.
 
+In a live check, `-AsPage -PageSize 50 -MaxPages 1` stopped at 49 records with `LimitReached` true. A one-page resume returned the final 9. With `-MaxPages 2`, the second page was terminal, so `LimitReached` was false. All 58 distinct IDs matched a single `-PageSize 100` request for the same UTC window. This run had no missing or repeated IDs.
+
 A terminal page establishes only that continuation ended. It cannot establish uniqueness or a complete source inventory. The repeat alone establishes neither its cause nor whether any records were dropped.
 
 ## Audit, investigations and insider risk
