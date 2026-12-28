@@ -464,6 +464,14 @@ project explicit columns or keys and account for the two provenance fields.
 YAML rows are deduplicated by path and sorted by surface, family, and path.
 Packaged rows follow the JSON inventory order.
 
+## Selecting mutation targets
+
+- `Get-PurviewRoleGroup -Name` matches a group name or display name. To find groups containing a particular role, use `Get-PurviewRoleGroup | Where-Object { $_.RoleNames -contains 'Role name' }`.
+- For a retention rule scoped to a policy, pipe the full record with its assigned rule identifier. If the service provides only a name, verify the intended rule before supplying an explicit identity.
+- DLP rule and policy setters and removers prefer assigned identifiers in piped records. A failed response, duplicate target, or malformed identity stops processing of that envelope before the first change.
+- For an Endpoint DLP application group, pipe the complete group to update its description. Supplying `-Application` explicitly replaces the membership. Preview the full replacement with `-WhatIf`.
+- Piped restricted application and browser names are literal and case-sensitive. Explicit removal filters support wildcards.
+
 ## Guardrails
 
 - nodoc specs are treated as helper inventories only, never as ground truth
