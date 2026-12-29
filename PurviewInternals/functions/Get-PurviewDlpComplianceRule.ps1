@@ -15,7 +15,7 @@ function Get-PurviewDlpComplianceRule {
     Exact, case-insensitive inventory rule name or identifier.
 
     .EXAMPLE
-    Get-PurviewDlpComplianceRule -ScopedPolicyGuid '55555555-5555-5555-5555-555555555555' -Name 'Finance DLP rule'
+    Get-PurviewDlpComplianceRule -ScopedPolicyGuid '55555555-5555-5555-5555-555555555555' -Identity 'Finance DLP rule'
 
     Verifies all returned relationships before filtering by inventory name.
 
