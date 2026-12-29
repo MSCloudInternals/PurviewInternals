@@ -418,6 +418,8 @@ Use `-WithDiagnostics` separately from `-Status`, `-Summary` and `-Raw`. Each `P
 
 Auto-label `-Status` and DLP `-WithDiagnostics` each read the inventory once. Both validate every row before output, including rows outside the filter. `-Identity` matches the same fields as DLP status and also accepts `ExchangeObjectId`. Duplicate or unassigned GUIDs, missing names, malformed counters, service errors, partial responses (206 or `PartialContent`) and inconsistent counts stop the report. A supplied `LastPage` must be Boolean true. Both `RecordCount` and `TotalResultCount` accept integer `-1` for unknown.
 
+Both views reject control characters and Unicode line or paragraph separators in displayed text. Status strings retain empty values and spaces. `LastSimulationCompletionDate` and `LastStatusUpdateTime` preserve null, empty strings, `DateTime` and `DateTimeOffset` values. Nonempty strings must be valid ISO calendar dates (`2024-02-29`) or timestamps (`2024-02-29T13:45:06.123Z` or `2024-02-29T13:45:06+05:30`). The report preserves the original text. Invalid values stop the entire report without exposing the rejected value, even outside the identity filter.
+
 Missing status fields are omitted. Check `$row.PSObject.Properties.Name -contains 'MatchedItemsCount'` to distinguish a missing property from a reported null. Empty strings, zero, false and `Unknown` retain their service values. These reports cannot establish enforcement, simulation completion or absence of matches.
 
 ### Manage DLP policies and rules

@@ -134,6 +134,56 @@ Describe 'Aggregate policy reports' {
         $seen.Count | Should -Be 0
     }
 
+    It 'preserves valid report dates, their types and whitespace in states' {
+        $auto.ResultData[0].TestModeStatus = '  '
+        $dlp.ResultData[0].SimulationStatus = ' '
+        foreach ($date in $null, '', '2024-02-29', '2024-02-29T13:45:06', '2024-02-29T13:45:06.1234567Z',
+            '2024-02-29T13:45:06+05:30', [datetime]::new(2024, 2, 29),
+            [datetimeoffset]::new(2024, 2, 29, 13, 45, 6, [timespan]::FromHours(-4))) {
+            $auto.ResultData[0].LastSimulationCompletionDate = $date
+            $dlp.ResultData[0].LastStatusUpdateTime = $date
+            $label = Get-PurviewAutoSensitivityLabelPolicy -Status -Identity 'Pilot 1'
+            $policy = Get-PurviewDlpCompliancePolicy -WithDiagnostics -Identity 'Pilot 1'
+            $label.TestModeStatus | Should -BeExactly '  '
+            $policy.SimulationStatus | Should -BeExactly ' '
+            foreach ($actual in $label.LastSimulationCompletionDate, $policy.LastStatusUpdateTime) {
+                [object]::Equals($actual, $date) | Should -BeTrue
+                if ($date -is [datetimeoffset]) { $actual.Offset | Should -Be $date.Offset }
+            }
+        }
+    }
+
+    It 'rejects malformed dates in a later nonmatch without emitting rows or quoting input' {
+        $seen = [Collections.Generic.List[object]]::new()
+        foreach ($bad in "private`ntext", "2024-02-29T13:45:06Z`n", 'private', ' ', '02/29/2024',
+            '2023-02-29', '2024-04-31T12:00:00Z', '2024-02-29T25:00:00Z', '2024-02-29T12:00:00+15:00') {
+            $auto.ResultData[-1].LastSimulationCompletionDate = $bad
+            $dlp.ResultData[-1].LastStatusUpdateTime = $bad
+            $failure = { Get-PurviewAutoSensitivityLabelPolicy -Status -Identity 'Pilot 1' |
+                ForEach-Object { $seen.Add($_) } } | Should -Throw -PassThru
+            $failure.Exception.Message | Should -BeExactly "Invalid policy report field 'LastSimulationCompletionDate'."
+            $failure = { Get-PurviewDlpCompliancePolicy -WithDiagnostics -Identity 'Pilot 1' |
+                ForEach-Object { $seen.Add($_) } } | Should -Throw -PassThru
+            $failure.Exception.Message | Should -BeExactly "Invalid policy report field 'LastStatusUpdateTime'."
+            $seen.Count | Should -Be 0
+        }
+    }
+
+    It 'rejects unsafe characters in <Field> without echoing the value' -ForEach @(
+        @{ Field = 'Name'; Bad = "private`rname" }
+        @{ Field = 'Mode'; Bad = "private`tmode" }
+        @{ Field = 'DistributionStatus'; Bad = "private`u{2028}status" }
+        @{ Field = 'DistributionSyncStatus'; Bad = "private`u{2029}sync" }
+    ) {
+        $auto.ResultData[-1].$Field = $Bad
+        $dlp.ResultData[-1].$Field = $Bad
+        foreach ($call in { Get-PurviewAutoSensitivityLabelPolicy -Status -Identity 'Pilot 1' },
+            { Get-PurviewDlpCompliancePolicy -WithDiagnostics -Identity 'Pilot 1' }) {
+            $failure = $call | Should -Throw -PassThru
+            $failure.Exception.Message | Should -Not -Match 'private'
+        }
+    }
+
     It 'rejects invalid count and flag types on nonmatching rows' {
         $auto.ResultData[1].CompletedItemsCount = 0.0
         $dlp.ResultData[1].IsSimulationPolicy = 'false'

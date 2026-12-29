@@ -1728,6 +1728,22 @@ function Test-PurviewPolicyReportIdentity {
     return $false
 }
 
+function Test-PurviewPolicyReportDate {
+    param($Value)
+
+    if ($Value -is [datetime] -or $Value -is [datetimeoffset]) { return $true }
+    if ($Value -isnot [string]) { return $false }
+    if ($Value.Length -eq 0) { return $true }
+
+    # Restrict the syntax before parsing calendar dates and offsets. Never reformat the input.
+    if ($Value -cnotmatch '\A[0-9]{4}-[0-9]{2}-[0-9]{2}(?:T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?(?:Z|[+-][0-9]{2}:[0-9]{2})?)?\z') {
+        return $false
+    }
+    $parsed = [datetimeoffset]::MinValue
+    return [datetimeoffset]::TryParse($Value, [cultureinfo]::InvariantCulture,
+        [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$parsed)
+}
+
 function Get-PurviewPolicyReport {
     param($Response, [string]$ResourceName, [string]$Identity)
 
@@ -1756,7 +1772,7 @@ function Get-PurviewPolicyReport {
     $results = foreach ($record in $records) {
         $guid = Get-PurviewComplianceAssignedGuid -Value $record.Guid
         if (-not $guid -or -not $seen.Add($guid) -or $record.Name -isnot [string] -or
-            [string]::IsNullOrWhiteSpace($record.Name)) {
+            [string]::IsNullOrWhiteSpace($record.Name) -or $record.Name -match '[\p{Cc}\p{Zl}\p{Zp}]') {
             throw 'Policy reporting requires a unique assigned GUID and a nonblank name per record.'
         }
         $properties = if ($record -is [Collections.IDictionary]) { $record.psbase.Keys }
@@ -1771,9 +1787,9 @@ function Get-PurviewPolicyReport {
                 }
                 elseif ($field -eq $flag) { $value -is [bool] }
                 elseif ($field -eq $date) {
-                    $value -is [datetime] -or $value -is [datetimeoffset] -or $value -is [string]
+                    Test-PurviewPolicyReportDate -Value $value
                 }
-                else { $value -is [string] }
+                else { $value -is [string] -and $value -notmatch '[\p{Cc}\p{Zl}\p{Zp}]' }
                 if (-not $valid) { throw "Invalid policy report field '$field'." }
             }
             $row[$field] = $value
