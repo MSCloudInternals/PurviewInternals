@@ -60,6 +60,7 @@ Describe 'Get-PurviewDlpCompliancePolicy status' {
         Mock Invoke-PurviewRegisteredRoute { [pscustomobject]@{ value = @([pscustomobject]$policy) } } -ModuleName PurviewInternals
         $row = Get-PurviewDlpCompliancePolicy -Status -Guid $policy.Guid
         $row.DistributionSyncStatus | Should -Be 'Pending'
+        $row.PSObject.Properties.Name | Should -Contain CompletedLocations
         $null -eq $row.ExpectedLocations | Should -BeTrue
         $null -eq $row.CompletedLocations | Should -BeTrue
         $row.FailedLocations | Should -Be 0
@@ -147,6 +148,7 @@ Describe 'Get-PurviewDlpCompliancePolicy status' {
         $row = Get-PurviewDlpCompliancePolicy -Status
         $row.ExpectedLocations | Should -Be 3
         $row.CompletedLocations | Should -Be 3
+        $row.PSObject.Properties.Name | Should -Contain DistributionSyncStatus
         $null -eq $row.DistributionSyncStatus | Should -BeTrue
     }
 
