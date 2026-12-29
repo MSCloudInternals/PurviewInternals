@@ -22,9 +22,10 @@ function Get-PurviewEndpointDlpNetworkShareGroup {
     )
 
     $headers = Get-PurviewPageHeader -Page 'EndpointDlp' -TenantId $TenantId
-    $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers -ReadNetworkShareInventory
-    if ($null -eq $state.NetworkShareGroups) {
+    $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers -RequireHttp200
+    $verifiedGroups = Read-PurviewNetworkShareGroupInventory -Response $state.Response -Record $state.Record
+    if ($null -eq $verifiedGroups) {
         throw 'Purview PolicyConfig did not return a verifiable network share group inventory.'
     }
-    return ConvertTo-PurviewEndpointDlpNetworkShareGroup -State $state -Name $Name -Id $Id
+    return ConvertTo-PurviewEndpointDlpNetworkShareGroup -State $state -NetworkShareGroups $verifiedGroups -Name $Name -Id $Id
 }

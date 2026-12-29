@@ -1083,11 +1083,15 @@ Describe 'initial Purview cmdlets' {
         $failureRecord = { Get-PurviewDlpSetting -TenantId $tenant } |
             Should -Throw '*Purview PolicyConfig reported an unsuccessful settings read*' -PassThru
         ($failureRecord | Out-String) | Should -Not -Match 'private-service-message'
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $Name -eq 'GetDlpSetting' -and $PreserveJsonArray -and $RequireHttp200 -and $TenantId -eq $tenant -and
+                $Headers['x-clientpage'] -eq 'settings_appview@scc-runtime'
+        }
 
         $raw = Get-PurviewDlpSetting -TenantId $tenant -Raw
         ConvertTo-Json -InputObject $raw -Depth 10 -Compress | Should -BeExactly $FixtureJson
         Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
-            $Name -eq 'GetDlpSetting' -and $PreserveJsonArray -and $TenantId -eq $tenant -and
+            $Name -eq 'GetDlpSetting' -and $PreserveJsonArray -and -not $RequireHttp200 -and $TenantId -eq $tenant -and
                 $Headers['x-clientpage'] -eq 'settings_appview@scc-runtime'
         }
     }

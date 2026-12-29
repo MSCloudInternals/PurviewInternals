@@ -136,6 +136,18 @@ Describe 'Aggregate policy reports' {
         }
     }
 
+    It 'matches braced policy GUIDs for <Command> with <Options>' -ForEach @(
+        @{ Command = 'Get-PurviewAutoSensitivityLabelPolicy'; Options = @{ Status = $true } }
+        @{ Command = 'Get-PurviewAutoSensitivityLabelPolicy'; Options = @{} }
+        @{ Command = 'Get-PurviewDlpCompliancePolicy'; Options = @{ Status = $true } }
+        @{ Command = 'Get-PurviewDlpCompliancePolicy'; Options = @{ WithDiagnostics = $true } }
+    ) {
+        $id = $auto.ResultData[0].Guid
+        (& $Command @Options -Identity "{$id}").Name | Should -BeExactly 'Pilot 1'
+        & $Command @Options -Identity '{aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa}' | Should -BeNullOrEmpty
+        & $Command @Options -Identity ([guid]::Empty.ToString('B')) | Should -BeNullOrEmpty
+    }
+
     It 'preserves raw and default auto inventory and existing DLP prefixes' {
         [object]::ReferenceEquals((Get-PurviewAutoSensitivityLabelPolicy -Raw), $auto) | Should -BeTrue
         [object]::ReferenceEquals((Get-PurviewAutoSensitivityLabelPolicy)[0], $auto.ResultData[0]) | Should -BeTrue
@@ -422,6 +434,27 @@ Describe 'Policy report JSON transport' {
             $seen.Count | Should -Be 0
         }
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times $Calls
+    }
+
+    It 'preserves a bare singleton settings array and rejects it as network share evidence' {
+        Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} }
+        Mock Invoke-WebRequest -ModuleName PurviewInternals {
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '[{"DlpNetworkShareGroupsPsws":[],"DlpNetworkShareGroups":"{\"groups\":[]}"}]'
+            }
+        }
+        { Get-PurviewEndpointDlpNetworkShareGroup } |
+            Should -Throw 'Purview PolicyConfig did not return a verifiable network share group inventory.'
+        InModuleScope PurviewInternals {
+            $state = Get-PurviewPolicyConfigState
+            ($state.Response -is [array]) | Should -BeTrue
+            $state.Response.Count | Should -Be 1
+        }
+        $settings = Get-PurviewDlpSetting
+        ($null -eq $settings.NetworkShareGroups) | Should -BeTrue
+        ($null -eq $settings.NetworkShareGroupCount) | Should -BeTrue
     }
 
     It 'requires HTTP 200 before reporting an empty network share inventory' {

@@ -52,7 +52,8 @@ function Get-PurviewAutoSensitivityLabelPolicy {
     }
     if ($Identity) {
         Resolve-PurviewDataInsightsResult -Response $response -ResourceName $routeName | Where-Object {
-            Test-PurviewPolicyReportIdentity -Record $_ -Identity $Identity
+            Test-PurviewRecordIdentity -Record $_ -Identity $Identity -NormalizeGuid `
+                -Fields 'Name', 'DisplayName', 'Identity', 'PolicyId', 'Guid', 'ImmutableId', 'Id', 'ExchangeObjectId'
         }
         return
     }

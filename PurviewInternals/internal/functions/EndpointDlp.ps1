@@ -1194,7 +1194,7 @@ function Get-PurviewPolicyConfigState {
 
         [switch]$AllowSingletonEndpointDlpSettings,
 
-        [switch]$ReadNetworkShareInventory
+        [switch]$RequireHttp200
     )
 
     $assertSuccessfulRead = {
@@ -1208,7 +1208,7 @@ function Get-PurviewPolicyConfigState {
         }
     }
 
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpSetting' -TenantId $TenantId -Headers $Headers -RequireHttp200:$ReadNetworkShareInventory
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpSetting' -TenantId $TenantId -Headers $Headers -PreserveJsonArray -RequireHttp200:$RequireHttp200
     # Successful PolicyConfig envelopes can include an ErrorData template.
     # Only ignore the template when every field is an empty string. Leave the
     # original response, sibling errors and selected record checks intact.
@@ -1378,12 +1378,25 @@ function Get-PurviewPolicyConfigState {
 
     $printerGroups = & $getGroupCollection -PswsProperty 'DlpPrinterGroupsPsws' -GroupedProperty 'DlpPrinterGroups' -CollectionProperty 'printers'
     $removableMediaGroups = & $getGroupCollection -PswsProperty 'DlpRemovableMediaGroupsPsws' -GroupedProperty 'DlpRemovableMediaGroups' -CollectionProperty 'removableMedia'
-    if ($ReadNetworkShareInventory) {
-        $networkShareGroups = Read-PurviewNetworkShareGroupInventory -Response $response -Record $record
+    $hasWritableSettings = $endpointSettings.IsUsable
+    try {
+        $networkShareGroups = @(& $getGroupCollection -PswsProperty 'DlpNetworkShareGroupsPsws' -GroupedProperty 'DlpNetworkShareGroups')
+        # The general parser skips blank entries. A replacement write must preserve every source group.
+        $source = $record.DlpNetworkShareGroupsPsws
+        if ($null -ne $source -and ($source -isnot [array] -or $source.Count -ne $networkShareGroups.Count)) {
+            $hasWritableSettings = $false
+        }
+        foreach ($group in $networkShareGroups) {
+            if ($group.groupName -isnot [string] -or [string]::IsNullOrWhiteSpace($group.groupName)) {
+                $hasWritableSettings = $false
+            }
+        }
     }
-    else {
-        $networkShareGroups = & $getGroupCollection -PswsProperty 'DlpNetworkShareGroupsPsws' -GroupedProperty 'DlpNetworkShareGroups'
-        $networkShareGroups = @($networkShareGroups)
+    catch {
+        # Readers verify the original record. Never write back an empty list after a parse failure.
+        Remove-PurviewRequestErrorRecord -Record $_
+        $networkShareGroups = @()
+        $hasWritableSettings = $false
     }
     $fileExtensionGroups = & $getGroupCollection -PswsProperty 'DlpExtensionGroupsPsws' -GroupedProperty 'DlpExtensionGroups' -CollectionProperty 'extensions'
 
@@ -1391,7 +1404,7 @@ function Get-PurviewPolicyConfigState {
         Response               = $response
         Record                 = $record
         EndpointDlpSettings    = $endpointSettings.Rows
-        HasWritableEndpointDlpSettings = $endpointSettings.IsUsable
+        HasWritableEndpointDlpSettings = $hasWritableSettings
         OriginalEndpointDlpPswsRows = $endpointSettings.OriginalPswsRows
         ApplicationGroups      = $applicationGroups.ToArray()
         PrinterGroups          = @($printerGroups)
@@ -1444,7 +1457,7 @@ function Test-PurviewNetworkShareGroupEnvelope {
         $rows = $response.PSObject.Properties[$containers[0]].Value
         if ($rows -isnot [array] -or $rows.Count -ne 1) { return $false }
     }
-    elseif ($response -is [array] -and $response.Count -ne 1) {
+    elseif ($response -is [array]) {
         return $false
     }
 
@@ -1517,10 +1530,14 @@ function ConvertTo-PurviewEndpointDlpNetworkShareGroup {
     param(
         [pscustomobject]$State,
         [string]$Name,
-        [string]$Id
+        [string]$Id,
+        [AllowNull()][object[]]$NetworkShareGroups
     )
 
-    foreach ($group in $State.NetworkShareGroups) {
+    if (-not $PSBoundParameters.ContainsKey('NetworkShareGroups')) {
+        $NetworkShareGroups = $State.NetworkShareGroups
+    }
+    foreach ($group in $NetworkShareGroups) {
         if (-not [string]::IsNullOrWhiteSpace($Name) -and $group.groupName -ne $Name) { continue }
         if (-not [string]::IsNullOrWhiteSpace($Id) -and [guid]$group.groupId -ne [guid]$Id) { continue }
         [pscustomobject][ordered]@{
