@@ -1458,6 +1458,10 @@ function Test-PurviewNetworkShareGroupEnvelope {
             return $false
         }
         $properties = $payload.PSObject.Properties.Name
+        if ('ResultStatus' -in $properties -and
+            ($payload.ResultStatus -isnot [string] -or -not $payload.ResultStatus.Equals('Success'))) {
+            return $false
+        }
         foreach ($field in 'HasMorePages', 'HasMore', 'IsTruncated') {
             if ($field -in $properties -and ($payload.$field -isnot [bool] -or $payload.$field)) { return $false }
         }

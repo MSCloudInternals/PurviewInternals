@@ -52,6 +52,30 @@ Describe 'Endpoint DLP network share inventory' {
         ($null -eq $settings.NetworkShareGroups) | Should -BeTrue
     }
 
+    It 'accepts explicit Success on the response and record' {
+        $fixture = '{"ResultCode":"Success","ResultStatus":"Success","ResultData":[{"ResultStatus":"Success","DlpNetworkShareGroupsPsws":[],"DlpNetworkShareGroups":"{\"groups\":[]}"}]}'
+        @(Get-PurviewEndpointDlpNetworkShareGroup).Count | Should -Be 0
+        (Get-PurviewDlpSetting).NetworkShareGroupCount | Should -Be 0
+    }
+
+    It 'rejects <scope> ResultStatus <status> even with a successful ResultCode' -ForEach @(
+        foreach ($scope in 'response', 'record') {
+            foreach ($status in '"PartialSuccess"', '"PartialContent"', '"Unknown"', '""', 'null', 'true', '200', '["Success"]', '{}') {
+                @{ scope = $scope; status = $status }
+            }
+        }
+    ) {
+        $responseStatus = $recordStatus = '"Success"'
+        if ($scope -eq 'response') { $responseStatus = $status } else { $recordStatus = $status }
+        $fixture = '{"ResultCode":"Success","ResultStatus":' + $responseStatus +
+            ',"ResultData":[{"ResultStatus":' + $recordStatus + ',"DlpNetworkShareGroupsPsws":[],"DlpNetworkShareGroups":"{\"groups\":[]}"}]}'
+        { Get-PurviewEndpointDlpNetworkShareGroup } | Should -Throw '*network share group inventory*'
+        $settings = Get-PurviewDlpSetting
+        ($null -eq $settings.NetworkShareGroupCount) | Should -BeTrue
+        ($null -eq $settings.NetworkShareGroups) | Should -BeTrue
+        Get-PurviewDlpSetting -Raw | ConvertTo-Json -Depth 10 -Compress | Should -BeExactly $fixture
+    }
+
     It 'rejects incomplete metadata <metadata> without suppressing other settings' -ForEach @(
         @{ metadata = '"LastPage":false' }
         @{ metadata = '"LastPage":null' }
