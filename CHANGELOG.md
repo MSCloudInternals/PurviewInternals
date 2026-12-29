@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `Get-PurviewRetentionPolicy -Location -Workload` assesses configured Exchange, SharePoint or OneDrive bindings for up to 100 policies. It reports exclusions, explicit matches, all-location coverage and unresolved or unsupported scopes without claiming effective enforcement.
+
 ## [0.2.0] - Audit and policy visibility
 
 ### Added

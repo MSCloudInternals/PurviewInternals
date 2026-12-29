@@ -273,6 +273,28 @@ Remove-PurviewAlertPolicy -Identity 'File Deletion Pilot' -WhatIf
 
 ## Sensitivity labels and retention
 
+For Exchange, supply one literal mailbox address with a dotted domain, without a display name. For SharePoint and OneDrive, supply an absolute HTTPS site URL with a dotted DNS host and no credentials, query or fragment. Encode spaces in site paths as `%20`. All three workloads also accept a nonzero GUID. Wildcards and literal whitespace are rejected before any reads. The lookup checks syntax only and cannot confirm that the mailbox or site exists.
+
+```powershell
+Get-PurviewRetentionPolicy -Location 'alex@example.com' -Workload Exchange |
+    Select-Object Name, PolicyIdentity, Assessment
+Get-PurviewRetentionPolicy -Location 'https://contoso.sharepoint.com/sites/Finance' -Workload SharePoint
+Get-PurviewRetentionPolicy -Location 'https://contoso-my.sharepoint.com/personal/alex_contoso_com' -Workload OneDrive
+```
+
+The lookup validates the full inventory and reads distribution details once per policy. It stops before detail reads if there are more than 100 policies. Inventory and detail responses must omit `LastPage` or set it to `true`. The lookup rejects partial content (`ResultCode = 206`). If the inventory supplies a stable policy ID, the detail must confirm a stable ID. For name-only entries, the lookup compares names case-insensitively and uses `DisplayName` when `Name` is absent or blank on either side. An incomplete inventory, failed read, inconsistent identity or connection change stops the lookup without emitting partial results. Use `-TenantId` to select a tenant. Use `-Raw` separately to inspect the original list response.
+
+| Assessment | Meaning for the selected workload |
+|---|---|
+| `Excluded` | An explicit exception matches the location, even if an inclusion also matches. |
+| `IncludedExplicitly` | A binding matches the location directly. |
+| `IncludedByAll` | An `All` binding covers the workload and no exception matches. |
+| `NotIncluded` | The reported static bindings are empty or contain only comparable nonmatches. |
+| `Unknown` | A required collection is missing or the lookup cannot resolve a binding. |
+| `Unsupported` | The policy uses adaptive scope. The lookup cannot evaluate membership. |
+
+Matching compares strings, `Name` and `ImmutableIdentity` case-insensitively. For SharePoint and OneDrive inclusions and exceptions, trailing slashes and the default HTTPS port `443` do not affect matching. Other ports remain distinct. The returned `Location` preserves your original input. The lookup does not expand groups, resolve aliases or evaluate policy activation, rules or effective enforcement.
+
 | Resource | List | Create | Update | Remove |
 | --- | --- | --- | --- | --- |
 | Sensitivity label | `Get-PurviewSensitivityLabel` | `New-PurviewSensitivityLabel` | `Set-PurviewSensitivityLabel` | `Remove-PurviewSensitivityLabel` |

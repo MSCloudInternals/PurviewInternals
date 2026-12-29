@@ -1656,6 +1656,246 @@ function Get-PurviewMailFlowChange {
     }
 }
 
+function Assert-PurviewRetentionCompletion {
+    param($Payload)
+
+    $properties = if ($Payload -is [Collections.IDictionary]) { $Payload.psbase.Keys }
+    else { $Payload.PSObject.Properties.Name }
+    if ($Payload.ResultCode -in '206', 'PartialContent' -or
+        ('LastPage' -in $properties -and ($Payload.LastPage -isnot [bool] -or -not $Payload.LastPage))) {
+        throw 'Invalid or incomplete retention policy collection.'
+    }
+}
+
+function Resolve-PurviewRetentionCollection {
+    param($Response, [switch]$Detail)
+
+    $invalid = 'Invalid or incomplete retention policy collection.'
+    $records = @(Resolve-PurviewDataInsightsResult -Response $Response -ResourceName 'RetentionPolicy' -ValidateRecordEnvelope)
+    if ($Detail) {
+        Assert-PurviewCollectionEnvelope -Response $Response -Field 'value'
+        if ($records.Count -ne 1) { throw $invalid }
+    }
+    $collection = $Response
+    if ($Response -isnot [array]) {
+        $fields = (Get-PurviewComplianceEnvelopeInfo -Record $Response).Fields
+        if ($fields.Count -ne 1) { throw $invalid }
+        $collection = $Response.($fields[0])
+        $properties = if ($Response -is [Collections.IDictionary]) { $Response.psbase.Keys }
+        else { $Response.PSObject.Properties.Name }
+        Assert-PurviewRetentionCompletion -Payload $Response
+        foreach ($field in 'HasMorePages', 'HasMore', 'IsTruncated') {
+            if ($field -in $properties -and ($Response.$field -isnot [bool] -or $Response.$field)) { throw $invalid }
+        }
+        foreach ($field in '@odata.nextLink', 'NextLink', 'ContinuationToken', 'NextPageToken') {
+            $token = $Response.$field
+            if ($null -ne $token -and ($token -isnot [string] -or -not [string]::IsNullOrWhiteSpace($token))) {
+                throw $invalid
+            }
+        }
+        foreach ($field in 'RecordCount', 'TotalResultCount', 'TotalCount', '@odata.count') {
+            if ($field -notin $properties) { continue }
+            $count = $Response.$field
+            if (($count -isnot [int] -and $count -isnot [long]) -or $count -notin -1, $records.Count) { throw $invalid }
+        }
+        if ($Response.ResultCode -eq 204) {
+            if ($records.Count) { throw $invalid }
+            if ($null -eq $collection -and $fields[0] -eq 'ResultData') { return }
+        }
+    }
+    if ($collection -isnot [array] -or $collection.Length -ne $records.Count) { throw $invalid }
+    foreach ($record in $records) {
+        Assert-PurviewRetentionCompletion -Payload $record
+        if ($null -ne $record.ResultCode -and (Test-PurviewComplianceAdminError -Response $record)) { throw $invalid }
+    }
+    $records
+}
+
+function Test-PurviewRetentionLiteral {
+    param([string]$Location, [string]$Workload)
+
+    if ($Location -match '[\s\p{Cc}*?]') { return $false }
+    if ($Workload -eq 'Exchange') {
+        if ($Location.Length -gt 254 -or $Location -notmatch "^([^@]{1,64})@([^@]+)$") { return $false }
+        $local = $Matches[1]
+        $domain = $Matches[2]
+        if ($local -notmatch '^[a-z0-9!#$%&''+/=^_`{|}~-]+(?:\.[a-z0-9!#$%&''+/=^_`{|}~-]+)*$') { return $false }
+    }
+    else {
+        $site = $null
+        if (-not [uri]::TryCreate($Location, [UriKind]::Absolute, [ref]$site) -or
+            -not $site.IsWellFormedOriginalString() -or $site.Scheme -ne 'https' -or
+            $site.HostNameType -ne [UriHostNameType]::Dns -or $site.UserInfo -or $site.Fragment -or
+            $Location -match '^https://[^/]*@') { return $false }
+        $domain = $site.Host
+    }
+    $label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
+    return $domain.Length -le 253 -and $domain -match "^$label(\.$label)+$"
+}
+
+function Get-PurviewRetentionBindingMatch {
+    param($Bindings, [string]$Location, [string]$Workload)
+
+    if ($Bindings -isnot [array]) { return 'Unknown' }
+    # A display label or an ID from a different namespace cannot rule out a match.
+    $locationGuid = Get-PurviewComplianceAssignedGuid -Value $Location
+    if (-not $locationGuid -and $Workload -ne 'Exchange') {
+        # AbsoluteUri omits the default HTTPS port. Keep the caller's spelling for output.
+        $site = ([uri]$Location).AbsoluteUri.TrimEnd('/')
+    }
+    else { $site = $null }
+    $result = 'None'
+    foreach ($binding in $Bindings) {
+        $aliases = @()
+        if ($binding -is [string]) { $aliases = @($binding) }
+        elseif ($binding -is [Collections.IDictionary] -or
+            $binding.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]) {
+            $aliases = $binding.Name, $binding.ImmutableIdentity
+        }
+        $resolved = $false
+        foreach ($alias in $aliases) {
+            if ($alias -isnot [string] -or $alias -ne $alias.Trim() -or
+                -not (Get-PurviewComplianceIdentifier -Value $alias)) { continue }
+            if ([string]::Equals($alias, $Location, [StringComparison]::OrdinalIgnoreCase)) { return 'Explicit' }
+            if ([string]::Equals($alias, 'All', [StringComparison]::OrdinalIgnoreCase)) {
+                $resolved = $true
+                if ($result -eq 'None') { $result = 'All' }
+                continue
+            }
+            if (-not $locationGuid -and (Test-PurviewRetentionLiteral -Location $alias -Workload $Workload)) {
+                if ($site -and [string]::Equals($site, ([uri]$alias).AbsoluteUri.TrimEnd('/'), [StringComparison]::OrdinalIgnoreCase)) {
+                    return 'Explicit'
+                }
+                $resolved = $true
+            }
+            if ($locationGuid -and ($aliasGuid = Get-PurviewComplianceAssignedGuid -Value $alias)) {
+                if ($locationGuid -eq $aliasGuid) { return 'Explicit' }
+                $resolved = $true
+            }
+        }
+        # Only an explicit match can override an unresolved binding.
+        if (-not $resolved) { $result = 'Unknown' }
+    }
+    return $result
+}
+
+function Resolve-PurviewRetentionScope {
+    param($Record, [string]$Workload, [string]$Location)
+
+    $field = "${Workload}Location"
+    $exception = Get-PurviewRetentionBindingMatch -Bindings $Record."${field}Exception" -Location $Location -Workload $Workload
+    if ($exception -eq 'Explicit') { return 'Excluded' }
+    if ($Record.AdaptiveScopeLocation -isnot [array]) { return 'Unknown' }
+    if ($Record.AdaptiveScopeLocation.Length) { return 'Unsupported' }
+    if ($exception -ne 'None') { return 'Unknown' }
+    switch (Get-PurviewRetentionBindingMatch -Bindings $Record.$field -Location $Location -Workload $Workload) {
+        'Explicit' { return 'IncludedExplicitly' }
+        'All'      { return 'IncludedByAll' }
+        'None'     { return 'NotIncluded' }
+        default    { return 'Unknown' }
+    }
+}
+
+function Get-PurviewRetentionPolicyName {
+    param($Record)
+
+    if (-not [string]::IsNullOrWhiteSpace($Record.Name)) { return $Record.Name }
+    return $Record.DisplayName
+}
+
+function Assert-PurviewRetentionDetailIdentity {
+    param($Policy, $Detail)
+
+    $matched = $false
+    $hasStableId = $false
+    $matchedStableId = $false
+    $invalid = 'Retention policy detail does not match the inventory.'
+    foreach ($field in 'Name', 'Identity', 'Guid', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id', 'PolicyId') {
+        if ($field -eq 'Name') {
+            $expected = Get-PurviewRetentionPolicyName -Record $Policy
+            $actual = Get-PurviewRetentionPolicyName -Record $Detail
+        }
+        elseif ($field -eq 'PolicyId') {
+            $expected = Get-PurviewCompliancePolicyId -Record $Policy
+            $actual = Get-PurviewCompliancePolicyId -Record $Detail
+        }
+        else {
+            $expected = Get-PurviewComplianceIdentifier -Value $Policy.$field
+            $actual = Get-PurviewComplianceIdentifier -Value $Detail.$field
+        }
+        # A non-GUID Identity can be a display name, as in pipeline identity resolution.
+        $stable = $field -ne 'Name' -and ($field -ne 'Identity' -or (Get-PurviewComplianceAssignedGuid -Value $expected))
+        if ($expected -and $stable) { $hasStableId = $true }
+        if ($expected -and $actual) {
+            if (-not [string]::Equals($expected, $actual, [StringComparison]::OrdinalIgnoreCase)) { throw $invalid }
+            $matched = $true
+            if ($stable) { $matchedStableId = $true }
+        }
+    }
+    if (-not $matched -or ($hasStableId -and -not $matchedStableId)) { throw $invalid }
+}
+
+function Get-PurviewRetentionLocationAssessment {
+    param([string]$Location, [string]$Workload, [string]$TenantId)
+
+    $ErrorActionPreference = 'Stop'
+    $guard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -TrackActiveTenant
+    $session = $script:purviewPortalSession
+    $validate = @{
+        ResourceIdProperty = 'PolicyId', 'PolicyGuid'
+        ValidateRetentionIdentity = $true
+        IncludeSourceField = $true
+    }
+    $request = @{
+        CmdletName = 'Get-RetentionCompliancePolicy'
+        RefererPath = '/datalifecyclemanagement/microsoft365/retentionpolicies'
+        ClientPage = 'datalifecyclemanagementretentionpolicies@mip'
+        AdditionalHeaders = @{
+            'x-clientpkgversion' = '1.1.722.14'
+            'x-servicetype' = 'Ucc'
+        }
+        TenantId = $TenantId
+        PreserveJsonArray = $true
+    }
+
+    try {
+        $response = Invoke-PurviewRegisteredRoute -Name 'GetRetentionPolicy' -TenantId $TenantId -PreserveJsonArray
+        Assert-PurviewConnectionNotDisconnected @guard
+        $policies = @(Resolve-PurviewRetentionCollection -Response $response)
+        if ($policies.Count -eq 0) { return }
+        if ($policies.Count -gt 100) { throw 'Retention location lookup supports at most 100 policies.' }
+        $targets = @(Resolve-PurviewCompliancePipelineIdentity -InputObject @{ value = $policies } @validate)
+
+        # List bindings can be empty even for an all-mailboxes policy.
+        $details = for ($i = 0; $i -lt $targets.Count; $i++) {
+            Assert-PurviewConnectionNotDisconnected @guard
+            if (-not [object]::ReferenceEquals($session, $script:purviewPortalSession)) { throw 'Session changed.' }
+            $parameters = @{ Identity = $targets[$i].Identity; DistributionDetail = $true }
+            $response = Invoke-PurviewAdminApiCommand @request -Parameters $parameters
+            Assert-PurviewConnectionNotDisconnected @guard
+            $detail = Resolve-PurviewRetentionCollection -Response $response -Detail
+            Assert-PurviewRetentionDetailIdentity -Policy $policies[$i] -Detail $detail
+            $detail
+        }
+        $details = @($details)
+        $null = Resolve-PurviewCompliancePipelineIdentity -InputObject @{ value = $details } @validate
+        $results = for ($i = 0; $i -lt $policies.Count; $i++) {
+            [pscustomobject]@{
+                Name = Get-PurviewRetentionPolicyName -Record $policies[$i]
+                PolicyIdentity = $targets[$i].Identity
+                Workload = $Workload
+                Location = $Location
+                Assessment = Resolve-PurviewRetentionScope -Record $details[$i] -Workload $Workload -Location $Location
+            }
+        }
+    }
+    finally {
+        Assert-PurviewConnectionNotDisconnected @guard
+        if (-not [object]::ReferenceEquals($session, $script:purviewPortalSession)) { throw 'Session changed.' }
+    }
+    $results
+}
+
 function Test-PurviewRetentionPolicyUpdate {
     param($Record, [hashtable]$Parameters, [string[]]$LocationFields)
 
