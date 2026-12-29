@@ -653,7 +653,9 @@ function Invoke-PurviewRegisteredRoute {
 
         [switch]$RawResponse,
 
-        [switch]$PreserveJsonArray
+        [switch]$PreserveJsonArray,
+
+        [switch]$PreserveJsonDateStrings
     )
 
     $disconnectEpoch = $script:purviewDisconnectEpoch
@@ -777,6 +779,9 @@ function Invoke-PurviewRegisteredRoute {
                if ($Name -eq 'GetPurviewClassificationType') {
                    # Keep the top-level JSON shape for validation by the caller.
                    return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray -PreserveJsonDateStrings -JsonAsHashtable)
+               }
+               if ($PreserveJsonDateStrings) {
+                   $invokeParams.PreserveJsonDateStrings = $true
                }
                if ($Name -eq 'GetDlpSetting') {
                    # Set-PolicyConfig echoes WhenChangedUTC as an opaque wire string.

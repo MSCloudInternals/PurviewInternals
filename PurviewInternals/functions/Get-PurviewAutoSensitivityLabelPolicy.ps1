@@ -39,7 +39,7 @@ function Get-PurviewAutoSensitivityLabelPolicy {
 
     $routeName = 'GetAutoSensitivityLabelPolicy'
     try {
-        $response = Invoke-PurviewRegisteredRoute -Name $routeName -TenantId $TenantId -PreserveJsonArray
+        $response = Invoke-PurviewRegisteredRoute -Name $routeName -TenantId $TenantId -PreserveJsonArray -PreserveJsonDateStrings:$Status
     }
     catch {
         if ($Status) { throw 'Unable to retrieve auto-label policy status.' }

@@ -82,6 +82,54 @@ Describe 'Aggregate policy reports' {
         ($rows | ConvertTo-Json) | Should -Not -Match private
     }
 
+    It 'treats only direct DLP row diagnostic fields as opaque in <Shape>' -ForEach @(
+        @{ Shape = 'ResultData' }
+        @{ Shape = 'value' }
+        @{ Shape = 'array' }
+    ) {
+        $first = $dlp.ResultData[0]
+        $first.ResultCode = 200
+        $first.ErrorMetadata = @{ ErrorMessage = 'private' }
+        $first.DistributionResults = @(@{ Errors = @('private') })
+        $payload = $dlp.ResultData
+        if ($Shape -ne 'array') { $payload = @{ $Shape = $payload } }
+        Mock Invoke-PurviewRegisteredRoute { return ,$payload } -ModuleName PurviewInternals
+        $rows = Get-PurviewDlpCompliancePolicy -WithDiagnostics
+        $rows[0].ErrorMetadataAvailability | Should -BeExactly Present
+        $rows[0].DistributionResultsAvailability | Should -BeExactly Present
+        ($rows | ConvertTo-Json -Depth 8) | Should -Not -Match 'private'
+        $first.ErrorMetadata.ErrorMessage | Should -BeExactly private
+        $first.DistributionResults[0].Errors[0] | Should -BeExactly private
+        { Get-PurviewDlpCompliancePolicy -Status } | Should -Throw '*reported an error*'
+        { Get-PurviewDlpCompliancePolicy } | Should -Throw '*reported an error*'
+        { Get-PurviewAutoSensitivityLabelPolicy -Status } | Should -Throw '*reported an error*'
+    }
+
+    It 'still rejects <Location> errors outside opaque row fields' -ForEach @(
+        @{ Location = 'envelope metadata' }
+        @{ Location = 'envelope results' }
+        @{ Location = 'nested envelope' }
+        @{ Location = 'row error' }
+        @{ Location = 'nested row' }
+    ) {
+        $problem = @{ ErrorMessage = 'private' }
+        $last = $dlp.ResultData[-1]
+        $last.ErrorMetadata = $problem
+        switch ($Location) {
+            'envelope metadata' { $dlp.ErrorMetadata = $problem }
+            'envelope results' { $dlp.DistributionResults = @($problem) }
+            'nested envelope' { $dlp.Other = @{ value = @(@{ ErrorMetadata = $problem }) } }
+            'row error' { $last.ErrorData = $problem }
+            'nested row' { $last.Other = @{ DistributionResults = @($problem) } }
+        }
+        $seen = [Collections.Generic.List[object]]::new()
+        $failure = { Get-PurviewDlpCompliancePolicy -WithDiagnostics -Identity 'Pilot 1' |
+            ForEach-Object { $seen.Add($_) } } | Should -Throw -PassThru
+        $seen.Count | Should -Be 0
+        $failure.Exception.Message | Should -Match 'reported an error'
+        $failure.Exception.Message | Should -Not -Match 'private'
+    }
+
     It 'preserves raw and default auto inventory and existing DLP prefixes' {
         [object]::ReferenceEquals((Get-PurviewAutoSensitivityLabelPolicy -Raw), $auto) | Should -BeTrue
         [object]::ReferenceEquals((Get-PurviewAutoSensitivityLabelPolicy)[0], $auto.ResultData[0]) | Should -BeTrue
@@ -116,6 +164,14 @@ Describe 'Aggregate policy reports' {
 
     It 'rejects <Field> on the <Target> before even a filtered match escapes' -ForEach @(
         @{ Target = 'response'; Field = 'ResultCode'; Bad = 206 }
+        @{ Target = 'response'; Field = 'ResultCode'; Bad = '206 ' }
+        @{ Target = 'response'; Field = 'ResultCode'; Bad = 'PartialContent ' }
+        @{ Target = 'response'; Field = 'ResultCode'; Bad = ' Failed ' }
+        @{ Target = 'row'; Field = 'ResultCode'; Bad = '206 ' }
+        @{ Target = 'row'; Field = 'ResultCode'; Bad = 'PartialContent ' }
+        @{ Target = 'row'; Field = 'ResultCode'; Bad = 'Failure ' }
+        @{ Target = 'row'; Field = 'ResultCode'; Bad = ' Error' }
+        @{ Target = 'row'; Field = 'ResultCode'; Bad = 500 }
         @{ Target = 'response'; Field = 'LastPage'; Bad = $null }
         @{ Target = 'response'; Field = 'RecordCount'; Bad = 1 }
         @{ Target = 'response'; Field = 'NextLink'; Bad = 'private' }
@@ -214,5 +270,52 @@ Describe 'Aggregate policy reports' {
         Mock Invoke-PurviewRegisteredRoute { throw 'private' } -ModuleName PurviewInternals
         { Get-PurviewAutoSensitivityLabelPolicy -Status } | Should -Throw 'Unable to retrieve auto-label policy status.'
         { Get-PurviewDlpCompliancePolicy -WithDiagnostics } | Should -Throw 'Unable to retrieve DLP policy status.'
+    }
+}
+
+Describe 'Policy report JSON transport' {
+    BeforeEach {
+        InModuleScope PurviewInternals {
+            $script:previousReportSession = $script:purviewPortalSession
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+        }
+        Mock Get-PurviewConnection -ModuleName PurviewInternals { [pscustomobject]@{ TenantId = 'fixture-tenant' } }
+        Mock Test-PurviewConnectionRefreshRequired -ModuleName PurviewInternals { $false }
+        $dateText = '2024-02-29T13:45:06.1234567+05:30'
+        Mock Invoke-WebRequest -ModuleName PurviewInternals {
+            [pscustomobject]@{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '{"ResultData":[{"Name":"Pilot","Guid":"11111111-1111-1111-1111-111111111111",
+                    "LastSimulationCompletionDate":"' + $dateText + '","LastStatusUpdateTime":"' + $dateText + '"}]}'
+            }
+        }
+    }
+
+    AfterEach {
+        InModuleScope PurviewInternals {
+            $script:purviewPortalSession.Dispose()
+            $script:purviewPortalSession = $script:previousReportSession
+            Remove-Variable previousReportSession -Scope Script
+        }
+    }
+
+    It 'preserves offset text through the proxy only for the new reports' {
+        $label = Get-PurviewAutoSensitivityLabelPolicy -Status
+        $policy = Get-PurviewDlpCompliancePolicy -WithDiagnostics
+        foreach ($actual in $label.LastSimulationCompletionDate, $policy.LastStatusUpdateTime) {
+            $actual | Should -BeOfType [string]
+            $actual | Should -BeExactly $dateText
+        }
+        (Get-PurviewAutoSensitivityLabelPolicy).LastSimulationCompletionDate | Should -BeOfType [datetime]
+        (Get-PurviewDlpCompliancePolicy -Raw).ResultData[0].LastStatusUpdateTime | Should -BeOfType [datetime]
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 4 -Exactly
+    }
+
+    It 'rejects invalid offsets before the decoder can normalize them' {
+        $dateText = '2024-02-29T13:45:06+15:00'
+        { Get-PurviewAutoSensitivityLabelPolicy -Status } | Should -Throw "Invalid policy report field 'LastSimulationCompletionDate'."
+        { Get-PurviewDlpCompliancePolicy -WithDiagnostics } | Should -Throw "Invalid policy report field 'LastStatusUpdateTime'."
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly
     }
 }

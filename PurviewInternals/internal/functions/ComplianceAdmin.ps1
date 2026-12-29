@@ -790,7 +790,8 @@ function Test-PurviewComplianceAdminErrorData {
 }
 
 function Test-PurviewComplianceAdminError {
-    param([object]$Response, [int]$JsonDepth = 0, [int]$Depth = 0, [switch]$ErrorDetail)
+    param([object]$Response, [int]$JsonDepth = 0, [int]$Depth = 0, [switch]$ErrorDetail,
+        [switch]$DlpPolicyInventory)
 
     if ($Depth -ge 100) {
         return $true
@@ -798,6 +799,8 @@ function Test-PurviewComplianceAdminError {
     if ($Response -is [array] -and $Response.GetType().GetElementType().IsPrimitive) {
         return $false
     }
+    # Only a top-level inventory array or its envelope's immediate collection contains policy rows.
+    $dlpRows = $DlpPolicyInventory -and $Response -is [array]
     foreach ($payload in $Response) {
         # JSON arrays can contain large numbers of boxed primitives.
         if ($null -eq $payload -or $payload -is [ValueType]) {
@@ -824,7 +827,7 @@ function Test-PurviewComplianceAdminError {
         }
         # A transport success may wrap a failed DataInsights command.
         # Nested domain records can have unrelated ResultCode fields.
-        if ($null -ne $payload.ResultCode -and ($Depth -eq 0 -or $null -ne $payload.ResultData -or $null -ne $payload.value)) {
+        if ($null -ne $payload.ResultCode -and ($Depth -eq 0 -or $dlpRows -or $null -ne $payload.ResultData -or $null -ne $payload.value)) {
             $statusCode = [Net.HttpStatusCode]::OK
             if ($payload.ResultCode -in 'Failed', 'Failure', 'Error' -or
                 ([Enum]::TryParse([Net.HttpStatusCode], [string]$payload.ResultCode, $true, [ref]$statusCode) -and
@@ -847,6 +850,7 @@ function Test-PurviewComplianceAdminError {
             if ($field -isnot [string]) {
                 continue
             }
+            if ($dlpRows -and $field -in 'DistributionResults', 'ErrorMetadata') { continue }
             $value = $payload.$field
             if ($field -in 'error', 'innererror', 'ErrorData', 'Errors' -or ($ErrorDetail -and $field -in 'message', 'code')) {
                 if (Test-PurviewComplianceAdminErrorData -Value $value) {
@@ -860,7 +864,8 @@ function Test-PurviewComplianceAdminError {
             if (($value -is [System.Collections.IList] -or $value -is [System.Collections.IDictionary] -or
                     $value.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject] -or
                     ($field -in 'value', 'ResultData' -and $value -is [string])) -and
-                (Test-PurviewComplianceAdminError -Response $value -JsonDepth $JsonDepth -Depth ($Depth + 1) -ErrorDetail:($field -eq 'details'))) {
+                (Test-PurviewComplianceAdminError -Response $value -JsonDepth $JsonDepth -Depth ($Depth + 1) -ErrorDetail:($field -eq 'details') `
+                    -DlpPolicyInventory:($DlpPolicyInventory -and -not $dlpRows -and $Depth -eq 0 -and $field -in 'value', 'ResultData'))) {
                 return $true
             }
         }
@@ -1663,6 +1668,7 @@ function Assert-PurviewPolicyCompletion {
     else { $Payload.PSObject.Properties.Name }
     $code = $Payload.ResultCode
     if (($null -ne $code -and $code -isnot [int] -and $code -isnot [long] -and $code -isnot [string]) -or
+        ($code -is [string] -and $code.Length -ne $code.Trim().Length) -or
         $code -in '206', 'PartialContent' -or
         ('LastPage' -in $properties -and ($Payload.LastPage -isnot [bool] -or -not $Payload.LastPage))) {
         throw $Invalid
@@ -1675,7 +1681,8 @@ function Resolve-PurviewPolicyCollection {
     $invalid = if ($ResourceName -eq 'RetentionPolicy') { 'Invalid or incomplete retention policy collection.' }
     else { 'Invalid or incomplete policy collection.' }
     if ($null -eq $Response) { throw $invalid }
-    $records = @(Resolve-PurviewDataInsightsResult -Response $Response -ResourceName $ResourceName -ValidateRecordEnvelope)
+    $dlpInventory = $ResourceName -eq 'GetDlpCompliancePolicy'
+    $records = @(Resolve-PurviewDataInsightsResult -Response $Response -ResourceName $ResourceName -ValidateRecordEnvelope -DlpPolicyInventory:$dlpInventory)
     if ($Detail) {
         Assert-PurviewCollectionEnvelope -Response $Response -Field 'value'
         if ($records.Count -ne 1) { throw $invalid }
@@ -1710,7 +1717,8 @@ function Resolve-PurviewPolicyCollection {
     if ($collection -isnot [array] -or $collection.Length -ne $records.Count) { throw $invalid }
     foreach ($record in $records) {
         Assert-PurviewPolicyCompletion -Invalid $invalid -Payload $record
-        if ($null -ne $record.ResultCode -and (Test-PurviewComplianceAdminError -Response $record)) { throw $invalid }
+        # DLP row codes were checked in context during the inventory scan.
+        if (-not $dlpInventory -and $null -ne $record.ResultCode -and (Test-PurviewComplianceAdminError -Response $record)) { throw $invalid }
     }
     $records
 }
