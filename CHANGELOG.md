@@ -4,6 +4,7 @@
 
 ### Added
 
+- `Get-PurviewAutoSensitivityLabelPolicy -Status` and `Get-PurviewDlpCompliancePolicy -WithDiagnostics` report aggregate inventory fields with optional exact identity filtering. DLP diagnostics show result and error availability without payload contents. The existing DLP status view retains its nine fields.
 - `Get-PurviewRetentionPolicy -Location -Workload` assesses configured Exchange, SharePoint or OneDrive bindings for up to 100 policies. It reports exclusions, explicit matches, all-location coverage and unresolved or unsupported scopes without claiming effective enforcement.
 
 ## [0.2.0] - Audit and policy visibility

@@ -3,6 +3,16 @@ function Get-PurviewDlpCompliancePolicy {
     .SYNOPSIS
     Gets DLP compliance policies from Purview.
 
+    .PARAMETER WithDiagnostics
+    Reports aggregate status, simulation flags, item counts, update time and availability
+    of distribution results and error metadata. Omits payload contents. Cannot be combined
+    with Status, Summary or Raw. Counts do not establish enforcement or simulation completion.
+
+    .EXAMPLE
+    Get-PurviewDlpCompliancePolicy -WithDiagnostics -Identity 'Devices Pilot'
+
+    Checks aggregate diagnostics for an exact policy match.
+
     .PARAMETER Status
     Shows reported policy mode, distribution and sync states, simulation status and location counts.
     Counts and sync success do not establish enforcement. Cannot be combined with Summary or Raw.
@@ -31,8 +41,14 @@ function Get-PurviewDlpCompliancePolicy {
 
         [switch]$Raw,
 
-        [switch]$Status
+        [switch]$Status,
+
+        [switch]$WithDiagnostics
     )
+
+    if ($WithDiagnostics -and ($Status -or $Summary -or $Raw)) {
+        throw '-WithDiagnostics cannot be combined with -Status, -Summary or -Raw.'
+    }
 
     if ($Status -and ($Summary -or $Raw)) {
         throw '-Status cannot be combined with -Summary or -Raw.'
@@ -44,11 +60,16 @@ function Get-PurviewDlpCompliancePolicy {
 
     $routeName = if ($Summary) { 'GetDlpCompliancePolicySummary' } else { 'GetDlpCompliancePolicy' }
     try {
-        $response = Invoke-PurviewRegisteredRoute -Name $routeName -TenantId $TenantId -PreserveJsonArray
+        $response = Invoke-PurviewRegisteredRoute -Name $routeName -TenantId $TenantId -PreserveJsonArray -PreserveJsonDateStrings:$WithDiagnostics
     }
     catch {
-        if ($Status) { throw 'Unable to retrieve DLP policy status.' }
+        if ($Status -or $WithDiagnostics) { throw 'Unable to retrieve DLP policy status.' }
         throw
+    }
+
+    if ($WithDiagnostics) {
+        Get-PurviewPolicyReport -Response $response -ResourceName $routeName -Identity $Identity
+        return
     }
 
     if ($Status) {

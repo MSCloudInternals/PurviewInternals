@@ -16,6 +16,12 @@ Describe 'Retention location lookup' {
         Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals { @{ value = @($policy) } }
     }
 
+    It 'keeps service-specific retention codes outside the aggregate report allowlist' {
+        $inventory.ResultCode = 'Success'
+        $inventory.ResultData[0].ResultCode = 'Success'
+        (Get-PurviewRetentionPolicy @lookup).Assessment | Should -Be IncludedByAll
+    }
+
     It 'uses the setter readback context and projects only location evidence' {
         $row = Get-PurviewRetentionPolicy @lookup
         $row.Assessment | Should -Be IncludedByAll

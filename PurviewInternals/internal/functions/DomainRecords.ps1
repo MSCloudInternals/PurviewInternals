@@ -253,7 +253,9 @@ function Resolve-PurviewDataInsightsResult {
 
         [string]$ResourceName,
 
-        [switch]$ValidateRecordEnvelope
+        [switch]$ValidateRecordEnvelope,
+
+        [switch]$DlpPolicyInventory
     )
 
     if ($Raw) {
@@ -265,7 +267,7 @@ function Resolve-PurviewDataInsightsResult {
         return
     }
 
-    if (Test-PurviewComplianceAdminError -Response $Response) {
+    if (Test-PurviewComplianceAdminError -Response $Response -DlpPolicyInventory:$DlpPolicyInventory) {
         throw "Purview DataInsights reported an error for '$ResourceName'."
     }
 
