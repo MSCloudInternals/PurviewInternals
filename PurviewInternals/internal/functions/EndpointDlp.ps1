@@ -1192,7 +1192,9 @@ function Get-PurviewPolicyConfigState {
 
         [hashtable]$Headers,
 
-        [switch]$AllowSingletonEndpointDlpSettings
+        [switch]$AllowSingletonEndpointDlpSettings,
+
+        [switch]$ReadNetworkShareInventory
     )
 
     $assertSuccessfulRead = {
@@ -1376,7 +1378,13 @@ function Get-PurviewPolicyConfigState {
 
     $printerGroups = & $getGroupCollection -PswsProperty 'DlpPrinterGroupsPsws' -GroupedProperty 'DlpPrinterGroups' -CollectionProperty 'printers'
     $removableMediaGroups = & $getGroupCollection -PswsProperty 'DlpRemovableMediaGroupsPsws' -GroupedProperty 'DlpRemovableMediaGroups' -CollectionProperty 'removableMedia'
-    $networkShareGroups = & $getGroupCollection -PswsProperty 'DlpNetworkShareGroupsPsws' -GroupedProperty 'DlpNetworkShareGroups'
+    if ($ReadNetworkShareInventory) {
+        $networkShareGroups = Read-PurviewNetworkShareGroupInventory -Response $response -Record $record
+    }
+    else {
+        $networkShareGroups = & $getGroupCollection -PswsProperty 'DlpNetworkShareGroupsPsws' -GroupedProperty 'DlpNetworkShareGroups'
+        $networkShareGroups = @($networkShareGroups)
+    }
     $fileExtensionGroups = & $getGroupCollection -PswsProperty 'DlpExtensionGroupsPsws' -GroupedProperty 'DlpExtensionGroups' -CollectionProperty 'extensions'
 
     return [pscustomobject][ordered]@{
@@ -1388,7 +1396,7 @@ function Get-PurviewPolicyConfigState {
         ApplicationGroups      = $applicationGroups.ToArray()
         PrinterGroups          = @($printerGroups)
         RemovableMediaGroups   = @($removableMediaGroups)
-        NetworkShareGroups     = @($networkShareGroups)
+        NetworkShareGroups     = $networkShareGroups
         FileExtensionGroups    = @($fileExtensionGroups)
     }
 }
@@ -1420,6 +1428,127 @@ function Resolve-PurviewEndpointDlpPathExclusionPlatform {
                 CaseSensitive      = $true
                 Comparer           = [System.StringComparer]::Ordinal
             }
+        }
+    }
+}
+
+function Test-PurviewNetworkShareGroupEnvelope {
+    [OutputType([bool])]
+    param($Response, $Record)
+
+    # The shared parser selects the first record and normalizes absent lists.
+    # Verify the source before interpreting its normalized array as empty.
+    $containers = @('ResultData', 'value' | Where-Object { $response.PSObject.Properties[$_] })
+    if ($containers.Count -gt 1) { return $false }
+    if ($containers.Count -eq 1) {
+        $rows = $response.PSObject.Properties[$containers[0]].Value
+        if ($rows -isnot [array] -or $rows.Count -ne 1) { return $false }
+    }
+    elseif ($response -is [array] -and $response.Count -ne 1) {
+        return $false
+    }
+
+    foreach ($payload in $response, $Record) {
+        if ($payload -is [array]) { continue }
+        try {
+            Assert-PurviewPolicyCompletion -Payload $payload -Report -Invalid 'Incomplete PolicyConfig inventory.'
+        }
+        catch {
+            Remove-PurviewRequestErrorRecord -Record $_
+            return $false
+        }
+        $properties = $payload.PSObject.Properties.Name
+        if ('ResultStatus' -in $properties -and
+            ($payload.ResultStatus -isnot [string] -or -not $payload.ResultStatus.Equals('Success'))) {
+            return $false
+        }
+        foreach ($field in 'HasMorePages', 'HasMore', 'IsTruncated') {
+            if ($field -in $properties -and ($payload.$field -isnot [bool] -or $payload.$field)) { return $false }
+        }
+        foreach ($field in '@odata.nextLink', 'NextLink', 'ContinuationToken', 'NextPageToken') {
+            $token = $payload.$field
+            if ($null -ne $token -and ($token -isnot [string] -or -not [string]::IsNullOrWhiteSpace($token))) {
+                return $false
+            }
+        }
+        foreach ($field in 'RecordCount', 'TotalResultCount', 'TotalCount', '@odata.count') {
+            if ($field -notin $properties) { continue }
+            $count = $payload.$field
+            if ($count -isnot [int] -and $count -isnot [long]) { return $false }
+            if ($field -eq 'TotalResultCount' -and $count -eq -1) { continue }
+            if ($count -ne 1) { return $false }
+        }
+    }
+
+    return $true
+}
+
+function Read-PurviewNetworkShareGroupInventory {
+    param($Response, $Record)
+
+    if (-not (Test-PurviewNetworkShareGroupEnvelope -Response $Response -Record $Record)) { return $null }
+    $psws = $Record.DlpNetworkShareGroupsPsws
+    $json = $Record.DlpNetworkShareGroups
+    if ($psws -isnot [array] -or $json -isnot [string]) { return $null }
+
+    # Compare all fields before projecting any rows. Normalize only GUID spelling
+    # on temporary JSON nodes, keeping the original decoded PSWS group for Raw.
+    $options = [System.Text.Json.JsonDocumentOptions]@{ AllowDuplicateProperties = $false }
+    $ids = [Collections.Generic.HashSet[guid]]::new()
+    $groups = [Collections.Generic.List[object]]::new()
+    try {
+        $root = [System.Text.Json.Nodes.JsonNode]::Parse($json, $null, $options)
+        if ($root -isnot [System.Text.Json.Nodes.JsonObject]) { return $null }
+        $items = $root['groups']
+        if ($items -isnot [System.Text.Json.Nodes.JsonArray] -or $items.Count -ne $psws.Count) { return $null }
+
+        for ($index = 0; $index -lt $psws.Count; $index++) {
+            if ($psws[$index] -isnot [string]) { return $null }
+            $left = [System.Text.Json.Nodes.JsonNode]::Parse($psws[$index], $null, $options)
+            $right = $items[$index]
+            foreach ($node in $left, $right) {
+                if ($node -isnot [System.Text.Json.Nodes.JsonObject]) { return $null }
+                $id = [guid]::Empty
+                if (-not [guid]::TryParse($node['groupId'].GetValue[string](), [ref]$id) -or $id -eq [guid]::Empty) {
+                    return $null
+                }
+                $node['groupId'] = [System.Text.Json.Nodes.JsonValue]::Create($id.ToString())
+            }
+            if (-not $ids.Add($id) -or -not [System.Text.Json.Nodes.JsonNode]::DeepEquals($left, $right)) {
+                return $null
+            }
+
+            $group = ConvertFrom-Json -InputObject $psws[$index] -DateKind String -NoEnumerate -ErrorAction Stop
+            if ($group.groupName -isnot [string] -or [string]::IsNullOrWhiteSpace($group.groupName) -or
+                $group.networkPaths -isnot [array]) { return $null }
+            foreach ($path in $group.networkPaths) {
+                if ($path -isnot [string] -or [string]::IsNullOrWhiteSpace($path)) { return $null }
+            }
+            $groups.Add($group)
+        }
+        return ,$groups.ToArray()
+    }
+    catch {
+        Remove-PurviewRequestErrorRecord -Record $_
+        return $null
+    }
+}
+
+function ConvertTo-PurviewEndpointDlpNetworkShareGroup {
+    param(
+        [pscustomobject]$State,
+        [string]$Name,
+        [string]$Id
+    )
+
+    foreach ($group in $State.NetworkShareGroups) {
+        if (-not [string]::IsNullOrWhiteSpace($Name) -and $group.groupName -ne $Name) { continue }
+        if (-not [string]::IsNullOrWhiteSpace($Id) -and [guid]$group.groupId -ne [guid]$Id) { continue }
+        [pscustomobject][ordered]@{
+            Name         = $group.groupName
+            Id           = $group.groupId
+            NetworkPaths = $group.networkPaths
+            Raw          = $group
         }
     }
 }

@@ -182,6 +182,7 @@ Get-PurviewEndpointDlpDefaultPathExclusionSetting -Platform Windows
 Get-PurviewEndpointDlpEvidenceCollectionSetting
 Get-PurviewEndpointDlpJustInTimeProtectionSetting
 Get-PurviewEndpointDlpNetworkShareCoverageSetting
+Get-PurviewEndpointDlpNetworkShareGroup
 Get-PurviewEndpointDlpOnDemandDiagnosticsSetting
 Get-PurviewEndpointDlpOnboardedServerSetting
 Get-PurviewEndpointDlpPathExclusion -Platform Windows
@@ -464,6 +465,16 @@ The returned envelope can contain tenant-specific service data, including in
 `ErrorData` and extension fields. Share only redacted diagnostics and omit
 raw payloads, tenant identifiers, and request headers from public logs and
 issues.
+
+## Endpoint DLP network share groups
+
+Use `Get-PurviewEndpointDlpNetworkShareGroup -Name 'Finance'` or pass a group ID to `-Id`. Names match literally and case-insensitively. IDs match by GUID value, so braces and letter case do not affect the result. Both filters can be combined. Blank filters and invalid or all-zero IDs are rejected. Each row exposes `Name`, `Id`, `NetworkPaths` (an array even for one path) and `Raw` (the decoded group including extra fields). `Get-PurviewDlpSetting` returns the same rows in `NetworkShareGroups` and their count in `NetworkShareGroupCount`. Inventory alone does not establish whether a policy applies.
+
+The observed PolicyConfig response had `ResultCode` equal to `Success`, `RecordCount` 1, `TotalResultCount` -1 and `LastPage` true. Each JSON string in the PSWS array decoded to the corresponding object in the grouped JSON. The populated record contained a string `groupName`, GUID text in `groupId` and one UNC path in the `networkPaths` string array. Object key order may differ. The reader checks that every group has a unique, nonzero GUID before filtering.
+
+A verified empty inventory has one PolicyConfig record with `DlpNetworkShareGroupsPsws` equal to `[]` and `DlpNetworkShareGroups` containing the JSON string `{"groups":[]}`. In this case `Get-PurviewEndpointDlpNetworkShareGroup` emits no rows and `Get-PurviewDlpSetting` reports an empty `NetworkShareGroups` array and a `NetworkShareGroupCount` of zero.
+
+If either field is missing, the representations disagree, or the response indicates failure or incomplete results, the dedicated reader throws. When the shared settings parser can read the record, both summary properties are `$null` for unverified inventories. Use `Get-PurviewDlpSetting -Raw` to inspect the original response.
 
 ## Endpoint DLP machine status history
 
