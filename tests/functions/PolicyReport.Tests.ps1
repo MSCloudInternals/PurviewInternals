@@ -1,0 +1,168 @@
+Describe 'Aggregate policy reports' {
+    BeforeEach {
+        $auto = @{ LastPage = $true; RecordCount = 2; TotalResultCount = -1L }
+        $dlp = @{ LastPage = $true; RecordCount = 9; TotalResultCount = -1L }
+        foreach ($inventory in $auto, $dlp) {
+            $inventory.ResultData = foreach ($i in 1..$inventory.RecordCount) {
+                $guid = '11111111-1111-1111-1111-11111111111' + $i
+                $row = @{
+                    Name = "Pilot $i"; Guid = $guid; ExchangeObjectId = $guid
+                    Id = "policy-$i"; Identity = "policy-$i"; DistributionStatus = 'Pending'
+                    Locations = @('private')
+                }
+                if ($inventory.RecordCount -eq 2) {
+                    $row += @{
+                        Mode = 'TestWithoutNotifications'; Enabled = $true; DistributionSyncStatus = 'Unknown'
+                        TestModeStatus = $null; TestModeVerdict = $null; ItemsMatchedDuringTestMode = 0L
+                        PendingItemsCount = 0; CompletedItemsCount = 0; FailedItemsCount = 0
+                        CompletedItemsCountInInterval = 0; LastSimulationCompletionDate = $null
+                        LastSimulationPolicyVersion = $null
+                    }
+                }
+                else {
+                    $row += @{
+                        DistributionSyncStatus = 'Success'; SimulationStatus = $null; IsSimulationPolicy = ($i -eq 1)
+                        ExpectedLocations = 0; CompletedLocations = 0; FailedLocations = 0
+                        DistributionResults = $null; ErrorMetadata = $null; LastStatusUpdateTime = $null
+                        MatchedItemsCount = $null; TotalItemsCount = $null
+                    }
+                }
+                $row
+            }
+        }
+        Mock Invoke-PurviewRegisteredRoute {
+            if ($Name -eq 'GetAutoSensitivityLabelPolicy') { return $auto }
+            if ($Name -eq 'GetDlpCompliancePolicy') { return $dlp }
+            throw 'Unexpected route'
+        } -ModuleName PurviewInternals
+    }
+
+    It 'keeps independent reported values and uses only one inventory per report' {
+        $labels = @(Get-PurviewAutoSensitivityLabelPolicy -Status -TenantId example)
+        $labels.Count | Should -Be 2
+        $labels[0].DistributionSyncStatus | Should -BeExactly Unknown
+        $labels[0].Enabled | Should -BeTrue
+        $labels[0].ItemsMatchedDuringTestMode | Should -BeOfType [long]
+        $labels[0].PSObject.Properties.Name | Should -Contain TestModeVerdict
+        $policies = @(Get-PurviewDlpCompliancePolicy -WithDiagnostics -TenantId example)
+        $policies.Count | Should -Be 9
+        @($policies | Where-Object IsSimulationPolicy).Count | Should -Be 1
+        $policies[1].IsSimulationPolicy | Should -BeFalse
+        $policies[1].DistributionStatus | Should -Be Pending
+        $policies[1].DistributionSyncStatus | Should -Be Success
+        $policies[1].FailedLocations | Should -Be 0
+        $policies[1].ErrorMetadataAvailability | Should -BeExactly 'Null'
+        ($policies + $labels | ConvertTo-Json) | Should -Not -Match 'private|policy-1'
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 2 -Exactly -ParameterFilter {
+            $TenantId -eq 'example' -and $PreserveJsonArray
+        }
+    }
+
+    It 'distinguishes omission, null, empty and populated diagnostics without leaking payloads' {
+        $first = $dlp.ResultData[0]
+        $first.Remove('MatchedItemsCount')
+        $first.Remove('ErrorMetadata')
+        $first.DistributionResults = @()
+        $first.SimulationStatus = ''
+        $dlp.ResultData[1].ErrorMetadata = @{ Detail = 'private' }
+        $dlp.ResultData[1].DistributionResults = @('private')
+        $dlp.ResultData[2].ErrorMetadata = [pscustomobject]@{}
+        $dlp.ResultData[2].DistributionResults = @{}
+        $rows = Get-PurviewDlpCompliancePolicy -WithDiagnostics
+        $rows[0].PSObject.Properties.Name | Should -Not -Contain MatchedItemsCount
+        $rows[0].PSObject.Properties.Name | Should -Contain TotalItemsCount
+        ($null -eq $rows[0].TotalItemsCount) | Should -BeTrue
+        $rows[0].SimulationStatus | Should -BeExactly ''
+        $rows[0].ErrorMetadataAvailability | Should -BeExactly Absent
+        $rows[0].DistributionResultsAvailability | Should -BeExactly Empty
+        $rows[1].DistributionResultsAvailability | Should -BeExactly Present
+        $rows[1].ErrorMetadataAvailability | Should -BeExactly Present
+        $rows[2].ErrorMetadataAvailability | Should -BeExactly Empty
+        $rows[2].DistributionResultsAvailability | Should -BeExactly Empty
+        ($rows | ConvertTo-Json) | Should -Not -Match private
+    }
+
+    It 'preserves raw and default auto inventory and existing DLP prefixes' {
+        [object]::ReferenceEquals((Get-PurviewAutoSensitivityLabelPolicy -Raw), $auto) | Should -BeTrue
+        [object]::ReferenceEquals((Get-PurviewAutoSensitivityLabelPolicy)[0], $auto.ResultData[0]) | Should -BeTrue
+        (Get-PurviewAutoSensitivityLabelPolicy -Status -Identity POLICY-2).Name | Should -Be 'Pilot 2'
+        (Get-PurviewDlpCompliancePolicy -WithDiagnostics -P POLICY-1 -Pi item -D:$false).Name | Should -Be 'Pilot 1'
+        @(Get-PurviewDlpCompliancePolicy -WithDiagnostics -Identity 'Pilot*').Count | Should -Be 0
+    }
+
+    It 'preserves optional auto-label fields on object records with unknown counts' {
+        $record = [pscustomobject]$auto.ResultData[0]
+        $record.PSObject.Properties.Remove('TestModeVerdict')
+        $record.TestModeStatus = ''
+        $record.Enabled = $false
+        $auto.ResultData = @($record)
+        $auto.RecordCount = -1
+        $row = Get-PurviewAutoSensitivityLabelPolicy -Status
+        $row.PSObject.Properties.Name | Should -Not -Contain TestModeVerdict
+        $row.TestModeStatus | Should -BeExactly ''
+        $row.Enabled | Should -BeFalse
+        $row.PSObject.Properties.Name | Should -Contain LastSimulationCompletionDate
+        ($null -eq $row.LastSimulationCompletionDate) | Should -BeTrue
+    }
+
+    It 'rejects conflicts before I/O' {
+        { Get-PurviewAutoSensitivityLabelPolicy -Status -Raw } | Should -Throw
+        { Get-PurviewAutoSensitivityLabelPolicy -Identity Pilot -Raw } | Should -Throw
+        { Get-PurviewDlpCompliancePolicy -WithDiagnostics -Raw } | Should -Throw
+        { Get-PurviewDlpCompliancePolicy -WithDiagnostics -Summary } | Should -Throw
+        { Get-PurviewDlpCompliancePolicy -WithDiagnostics -Status } | Should -Throw
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 0
+    }
+
+    It 'rejects <Field> on the <Target> before even a filtered match escapes' -ForEach @(
+        @{ Target = 'response'; Field = 'ResultCode'; Bad = 206 }
+        @{ Target = 'response'; Field = 'LastPage'; Bad = $null }
+        @{ Target = 'response'; Field = 'RecordCount'; Bad = 1 }
+        @{ Target = 'response'; Field = 'NextLink'; Bad = 'private' }
+        @{ Target = 'row'; Field = 'Guid'; Bad = '{11111111-1111-1111-1111-111111111111}' }
+        @{ Target = 'row'; Field = 'ResultCode'; Bad = 'PartialContent' }
+        @{ Target = 'row'; Field = 'LastPage'; Bad = $null }
+        @{ Target = 'row'; Field = 'Mode'; Bad = @('private') }
+    ) {
+        foreach ($inventory in $dlp, $auto) {
+            if ($Target -eq 'row') { $inventory.ResultData[-1].$Field = $Bad }
+            else { $inventory.$Field = $Bad }
+        }
+        $seen = [Collections.Generic.List[object]]::new()
+        { Get-PurviewAutoSensitivityLabelPolicy -Status -Identity 'Pilot 1' | ForEach-Object { $seen.Add($_) } } | Should -Throw
+        { Get-PurviewDlpCompliancePolicy -WithDiagnostics -Identity 'Pilot 1' | ForEach-Object { $seen.Add($_) } } | Should -Throw
+        $seen.Count | Should -Be 0
+    }
+
+    It 'rejects invalid count and flag types on nonmatching rows' {
+        $auto.ResultData[1].CompletedItemsCount = 0.0
+        $dlp.ResultData[1].IsSimulationPolicy = 'false'
+        { Get-PurviewAutoSensitivityLabelPolicy -Status -Identity 'Pilot 1' } | Should -Throw '*CompletedItemsCount*'
+        { Get-PurviewDlpCompliancePolicy -WithDiagnostics -Identity 'Pilot 1' } | Should -Throw '*IsSimulationPolicy*'
+    }
+
+    It 'accepts unknown counts on a clean 204 and sanitizes failures' {
+        $response = [pscustomobject]@{
+            ResultCode = 204; ResultData = $null; LastPage = $true
+            RecordCount = -1; TotalResultCount = -1L; ErrorData = $null
+        }
+        Mock Invoke-PurviewRegisteredRoute { $response } -ModuleName PurviewInternals
+        @(Get-PurviewAutoSensitivityLabelPolicy -Status).Count | Should -Be 0
+        @(Get-PurviewDlpCompliancePolicy -WithDiagnostics).Count | Should -Be 0
+        foreach ($code in 500, 204) {
+            $response.ResultCode = $code
+            $response.ErrorData = if ($code -eq 204) { @{ ErrorMessage = 'private' } }
+            foreach ($call in { Get-PurviewAutoSensitivityLabelPolicy -Status },
+                { Get-PurviewDlpCompliancePolicy -WithDiagnostics }) {
+                $failure = $call | Should -Throw -PassThru
+                $failure.Exception.Message | Should -Not -Match 'private'
+            }
+        }
+    }
+
+    It 'sanitizes transport exceptions for both projections' {
+        Mock Invoke-PurviewRegisteredRoute { throw 'private' } -ModuleName PurviewInternals
+        { Get-PurviewAutoSensitivityLabelPolicy -Status } | Should -Throw 'Unable to retrieve auto-label policy status.'
+        { Get-PurviewDlpCompliancePolicy -WithDiagnostics } | Should -Throw 'Unable to retrieve DLP policy status.'
+    }
+}

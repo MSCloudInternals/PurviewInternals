@@ -331,6 +331,15 @@ These six cmdlets require confirmation by default. `-WhatIf` previews the action
 | Policy | `Get-PurviewAutoSensitivityLabelPolicy` | `New-PurviewAutoSensitivityLabelPolicy` | `Set-PurviewAutoSensitivityLabelPolicy` | `Remove-PurviewAutoSensitivityLabelPolicy` |
 | Rule | `Get-PurviewAutoSensitivityLabelRule` | `New-PurviewAutoSensitivityLabelRule` | `Set-PurviewAutoSensitivityLabelRule` | `Remove-PurviewAutoSensitivityLabelRule` |
 
+```powershell
+Get-PurviewAutoSensitivityLabelPolicy -Status
+Get-PurviewAutoSensitivityLabelPolicy -Status -Identity 'Pilot' -TenantId $tenantId
+```
+
+Each `PurviewPortal.AutoSensitivityLabelPolicyStatus` identifies the policy by `Name` and `Guid`. It reports `Mode`, `Enabled`, `DistributionStatus`, `DistributionSyncStatus`, `TestModeStatus`, `TestModeVerdict`, `LastSimulationCompletionDate` and `LastSimulationPolicyVersion` when supplied. The counters are `ItemsMatchedDuringTestMode`, `PendingItemsCount`, `CompletedItemsCount`, `FailedItemsCount` and `CompletedItemsCountInInterval`. A policy can be enabled in test mode with unknown sync status and zero counters.
+
+Use `-Identity` alone for matching inventory records. Neither `-Status` nor `-Identity` can be combined with `-Raw`. See [aggregate report validation](#aggregate-report-validation) for both policy views.
+
 Create a policy with `-Name` and `-ApplySensitivityLabel`. Use `-Mode` with `TestWithoutNotifications`, `TestWithNotifications`, `Enable`, or `Disable`. Policy creation accepts Exchange, SharePoint, and OneDrive locations. Use the corresponding `Add` and `Remove` location parameters to change the policy scope.
 
 A rule requires `-Name` and `-Policy` at creation. Supply `-ContentContainsSensitiveInformation` as JSON text or a structured object or array. The rule getter streams records and supports exact case-insensitive filtering by `-Identity` and `-Policy`. Call it with `-Raw` alone to retrieve the response envelope or top-level JSON array.
@@ -394,6 +403,22 @@ The command checks the full collection before filtering, even for an empty resul
 An empty array is valid. An explicit null `ResultData` is valid only with `ResultCode` 204, consistent paging and counts, and no service errors. A null `value` is always invalid, even with 204. The status view also rejects missing responses, missing collections, single records outside an array, null rows and responses indicating more pages.
 
 Neither sync success nor location counts establish deployment or enforcement. The report omits location details, error metadata and the raw response.
+
+### Check DLP policy diagnostics
+
+```powershell
+Get-PurviewDlpCompliancePolicy -WithDiagnostics -Identity 'Devices Pilot'
+```
+
+Use `-WithDiagnostics` separately from `-Status`, `-Summary` and `-Raw`. Each `PurviewPortal.DlpCompliancePolicyDiagnostics` reports the status fields above when supplied, plus `IsSimulationPolicy`, `LastStatusUpdateTime`, `MatchedItemsCount` and `TotalItemsCount`. The existing `-Status` output keeps its nine fields.
+
+`DistributionResultsAvailability` and `ErrorMetadataAvailability` distinguish `Absent` (missing property), `Null`, `Empty` (empty string, collection or object) and `Present` (other supplied value). The report omits both payloads. Populated results and errors remain unverified. Availability alone cannot establish a failure or success.
+
+### Aggregate report validation
+
+Auto-label `-Status` and DLP `-WithDiagnostics` each read the inventory once. Both validate every row before output, including rows outside the filter. `-Identity` matches the same fields as DLP status and also accepts `ExchangeObjectId`. Duplicate or unassigned GUIDs, missing names, malformed counters, service errors, partial responses (206 or `PartialContent`) and inconsistent counts stop the report. A supplied `LastPage` must be Boolean true. Both `RecordCount` and `TotalResultCount` accept integer `-1` for unknown.
+
+Missing status fields are omitted. Check `$row.PSObject.Properties.Name -contains 'MatchedItemsCount'` to distinguish a missing property from a reported null. Empty strings, zero, false and `Unknown` retain their service values. These reports cannot establish enforcement, simulation completion or absence of matches.
 
 ### Manage DLP policies and rules
 

@@ -1656,22 +1656,26 @@ function Get-PurviewMailFlowChange {
     }
 }
 
-function Assert-PurviewRetentionCompletion {
-    param($Payload)
+function Assert-PurviewPolicyCompletion {
+    param($Payload, $Invalid)
 
     $properties = if ($Payload -is [Collections.IDictionary]) { $Payload.psbase.Keys }
     else { $Payload.PSObject.Properties.Name }
-    if ($Payload.ResultCode -in '206', 'PartialContent' -or
+    $code = $Payload.ResultCode
+    if (($null -ne $code -and $code -isnot [int] -and $code -isnot [long] -and $code -isnot [string]) -or
+        $code -in '206', 'PartialContent' -or
         ('LastPage' -in $properties -and ($Payload.LastPage -isnot [bool] -or -not $Payload.LastPage))) {
-        throw 'Invalid or incomplete retention policy collection.'
+        throw $Invalid
     }
 }
 
-function Resolve-PurviewRetentionCollection {
-    param($Response, [switch]$Detail)
+function Resolve-PurviewPolicyCollection {
+    param($Response, [switch]$Detail, [string]$ResourceName = 'RetentionPolicy')
 
-    $invalid = 'Invalid or incomplete retention policy collection.'
-    $records = @(Resolve-PurviewDataInsightsResult -Response $Response -ResourceName 'RetentionPolicy' -ValidateRecordEnvelope)
+    $invalid = if ($ResourceName -eq 'RetentionPolicy') { 'Invalid or incomplete retention policy collection.' }
+    else { 'Invalid or incomplete policy collection.' }
+    if ($null -eq $Response) { throw $invalid }
+    $records = @(Resolve-PurviewDataInsightsResult -Response $Response -ResourceName $ResourceName -ValidateRecordEnvelope)
     if ($Detail) {
         Assert-PurviewCollectionEnvelope -Response $Response -Field 'value'
         if ($records.Count -ne 1) { throw $invalid }
@@ -1683,7 +1687,7 @@ function Resolve-PurviewRetentionCollection {
         $collection = $Response.($fields[0])
         $properties = if ($Response -is [Collections.IDictionary]) { $Response.psbase.Keys }
         else { $Response.PSObject.Properties.Name }
-        Assert-PurviewRetentionCompletion -Payload $Response
+        Assert-PurviewPolicyCompletion -Invalid $invalid -Payload $Response
         foreach ($field in 'HasMorePages', 'HasMore', 'IsTruncated') {
             if ($field -in $properties -and ($Response.$field -isnot [bool] -or $Response.$field)) { throw $invalid }
         }
@@ -1705,10 +1709,90 @@ function Resolve-PurviewRetentionCollection {
     }
     if ($collection -isnot [array] -or $collection.Length -ne $records.Count) { throw $invalid }
     foreach ($record in $records) {
-        Assert-PurviewRetentionCompletion -Payload $record
+        Assert-PurviewPolicyCompletion -Invalid $invalid -Payload $record
         if ($null -ne $record.ResultCode -and (Test-PurviewComplianceAdminError -Response $record)) { throw $invalid }
     }
     $records
+}
+
+function Test-PurviewPolicyReportIdentity {
+    param($Record, [string]$Identity)
+
+    foreach ($field in 'Name', 'DisplayName', 'Identity', 'PolicyId', 'Guid', 'ImmutableId', 'Id', 'ExchangeObjectId') {
+        $value = $Record.$field
+        if (($value -is [string] -or $value -is [guid]) -and
+            [string]::Equals([string]$value, $Identity, [StringComparison]::OrdinalIgnoreCase)) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Get-PurviewPolicyReport {
+    param($Response, [string]$ResourceName, [string]$Identity)
+
+    $states = @('Mode', 'DistributionStatus', 'DistributionSyncStatus')
+    $availability = @()
+    if ($ResourceName -eq 'GetDlpCompliancePolicy') {
+        $typeName = 'PurviewPortal.DlpCompliancePolicyDiagnostics'
+        $states += 'SimulationStatus'
+        $flag = 'IsSimulationPolicy'
+        $counts = 'ExpectedLocations', 'CompletedLocations', 'FailedLocations', 'MatchedItemsCount', 'TotalItemsCount'
+        $date = 'LastStatusUpdateTime'
+        $availability = 'DistributionResults', 'ErrorMetadata'
+    }
+    else {
+        $typeName = 'PurviewPortal.AutoSensitivityLabelPolicyStatus'
+        $states += 'TestModeStatus', 'TestModeVerdict', 'LastSimulationPolicyVersion'
+        $flag = 'Enabled'
+        $counts = 'ItemsMatchedDuringTestMode', 'PendingItemsCount', 'CompletedItemsCount',
+            'FailedItemsCount', 'CompletedItemsCountInInterval'
+        $date = 'LastSimulationCompletionDate'
+    }
+
+    $records = @(Resolve-PurviewPolicyCollection -Response $Response -ResourceName $ResourceName)
+    $seen = [Collections.Generic.HashSet[string]]::new()
+    # Buffer projections so a malformed nonmatching row invalidates the entire report.
+    $results = foreach ($record in $records) {
+        $guid = Get-PurviewComplianceAssignedGuid -Value $record.Guid
+        if (-not $guid -or -not $seen.Add($guid) -or $record.Name -isnot [string] -or
+            [string]::IsNullOrWhiteSpace($record.Name)) {
+            throw 'Policy reporting requires a unique assigned GUID and a nonblank name per record.'
+        }
+        $properties = if ($record -is [Collections.IDictionary]) { $record.psbase.Keys }
+        else { $record.PSObject.Properties.Name }
+        $row = [ordered]@{ PSTypeName = $typeName; Name = $record.Name; Guid = $guid }
+        foreach ($field in $states + $flag + $counts + $date) {
+            if ($field -notin $properties) { continue }
+            $value = $record.$field
+            if ($null -ne $value) {
+                $valid = if ($field -in $counts) {
+                    ($value -is [int] -or $value -is [long]) -and $value -ge 0
+                }
+                elseif ($field -eq $flag) { $value -is [bool] }
+                elseif ($field -eq $date) {
+                    $value -is [datetime] -or $value -is [datetimeoffset] -or $value -is [string]
+                }
+                else { $value -is [string] }
+                if (-not $valid) { throw "Invalid policy report field '$field'." }
+            }
+            $row[$field] = $value
+        }
+        foreach ($field in $availability) {
+            $value = $record.$field
+            $row["${field}Availability"] = if ($field -notin $properties) { 'Absent' }
+            elseif ($null -eq $value) { 'Null' }
+            elseif (($value -is [string] -and $value.Length -eq 0) -or
+                ($value -is [Collections.ICollection] -and $value.psbase.Count -eq 0) -or
+                ($value.PSObject.BaseObject -is [Management.Automation.PSCustomObject] -and
+                    -not $value.PSObject.Properties.Name)) { 'Empty' }
+            else { 'Present' }
+        }
+        if (-not $Identity -or (Test-PurviewPolicyReportIdentity -Record $record -Identity $Identity)) {
+            [pscustomobject]$row
+        }
+    }
+    $results
 }
 
 function Test-PurviewRetentionLiteral {
@@ -1861,7 +1945,7 @@ function Get-PurviewRetentionLocationAssessment {
     try {
         $response = Invoke-PurviewRegisteredRoute -Name 'GetRetentionPolicy' -TenantId $TenantId -PreserveJsonArray
         Assert-PurviewConnectionNotDisconnected @guard
-        $policies = @(Resolve-PurviewRetentionCollection -Response $response)
+        $policies = @(Resolve-PurviewPolicyCollection -Response $response)
         if ($policies.Count -eq 0) { return }
         if ($policies.Count -gt 100) { throw 'Retention location lookup supports at most 100 policies.' }
         $targets = @(Resolve-PurviewCompliancePipelineIdentity -InputObject @{ value = $policies } @validate)
@@ -1873,7 +1957,7 @@ function Get-PurviewRetentionLocationAssessment {
             $parameters = @{ Identity = $targets[$i].Identity; DistributionDetail = $true }
             $response = Invoke-PurviewAdminApiCommand @request -Parameters $parameters
             Assert-PurviewConnectionNotDisconnected @guard
-            $detail = Resolve-PurviewRetentionCollection -Response $response -Detail
+            $detail = Resolve-PurviewPolicyCollection -Response $response -Detail
             Assert-PurviewRetentionDetailIdentity -Policy $policies[$i] -Detail $detail
             $detail
         }

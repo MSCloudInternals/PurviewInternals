@@ -18,6 +18,8 @@ This is a proposed sequence. Milestones describe user outcomes and can ship in s
 
 The [DLP policy status view](usage-reference.md#check-dlp-policy-status) starts the policy impact milestone. [Portal comparisons](portal-coverage.md#dlp-policy-sync-status) cover completed and in-progress sync. Verify a failed distribution and populated simulation results before adding failure details or reporting policy impact.
 
+**0.3.0 policy impact progress.** [Retention location lookup](usage-reference.md#sensitivity-labels-and-retention) has merged for configured Exchange, SharePoint and OneDrive bindings. The current [aggregate inventory views](portal-coverage.md#aggregate-policy-inventory) add auto-label `-Status` and DLP `-WithDiagnostics`. Populated simulation results, distribution failures, per-location outcomes and effective enforcement still need evidence.
+
 **Evidence and remaining work**
 
 - **DLP alerts.** The [Standard list and offline check](portal-coverage.md#dlp-alerts-standard-tab) cover only an empty list. Capture a populated Standard list and one detail response with the same synthetic alert ID. Record filters, paging fields, role, license and any Defender handoff.
