@@ -17,6 +17,10 @@ try {
     }
     # A forced reload must still resolve Utility commands such as ConvertFrom-Json.
     $module = Import-Module -Name $manifest -Force -PassThru
+    $help = Get-Help -Name PurviewInternals\Get-PurviewDiscoveryRoute -Full
+    if (!$help.Synopsis -or !$help.examples.example -or 'StableOnly' -notin $help.parameters.parameter.name) {
+        throw 'Installed discovery command is missing comment-based help.'
+    }
     $metadataPaths = & $module {
         Get-PurviewSurfaceRegistryPath
         Get-PurviewSpecCandidateArtifactPath

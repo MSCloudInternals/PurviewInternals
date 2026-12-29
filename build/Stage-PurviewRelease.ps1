@@ -60,16 +60,110 @@ function Get-UnsignedPayloadLength([byte[]] $Bytes, [string] $Extension) {
     }
 }
 
+$moduleAssets = 'PurviewInternals/PurviewInternals.psd1', 'PurviewInternals/PurviewInternals.Format.ps1xml'
+$moduleFile = 'PurviewInternals/PurviewInternals.psm1'
+$transport = 'PurviewInternals/internal/functions/PortalTransport.ps1'
+$inputs = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
 $expected = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
-foreach ($entry in (git -C $repository ls-tree -r '--format=%(objectmode)%x09%(objectname)%x09%(path)' $Commit -- PurviewInternals/)) {
+foreach ($entry in (git -C $repository ls-tree -r '--format=%(objectmode)%x09%(objectname)%x09%(path)' $Commit -- PurviewInternals/ LICENSE build/metadata/)) {
     $mode, $blob, $path = $entry -split '\t', 3
+    if ($releaseFiles.Keys -ccontains $path) {
+        $expected.Add($releaseFiles[$path], $blob)
+    }
+    elseif ($path -cmatch '^PurviewInternals/(internal/)?functions/.+\.ps1$' -or $path -ceq $moduleFile) {
+        $inputs.Add($path, $blob)
+    }
+    elseif ($path -cin $moduleAssets) {
+        $expected.Add($path, $blob)
+    }
+    elseif ($path.StartsWith('build/metadata/', [StringComparison]::Ordinal)) {
+        continue
+    }
+    else {
+        throw "Unexpected release source $path."
+    }
     if ($mode -notin '100644', '100755') {
         throw "Unsupported release inventory entry $path."
     }
-    $expected.Add($path, $blob)
 }
-foreach ($source in $releaseFiles.Keys) {
-    $expected.Add($releaseFiles[$source], (git -C $repository rev-parse "${Commit}:$source"))
+if ($expected.Count -ne ($moduleAssets.Count + $releaseFiles.Count) -or !$inputs.ContainsKey($moduleFile) -or !$inputs.ContainsKey($transport)) {
+    throw 'Incomplete release source inventory.'
+}
+
+function ConvertTo-ReleaseMetadataLookup([string] $Text) {
+    # Pin the complete development helper so edits to the fallback require review.
+    $development = @'
+function Get-PurviewReleaseMetadataPath {
+    param([string] $Name)
+
+    $moduleRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+    $packagedPath = Join-Path $moduleRoot "metadata/$Name"
+    if (Test-Path -LiteralPath $packagedPath -PathType Leaf) {
+        return $packagedPath
+    }
+
+    $repositoryRoot = Split-Path -Parent $moduleRoot
+    return Join-Path $repositoryRoot "build/metadata/$Name"
+}
+'@
+    $release = @'
+function Get-PurviewReleaseMetadataPath {
+    param([string] $Name)
+
+    return Join-Path $PSScriptRoot "metadata/$Name"
+}
+'@
+    $ast = [Management.Automation.Language.Parser]::ParseInput($Text, [ref] $null, [ref] $null)
+    $helpers = $ast.FindAll({
+        param($node)
+        $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
+            $node.Name -eq 'Get-PurviewReleaseMetadataPath'
+    }, $true)
+    if ($helpers.Count -ne 1 -or
+        !$helpers[0].Extent.Text.Equals($development.Replace("`r`n", "`n"), [StringComparison]::Ordinal)) {
+        throw 'Unexpected development metadata lookup in PortalTransport.ps1.'
+    }
+    $extent = $helpers[0].Extent
+    return $Text.Substring(0, $extent.StartOffset) + $release.Replace("`r`n", "`n") + $Text.Substring($extent.EndOffset)
+}
+
+function Get-ReleaseModulePayload([string] $Source) {
+    $utf8 = [Text.UTF8Encoding]::new($false, $true)
+    function Read-SourceText([string] $Path) {
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $Source $Path))
+        if ((Get-GitBlobId $bytes $bytes.Length) -cne $inputs[$Path]) {
+            throw "Module input $Path differs from the release commit."
+        }
+        $utf8.GetString($bytes).TrimStart([char]0xfeff).Replace("`r`n", "`n")
+    }
+
+    # Keep the Utility bootstrap. Fail closed if the development loader changes.
+    $loader = @'
+foreach ($directory in 'internal/functions', 'functions') {
+    foreach ($file in Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot $directory) -Filter *.ps1 -File -Recurse) {
+        . $file.FullName
+    }
+}
+'@
+    $loader = $loader.Replace("`r`n", "`n")
+    $root = (Read-SourceText $moduleFile).TrimEnd()
+    if (!$root.EndsWith($loader, [StringComparison]::Ordinal)) {
+        throw 'Unexpected development module loader.'
+    }
+    $body = [Text.StringBuilder]::new($root.Substring(0, $root.Length - $loader.Length))
+    [string[]] $paths = @($inputs.Keys)
+    [Array]::Sort($paths, [StringComparer]::Ordinal)
+    foreach ($directory in 'internal/functions', 'functions') {
+        foreach ($path in $paths) {
+            if (!$path.StartsWith("PurviewInternals/$directory/", [StringComparison]::Ordinal)) { continue }
+            $text = Read-SourceText $path
+            if ($path -ceq $transport) {
+                $text = ConvertTo-ReleaseMetadataLookup $text
+            }
+            $null = $body.Append($text).Append("`n`n")
+        }
+    }
+    return ,$utf8.GetBytes($body.ToString())
 }
 
 function Assert-StagedRelease([string] $Root) {
@@ -79,12 +173,18 @@ function Assert-StagedRelease([string] $Root) {
     }
     $items = @(Get-ChildItem -LiteralPath $Root -Recurse -Force)
     $files = @($items | Where-Object { -not $_.PSIsContainer })
-    if (($items | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }) -or
-        (Compare-Object -ReferenceObject @($expected.Keys) -DifferenceObject @(
-            $files | ForEach-Object { [IO.Path]::GetRelativePath($Root, $_.FullName).Replace([IO.Path]::DirectorySeparatorChar, '/') }
-        ) -CaseSensitive)) {
-        throw 'Staged artifact files differ from the release inventory.'
+    $directories = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $null = $directories.Add('PurviewInternals')
+    $null = $directories.Add('PurviewInternals/metadata')
+    $remaining = [Collections.Generic.HashSet[string]]::new($expected.Keys, [StringComparer]::Ordinal)
+    foreach ($item in $items) {
+        $path = [IO.Path]::GetRelativePath($Root, $item.FullName).Replace([IO.Path]::DirectorySeparatorChar, '/')
+        $found = if ($item.PSIsContainer) { $directories.Remove($path) } else { $remaining.Remove($path) }
+        if (!$found -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Staged artifact files differ from the release inventory.'
+        }
     }
+    if ($remaining.Count -or $directories.Count) { throw 'Staged artifact files differ from the release inventory.' }
 
     foreach ($file in $files) {
         $path = [IO.Path]::GetRelativePath($Root, $file.FullName).Replace([IO.Path]::DirectorySeparatorChar, '/')
@@ -106,28 +206,40 @@ function Assert-StagedRelease([string] $Root) {
     }
 }
 
-if ($VerifyOnly) {
-    Assert-StagedRelease $Destination
-    return
-}
-
 $Destination = [IO.Path]::TrimEndingDirectorySeparator($Destination)
-if (Test-Path -LiteralPath $Destination) {
-    throw "Release destination already exists: $Destination"
+$workParent = [IO.Path]::GetTempPath()
+if (!$VerifyOnly) {
+    if (Test-Path -LiteralPath $Destination) {
+        throw "Release destination already exists: $Destination"
+    }
+    $workParent = [IO.Path]::GetDirectoryName($Destination)
+    $null = [IO.Directory]::CreateDirectory($workParent)
 }
-$parent = [IO.Path]::GetDirectoryName($Destination)
-$null = [IO.Directory]::CreateDirectory($parent)
 $work = if ($IsWindows) {
-    (New-Item -Path $parent -Name ('.purview-stage-' + [guid]::NewGuid()) -ItemType Directory).FullName
+    (New-Item -Path $workParent -Name ('.purview-stage-' + [guid]::NewGuid()) -ItemType Directory).FullName
 }
 else {
-    mktemp -d (Join-Path $parent '.purview-stage-XXXXXXXX')
+    mktemp -d (Join-Path $workParent '.purview-stage-XXXXXXXX')
 }
 try {
     $stage = Join-Path $work 'candidate'
     $archive = Join-Path $work 'module.zip'
     git -C $repository -c core.autocrlf=false archive --format=zip --output=$archive $Commit -- PurviewInternals/
-    Expand-Archive -LiteralPath $archive -DestinationPath $stage
+    # Rebuild in separate scratch space on every verification, including after signing.
+    $sourceRoot = Join-Path $work 'source'
+    Expand-Archive -LiteralPath $archive -DestinationPath $sourceRoot
+    $payload = Get-ReleaseModulePayload $sourceRoot
+    $expected.Add($moduleFile, (Get-GitBlobId $payload $payload.Length))
+    if ($VerifyOnly) {
+        Assert-StagedRelease $Destination
+        return
+    }
+
+    $null = [IO.Directory]::CreateDirectory((Join-Path $stage 'PurviewInternals'))
+    [IO.File]::WriteAllBytes((Join-Path $stage $moduleFile), $payload)
+    foreach ($path in $moduleAssets) {
+        [IO.File]::Copy((Join-Path $sourceRoot $path), (Join-Path $stage $path))
+    }
     $null = New-Item -Path (Join-Path $stage 'PurviewInternals/metadata') -ItemType Directory
     foreach ($source in $releaseFiles.Keys) {
         $target = Join-Path $stage $releaseFiles[$source]
