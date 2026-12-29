@@ -568,7 +568,8 @@ function Invoke-PurviewProxyRequest {
     param([Parameter(Mandatory, ParameterSetName = 'Path')][string]$Path,
         [Parameter(Mandatory, ParameterSetName = 'Uri')][string]$Uri,
         $Method, $Headers, $TenantId, $Body, $ContentType, [switch]$RawResponse, [switch]$GraphContinuation,
-        [switch]$PreserveJsonArray, [switch]$PreserveJsonDateStrings, [switch]$ValidateJsonMemberNames, $OpaqueJsonProperty, [ref]$ParsedJsonContent)
+        [switch]$PreserveJsonArray, [switch]$PreserveJsonDateStrings, [switch]$ValidateJsonMemberNames, $OpaqueJsonProperty, [ref]$ParsedJsonContent,
+        [switch]$RequireHttp200)
     if ($GraphContinuation) {
         $response = Invoke-PurviewSessionWebRequest -Request @{ Uri = $Uri }
         if ($env:TEST_GRAPH_INVALID_NEXT_LINK) {
@@ -579,6 +580,7 @@ function Invoke-PurviewProxyRequest {
         return [pscustomobject]@{ value = @([pscustomobject]@{ id = 'next'; isMemberManagementRestricted = $true }) }
     }
     $route = ($Path -split '\?')[0]
+    if ($route -ceq 'GetDlpSetting' -and -not $RequireHttp200) { throw 'GetDlpSetting must require HTTP 200' }
     if ($route -ceq 'GetPurviewDevice') {
         Invoke-FakeRead
         if ($Path -notmatch 'pageSize=([0-9]+)&pageIndex=([0-9]+)$' -or [int]$Matches[1] -notin 1..50) { throw 'Unbounded device request' }
