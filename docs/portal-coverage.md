@@ -48,6 +48,8 @@ On 2026-12-28 the native Purview page `/datalossprevention/alertspage` showed **
 
 For an offline comparison, use the [sanitized fixture](../tests/node/fixtures/dlp-alert-empty.json) as the input format. Verify that `query.tenantid`, `body.DataType`, `body.Database`, `body.WaterMark` and `body.Session` are strings, then replace each value with exactly `[redacted]`. Preserve all key names and all other non-date values, including the decoded filter’s outer spaces. Key order does not matter. Only the two filter dates may vary. Use UTC timestamps with millisecond precision and a start strictly before the end. Run `node build/check-dlp-alert-empty.js < sanitized.json` from the repository root in Bash. Exit code 0 means the observation matches. Any mismatch or invalid input returns 1.
 
+A read-only recheck on 2026-12-29 covering the preceding 30 days again returned HTTP 200, a body code of 204, null result data, a terminal page and both counts at -1.
+
 Minimum permissions and license are unknown. A populated window is needed to establish row fields, stable IDs, severity and status filters, continuation, detail navigation and any Defender handoff. The empty response alone cannot establish access or completeness.
 
 ### Data Explorer aggregates
@@ -69,7 +71,11 @@ Every request returned HTTP 200 with exactly three fields. `AggregateType` match
 
 **Sensitivity labels** and **Sensitive info types** both showed “No data available”. No file was opened. These observations establish neither a measured zero nor a reporting timestamp. Populated record fields, workload and location grouping, and list-only access remain unverified.
 
+A read-only recheck on 2026-12-29 again returned empty records and timestamps for all four types. The separate Home overview returned seven sensitive information workload rows and one snapshot. Those rows cannot validate Data Explorer classification counts.
+
 ### Activity Explorer paging
+
+The [workload summary](usage-reference.md#activity-explorer-workload-counts) counts activity records within the requested page limit. A seven-day lab read on 2026-12-29 returned 48 records across two workloads with no missing or repeated identities. A comparison with portal workload totals remains open.
 
 For a seven-day window defined by `$end = [datetime]::UtcNow` and `$start = $end.AddDays(-7)`, `$first = Search-PurviewActivityExplorer -StartTime $start -EndTime $end -AsPage -PageSize 1` returned one record. Running `$params = $first.NextPageParameters` followed by `Search-PurviewActivityExplorer @params` returned one more. Both pages reported `HasMorePages: true`. The two distinct, nonempty `RecordIdentity` values matched the first two in order at `-PageSize 50` for the same window.
 

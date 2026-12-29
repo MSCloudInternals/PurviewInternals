@@ -32,6 +32,17 @@ Describe 'Invoke-PurviewPageRequest' {
         }
     }
 
+    It 'rejects partial HTTP success only when a complete response is required' {
+        InModuleScope PurviewInternals {
+            $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            Mock Invoke-PurviewSessionWebRequest {
+                [pscustomobject]@{ StatusCode = 206; Content = '{"status":"ok"}'; Headers = @{ 'Content-Type' = 'application/json' } }
+            }
+            { Invoke-PurviewPageRequest -WebSession $session -Path '/test' -RequireHttp200 } | Should -Throw '*HTTP 200*'
+            (Invoke-PurviewPageRequest -WebSession $session -Path '/test').status | Should -BeExactly 'ok'
+        }
+    }
+
     It 'terminates Activity Explorer with redacted HTTP 400 diagnostics' {
         InModuleScope PurviewInternals {
             $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()

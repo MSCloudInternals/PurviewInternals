@@ -26,7 +26,9 @@ function Invoke-PurviewPageRequest {
 
         [switch]$PreserveJsonArray,
 
-        [switch]$PreserveJsonDateStrings
+        [switch]$PreserveJsonDateStrings,
+
+        [switch]$RequireHttp200
     )
 
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:purviewPortalSession }
@@ -170,6 +172,10 @@ function Invoke-PurviewPageRequest {
         throw [System.Management.Automation.ErrorRecord]::new(
             $exception, 'PurviewPageRequestFailed', 'InvalidOperation', $null
         )
+    }
+
+    if ($RequireHttp200 -and $response.StatusCode -ne 200) {
+        throw 'Purview page request requires HTTP 200.'
     }
 
     if ($RawResponse) {
