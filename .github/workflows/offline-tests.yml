@@ -2,8 +2,12 @@ name: Offline PowerShell tests
 
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
+
+# Main only accepts up-to-date squash PRs. The merge tree was tested here.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -16,6 +20,7 @@ jobs:
       offline: ${{ steps.inputs.outputs.offline }}
       browser: ${{ steps.inputs.outputs.browser }}
       signature: ${{ steps.inputs.outputs.signature }}
+      mcp: ${{ steps.inputs.outputs.mcp }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,26 +32,32 @@ jobs:
       - name: Select checks for changed inputs
         id: inputs
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: python3 .github/offline-inputs.py | tee -a "$GITHUB_OUTPUT"
         shell: bash
       - name: Check README eDiscovery command inventory
-        if: steps.inputs.outputs.readme == 'true'
+        if: success() && steps.inputs.outputs.readme != 'false'
         shell: pwsh
         run: ./build/test-purview-read-documentation.ps1
+
+  mcp:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.mcp != 'false' }}
+    uses: ./.github/workflows/mcp.yml
 
   # Static names keep both required checks visible when a job is skipped before matrix expansion.
   offline-766:
     name: PowerShell 7.6.6 offline suites
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.offline == 'true') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.offline != 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
       PWSH_VERSION: '7.6.6'
       PWSH_SHA256: ddbc4a2d113bbd46d283cfedcbcd117a70caefd7673f41f2b4e0000badf103bc
     steps: &offline-steps
-      - name: Require successful input and documentation checks
+      - &require-changes
+        name: Require successful input and documentation checks
         if: needs.changes.result != 'success'
         run: exit 1
       - name: Check out repository
@@ -75,12 +86,7 @@ jobs:
             Install-Module -Name Pester -RequiredVersion 6.2.0 -Repository PSGallery -Scope CurrentUser -Force -ErrorAction Stop
             Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.25.0 -Repository PSGallery -Scope CurrentUser -Force -ErrorAction Stop'
 
-      - name: Run focused offline suite
-        shell: bash
-        run: '"$RUNNER_TEMP/purview-pwsh/pwsh" -NoProfile -File ./tests/pester.ps1 -Focused -Output Normal'
-
       - name: Run full offline suite
-        if: ${{ !cancelled() && needs.changes.result == 'success' }}
         shell: bash
         run: |
           "$RUNNER_TEMP/purview-pwsh/pwsh" -NoProfile -File ./tests/pester.ps1 -Output Normal
@@ -88,7 +94,7 @@ jobs:
   offline-770:
     name: PowerShell 7.7.0 offline suites
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.offline == 'true') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.offline != 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -98,7 +104,7 @@ jobs:
 
   browser-capture:
     needs: changes
-    if: needs.changes.outputs.browser == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.browser != 'false' }}
     name: Offline browser capture regressions
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -135,11 +141,12 @@ jobs:
 
   signature-verification:
     needs: changes
-    if: needs.changes.outputs.signature == 'true'
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.signature != 'false') }}
     name: Windows release signature verification
     runs-on: windows-2025
     timeout-minutes: 10
     steps:
+      - *require-changes
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
