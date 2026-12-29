@@ -160,7 +160,9 @@ npm run test:installed --prefix mcp
 
 `npm test` runs up to four test files in parallel. Each file gets an isolated process and its own temporary fixtures. Add real sibling scripts to [the fixture input list](tests/fixtures/module-inputs.json) when extending the fake module. Both fixture staging and PR selection use this list. Dispatch **Read-only MCP** to run both platforms independently of PR selection.
 
-The installed smoke builds in a temporary checkout, reinstalls production dependencies, and checks stdio using the real checkout layout and a synthetic sibling module. All offline tests use unsigned startup or synthetic authentication.
+The installed smoke test builds from source by default. CI passes `--prebuilt` after `npm test` to exercise the same compiled files. Both paths install production dependencies in a clean temporary checkout and start fresh clients for the canonical path, directory alias and synthetic reads. All offline tests use unsigned startup or synthetic authentication.
+
+When adding a tool, check its projection and failure handling with the real getter. Group recoverable failures and successful retries in the same host using [the HTTP tests](tests/http-errors.test.mjs) as examples. Test a disconnect in a fresh host for each distinct transport or session behavior. Add another denial case for a getter if it handles that error itself.
 
 Use a trusted local MCP client and one dedicated operator with the least privileges needed. Configure the expected tenant and operator outside the checkout.
 

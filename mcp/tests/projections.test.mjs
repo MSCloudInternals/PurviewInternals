@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { outputs } from "../dist/outputs.js";
 import {
-    page, filePlanRoutes, caseAdmins, postureSummaries, metadataLists, wave21Lists, wave21Summaries,
+    page, filePlanRoutes, caseAdmins,
     wave16Lists, wave16Status, request, marker, runHost, withStdio, call, wireResponses,
     rejectWireResponses, malformed, invalidFlags, invalidCounts, roleRow,
 } from "./host-fixture.mjs";
@@ -601,18 +601,6 @@ test("connector status defaults omitted fields to false and zero", () => {
     });
 });
 
-test("an explicit invalid response takes precedence over an earlier captured 404", () => {
-    for (const operation of [...metadataLists, ...postureSummaries, "get_device_health", ...wave21Lists, ...wave21Summaries, "get_data_connector_status", "get_information_barrier_analytics_settings",
-        "get_compliance_manager_tenant_filters", "get_insider_risk_settings", "list_communication_compliance_settings",
-        "list_dlp_sit_rule_packages"]) {
-        const args = operation.startsWith("list_") ? page : {};
-        const [first, next] = runHost([request(1, operation, args), request(2, operation, args)],
-            { TEST_STATUS: "404-then-invalid", TEST_STATUS_ONCE: "1" });
-        assert.equal(first.error, "invalid_response", operation);
-        assert.equal(next.ok, true, operation);
-    }
-});
-
 test("metadata pages omit private data and XML in both pagination modes", async () => {
     await withStdio({}, async client => {
         for (const [operation, second] of [
@@ -971,23 +959,30 @@ test("role definitions validate raw flags and identities before coercion, includ
     assert.equal(single.data[0].name.length, 500);
 });
 
+// The five routes share raw collection validation and identity projection.
+// Keep one off-page failure and a valid projection on each route. Citations
+// exercise the full common matrix plus the only route-specific field.
 for (const [op, route] of filePlanRoutes) {
-    test(`${op} validates envelopes, identities, flags and bounded text across all pages`, () => {
+    test(`${op} checks off-page flags and projects file plan records`, () => {
         const row = { Name: "File plan" };
-        const fields = ["Id", "Guid", "Identity", "Name", "DisplayName", "UnrestrictedName", "PropertyType"];
-        if (op === "list_file_plan_citations") fields.push("CitationJurisdiction");
-        const rows = [...malformed, { UnrestrictedName: " " }, { Name: " ".repeat(500) + "x" },
-            ...invalidFlags.map(ReadOnly => ({ ...row, ReadOnly })),
-            ...fields.flatMap(field => [["x"], "[1]", {}, 1].map(value => ({ ...row, [field]: value })))];
-        rejectWireResponses(op, route, [...malformed.slice(1), { value: [], ResultData: [] },
-            { value: [], error: null }, { value: [], error: { message: "fake-secret" } },
-            ...[null, false, "[]", row, [null], [[row]]].map(value => ({ value })),
-            ...rows.map(bad => ({ value: [row, bad] }))]);
-        const [empty, bare, single] = wireResponses(op, route, [[], [row], { value: [{ Id: "id", CitationJurisdiction: "x".repeat(501) }] }]);
+        const invalid = [{ value: [row, { ...row, ReadOnly: "false" }] }];
+        if (op === "list_file_plan_citations") {
+            const fields = ["Id", "Guid", "Identity", "Name", "DisplayName", "UnrestrictedName", "PropertyType", "CitationJurisdiction"];
+            const rows = [...malformed, { UnrestrictedName: " " }, { Name: " ".repeat(500) + "x" },
+                ...invalidFlags.filter(flag => flag !== "false").map(ReadOnly => ({ ...row, ReadOnly })),
+                ...fields.flatMap(field => [["x"], "[1]", {}, 1].map(value => ({ ...row, [field]: value })))];
+            invalid.push(...malformed.slice(1), { value: [], ResultData: [] },
+                ...[null, false, "[]", row, [null], [[row]]].map(value => ({ value })),
+                ...rows.map(bad => ({ value: [row, bad] })));
+        }
+        const replies = wireResponses(op, route, [...invalid, [], [row], { value: [{ Id: "id", CitationJurisdiction: "x".repeat(501) }] }]);
+        invalid.forEach((input, i) => assert.equal(replies[i].error, "invalid_response", JSON.stringify(input)));
+        const [empty, bare, single] = replies.slice(invalid.length);
         assert.deepEqual(empty.data, []);
         assert.equal(bare.data[0].name, row.Name);
         assert.equal(single.data[0].id, "id");
         if (op === "list_file_plan_citations") assert.equal(single.data[0].jurisdiction.length, 500);
+        else assert.equal("jurisdiction" in single.data[0], false);
     });
 }
 

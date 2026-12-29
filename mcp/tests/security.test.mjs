@@ -763,67 +763,6 @@ test("admin audit log config rejects transport-decoded JSON scalars", async () =
     }
 });
 
-test("new Admin getters sanitize wrapped HTTP failures", () => {
-    const operations = ["list_audit_log_retention_policies", "list_compliance_searches", "list_compliance_search_actions",
-        "list_compliance_cases", "list_auto_sensitivity_label_rules", "list_dlp_keyword_dictionaries",
-        "list_app_retention_rules", "list_hold_compliance_policies", "list_supervisory_review_policies",
-        "list_supervisory_review_rules", "list_file_plan_departments"];
-    const notFound = runHost(operations.map((op, index) => request(index + 1, op)), { TEST_STATUS: "admin404" });
-    assert.deepEqual(notFound.map(reply => reply.error), operations.map(() => "not_found"));
-    for (const [status, code, operation] of [
-        ["admin401", "not_connected", "list_compliance_searches"],
-        ["admin403", "access_denied", "list_auto_sensitivity_label_rules"],
-        ["admin401", "not_connected", "list_app_retention_rules"],
-        ["admin403", "access_denied", "list_hold_compliance_policies"],
-        ["admin401", "not_connected", "list_supervisory_review_rules"],
-        ["admin403", "access_denied", "list_file_plan_departments"],
-    ]) {
-        const log = marker(`${status}-${operation}`);
-        const replies = runHost([request(1, operation), request(2, operation)], { TEST_STATUS: status, TEST_MARKER: log });
-        assert.deepEqual(replies.map(reply => reply.error), [code, "not_connected"]);
-        assert.deepEqual(readFileSync(log, "utf8").trim().split(/\r?\n/), ["connect", "verify", "read", "disconnect"]);
-    }
-});
-
-test("Exchange Admin getters sanitize wrapped HTTP failures, including the journal transport read", () => {
-    const operations = ["list_exchange_retention_policies", "list_exchange_retention_tags", "list_journal_rules",
-        "list_management_roles"];
-    for (const [operation, data] of [...operations.map(op => [op, ""]), ["list_journal_rules", "transport-config"]]) {
-        for (const [status, code] of [["401", "not_connected"], ["403", "access_denied"], ["404", "not_found"]]) {
-            const replies = runHost([request(1, operation), request(2, operation)], {
-                TEST_STATUS: `admin${status}`, TEST_DATA: data,
-            });
-            assert.deepEqual(replies.map(reply => reply.error), [code, status === "404" ? code : "not_connected"],
-                `${operation} ${data} HTTP ${status}`);
-        }
-    }
-});
-
-test("Admin getters map wrapped HTTP errors and preserve the session only after 404", () => {
-    const operations = ["list_transport_rules", "get_organization_config", "list_accepted_domains",
-        "list_remote_domains", "list_inbound_connectors", "list_outbound_connectors", "list_device_tenant_policies",
-        "list_device_configuration_policies", "list_dlp_sit_rule_packages", "list_management_role_assignments",
-        "list_role_assignment_policies", "list_case_hold_rules"];
-    for (const operation of operations) {
-        const [, , args] = cases.find(([, name]) => name === operation);
-        for (const [status, code] of [["401", "not_connected"], ["403", "access_denied"], ["404", "not_found"]]) {
-            const label = `${operation} HTTP ${status}`;
-            const log = marker(`${operation}-admin${status}`);
-            const [first, second] = runHost([request(1, operation, args), request(2, operation, args)], {
-                TEST_STATUS: `admin${status}`, TEST_STATUS_ONCE: "1", TEST_MARKER: log,
-            });
-            assert.deepEqual(first, { id: "1", ok: false, error: code }, label);
-            if (status === "404") {
-                assert.equal(second.ok, true, label);
-            } else {
-                assert.deepEqual(second, { id: "2", ok: false, error: "not_connected" }, label);
-            }
-            assert.deepEqual(readFileSync(log, "utf8").trim().split(/\r?\n/),
-                ["connect", "verify", "read", status === "404" ? "read" : "disconnect"], label);
-        }
-    }
-});
-
 test("bridge projections normalize integral counts and zone-less dates", () => {
     const result = spawnSync(pwsh, ["-NoProfile", "-NonInteractive", "-Command", `
         $ErrorActionPreference = 'Stop'
