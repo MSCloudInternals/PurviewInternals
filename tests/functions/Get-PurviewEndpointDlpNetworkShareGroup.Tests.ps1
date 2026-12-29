@@ -20,8 +20,19 @@ Describe 'Endpoint DLP network share inventory' {
         }
     }
 
-    It 'keeps malformed share JSON readable for verification but blocks replacement writes' {
-        $fixture = '{"ResultData":[{"EndpointDlpGlobalSettingsPsws":[],"DlpNetworkShareGroupsPsws":["{broken"]}]}'
+    It 'blocks replacement writes for <Case> share data' -ForEach @(
+        @{ Case = 'broken JSON'; Entries = @('{broken') }
+        @{ Case = 'blank PSWS'; Entries = @(' ') }
+        @{ Case = 'null PSWS'; Entries = @($null) }
+        @{ Case = 'partially parsed PSWS'; Entries = @('{"groupName":"Pilot"}', ' ') }
+        @{ Case = 'scalar PSWS'; Entries = @('unexpected') }
+        @{ Case = 'missing grouped list'; Entries = @(); Grouped = '{}' }
+    ) {
+        $fixture = ConvertTo-Json -Depth 6 -InputObject @{ ResultData = @(@{
+            EndpointDlpGlobalSettingsPsws = @()
+            DlpNetworkShareGroupsPsws = $Entries
+            DlpNetworkShareGroups = $Grouped ?? '{"groups":[{"groupName":"Pilot"}]}'
+        }) }
         Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals {}
         InModuleScope PurviewInternals {
             $state = Get-PurviewPolicyConfigState

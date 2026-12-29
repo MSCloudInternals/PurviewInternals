@@ -1381,6 +1381,16 @@ function Get-PurviewPolicyConfigState {
     $hasWritableSettings = $endpointSettings.IsUsable
     try {
         $networkShareGroups = @(& $getGroupCollection -PswsProperty 'DlpNetworkShareGroupsPsws' -GroupedProperty 'DlpNetworkShareGroups')
+        # The general parser skips blank entries. A replacement write must preserve every source group.
+        $source = $record.DlpNetworkShareGroupsPsws
+        if ($null -ne $source -and ($source -isnot [array] -or $source.Count -ne $networkShareGroups.Count)) {
+            $hasWritableSettings = $false
+        }
+        foreach ($group in $networkShareGroups) {
+            if ($group.groupName -isnot [string] -or [string]::IsNullOrWhiteSpace($group.groupName)) {
+                $hasWritableSettings = $false
+            }
+        }
     }
     catch {
         # Readers verify the original record. Never write back an empty list after a parse failure.
