@@ -20,6 +20,7 @@ function Get-PurviewDlpCompliancePolicy {
     [CmdletBinding()]
     [OutputType([object])]
     param(
+        [Alias('S')]
         [switch]$Summary,
 
         [string]$TenantId,

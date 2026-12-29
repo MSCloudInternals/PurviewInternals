@@ -25,12 +25,14 @@ This is a community project. It is not affiliated with, endorsed by, or supporte
 
 Requires PowerShell **7.6 or later** (`pwsh`). Offline CI exercises PowerShell 7.6 and 7.7. Windows PowerShell 5.1 is not supported.
 
-Install the signed module from the [PowerShell Gallery](https://www.powershellgallery.com/packages/PurviewInternals).
+Install the published, signed module from the [PowerShell Gallery](https://www.powershellgallery.com/packages/PurviewInternals).
 
 ```powershell
 Install-PSResource -Name PurviewInternals -Repository PSGallery -Scope CurrentUser
 Import-Module PurviewInternals
 ```
+
+Version 0.2.0 introduces audit job lookup, paged audit events, bounded Activity Explorer reports and DLP policy status. If your installed Gallery module is still 0.1.0, use the [source checkout](#from-github) for these features.
 
 ### From GitHub
 
@@ -133,8 +135,9 @@ The local Purview MCP server exposes curated read-only tools for bounded reads. 
 | `Get-PurviewEDiscoveryCaseAdmin`, `Add-PurviewEDiscoveryCaseAdmin`, `Remove-PurviewEDiscoveryCaseAdmin`, `Update-PurviewEDiscoveryCaseAdmin` | List administrators, add or remove one user, or replace the entire list. |
 | `Get-PurviewManagementRole`, `New-PurviewManagementRole`, `Remove-PurviewManagementRole` | List Exchange roles, create a custom role from a parent, or remove a role. |
 | `Get-PurviewAuditSearchResult` | Read one page of audit search history. |
-| `Get-PurviewAuditSearchJob` | Look up one existing job by job ID across visible history (unreleased). |
-| `Get-PurviewAuditSearchEvent` | [Read event metadata](docs/usage-reference.md#read-events-from-a-completed-audit-search) from a completed job. Defaults to one page. Use `-MaxPages` for up to 20 pages (unreleased). |
+| `Get-PurviewAuditSearchJob` | [Look up a job by ID](docs/usage-reference.md#look-up-an-existing-audit-search-job) across visible history (10 pages by default, up to 100). |
+| `Get-PurviewAuditSearchEvent` | [Read event metadata](docs/usage-reference.md#read-events-from-a-completed-audit-search) from a completed job. The entire job must fit within one page by default. Use `-MaxPages` for up to 20 pages. |
+| `Search-PurviewActivityExplorer` | Read one page of records or use `-AsPage -MaxPages` with a limit of 1–10 for a [resumable report](docs/usage-reference.md#activity-explorer-paging). |
 | `Get-PurviewAuditSearchSummary` | Summarize audit search jobs, including from a page already in memory. |
 | `Get-PurviewCopilotDataShareSetting` | Read the Security Copilot data-sharing settings payload from the Purview portal. |
 | `Get-PurviewDevice` | Query endpoint device inventory with bounded paging. |
@@ -158,7 +161,7 @@ The local Purview MCP server exposes curated read-only tools for bounded reads. 
 | `New-PurviewFilePlanPropertyDepartment`, `Remove-PurviewFilePlanPropertyDepartment` | Create or remove a file plan department. |
 | `New-PurviewFilePlanPropertyReferenceId`, `Remove-PurviewFilePlanPropertyReferenceId` | Create or remove a file plan reference ID. |
 | `New-PurviewFilePlanPropertySubCategory`, `Remove-PurviewFilePlanPropertySubCategory` | Create or remove a file plan subcategory. |
-| `Get-PurviewDlpCompliancePolicy` | List, summarize, or filter DLP compliance policies and [check sync status](docs/usage-reference.md#check-dlp-policy-status). |
+| `Get-PurviewDlpCompliancePolicy` | List, summarize, or filter DLP compliance policies and use `-Status` to [check distribution, sync and simulation status](docs/usage-reference.md#check-dlp-policy-status). |
 | `Get-PurviewDlpComplianceRule` | List DLP compliance rules or filter by policy and rule identity. |
 | `New-PurviewDlpCompliancePolicy`, `Set-PurviewDlpCompliancePolicy`, `Remove-PurviewDlpCompliancePolicy` | Manage DLP compliance policies, including Endpoint DLP device scope. [Usage examples](docs/usage-reference.md#dlp-compliance-policies-and-rules). |
 | `New-PurviewDlpComplianceRule`, `Set-PurviewDlpComplianceRule`, `Remove-PurviewDlpComplianceRule` | Manage DLP compliance rules. [Usage examples](docs/usage-reference.md#dlp-compliance-policies-and-rules). |

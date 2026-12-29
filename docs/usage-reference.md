@@ -2,6 +2,8 @@
 
 Start with the [project README](../README.md) for installation and a first connection. This page covers session behavior, advanced examples, route qualification, and contributor workflows.
 
+Version 0.2.0 introduces [audit job lookup](#look-up-an-existing-audit-search-job), [event metadata](#read-events-from-a-completed-audit-search), [bounded Activity Explorer reports](#activity-explorer-paging) and [DLP policy status](#check-dlp-policy-status). If your installed Gallery module is still 0.1.0, use the [source checkout](../README.md#from-github) for these examples.
+
 ## Usage
 
 For proxy requests through `Invoke-PurviewRestMethod`, an explicit `-TenantId` supplies the default `tenantid` and `x-tid` headers. DI proxy requests also use that value to add a missing `tenantid` query parameter. Headers supplied through `-Headers` take precedence for the corresponding header.
@@ -359,13 +361,13 @@ Get-PurviewDlpCompliancePolicy -Status |
 Get-PurviewDlpCompliancePolicy -Status -Identity 'Devices Pilot' -TenantId $tenantId
 ```
 
-`-Status` reads the full list once with the existing permissions. It cannot be combined with `-Summary` or `-Raw`. `-Identity` uses a case-insensitive exact match against `Name`, `DisplayName`, `Guid`, `PolicyId`, `ImmutableId`, `Id` or `Identity` before projection. Each `PurviewPortal.DlpCompliancePolicyStatus` has the following fields.
+`-Status` reads the full list once with the existing permissions. It cannot be combined with `-Summary` or `-Raw`. The short form `-S` still selects `-Summary`. `-Identity` uses a case-insensitive exact match against `Name`, `DisplayName`, `Guid`, `PolicyId`, `ImmutableId`, `Id` or `Identity` before projection. Each `PurviewPortal.DlpCompliancePolicyStatus` has the following fields.
 
 - `Name` and `Guid` identify the policy. Every row requires a nonblank string name and a valid, assigned GUID. An invalid row stops the entire report.
-- `Mode`, `DistributionStatus`, `DistributionSyncStatus` and `SimulationStatus` preserve separate service values. For example, `DistributionStatus` can remain `Pending` while `DistributionSyncStatus` is `Success` and the portal shows **Sync completed**.
+- `Mode`, `DistributionStatus`, `DistributionSyncStatus` and `SimulationStatus` preserve separate service values. After policy removal, `Mode` may report `PendingDeletion`. `DistributionStatus` can remain `Pending` while `DistributionSyncStatus` is `Success` and the portal shows **Sync completed**.
 - `ExpectedLocations`, `CompletedLocations` and `FailedLocations` are nonnegative integer counts when reported. Missing or null counts and states remain null. Integer zero is a reported count. Floating-point values such as `0.0` are invalid.
 
-The command checks the full collection before filtering. Each supplied `RecordCount` or `TotalResultCount` must be an integer equal to the number of rows or `-1` for unknown. A missing count is allowed. An explicit null count is invalid.
+The command checks the full collection before filtering, even for an empty result. If present, `HasMorePages` must be Boolean `false`. A nonblank `@odata.nextLink` or a non-string value other than null stops the report before any output. Each supplied `RecordCount` or `TotalResultCount` must be an integer equal to the number of rows or `-1` for unknown. A missing count is allowed. An explicit null count is invalid.
 
 An empty array is valid. An explicit null `ResultData` is valid only with `ResultCode` 204, consistent paging and counts, and no service errors. A null `value` is always invalid, even with 204. The status view also rejects missing responses, missing collections, single records outside an array, null rows and responses indicating more pages.
 
@@ -535,9 +537,9 @@ Packaged rows follow the JSON inventory order.
 
 `Get-PurviewDevice` requests page index 1 by default, matching the initial device inventory request observed in the Purview portal. The cmdlet accepts an explicit `-PageIndex 0`. `-MaxPages` increases the scan from the one-page default before applying the local filters. A bounded Windows module run returned distinct inventory pages and stopped on an empty terminal page. Native portal paging is tracked separately in the [roadmap](roadmap.md).
 
-By default, `Get-PurviewAuditSearchResult`, `Get-PurviewAuditSearchSummary`, and `Get-PurviewAuditEventAggregate` each read one history page. Pass the preceding result's `ContinuationToken` to read the next page for the same tenant. Use the same `-PageSize` when supplied. Follow `HasMorePages` rather than inferring continuation from the service-reported page number or total counts. The summary uses the search history creation time and search user when available. To summarize a page already in memory, pipe it to `Get-PurviewAuditSearchSummary` or pass it with `-InputObject`. Both forms work locally. `Get-PurviewAuditEventAggregate -By User -ContinuationToken $auditPage.ContinuationToken` groups that next page's search jobs by search user. Aggregate counts and percentages describe the selected page.
+By default, `Get-PurviewAuditSearchResult`, `Get-PurviewAuditSearchSummary`, and `Get-PurviewAuditEventAggregate` each read one history page. The history `ContinuationToken` is opaque. To read the next page for the same tenant, pass the token from the preceding result unchanged. Use the same `-PageSize` when supplied. Follow `HasMorePages` rather than inferring continuation from the service-reported page number or total counts. The summary uses the search history creation time and search user when available. To summarize a page already in memory, pipe it to `Get-PurviewAuditSearchSummary` or pass it with `-InputObject`. Both forms work locally. `Get-PurviewAuditEventAggregate -By User -ContinuationToken $auditPage.ContinuationToken` groups that next page's search jobs by search user. Aggregate counts and percentages describe the selected page.
 
-A page claiming `hasMorePages` without a nonblank continuation token stops the read. By default, a nonempty job error message also stops the read. Use `Get-PurviewAuditSearchResult -RedactFailedJobErrors` to clear string `errorMessage` on copies of rows with status exactly `Failed` and two valid nonempty GUIDs in `jobId` and `requestId`. This affects both `Records` and `Raw`. Other fields, including search requests, remain visible. Service errors and nested error data still stop the read.
+The history response can omit `hasMorePages`. When present, it must be a Boolean or a Boolean string such as `"true"` or `"false"`. Null, numeric values such as `1` and other malformed flags stop the read. A true flag requires a nonblank continuation token. By default, a nonempty job error message also stops the read. Use `Get-PurviewAuditSearchResult -RedactFailedJobErrors` to clear string `errorMessage` on copies of rows with status exactly `Failed` and two valid nonempty GUIDs in `jobId` and `requestId`. This affects both `Records` and `Raw`. Other fields, including search requests, remain visible. Service errors and nested error data still stop the read.
 
 Token-bearing requests go only to the Purview audit history endpoint. If a request fails or the portal redirects, use `Connect-PurviewPortal` to reconnect and retry from the first page.
 
@@ -546,7 +548,7 @@ Token-bearing requests go only to the Purview audit history endpoint. If a reque
 Use the `jobId` from a history row. Replace the example GUID with the ID of the job you want to check.
 
 ```powershell
-Get-PurviewAuditSearchJob -JobId '11111111-1111-4111-8111-111111111111' -MaxPages 10
+$job = Get-PurviewAuditSearchJob -JobId '11111111-1111-4111-8111-111111111111' -MaxPages 10
 ```
 
 The command reads visible history from the first page through the last, even after a match. It requests 150 jobs per page by default (`-PageSize 1` through `150`) and reads up to 10 pages by default (`-MaxPages 1` through `100`). A remaining continuation at the limit, a repeated token, an invalid job ID, a duplicate match or a rejected page stops the lookup without returning a partial result. A completed scan with no match means the job was absent from visible history. It does not establish expiration.
@@ -577,7 +579,9 @@ The portal returned twelve pages of 150 records and a final page of 38, all with
 
 Each page must return HTTP 200 with no continuation header, null `auditSearchRequestMetadata` and integer zero for all six counters (`pageNumber`, `totalPages`, `pageSize`, `currentPageResultCount`, `resultIndexOffset` and `totalCount`). Nonterminal pages must contain 150 rows. The final page must account for the exact remainder. A repeated token, duplicate or empty record GUID, unsupported response or change to the verified connection stops the read before any output.
 
-Only `JobId`, `RecordId`, `CreationDateUtc`, `Operation` and `RecordType` are returned. Operation labels start with an ASCII letter and allow ASCII letters, digits, underscores, periods, spaces, hyphens and en dashes up to 128 characters. Trailing spaces are preserved. Record types must be JSON integers from 0 through 2,147,483,647.
+Only `JobId`, `RecordId`, `CreationDateUtc`, `Operation` and `RecordType` are returned. The service’s `creationDate` must match the observed UTC format `yyyy-MM-ddTHH:mm:ssZ` exactly, with literal `T` and `Z`, no surrounding whitespace and no fractional seconds.
+
+Operation labels start with an ASCII letter and allow ASCII letters, digits, underscores, periods, spaces, hyphens and en dashes up to 128 characters. Trailing spaces are preserved. Record types must be JSON integers from 0 through 2,147,483,647.
 
 ### Graph v1.0 audit history transport
 
@@ -621,7 +625,7 @@ if ($report.HasMorePages) {
 }
 ```
 
-`Records` retains every record in service order. `PagesRead` includes short and empty pages. `LimitReached` is true only when the limit stops the batch with continuation available. `NextPageParameters` resumes one page unless you supply a new limit. Page and identity counters restart with each batch, even when you resume from a previous report.
+`Records` retains every record in service order. `PagesRead` includes short and empty pages. `LimitReached` is true only when the limit stops the batch with continuation available. `NextPageParameters` resumes one page unless you supply a new limit. Page and identity counters restart with each batch, even when you resume from a previous report. When reconciling batches, also check for duplicate `RecordIdentity` values across batch boundaries.
 
 A failed page, oversized response, repeated continuation cursor or connection change stops the batch without emitting a partial report. To protect identifiers and cursors, bounded page read failures use a generic error message and omit the inner exception.
 

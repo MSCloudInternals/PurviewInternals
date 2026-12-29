@@ -2,7 +2,7 @@
 
     RootModule        = 'PurviewInternals.psm1'
 
-    ModuleVersion     = '0.1.0'
+    ModuleVersion     = '0.2.0'
 
     GUID              = '8c262f7d-75cb-48d4-8869-f8fc1d4313fc'
 
@@ -396,7 +396,7 @@
 
             ProjectUri   = 'https://github.com/MSCloudInternals/PurviewInternals'
 
-            ReleaseNotes = 'See https://github.com/MSCloudInternals/PurviewInternals/blob/main/CHANGELOG.md for release notes.'
+            ReleaseNotes = 'Audit and policy visibility. Look up audit jobs, read paged event metadata, bound Activity Explorer reports and check DLP policy status. See https://github.com/MSCloudInternals/PurviewInternals/blob/main/CHANGELOG.md for release notes.'
         }
     }
 }

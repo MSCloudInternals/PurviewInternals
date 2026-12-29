@@ -20,6 +20,13 @@ Describe 'Get-PurviewDlpCompliancePolicy status' {
         }
     }
 
+    It 'binds -S to the summary route' {
+        (Get-PurviewDlpCompliancePolicy -S).Name | Should -Be 'Pilot'
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $Name -eq 'GetDlpCompliancePolicySummary'
+        }
+    }
+
     It 'rejects conflicting switches before dispatch' {
         { Get-PurviewDlpCompliancePolicy -Status -Raw } | Should -Throw '*-Status*'
         { Get-PurviewDlpCompliancePolicy -Status -Summary } | Should -Throw '*-Status*'
@@ -178,13 +185,40 @@ Describe 'Get-PurviewDlpCompliancePolicy status' {
         }
     }
 
+    It 'accepts explicit terminal status paging fields' {
+        $response.HasMorePages = $false
+        $response.'@odata.nextLink' = ''
+        (Get-PurviewDlpCompliancePolicy -Status).Name | Should -Be 'Pilot'
+    }
+
+    It 'rejects <Problem> before emitting status rows, including on empty responses' -ForEach @(
+        @{ Problem = 'more pages'; Field = 'HasMorePages'; Bad = $true }
+        @{ Problem = 'string flag'; Field = 'HasMorePages'; Bad = 'false' }
+        @{ Problem = 'numeric flag'; Field = 'HasMorePages'; Bad = 0 }
+        @{ Problem = 'null flag'; Field = 'HasMorePages'; Bad = $null }
+        @{ Problem = 'next link'; Field = '@odata.nextLink'; Bad = 'next-page' }
+        @{ Problem = 'non-string link'; Field = '@odata.nextLink'; Bad = $false }
+        @{ Problem = 'array link'; Field = '@odata.nextLink'; Bad = @() }
+    ) {
+        $response[$Field] = $Bad
+        $response.LastPage = $true
+        (Get-PurviewDlpCompliancePolicy).Name | Should -Be 'Pilot'
+        foreach ($payload in $response, @{ value = @(); $Field = $Bad }, [pscustomobject]@{ ResultCode = 204; ResultData = $null; $Field = $Bad }) {
+            Mock Invoke-PurviewRegisteredRoute { $payload } -ModuleName PurviewInternals
+            $seen = [Collections.Generic.List[object]]::new()
+            { Get-PurviewDlpCompliancePolicy -Status | ForEach-Object { $seen.Add($_) } } |
+                Should -Throw '*Invalid or incomplete*'
+            $seen.Count | Should -Be 0
+        }
+    }
+
     It 'accepts a genuine empty <Shape>' -ForEach @(
         @{ Shape = 'array'; Payload = @() }
         @{ Shape = 'ResultData array'; Payload = @{ ResultData = @() } }
         @{ Shape = 'value array'; Payload = @{ value = @() } }
         @{ Shape = '204 response'; Payload = [pscustomobject]@{
             ResultCode = 204L; ResultData = $null; LastPage = $true; RecordCount = 0; TotalResultCount = -1L
-            ErrorData = @{ ErrorMessage = '' }
+            ErrorData = @{ ErrorMessage = '' }; HasMorePages = $false; '@odata.nextLink' = $null
         } }
     ) {
         Mock Invoke-PurviewRegisteredRoute { return ,$Payload } -ModuleName PurviewInternals

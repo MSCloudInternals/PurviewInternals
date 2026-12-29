@@ -231,7 +231,7 @@ The existing `endpoint-dlp-settings` Playwright plan opens the page and replays 
 
 ### December 26, 2026 lab qualification — all 13 Endpoint DLP write slices
 
-Following the owner's authorization to lift the write freeze and after PR `#92` (`c75901b`) integrated the `#60`/`#61` PolicyConfig write hardening, all 13 remaining Endpoint DLP write slices were live-qualified against on `main` (`de96f10`) using `Connect-PurviewPortal -KeyFilePath` with `Validated=True`, `AccountVerification=Verified`, and `ResourceTenantVerification=Verified`.
+Following the owner's authorization to lift the write freeze and after PR `#92` (`c75901b`) integrated the `#60`/`#61` PolicyConfig write hardening, all 13 remaining Endpoint DLP write slices were live-qualified on `main` (`de96f10`) using `Connect-PurviewPortal -KeyFilePath` with `Validated=True`, `AccountVerification=Verified`, and `ResourceTenantVerification=Verified`.
 
 - **Baseline and restoration:** Two consecutive independent full `PolicyConfig` snapshots matched byte-for-byte before testing and again after all reversals completed, confirming zero leftover disposable entries and unchanged sibling settings and groups.
 - **Write pacing observation:** Back-to-back `Set-PolicyConfig` writes issued within ~1–2 seconds triggered transient Exchange Online `HTTP 500` concurrency errors, and immediate readbacks occasionally lagged replication by 1–3 seconds. Spacing consecutive writes by ~5 seconds and polling independent readback converged cleanly across all 13 slices.

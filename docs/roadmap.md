@@ -2,15 +2,13 @@
 
 **Starting point** · [0.1.0](https://www.powershellgallery.com/packages/PurviewInternals/0.1.0) · [Portal coverage by solution](portal-coverage.md) · [Open verification work](../TODO.md)
 
-The next priority is helping an administrator follow a policy through to its outcome. Today you can inventory DLP policies, list audit searches and inspect classification settings. The next useful answers are **which alerts need attention, what a completed search found, and where sensitive data is concentrated**.
+Version **0.2.0** introduces [audit job lookup](usage-reference.md#look-up-an-existing-audit-search-job), [paged events for completed jobs](usage-reference.md#read-events-from-a-completed-audit-search), [bounded Activity Explorer reports](usage-reference.md#activity-explorer-paging) and [DLP policy status](usage-reference.md#check-dlp-policy-status).
+
+The next priorities are identifying alerts that need attention and showing where sensitive data is concentrated.
 
 This is a proposed sequence. Milestones describe user outcomes and can ship in smaller releases. A feature on the list still needs a supported path through the portal session. Dates, command names and Microsoft preview capabilities can change.
 
 ## First milestone · Alerts, audit events and sensitive data
-
-Work merged since 0.1.0 covers the [empty DLP Standard list and offline check](portal-coverage.md#dlp-alerts-standard-tab), [audit job lookup](usage-reference.md#look-up-an-existing-audit-search-job) with `Get-PurviewAuditSearchJob` and [bounded event paging](usage-reference.md#read-events-from-a-completed-audit-search) with `Get-PurviewAuditSearchEvent`. The [Data Explorer observation](portal-coverage.md#data-explorer-aggregates) documents empty responses for four classification types. Defer implementation until populated results can be verified.
-
-[Activity Explorer paging](portal-coverage.md#activity-explorer-paging) confirmed continuation at page size 1. Three separate seven-day UTC runs at page size 50 each returned 49 records followed by 9 on the terminal page. Distinct ID counts were 58, 57 and 58. The second run had one repeat and no missing IDs. In the third run, the ID set exactly matched a single terminal page at size 100 with identical bounds.
 
 | Order | Deliverable | Acceptance test |
 | --- | --- | --- |
@@ -20,12 +18,12 @@ Work merged since 0.1.0 covers the [empty DLP Standard list and offline check](p
 
 The [DLP policy status view](usage-reference.md#check-dlp-policy-status) starts the policy impact milestone. [Portal comparisons](portal-coverage.md#dlp-policy-sync-status) cover completed and in-progress sync. Verify a failed distribution and populated simulation results before adding failure details or reporting policy impact.
 
-**Next evidence to collect**
+**Evidence and remaining work**
 
-- **DLP alerts.** Capture a populated Standard list and one detail response with the same synthetic alert ID. Record filters, paging fields, role, license and any Defender handoff.
-- **Audit events.** After the cmdlet began preserving interior ASCII spaces in continuation tokens, [live validation](portal-coverage.md#audit-investigations-and-insider-risk) matched all 1,838 record IDs across 13 portal pages. All 135 audit tests passed, including loopback tests. Reconciliation with a CSV export remains open.
-- **Data Explorer.** Identify count fields, snapshot timestamps and any workload or location grouping in populated records.
-- **Activity Explorer.** Offline tests for [bounded reports](usage-reference.md#activity-explorer-paging) cover short pages, truncation and repeated identities. Compare workload totals with the portal for identical UTC bounds and filters. A terminal page alone cannot establish source completeness.
+- **DLP alerts.** The [Standard list and offline check](portal-coverage.md#dlp-alerts-standard-tab) cover only an empty list. Capture a populated Standard list and one detail response with the same synthetic alert ID. Record filters, paging fields, role, license and any Defender handoff.
+- **Audit events.** After the reader preserved interior spaces in continuation tokens, [portal comparison](portal-coverage.md#audit-investigations-and-insider-risk) matched all 1,838 distinct record IDs across 13 pages. Reconciliation with a CSV export and verification of export status remain open.
+- **Data Explorer.** [All four classification types](portal-coverage.md#data-explorer-aggregates) returned empty results. Defer implementation until populated results can be verified. Identify count fields, snapshot timestamps and any workload or location grouping in populated records.
+- **Activity Explorer.** [Paging checks](portal-coverage.md#activity-explorer-paging) showed that a short page can have a continuation. One run contained a repeated ID. Offline tests for [bounded reports](usage-reference.md#activity-explorer-paging) cover short pages, truncation and repeated identities. Compare workload totals with the portal for identical UTC bounds and filters. A terminal page alone cannot establish source completeness.
 
 ## Subsequent milestones
 

@@ -279,6 +279,7 @@ Describe 'Purview audit event read' {
                 @{ Problem = 'missing operation' }
                 @{ Problem = 'invalid operation' }
                 @{ Problem = 'non UTC date' }
+                @{ Problem = 'padded timestamp' }
                 @{ Problem = 'string type' }
                 @{ Problem = 'null row' }
                 @{ Problem = 'too few' }
@@ -295,6 +296,7 @@ Describe 'Purview audit event read' {
                     'missing operation' { $last.Remove('operation') }
                     'invalid operation' { $last.operation = "private-canary`n" }
                     'non UTC date' { $last.creationDate = '2026-12-28T01:01:00' }
+                    'padded timestamp' { $last.creationDate = ' 2026-12-28T01:01:00Z ' }
                     'string type' { $last.recordType = '1' }
                     'null row' { $page.pageResult[1] = $null }
                     'too few' { $fixtureJob.totalItemCount = 3 }

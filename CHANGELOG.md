@@ -1,13 +1,13 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.0] - Audit and policy visibility
 
 ### Added
 
 - `Get-PurviewDlpCompliancePolicy -Status` reports mode, distribution, sync and simulation states alongside nullable location counts. It supports exact identity filtering and tenant selection.
 - `Search-PurviewActivityExplorer -AsPage` accepts `-MaxPages` (1–10) to buffer a report with continuation, limit status and counts of repeated and missing record identities.
-- `Get-PurviewAuditSearchJob -JobId` returns one job's identifiers, status, item count and timestamps after checking visible audit history for a unique match.
-- `Get-PurviewAuditSearchEvent -JobId` returns event metadata for a completed job on a verified connection. The default remains one page of up to 150 events. Set `-MaxPages` from 1 to 20 to read up to 3,000 events. All pages must pass count and uniqueness checks before output begins.
+- `Get-PurviewAuditSearchJob -JobId` returns one job's identifiers, status, item count and timestamps after checking all visible history for a unique match. The lookup scans up to 10 pages by default. Set `-MaxPages` from 1 to 100. If more history remains at the limit, the lookup fails.
+- `Get-PurviewAuditSearchEvent -JobId` returns event metadata for a completed job on a verified connection. The default covers jobs of up to 150 events in one page. Set `-MaxPages` from 1 to 20 to read up to 3,000 events. All pages must pass count and uniqueness checks before output begins.
 
 ## [0.1.0] - 2026-12-26
 

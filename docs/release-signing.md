@@ -135,4 +135,7 @@ the exact `.nupkg` and its SHA-256. Do not package the checkout directly.
 6. Verify the version on the [Gallery](https://www.powershellgallery.com/packages/PurviewInternals)
    and install from PSGallery in a clean profile. Verify the publisher and
    installed files again. If publishing times out, check the listing and version
-   before retrying. Revoke the one-time key and remove the environment secret.
+   before retrying. If you used a one-time key, revoke it and remove the
+   corresponding environment secret. If you use a reusable key scoped to the
+   PurviewInternals package, keep it in the protected `powershell-gallery`
+   environment and rotate it before it expires.

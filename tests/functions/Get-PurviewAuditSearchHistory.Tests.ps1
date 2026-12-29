@@ -386,6 +386,18 @@ Describe 'Purview audit search history paging' {
         $summary.UniqueUserCount | Should -Be 0
     }
 
+    It 'accepts <Shape> on a history page' -ForEach @(
+        @{ Shape = 'missing flag'; ResponseJson = '{"pageResult":[],"continuationToken":"next"}'; More = $true }
+        @{ Shape = 'native false'; ResponseJson = '{"pageResult":[],"hasMorePages":false}'; More = $false }
+        @{ Shape = 'native true'; ResponseJson = '{"pageResult":[],"hasMorePages":true,"continuationToken":"next"}'; More = $true }
+        @{ Shape = 'string false'; ResponseJson = '{"pageResult":[],"hasMorePages":"False"}'; More = $false }
+        @{ Shape = 'string true'; ResponseJson = '{"pageResult":[],"hasMorePages":"True","continuationToken":"next"}'; More = $true }
+    ) {
+        $fixtureResponse = ConvertFrom-Json $ResponseJson
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { $fixtureResponse }
+        (Get-PurviewAuditSearchResult).HasMorePages | Should -Be $More
+    }
+
     It 'rejects <Shape> instead of reporting an empty history page' -ForEach @(
         @{ Shape = 'an absent response'; ResponseJson = 'null' }
         @{ Shape = 'a text response'; ResponseJson = '"fixture-canary"' }
@@ -394,6 +406,11 @@ Describe 'Purview audit search history paging' {
         @{ Shape = 'a scalar pageResult'; ResponseJson = '{"pageResult":"fixture-canary"}' }
         @{ Shape = 'a scalar row'; ResponseJson = '{"pageResult":["fixture-canary"]}' }
         @{ Shape = 'missing promised continuation'; ResponseJson = '{"pageResult":[],"hasMorePages":true}' }
+        @{ Shape = 'string true without continuation'; ResponseJson = '{"pageResult":[],"hasMorePages":"true"}' }
+        @{ Shape = 'numeric flag'; ResponseJson = '{"pageResult":[],"hasMorePages":1}' }
+        @{ Shape = 'null flag'; ResponseJson = '{"pageResult":[],"hasMorePages":null}' }
+        @{ Shape = 'invalid string flag'; ResponseJson = '{"pageResult":[],"hasMorePages":"unknown"}' }
+        @{ Shape = 'array flag with continuation'; ResponseJson = '{"pageResult":[],"hasMorePages":[false],"continuationToken":"next"}' }
         @{ Shape = 'blank promised continuation'; ResponseJson = '{"pageResult":[],"hasMorePages":true,"continuationToken":"  "}' }
         @{ Shape = 'a non-string continuation'; ResponseJson = '{"pageResult":[],"continuationToken":{"value":"fixture-canary"}}' }
     ) {
