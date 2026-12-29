@@ -1454,7 +1454,7 @@ function Test-PurviewNetworkShareGroupEnvelope {
     foreach ($payload in $response, $Record) {
         if ($payload -is [array]) { continue }
         try {
-            Assert-PurviewPolicyCompletion -Payload $payload -Report -RecordCount 1 -StrictCounts -Invalid 'Incomplete PolicyConfig inventory.'
+            Assert-PurviewPolicyCompletion -Payload $payload -ResultCodeMode StrictReport -RecordCount 1 -StrictCounts -Invalid 'Incomplete PolicyConfig inventory.'
         }
         catch {
             Remove-PurviewRequestErrorRecord -Record $_

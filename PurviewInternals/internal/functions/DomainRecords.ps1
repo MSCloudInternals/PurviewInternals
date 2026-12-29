@@ -255,7 +255,7 @@ function Resolve-PurviewDataInsightsResult {
 
         [switch]$ValidateRecordEnvelope,
 
-        [switch]$DlpPolicyInventory
+        [string[]]$OpaqueRowFields
     )
 
     if ($Raw) {
@@ -267,7 +267,7 @@ function Resolve-PurviewDataInsightsResult {
         return
     }
 
-    if (Test-PurviewComplianceAdminError -Response $Response -DlpPolicyInventory:$DlpPolicyInventory) {
+    if (Test-PurviewComplianceAdminError -Response $Response -OpaqueRowFields $OpaqueRowFields) {
         throw "Purview DataInsights reported an error for '$ResourceName'."
     }
 
@@ -309,6 +309,100 @@ function Resolve-PurviewDataInsightsResult {
     }
 
     Resolve-PurviewProxyCollection -Response $Response
+}
+
+function Assert-PurviewPolicyCompletion {
+    param(
+        $Payload,
+        [string]$Invalid,
+        [int]$RecordCount,
+        [ValidateSet('StrictReport', 'Retention')][string]$ResultCodeMode = 'StrictReport',
+        [switch]$Envelope,
+        [switch]$StrictCounts
+    )
+
+    $properties = if ($Payload -is [Collections.IDictionary]) { $Payload.psbase.Keys }
+    else { $Payload.PSObject.Properties.Name }
+    if ('LastPage' -in $properties -and ($Payload.LastPage -isnot [bool] -or -not $Payload.LastPage)) {
+        throw $Invalid
+    }
+    if ('ResultStatus' -in $properties -and
+        ($Payload.ResultStatus -isnot [string] -or -not $Payload.ResultStatus.Equals('Success'))) {
+        throw $Invalid
+    }
+    foreach ($field in 'HasMorePages', 'HasMore', 'IsTruncated') {
+        if ($field -in $properties -and ($Payload.$field -isnot [bool] -or $Payload.$field)) { throw $Invalid }
+    }
+    foreach ($field in '@odata.nextLink', 'NextLink', 'ContinuationToken', 'NextPageToken') {
+        $token = $Payload.$field
+        if ($null -ne $token -and ($token -isnot [string] -or -not [string]::IsNullOrWhiteSpace($token))) {
+            throw $Invalid
+        }
+    }
+    foreach ($field in 'RecordCount', 'TotalResultCount', 'TotalCount', '@odata.count') {
+        if ($field -notin $properties) { continue }
+        $count = $Payload.$field
+        if ($count -isnot [int] -and $count -isnot [long]) { throw $Invalid }
+        if ($count -eq -1 -and (-not $StrictCounts -or $field -eq 'TotalResultCount')) { continue }
+        if ($count -ne $RecordCount) { throw $Invalid }
+    }
+    $code = $Payload.ResultCode
+    if ($ResultCodeMode -eq 'StrictReport') {
+        if ('ResultCode' -notin $properties) { return }
+        # Compare exact wire spellings without numeric or HTTP enum coercion.
+        if ($code -isnot [int] -and $code -isnot [long] -and $code -isnot [string]) { throw $Invalid }
+        $text = [string]$code
+        if ($text.Equals('Success') -or $text.Equals('200') -or ($Envelope -and $text.Equals('204'))) { return }
+        throw $Invalid
+    }
+
+    # Retention accepts service-specific codes. Compare numerically to catch +206 and 0206.
+    if (($null -ne $code -and $code -isnot [int] -and $code -isnot [long] -and $code -isnot [string]) -or
+        ($code -is [string] -and $code.Length -ne $code.Trim().Length) -or
+        206.0 -eq $code -or $code -in 'PartialContent', 'PartialSuccess') {
+        throw $Invalid
+    }
+}
+
+function Resolve-PurviewPolicyCollection {
+    param(
+        $Response,
+        [string]$ResourceName = 'RetentionPolicy',
+        [string]$InvalidMessage = 'Invalid or incomplete policy collection.',
+        [ValidateSet('StrictReport', 'Retention')][string]$ResultCodeMode = 'StrictReport',
+        [switch]$StrictCounts,
+        [switch]$Detail,
+        [string[]]$OpaqueRowFields
+    )
+
+    if ($null -eq $Response) { throw $InvalidMessage }
+    $records = @(Resolve-PurviewDataInsightsResult -Response $Response -ResourceName $ResourceName `
+        -ValidateRecordEnvelope -OpaqueRowFields $OpaqueRowFields)
+    if ($Detail) {
+        Assert-PurviewCollectionEnvelope -Response $Response -Field 'value'
+        if ($records.Count -ne 1) { throw $InvalidMessage }
+    }
+    $collection = $Response
+    if ($Response -isnot [array]) {
+        $fields = (Get-PurviewComplianceEnvelopeInfo -Record $Response).Fields
+        if ($fields.Count -ne 1) { throw $InvalidMessage }
+        $collection = $Response.($fields[0])
+        Assert-PurviewPolicyCompletion -Payload $Response -Invalid $InvalidMessage -RecordCount $records.Count `
+            -ResultCodeMode $ResultCodeMode -Envelope -StrictCounts:$StrictCounts
+        if ($Response.ResultCode -eq 204) {
+            if ($records.Count) { throw $InvalidMessage }
+            if ($null -eq $collection -and $fields[0] -eq 'ResultData') { return }
+        }
+    }
+    if ($collection -isnot [array] -or $collection.Length -ne $records.Count) { throw $InvalidMessage }
+    foreach ($record in $records) {
+        Assert-PurviewPolicyCompletion -Payload $record -Invalid $InvalidMessage -RecordCount 1 `
+            -ResultCodeMode $ResultCodeMode -StrictCounts:$StrictCounts
+        # Rows with opaque fields were already checked in context during the collection scan.
+        if ($OpaqueRowFields.Count -eq 0 -and $null -ne $record.ResultCode -and
+            (Test-PurviewComplianceAdminError -Response $record)) { throw $InvalidMessage }
+    }
+    $records
 }
 
 function Assert-PurviewCommunicationResponse {

@@ -47,7 +47,7 @@ function Get-PurviewAutoSensitivityLabelPolicy {
     }
 
     if ($Status) {
-        Get-PurviewPolicyReport -Response $response -ResourceName $routeName -Identity $Identity
+        Get-PurviewPolicyReport -Response $response -ResourceName $routeName -View AutoLabelStatus -Identity $Identity
         return
     }
     if ($Identity) {

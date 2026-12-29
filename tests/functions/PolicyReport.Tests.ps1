@@ -100,7 +100,10 @@ Describe 'Aggregate policy reports' {
         ($rows | ConvertTo-Json -Depth 8) | Should -Not -Match 'private'
         $first.ErrorMetadata.ErrorMessage | Should -BeExactly private
         $first.DistributionResults[0].Errors[0] | Should -BeExactly private
-        { Get-PurviewDlpCompliancePolicy -Status } | Should -Throw '*reported an error*'
+        $status = @(Get-PurviewDlpCompliancePolicy -Status)
+        $status.Count | Should -Be 9
+        $status[0].Name | Should -BeExactly 'Pilot 1'
+        ($status | ConvertTo-Json -Depth 8) | Should -Not -Match 'private|ErrorMetadata|DistributionResults'
         { Get-PurviewDlpCompliancePolicy } | Should -Throw '*reported an error*'
         { Get-PurviewAutoSensitivityLabelPolicy -Status } | Should -Throw '*reported an error*'
     }
@@ -123,16 +126,20 @@ Describe 'Aggregate policy reports' {
             'nested row' { $last.Other = @{ DistributionResults = @($problem) } }
         }
         $seen = [Collections.Generic.List[object]]::new()
-        $failure = { Get-PurviewDlpCompliancePolicy -WithDiagnostics -Identity 'Pilot 1' |
-            ForEach-Object { $seen.Add($_) } } | Should -Throw -PassThru
-        $seen.Count | Should -Be 0
-        $failure.Exception.Message | Should -Match 'reported an error'
-        $failure.Exception.Message | Should -Not -Match 'private'
+        foreach ($view in 'WithDiagnostics', 'Status') {
+            $options = @{ $view = $true }
+            $failure = { Get-PurviewDlpCompliancePolicy @options -Identity 'Pilot 1' |
+                ForEach-Object { $seen.Add($_) } } | Should -Throw -PassThru
+            $seen.Count | Should -Be 0
+            $failure.Exception.Message | Should -Match 'reported an error'
+            $failure.Exception.Message | Should -Not -Match 'private'
+        }
     }
 
     It 'matches braced policy GUIDs for <Command> with <Options>' -ForEach @(
         @{ Command = 'Get-PurviewAutoSensitivityLabelPolicy'; Options = @{ Status = $true } }
         @{ Command = 'Get-PurviewAutoSensitivityLabelPolicy'; Options = @{} }
+        @{ Command = 'Get-PurviewDlpCompliancePolicy'; Options = @{ Status = $true } }
         @{ Command = 'Get-PurviewDlpCompliancePolicy'; Options = @{ WithDiagnostics = $true } }
     ) {
         $id = $auto.ResultData[0].Guid
@@ -233,6 +240,8 @@ Describe 'Aggregate policy reports' {
         @{ Target = 'row'; Field = 'ResultCode'; Bad = 500 }
         @{ Target = 'response'; Field = 'LastPage'; Bad = $null }
         @{ Target = 'response'; Field = 'RecordCount'; Bad = 1 }
+        @{ Target = 'response'; Field = 'TotalCount'; Bad = 1 }
+        @{ Target = 'response'; Field = '@odata.count'; Bad = 1 }
         @{ Target = 'response'; Field = 'NextLink'; Bad = 'private' }
         @{ Target = 'row'; Field = 'Guid'; Bad = '{11111111-1111-1111-1111-111111111111}' }
         @{ Target = 'row'; Field = 'ResultCode'; Bad = 'PartialContent' }
@@ -246,12 +255,14 @@ Describe 'Aggregate policy reports' {
         $seen = [Collections.Generic.List[object]]::new()
         { Get-PurviewAutoSensitivityLabelPolicy -Status -Identity 'Pilot 1' | ForEach-Object { $seen.Add($_) } } | Should -Throw
         { Get-PurviewDlpCompliancePolicy -WithDiagnostics -Identity 'Pilot 1' | ForEach-Object { $seen.Add($_) } } | Should -Throw
+        { Get-PurviewDlpCompliancePolicy -Status -Identity 'Pilot 1' | ForEach-Object { $seen.Add($_) } } | Should -Throw
         $seen.Count | Should -Be 0
     }
 
     It 'preserves valid report dates, their types and whitespace in states' {
         $auto.ResultData[0].TestModeStatus = '  '
         $dlp.ResultData[0].SimulationStatus = ' '
+        { Get-PurviewDlpCompliancePolicy -Status } | Should -Throw '*SimulationStatus*'
         foreach ($date in $null, '', '2024-02-29', '2024-02-29T13:45:06', '2024-02-29T13:45:06.1234567Z',
             '2024-02-29T13:45:06+05:30', [datetime]::new(2024, 2, 29),
             [datetimeoffset]::new(2024, 2, 29, 13, 45, 6, [timespan]::FromHours(-4))) {
@@ -292,9 +303,12 @@ Describe 'Aggregate policy reports' {
     ) {
         $auto.ResultData[-1].$Field = $Bad
         $dlp.ResultData[-1].$Field = $Bad
+        $seen = [Collections.Generic.List[object]]::new()
         foreach ($call in { Get-PurviewAutoSensitivityLabelPolicy -Status -Identity 'Pilot 1' },
-            { Get-PurviewDlpCompliancePolicy -WithDiagnostics -Identity 'Pilot 1' }) {
-            $failure = $call | Should -Throw -PassThru
+            { Get-PurviewDlpCompliancePolicy -WithDiagnostics -Identity 'Pilot 1' },
+            { Get-PurviewDlpCompliancePolicy -Status -Identity 'Pilot 1' }) {
+            $failure = { & $call | ForEach-Object { $seen.Add($_) } } | Should -Throw -PassThru
+            $seen.Count | Should -Be 0
             $failure.Exception.Message | Should -Not -Match 'private'
         }
     }
@@ -359,7 +373,7 @@ Describe 'Policy report JSON transport' {
         }
     }
 
-    It 'requires HTTP 200 for both reports while preserving legacy reads on 206' {
+    It 'rejects HTTP 206 before emitting report rows while preserving default reads' {
         Mock Invoke-WebRequest -ModuleName PurviewInternals {
             @{
                 StatusCode = 206
@@ -370,7 +384,10 @@ Describe 'Policy report JSON transport' {
         { Get-PurviewAutoSensitivityLabelPolicy -Status } | Should -Throw '*Unable to retrieve*'
         { Get-PurviewDlpCompliancePolicy -WithDiagnostics } | Should -Throw '*Unable to retrieve*'
         (Get-PurviewAutoSensitivityLabelPolicy).Name | Should -Be Pilot
-        (Get-PurviewDlpCompliancePolicy -Status).Name | Should -Be Pilot
+        (Get-PurviewDlpCompliancePolicy).Name | Should -Be Pilot
+        $seen = [Collections.Generic.List[object]]::new()
+        { Get-PurviewDlpCompliancePolicy -Status | ForEach-Object { $seen.Add($_) } } | Should -Throw '*Unable to retrieve*'
+        $seen.Count | Should -Be 0
     }
 
     It 'accepts empty body code 204 on HTTP 200 across inventories' {
