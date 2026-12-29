@@ -226,10 +226,45 @@ Describe 'PurviewInternals architecture guardrails' {
         $violations | Should -BeNullOrEmpty
     }
 
-    It 'keeps internal functions in at most 21 domain files' {
-        $internalRoot = Join-Path $moduleRoot 'internal/functions'
-        $internalFiles = @(Get-ChildItem -LiteralPath $internalRoot -Recurse -File -Filter '*.ps1' -Force -ErrorAction Stop)
-        $internalFiles.Count | Should -BeLessOrEqual 21
+    It 'gives each internal helper one owner and keeps policy dependencies one-way' {
+        $internalRoot = (Get-Item (Join-Path $moduleRoot 'internal/functions')).FullName
+        $internal = @($moduleScripts | Where-Object {
+            $_.File.Extension -eq '.ps1' -and
+                $_.File.FullName.StartsWith($internalRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::Ordinal)
+        })
+        $owners = @{}
+        $violations = foreach ($scriptFile in $internal) {
+            foreach ($definition in $scriptFile.Ast.FindAll({ $args[0] -is [FunctionDefinitionAst] }, $false)) {
+                $name = $definition.Name
+                if ($owners.ContainsKey($name)) {
+                    "$name is defined in $($owners[$name]) and $($scriptFile.File.Name)"
+                }
+                $owners[$name] = $scriptFile.File.Name
+            }
+        }
+        $violations | Should -BeNullOrEmpty
+        $owners['Get-PurviewPolicyReport'] | Should -Be 'PolicyReport.ps1'
+        $owners['Get-PurviewRetentionLocationAssessment'] | Should -Be 'RetentionLocation.ps1'
+        $owners['Resolve-PurviewPolicyCollection'] | Should -Be 'DomainRecords.ps1'
+
+        # Public commands compose the two domains. Shared code cannot call back into them.
+        $domains = 'PolicyReport.ps1', 'RetentionLocation.ps1'
+        $violations = foreach ($scriptFile in $internal) {
+            $source = $scriptFile.File.Name
+            foreach ($call in $scriptFile.Ast.FindAll({ $args[0] -is [CommandAst] }, $true)) {
+                $name = $call.GetCommandName()
+                if (-not $name) { continue }
+                $name = ($name -split '\\')[-1]
+                $target = $owners[$name]
+                if ($target -in $domains -and $target -ne $source) {
+                    "${source}:$($call.Extent.StartLineNumber) calls $name in $target"
+                }
+                if ($source -eq 'PolicyReport.ps1' -and $name -match '^(Invoke-Purview|Invoke-WebRequest$|Invoke-RestMethod$|iwr$|irm$)') {
+                    "${source}:$($call.Extent.StartLineNumber) must project supplied records without calling $name"
+                }
+            }
+        }
+        $violations | Should -BeNullOrEmpty
     }
 
     It 'routes public HTTP calls through internal transport helpers' {
