@@ -1702,7 +1702,7 @@ function Assert-PurviewPolicyCompletion {
     # Retention accepts service-specific codes. Compare numerically to catch +206 and 0206.
     if (($null -ne $code -and $code -isnot [int] -and $code -isnot [long] -and $code -isnot [string]) -or
         ($code -is [string] -and $code.Length -ne $code.Trim().Length) -or
-        206.0 -eq $code -or $code -eq 'PartialContent') {
+        206.0 -eq $code -or $code -in 'PartialContent', 'PartialSuccess') {
         throw $Invalid
     }
 }

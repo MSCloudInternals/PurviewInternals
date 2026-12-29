@@ -110,6 +110,7 @@ Describe 'Retention location lookup' {
     It 'rejects <Field> on otherwise valid inventory and detail responses' -ForEach @(
         @{ Field = 'ResultStatus'; Data = 'PartialSuccess' }
         @{ Field = 'ResultStatus'; Data = 'PartialContent' }
+        @{ Field = 'ResultCode'; Data = 'PartialSuccess' }
         @{ Field = 'ResultCode'; Data = '+206' }
         @{ Field = 'ResultCode'; Data = '0206' }
         @{ Field = 'ResultCode'; Data = '206.0' }
@@ -272,6 +273,7 @@ Describe 'Retention location lookup' {
         foreach ($bad in @(
             @{ value = @(@{ Name = 'Second'; PolicyId = 'two'; HasMore = $true }) }
             @{ value = @(@{ Name = 'Second'; PolicyId = 'two'; ResultStatus = 'PartialSuccess' }) }
+            @{ value = @(@{ Name = 'Second'; PolicyId = 'two'; ResultCode = 'partialSUCCESS' }) }
             @{ ResultCode = 206; value = @(@{ Name = 'Second'; PolicyId = 'two' }) }
             @{ LastPage = $null; value = @(@{ Name = 'Second'; PolicyId = 'two' }) }
             @{ value = @(@{ Name = 'Second' }) }
