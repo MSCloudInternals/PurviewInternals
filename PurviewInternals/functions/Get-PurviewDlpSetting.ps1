@@ -23,7 +23,7 @@ function Get-PurviewDlpSetting {
         return
     }
 
-    $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers
+    $state = Get-PurviewPolicyConfigState -TenantId $TenantId -Headers $headers -ReadNetworkShareInventory
     $endpointSetting = ConvertTo-PurviewEndpointDlpSetting -State $state
     $applicationGroups = @(ConvertTo-PurviewEndpointDlpApplicationGroup -State $state)
     $printerGroups = @(ConvertTo-PurviewEndpointDlpPrinterGroup -State $state)
@@ -44,6 +44,14 @@ function Get-PurviewDlpSetting {
     $response | Add-Member -NotePropertyName FileExtensionGroupCount -NotePropertyValue $fileExtensionGroups.Count -Force
     $response | Add-Member -NotePropertyName RemovableMediaGroups -NotePropertyValue $removableMediaGroups -Force
     $response | Add-Member -NotePropertyName RemovableMediaGroupCount -NotePropertyValue $removableMediaGroups.Count -Force
+    $networkShareGroups = $null
+    $networkShareGroupCount = $null
+    if ($null -ne $state.NetworkShareGroups) {
+        $networkShareGroups = @(ConvertTo-PurviewEndpointDlpNetworkShareGroup -State $state)
+        $networkShareGroupCount = $networkShareGroups.Count
+    }
+    $response | Add-Member -NotePropertyName NetworkShareGroups -NotePropertyValue $networkShareGroups -Force
+    $response | Add-Member -NotePropertyName NetworkShareGroupCount -NotePropertyValue $networkShareGroupCount -Force
     $response | Add-Member -NotePropertyName RawPolicyConfig -NotePropertyValue $state.Record -Force
 
     return $response

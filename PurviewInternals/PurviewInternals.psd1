@@ -148,6 +148,7 @@
         'Get-PurviewEndpointDlpMachineCount',
         'Get-PurviewEndpointDlpMachineStatusHistory',
         'Get-PurviewEndpointDlpNetworkShareCoverageSetting',
+        'Get-PurviewEndpointDlpNetworkShareGroup',
         'Get-PurviewEndpointDlpOnDemandDiagnosticsSetting',
         'Get-PurviewEndpointDlpOnboardedServerSetting',
         'Get-PurviewEndpointDlpPathExclusion',
