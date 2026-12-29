@@ -677,6 +677,22 @@ PurviewInternals intentionally uses portal-only authentication. Its audit-histor
 | Truncation | Module counts describe the history page or carry service-reported history counters. The portal dashboard's per-job result count is approximate above 100,000, and Microsoft documents separate CSV export caps. [Cmdlet](../PurviewInternals/functions/Get-PurviewAuditSearchResult.ps1) · [Dashboard](https://learn.microsoft.com/en-us/purview/audit-search#search-job-dashboard) · [Job details](https://learn.microsoft.com/en-us/purview/audit-search#search-job-details-dashboard) | A query can report `succeeded` even if its records were capped. Check `isRecordCountLimitExceeded` directly. `approximateReturnedRecordCount` can fall on either side of `recordCountLimit`. Reaching the final page only exhausts the returned collection. [Query properties](https://learn.microsoft.com/en-us/graph/api/resources/security-auditlogquery?view=graph-rest-1.0#properties) · [Graph paging](https://learn.microsoft.com/en-us/graph/paging) |
 | Continuation | The module sends the opaque `ContinuationToken` in `x-ms-continuationtoken` on the same portal history route and derives `HasMorePages` from the returned token. The committed lab receipt verified this at page size one. [Cmdlet](../PurviewInternals/functions/Get-PurviewAuditSearchResult.ps1) · [Lab receipt](../build/purview-browser-qualification.md#november-25-2026-lab-results) | For a Graph collection that returns `@odata.nextLink`, follow the full URL until it is absent. Query-list continuation advances through jobs, while record-list continuation advances through events for one job. [Graph paging](https://learn.microsoft.com/en-us/graph/paging) · [List queries](https://learn.microsoft.com/en-us/graph/api/security-auditcoreroot-list-auditlogqueries?view=graph-rest-1.0) · [List records](https://learn.microsoft.com/en-us/graph/api/security-auditlogquery-list-records?view=graph-rest-1.0) |
 
+## Activity Explorer workload counts
+
+Use `Search-PurviewActivityExplorer -WorkloadSummary` to count activity records by workload without printing event details. The portal still sends the records to the module. The summary omits identities, users, paths, raw events and continuation tokens.
+
+```powershell
+$end = [datetime]::UtcNow
+$summary = Search-PurviewActivityExplorer -WorkloadSummary -StartTime $end.AddDays(-7) -EndTime $end -PageSize 100 -MaxPages 5
+$summary | Select-Object StartTime, EndTime, PagesRead, LimitReached, RecordCount,
+    MissingWorkloadCount, DuplicateRecordCount, MissingIdentityCount
+$summary.Workloads | Format-Table Workload, RecordCount
+```
+
+The default is one page. Set `-MaxPages` from 1 to 10. If `LimitReached` is true, more pages were available. Use [page mode](#activity-explorer-paging) separately to resume a search. Each page must return HTTP 200. Duplicate JSON fields, explicit truncation, a conflicting page record count or a failed page stop the summary without emitting partial counts.
+
+Each returned row counts once, including repeated identities. Workload names group case-insensitively and retain their first spelling. A missing, null, empty or space-only workload increments `MissingWorkloadCount` instead of forming a group. Summary mode accepts workload labels made of ASCII letters, digits, spaces, hyphens and underscores. Other values stop the summary. Add that count to the workload totals to recover `RecordCount`. Identity counters follow the same rules as bounded page mode. These figures describe the returned activity records. They cannot establish unique item counts, classification totals or complete tenant coverage.
+
 ## Activity Explorer paging
 
 `Search-PurviewActivityExplorer` emits individual records from one request by default. Add `-AsPage` to receive a single page object and use its `NextPageParameters` to resume.

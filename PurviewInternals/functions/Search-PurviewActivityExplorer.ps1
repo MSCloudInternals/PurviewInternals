@@ -28,9 +28,15 @@ function Search-PurviewActivityExplorer {
     next page. The parameters preserve the resolved UTC window, including
     defaulted times, and are null when the service indicates the last page.
 
+    .PARAMETER WorkloadSummary
+    Counts returned records by workload, including repeated identities. Returns
+    one summary without event details or a continuation token. Reads one page
+    by default. Check LimitReached before interpreting totals. Use separately
+    from AsPage.
+
     .PARAMETER MaxPages
-    Requires -AsPage. Buffers 1 to 10 pages in one report, retaining all Records
-    in order. PagesRead includes empty pages. LimitReached means continuation
+    Sets a limit of 1 to 10 pages with AsPage or WorkloadSummary. AsPage retains
+    all records in order. PagesRead includes empty pages. LimitReached means continuation
     remains at the limit. NextPageParameters resumes one page. DuplicateRecordCount
     counts each repeat of a nonblank RecordIdentity using ordinal comparison
     within the batch. MissingIdentityCount includes absent, null, empty and
@@ -39,6 +45,10 @@ function Search-PurviewActivityExplorer {
 
     .EXAMPLE
     Search-PurviewActivityExplorer -AsPage -PageSize 50 -MaxPages 2
+
+    .EXAMPLE
+    $summary = Search-PurviewActivityExplorer -WorkloadSummary -MaxPages 5
+    $summary.Workloads | Format-Table Workload, RecordCount
 
     .EXAMPLE
     $page = Search-PurviewActivityExplorer -AsPage
@@ -64,8 +74,37 @@ function Search-PurviewActivityExplorer {
         [switch]$AsPage,
 
         [ValidateRange(1, 10)]
-        [int]$MaxPages
+        [int]$MaxPages = 1,
+
+        [switch]$WorkloadSummary
     )
+
+    function Assert-PurviewActivitySummaryPage {
+        param($Response)
+
+        # LastPage controls continuation. Only RecordCount describes this page.
+        if ($null -ne $Response.IsTruncated -and -not [object]::Equals($Response.IsTruncated, $false)) {
+            throw 'Truncated Activity Explorer page.'
+        }
+        $count = $Response.RecordCount
+        if ($null -ne $count -and (($count -isnot [int] -and $count -isnot [long]) -or
+            $count -notin -1, $Response.ResultData.Length)) {
+            throw 'Inconsistent Activity Explorer record count.'
+        }
+        $code = $Response.ResultCode
+        if ($null -ne $code) {
+            if ($code -isnot [string] -and $code -isnot [int] -and $code -isnot [long]) {
+                throw 'Invalid Activity Explorer result code.'
+            }
+            $emptyPage = [string]$code -ceq '204' -and $Response.LastPage -and $Response.ResultData.Length -eq 0
+            if (-not $emptyPage -and [string]$code -cnotin '200', 'Success') {
+                throw 'Unexpected Activity Explorer result code.'
+            }
+        }
+        if ($null -ne $Response.ResultStatus -and -not [object]::Equals($Response.ResultStatus, 'Success')) {
+            throw 'Unexpected Activity Explorer result status.'
+        }
+    }
 
     function Get-PurviewActivityExplorerPage {
         param(
@@ -74,7 +113,8 @@ function Search-PurviewActivityExplorer {
             [int]$PageSize,
             [string]$TenantId,
             [string]$WaterMark,
-            [hashtable]$ConnectionGuard
+            [hashtable]$ConnectionGuard,
+            [switch]$SummaryOnly
         )
 
         $headers = Get-PurviewPortalRequestHeader -TenantId $TenantId -RefererPath '/datalossprevention/activityexplorer' -ClientPage 'datalosspreventionactivityexplorer@mip'
@@ -108,7 +148,7 @@ function Search-PurviewActivityExplorer {
             WaterMark   = $WaterMark
         }
         $bodyJson = ConvertTo-Json -InputObject $body -Depth 10 -Compress
-        $response = Invoke-PurviewPageRequest -Method Post -Path $path -Headers $headers -Body $bodyJson -ContentType 'text/plain' -PreserveJsonArray -PreserveJsonDateStrings
+        $response = Invoke-PurviewPageRequest -Method Post -Path $path -Headers $headers -Body $bodyJson -ContentType 'text/plain' -PreserveJsonArray -PreserveJsonDateStrings -RequireHttp200:$SummaryOnly -ValidateJsonMemberNames:$SummaryOnly
 
         if (Test-PurviewComplianceAdminError -Response $response) {
             throw 'Activity Explorer search is unavailable.'
@@ -118,6 +158,8 @@ function Search-PurviewActivityExplorer {
             $response.LastPage -isnot [bool] -or $response.ResultData -isnot [array]) {
             throw 'Activity Explorer did not return a usable page with LastPage and ResultData.'
         }
+
+        if ($SummaryOnly) { Assert-PurviewActivitySummaryPage -Response $response }
 
         if (-not $response.LastPage -and ($response.WaterMark -isnot [string] -or [string]::IsNullOrWhiteSpace($response.WaterMark))) {
             throw 'Activity Explorer indicated another page but did not return a usable WaterMark.'
@@ -146,6 +188,15 @@ function Search-PurviewActivityExplorer {
             elseif ($record -is [array]) {
                 # Preserve the original single-page pipeline's array enumeration.
                 $record = $($record)
+            }
+
+            if ($SummaryOnly) {
+                $workload = $record.Workload
+                if ($null -ne $workload -and ($workload -isnot [string] -or $workload -cnotmatch '\A[A-Za-z0-9 _-]*\z')) {
+                    throw 'Invalid Activity Explorer workload.'
+                }
+                [pscustomobject]@{ RecordIdentity = $identity; Workload = $workload }
+                continue
             }
 
             [pscustomobject][ordered]@{
@@ -189,9 +240,12 @@ function Search-PurviewActivityExplorer {
         }
     }
 
-    $bounded = $PSBoundParameters.ContainsKey('MaxPages')
-    if ($bounded -and -not $AsPage) {
-        throw 'MaxPages requires -AsPage.'
+    if ($WorkloadSummary -and $AsPage) {
+        throw 'Use -WorkloadSummary separately from -AsPage.'
+    }
+    $bounded = $PSBoundParameters.ContainsKey('MaxPages') -or $WorkloadSummary
+    if ($bounded -and -not $AsPage -and -not $WorkloadSummary) {
+        throw 'MaxPages requires -AsPage or -WorkloadSummary.'
     }
 
     $resolvedEndTime = if ($PSBoundParameters.ContainsKey('EndTime')) {
@@ -226,20 +280,20 @@ function Search-PurviewActivityExplorer {
     }
 
     $ErrorActionPreference = 'Stop'
-    $guard = @{
-        Epoch              = $script:purviewDisconnectEpoch
-        ConnectionRevision = $script:purviewConnectionRevision
-        ConnectionTenantId = Resolve-PurviewSessionTenantId
-    }
+    $guard = Get-PurviewComplianceConnectionGuard -TrackActiveTenant
     $cursors = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $null = $cursors.Add($WaterMark)
     $identities = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    $records = [System.Collections.Generic.List[object]]::new()
+    if ($WorkloadSummary) {
+        $counts = [Collections.Generic.Dictionary[string,int]]::new([StringComparer]::OrdinalIgnoreCase)
+        $unassigned = $total = 0
+    }
+    else { $records = [System.Collections.Generic.List[object]]::new() }
     $duplicates = $missing = $pagesRead = 0
     do {
         Assert-PurviewConnectionNotDisconnected @guard
         try {
-            $page = Get-PurviewActivityExplorerPage @query -ConnectionGuard $guard
+            $page = Get-PurviewActivityExplorerPage @query -ConnectionGuard $guard -SummaryOnly:$WorkloadSummary
         }
         catch {
             Remove-PurviewRequestErrorRecord -Record $_
@@ -249,7 +303,15 @@ function Search-PurviewActivityExplorer {
         Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
         $pagesRead++
         foreach ($record in $page.Records) {
-            $records.Add($record)
+            if ($WorkloadSummary) {
+                $total++
+                if ([string]::IsNullOrWhiteSpace($record.Workload)) { $unassigned++ }
+                else {
+                    $null = $counts.TryAdd($record.Workload, 0)
+                    $counts[$record.Workload]++
+                }
+            }
+            else { $records.Add($record) }
             if ([string]::IsNullOrWhiteSpace($record.RecordIdentity)) {
                 $missing++
             }
@@ -265,6 +327,24 @@ function Search-PurviewActivityExplorer {
             throw 'Activity Explorer returned a repeated continuation cursor.'
         }
     } while ($pagesRead -lt $MaxPages)
+
+    if ($WorkloadSummary) {
+        $groups = @(foreach ($pair in $counts.GetEnumerator() | Sort-Object -Property @{ Expression = 'Value'; Descending = $true }, Key) {
+            [pscustomobject]@{ Workload = $pair.Key; RecordCount = $pair.Value }
+        })
+        return [pscustomobject]@{
+            PSTypeName           = 'PurviewPortal.ActivityWorkloadSummary'
+            StartTime            = $resolvedStartTime
+            EndTime              = $resolvedEndTime
+            PagesRead            = $pagesRead
+            LimitReached         = $page.HasMorePages
+            RecordCount          = $total
+            MissingWorkloadCount = $unassigned
+            DuplicateRecordCount = $duplicates
+            MissingIdentityCount = $missing
+            Workloads            = $groups
+        }
+    }
 
     [pscustomobject]@{
         Records              = $records.ToArray()

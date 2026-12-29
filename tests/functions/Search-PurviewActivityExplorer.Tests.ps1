@@ -20,6 +20,96 @@ Describe 'Bounded Activity Explorer' {
             Remove-Variable requests, pages, originalConnection, originalRevision -Scope Script
         }
 
+        It 'counts returned rows across pages without exposing records, identities or the cursor' {
+            $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":false,"WaterMark":"secret-cursor","ResultData":[{"RecordIdentity":"secret-id","Workload":"Teams","User":"secret-user"},{"RecordIdentity":"b","Workload":"Exchange"}]}'))
+            $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":true,"ResultData":[{"RecordIdentity":"secret-id","Workload":"teams"},{},{"Workload":"   "}]}'))
+            $end = [datetime]::UtcNow
+            $summary = Search-PurviewActivityExplorer -WorkloadSummary -MaxPages 2 -EndTime $end
+            $summary.PSObject.TypeNames[0] | Should -BeExactly 'PurviewPortal.ActivityWorkloadSummary'
+            $summary.StartTime | Should -Be $end.AddDays(-1)
+            $summary.EndTime | Should -Be $end
+            $summary.PagesRead | Should -Be 2
+            $summary.LimitReached | Should -BeFalse
+            $summary.RecordCount | Should -Be 5
+            $summary.MissingWorkloadCount | Should -Be 2
+            $summary.DuplicateRecordCount | Should -Be 1
+            $summary.MissingIdentityCount | Should -Be 2
+            $summary.Workloads.Workload | Should -BeExactly @('Teams', 'Exchange')
+            $summary.Workloads.RecordCount | Should -Be @(2, 1)
+            $summary.PSObject.Properties.Name | Should -Not -Contain 'Records'
+            $summary.PSObject.Properties.Name | Should -Not -Contain 'NextPageParameters'
+            ($summary | ConvertTo-Json -Depth 8) | Should -Not -Match 'secret-|WaterMark|Raw'
+            $script:requests[1].Body.WaterMark | Should -BeExactly 'secret-cursor'
+            Should -Invoke Invoke-PurviewPageRequest -Times 2 -Exactly -ParameterFilter { $RequireHttp200 }
+        }
+
+        It 'defaults to one page and distinguishes a limited empty batch from a terminal one' {
+            $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":false,"WaterMark":"secret-cursor","ResultData":[]}'))
+            $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":true,"ResultData":[]}'))
+            $summary = Search-PurviewActivityExplorer -WorkloadSummary
+            $summary.RecordCount | Should -Be 0
+            ($summary.Workloads -is [array]) | Should -BeTrue
+            $summary.Workloads.Count | Should -Be 0
+            $summary.LimitReached | Should -BeTrue
+            ($summary | ConvertTo-Json) | Should -Not -Match 'secret-cursor'
+            (Search-PurviewActivityExplorer -WorkloadSummary).LimitReached | Should -BeFalse
+        }
+
+        It 'rejects ambiguous output modes before reading' {
+            { Search-PurviewActivityExplorer -WorkloadSummary -AsPage } | Should -Throw '*AsPage*'
+            Should -Invoke Get-PurviewPortalRequestHeader -Times 0 -Exactly
+        }
+
+        It 'rejects malformed workloads on later pages without partial output or service details' {
+            foreach ($bad in '[]','{}','123','true','"secret-\u001b"','"alice@example.test"','"C:\\secret"','"https://example.test"') {
+                $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":false,"WaterMark":"secret-cursor","ResultData":[{"Workload":"Exchange"}]}'))
+                $script:pages.Enqueue((ConvertFrom-Json ('{"LastPage":true,"ResultData":[{"Workload":' + $bad + '}]}')))
+                $outputRows = [Collections.Generic.List[object]]::new()
+                { Search-PurviewActivityExplorer -WorkloadSummary -MaxPages 2 | ForEach-Object { $outputRows.Add($_) } } |
+                    Should -Throw 'Activity Explorer could not read a usable page. No report was returned.'
+                $outputRows.Count | Should -Be 0
+            }
+        }
+
+        It 'rejects incomplete service results for workload summaries' {
+            foreach ($json in @(
+                '{"LastPage":true,"ResultData":[],"ResultCode":206}'
+                '{"LastPage":true,"ResultData":[{}],"IsTruncated":true}'
+                '{"LastPage":true,"ResultData":[{}],"RecordCount":2}'
+                '{"LastPage":true,"ResultData":[{}],"RecordCount":"1"}'
+                '{"LastPage":true,"ResultData":[],"ResultStatus":"PartialContent"}'
+                '{"LastPage":true,"ResultData":[{}],"ResultCode":204}'
+            )) {
+                $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":false,"WaterMark":"private-next","ResultData":[{"Workload":"Teams"}]}'))
+                $script:pages.Enqueue((ConvertFrom-Json $json))
+                $received = [Collections.Generic.List[object]]::new()
+                { Search-PurviewActivityExplorer -WorkloadSummary -MaxPages 2 | ForEach-Object { $received.Add($_) } } |
+                    Should -Throw 'Activity Explorer could not read a usable page. No report was returned.'
+                $received.Count | Should -Be 0
+            }
+        }
+
+        It 'accepts numeric success codes and distinguishes unknown counts from an empty page' {
+            $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":false,"ResultCode":200,"RecordCount":1,"WaterMark":"next","ResultData":[{"Workload":"Endpoint devices"}]}'))
+            $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":true,"ResultCode":204,"RecordCount":-1,"IsTruncated":false,"ResultData":[]}'))
+            $summary = Search-PurviewActivityExplorer -WorkloadSummary -MaxPages 2
+            $summary.PagesRead | Should -Be 2
+            $summary.RecordCount | Should -Be 1
+            $summary.Workloads[0].Workload | Should -BeExactly 'Endpoint devices'
+        }
+
+        It 'counts encoded records while preserving the original record and page modes' {
+            $body = [pscustomobject]@{ LastPage = $true; ResultData = @('{"Workload":"Exchange","User":"secret-user"}') }
+            1..3 | ForEach-Object { $script:pages.Enqueue($body) }
+            $summary = Search-PurviewActivityExplorer -WorkloadSummary
+            $summary.Workloads.Count | Should -Be 1
+            $summary.Workloads[0].Workload | Should -BeExactly 'Exchange'
+            ($summary | ConvertTo-Json -Depth 5) | Should -Not -Match 'secret-user'
+            (Search-PurviewActivityExplorer).User | Should -BeExactly 'secret-user'
+            (Search-PurviewActivityExplorer -AsPage).Records[0].User | Should -BeExactly 'secret-user'
+            Should -Invoke Invoke-PurviewPageRequest -Times 1 -Exactly -ParameterFilter { $RequireHttp200 }
+        }
+
         It 'requires a true AsPage and a limit from 1 through 10 before any request' {
             { Search-PurviewActivityExplorer -MaxPages 1 } | Should -Throw '*AsPage*'
             { Search-PurviewActivityExplorer -AsPage:$false -MaxPages 2 } | Should -Throw '*AsPage*'
