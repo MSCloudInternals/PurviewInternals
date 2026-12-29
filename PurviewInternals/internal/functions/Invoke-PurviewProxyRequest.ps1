@@ -42,7 +42,9 @@ function Invoke-PurviewProxyRequest {
 
         [switch]$ValidateJsonMemberNames,
 
-        [ref]$ParsedJsonContent
+        [ref]$ParsedJsonContent,
+
+        [switch]$RequireHttp200
     )
 
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:purviewPortalSession }
@@ -210,7 +212,8 @@ function Invoke-PurviewProxyRequest {
         $dispatchStarted = $true
         $response = Invoke-PurviewSessionWebRequest -Request $invokeParams -ExcludeDefaultHeaders $excludedHeaders
         $statusCode = $response.StatusCode
-        if ($null -eq $response -or ($null -eq $statusCode -and ($hasAuditContinuation -or $GraphContinuation)) -or
+        if ($null -eq $response -or ($RequireHttp200 -and $statusCode -ne 200) -or
+            ($null -eq $statusCode -and ($hasAuditContinuation -or $GraphContinuation)) -or
             ($null -ne $statusCode -and ($statusCode -lt 200 -or $statusCode -ge 300))) {
             throw 'Purview did not return a successful proxy response.'
         }

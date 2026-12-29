@@ -8,6 +8,7 @@ function Get-PurviewDlpComplianceRule {
 
     .PARAMETER ScopedPolicyGuid
     Reads rules for one assigned policy GUID and verifies them against inventory.
+    Both reads require HTTP 200. Timestamp-shaped names remain literal strings.
     Returns only inventory Name, rule Guid and verified Policy. Incompatible with Raw and Policy.
 
     .PARAMETER Identity

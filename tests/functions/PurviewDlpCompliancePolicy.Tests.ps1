@@ -88,6 +88,53 @@ Describe 'DLP compliance policy and rule commands' {
         }
     }
 
+    Context 'Scoped rule HTTP responses' {
+        BeforeEach {
+            $policy = '55555555-5555-5555-5555-555555555555'
+            $timestamp = '2026-12-29T01:02:03.4500000+02:00'
+            $status = @{ Admin = 200; Inventory = 200 }
+            Mock Invoke-WebRequest {
+                if ($Uri -like '*/InvokeCommand') {
+                    $code = $status.Admin
+                    $content = '{"value":[{"Guid":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","Policy":"55555555-5555-5555-5555-555555555555"}]}'
+                }
+                else {
+                    $code = $status.Inventory
+                    $content = '{"ResultData":[{"Name":"2026-12-29T01:02:03.4500000+02:00","Guid":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"}]}'
+                }
+                @{ StatusCode = $code; Headers = @{ 'Content-Type' = 'application/json' }; Content = $content }
+            } -ModuleName PurviewInternals
+        }
+
+        It 'rejects HTTP <Code> on <Read> before inspecting its valid body' -ForEach @(
+            @{ Read = 'Admin'; Code = 206; Inspected = 0 }
+            @{ Read = 'Inventory'; Code = 206; Inspected = 1 }
+            @{ Read = 'Admin'; Code = 201; Inspected = 0 }
+            @{ Read = 'Inventory'; Code = 204; Inspected = 1 }
+        ) {
+            $status[$Read] = $Code
+            Mock Test-PurviewUnexpectedHtmlResponse { $false } -ModuleName PurviewInternals
+            $received = [Collections.Generic.List[object]]::new()
+            { Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy | ForEach-Object { $received.Add($_) } } |
+                Should -Throw 'Unable to verify DLP rule relationships.*'
+            $received.Count | Should -Be 0
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times ($Inspected + 1)
+            Should -Invoke Test-PurviewUnexpectedHtmlResponse -ModuleName PurviewInternals -Exactly -Times $Inspected
+        }
+
+        It 'keeps timestamp names literal for output and exact matching on HTTP 200' {
+            $row = Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy -Identity $timestamp
+            $row.Name | Should -BeOfType [string]
+            $row.Name | Should -BeExactly $timestamp
+            Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy -Identity '2026-12-28T23:02:03.450Z' | Should -BeNullOrEmpty
+        }
+
+        It 'keeps default inventory HTTP and date handling for legacy reads' {
+            $status.Inventory = 206
+            (Get-PurviewDlpComplianceRule).Name | Should -BeOfType [datetime]
+        }
+    }
+
     Context 'Scoped DLP rule relationships' {
         BeforeEach {
             $policy = '55555555-5555-5555-5555-555555555555'

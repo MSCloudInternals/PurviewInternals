@@ -564,10 +564,16 @@ function Get-PurviewScopedDlpRule {
         $tenant = Resolve-PurviewSessionTenantId -WebSession $session -TenantId $TenantId
         if (-not $session -or [string]::IsNullOrWhiteSpace($tenant)) { throw 'Missing session or tenant.' }
 
+        $readOptions = @{
+            WebSession              = $session
+            RequireHttp200          = $true
+            PreserveJsonArray       = $true
+            PreserveJsonDateStrings = $true
+        }
         $request = Get-PurviewDlpAdminRequest -TenantId $tenant
         $parameters = @{ policy = $PolicyGuid.ToString() }
         Assert-PurviewConnectionNotDisconnected @guard
-        $response = Invoke-PurviewAdminApiCommand @request -CmdletName 'Get-DlpComplianceRule' -Parameters $parameters -WebSession $session -PreserveJsonArray
+        $response = Invoke-PurviewAdminApiCommand @request -CmdletName 'Get-DlpComplianceRule' -Parameters $parameters @readOptions
         Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
         Assert-PurviewCollectionEnvelope -Response $response -Field 'value'
         $scoped = @(Resolve-PurviewPolicyCollection -Response $response -ResourceName GetDlpComplianceRule)
@@ -582,7 +588,7 @@ function Get-PurviewScopedDlpRule {
 
         Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
         if (-not [object]::ReferenceEquals($session, $script:purviewPortalSession)) { throw 'Session changed.' }
-        $response = Invoke-PurviewRegisteredRoute -Name GetDlpComplianceRule -TenantId $tenant -WebSession $session -PreserveJsonArray
+        $response = Invoke-PurviewRegisteredRoute -Name GetDlpComplianceRule -TenantId $tenant @readOptions
         Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
         $inventory = @(Resolve-PurviewPolicyCollection -Response $response -ResourceName GetDlpComplianceRule)
         $index = @{}

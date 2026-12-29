@@ -655,7 +655,9 @@ function Invoke-PurviewRegisteredRoute {
 
         [switch]$PreserveJsonArray,
 
-        [switch]$PreserveJsonDateStrings
+        [switch]$PreserveJsonDateStrings,
+
+        [switch]$RequireHttp200
     )
 
     $disconnectEpoch = $script:purviewDisconnectEpoch
@@ -763,6 +765,9 @@ function Invoke-PurviewRegisteredRoute {
                $result = Invoke-PurviewPageRequest -ContentExplorer -Method Get -Path "/apiproxy$resolvedPath" -Headers $Headers -WebSession $WebSession -RawResponse:$RawResponse -PreserveJsonArray:$PreserveJsonArray
            }
            else {
+               if ($RequireHttp200) {
+                   $invokeParams.RequireHttp200 = $true
+               }
                if ($route.PSObject.Properties['tenantQueryParameterName']) {
                    $invokeParams.TenantQueryParameterName = [string]$route.tenantQueryParameterName
                }
