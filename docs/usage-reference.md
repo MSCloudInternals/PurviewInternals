@@ -719,7 +719,7 @@ The cmdlet sends compact JSON as `text/plain` through `Invoke-PurviewPageRequest
 
 ## Tests
 
-Run the focused and full offline suites in separate PowerShell processes. Both suites use Pester 6.2.0 locally and in CI.
+Use `-Focused` for a quick local check. The full suite includes those tests. CI runs the full suite once on each supported PowerShell version with Pester 6.2.0 when its inputs change.
 
 ```powershell
 pwsh -NoProfile -File ./tests/pester.ps1 -Focused -Output Normal
@@ -727,6 +727,8 @@ pwsh -NoProfile -File ./tests/pester.ps1 -Output Normal
 ```
 
 Both runs print the executable, PowerShell version, loaded Pester version, and test counts. The offline fixtures require loopback sockets.
+
+The **Offline PowerShell tests** workflow selects checks from the complete PR merge diff. A newer revision cancels the previous run for that PR. Main requires up-to-date PRs and squash merges, so CI runs on the PR only. Dispatch the workflow manually to run all checks on a particular ref, including the Windows signature tests, browser tests and [MCP matrix](../mcp/README.md#local-setup).
 
 ## Maintainer discovery workflow
 
