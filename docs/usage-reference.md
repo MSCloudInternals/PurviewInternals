@@ -273,6 +273,28 @@ Remove-PurviewAlertPolicy -Identity 'File Deletion Pilot' -WhatIf
 
 ## Sensitivity labels and retention
 
+Use a mailbox address or site URL to inspect the configured scope of each policy.
+
+```powershell
+Get-PurviewRetentionPolicy -Location 'alex@example.com' -Workload Exchange |
+    Select-Object Name, PolicyIdentity, Assessment
+Get-PurviewRetentionPolicy -Location 'https://contoso.sharepoint.com/sites/Finance' -Workload SharePoint
+Get-PurviewRetentionPolicy -Location 'https://contoso-my.sharepoint.com/personal/alex_contoso_com' -Workload OneDrive
+```
+
+The lookup validates the full inventory and reads distribution details once per policy. It stops before detail reads if there are more than 100 policies. An incomplete inventory, failed read, inconsistent identity or connection change stops the lookup without emitting partial results. Use `-TenantId` to select a tenant. Use `-Raw` separately to inspect the original list response.
+
+| Assessment | Meaning for the selected workload |
+|---|---|
+| `Excluded` | An explicit exception matches the location, even if an inclusion also matches. |
+| `IncludedExplicitly` | A binding matches the location directly. |
+| `IncludedByAll` | An `All` binding covers the workload and no exception matches. |
+| `NotIncluded` | The reported static bindings are empty or contain only comparable nonmatches. |
+| `Unknown` | A required collection is missing or the lookup cannot resolve a binding. |
+| `Unsupported` | The policy uses adaptive scope. The lookup cannot evaluate membership. |
+
+Matching uses exact, case-insensitive comparisons against strings, `Name` and `ImmutableIdentity`. The lookup does not expand groups, resolve aliases or evaluate policy activation, rules or effective enforcement.
+
 | Resource | List | Create | Update | Remove |
 | --- | --- | --- | --- | --- |
 | Sensitivity label | `Get-PurviewSensitivityLabel` | `New-PurviewSensitivityLabel` | `Set-PurviewSensitivityLabel` | `Remove-PurviewSensitivityLabel` |

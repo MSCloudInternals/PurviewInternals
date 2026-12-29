@@ -3,6 +3,13 @@ function Get-PurviewRetentionPolicy {
     .SYNOPSIS
     Gets retention policies from Purview.
 
+    .PARAMETER Location
+    Compare one literal location with detailed policy bindings. Returns one assessment per
+    policy, not an effective retention or enforcement decision. Limited to 100 policies.
+
+    .PARAMETER Workload
+    Select Exchange, SharePoint or OneDrive for location lookup. Requires Location and excludes Raw.
+
     .PARAMETER Raw
     Returns the original service response for inspection, including errors or ambiguous policy IDs.
     The default listing validates all targets before emitting the first policy.
@@ -11,14 +18,37 @@ function Get-PurviewRetentionPolicy {
     Get-PurviewRetentionPolicy | Select-Object Name, Enabled
 
     Lists policy names and enabled states. A failed response stops the command before any policies reach the pipeline.
+
+    .EXAMPLE
+    Get-PurviewRetentionPolicy -Location 'alex@example.com' -Workload Exchange
+
+    Checks configured mailbox scope. Exclusions take precedence over explicit and All bindings.
+    Unknown means incomplete or unresolved evidence. Adaptive scope is unsupported.
     #>
-    [CmdletBinding()]
+    [CmdletBinding(DefaultParameterSetName = 'List')]
     [OutputType([object])]
     param(
         [string]$TenantId,
 
-        [switch]$Raw
+        [Parameter(ParameterSetName = 'List')]
+        [switch]$Raw,
+
+        [Parameter(Mandatory, ParameterSetName = 'Location')]
+        [ValidateNotNullOrWhiteSpace()]
+        [string]$Location,
+
+        [Parameter(Mandatory, ParameterSetName = 'Location')]
+        [ValidateSet('Exchange', 'SharePoint', 'OneDrive')]
+        [string]$Workload
     )
+
+    if ($PSCmdlet.ParameterSetName -eq 'Location') {
+        if ($Location -ne $Location.Trim() -or $Location -match '\p{Cc}' -or $Location -in 'All', '*') {
+            throw 'Specify a single location identifier.'
+        }
+        Get-PurviewRetentionLocationAssessment -Location $Location -Workload $Workload -TenantId $TenantId
+        return
+    }
 
     $response = Invoke-PurviewRegisteredRoute -Name 'GetRetentionPolicy' -TenantId $TenantId -PreserveJsonArray
     if ($Raw) { return ,$response }
