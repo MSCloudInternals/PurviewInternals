@@ -122,6 +122,27 @@ Describe 'DLP compliance policy and rule commands' {
             Should -Invoke Test-PurviewUnexpectedHtmlResponse -ModuleName PurviewInternals -Exactly -Times $Inspected
         }
 
+        It 'rejects conflicting Guid and <Member> inventory members before output' -ForEach @(
+            @{ Member = 'Guid' }
+            @{ Member = 'guid' }
+        ) {
+            # The last GUID matches the scoped read. Decoding with last-key-wins would accept it.
+            Mock Invoke-WebRequest {
+                @{
+                    StatusCode = 200
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Content = '{"ResultData":[{"Name":"Pilot","Guid":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb","' +
+                        $Member + '":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"}]}'
+                }
+            } -ModuleName PurviewInternals -ParameterFilter { $Uri -notlike '*/InvokeCommand' }
+
+            $received = [Collections.Generic.List[object]]::new()
+            { Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy | ForEach-Object { $received.Add($_) } } |
+                Should -Throw 'Unable to verify DLP rule relationships.*'
+            $received.Count | Should -Be 0
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+        }
+
         It 'keeps timestamp names literal for output and exact matching on HTTP 200' {
             $row = Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy -Identity $timestamp
             $row.Name | Should -BeOfType [string]

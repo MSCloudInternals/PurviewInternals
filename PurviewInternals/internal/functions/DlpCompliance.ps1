@@ -588,7 +588,7 @@ function Get-PurviewScopedDlpRule {
 
         Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
         if (-not [object]::ReferenceEquals($session, $script:purviewPortalSession)) { throw 'Session changed.' }
-        $response = Invoke-PurviewRegisteredRoute -Name GetDlpComplianceRule -TenantId $tenant @readOptions
+        $response = Invoke-PurviewRegisteredRoute -Name GetDlpComplianceRule -TenantId $tenant -ValidateJsonMemberNames @readOptions
         Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
         $inventory = @(Resolve-PurviewPolicyCollection -Response $response -ResourceName GetDlpComplianceRule)
         $index = @{}
