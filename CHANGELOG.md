@@ -4,6 +4,8 @@
 
 ### Added
 
+- `Get-PurviewDlpComplianceRule -ScopedPolicyGuid` verifies rules for one policy against inventory and returns only `Name`, `Guid` and `Policy`. Optional `-Identity` filters verified rows. The existing `-Policy` filter stays local.
+
 - `Get-PurviewEndpointDlpNetworkShareGroup` lists network share groups and their paths with literal name and ID filters. `Get-PurviewDlpSetting` exposes `NetworkShareGroups` and a nullable `NetworkShareGroupCount` so missing data stays distinct from zero.
 - `Get-PurviewAutoSensitivityLabelPolicy -Status` and `Get-PurviewDlpCompliancePolicy -WithDiagnostics` report aggregate inventory fields with optional exact identity filtering. DLP diagnostics show result and error availability without payload contents. The existing DLP status view retains its nine fields.
 - `Get-PurviewRetentionPolicy -Location -Workload` assesses configured Exchange, SharePoint or OneDrive bindings for up to 100 policies. It reports exclusions, explicit matches, all-location coverage and unresolved or unsupported scopes without claiming effective enforcement.

@@ -1687,13 +1687,41 @@ function Assert-PurviewPolicyCompletion {
     }
 }
 
+function Assert-PurviewCollectionCompletion {
+    param($Payload, [int]$RecordCount, [string]$Invalid, [switch]$RuleReport)
+
+    $properties = if ($Payload -is [Collections.IDictionary]) { $Payload.psbase.Keys }
+    else { $Payload.PSObject.Properties.Name }
+    if ($RuleReport -and 'ResultStatus' -in $properties -and
+        ($Payload.ResultStatus -isnot [string] -or -not $Payload.ResultStatus.Equals('Success'))) {
+        throw $Invalid
+    }
+    foreach ($field in 'HasMorePages', 'HasMore', 'IsTruncated') {
+        if ($field -in $properties -and ($Payload.$field -isnot [bool] -or $Payload.$field)) { throw $invalid }
+    }
+    foreach ($field in '@odata.nextLink', 'NextLink', 'ContinuationToken', 'NextPageToken') {
+        $token = $Payload.$field
+        if ($null -ne $token -and ($token -isnot [string] -or -not [string]::IsNullOrWhiteSpace($token))) {
+            throw $invalid
+        }
+    }
+    foreach ($field in 'RecordCount', 'TotalResultCount', 'TotalCount', '@odata.count') {
+        if ($field -notin $properties) { continue }
+        $count = $Payload.$field
+        if ($count -isnot [int] -and $count -isnot [long]) { throw $Invalid }
+        if ($count -eq -1 -and (-not $RuleReport -or $field -eq 'TotalResultCount')) { continue }
+        if ($count -ne $RecordCount) { throw $Invalid }
+    }
+}
+
 function Resolve-PurviewPolicyCollection {
     param($Response, [switch]$Detail, [string]$ResourceName = 'RetentionPolicy')
 
     $invalid = if ($ResourceName -eq 'RetentionPolicy') { 'Invalid or incomplete retention policy collection.' }
     else { 'Invalid or incomplete policy collection.' }
     if ($null -eq $Response) { throw $invalid }
-    $report = $ResourceName -in 'GetAutoSensitivityLabelPolicy', 'GetDlpCompliancePolicy'
+    $ruleReport = $ResourceName -eq 'GetDlpComplianceRule'
+    $report = $ruleReport -or $ResourceName -in 'GetAutoSensitivityLabelPolicy', 'GetDlpCompliancePolicy'
     $dlpInventory = $ResourceName -eq 'GetDlpCompliancePolicy'
     $records = @(Resolve-PurviewDataInsightsResult -Response $Response -ResourceName $ResourceName -ValidateRecordEnvelope -DlpPolicyInventory:$dlpInventory)
     if ($Detail) {
@@ -1705,23 +1733,8 @@ function Resolve-PurviewPolicyCollection {
         $fields = (Get-PurviewComplianceEnvelopeInfo -Record $Response).Fields
         if ($fields.Count -ne 1) { throw $invalid }
         $collection = $Response.($fields[0])
-        $properties = if ($Response -is [Collections.IDictionary]) { $Response.psbase.Keys }
-        else { $Response.PSObject.Properties.Name }
         Assert-PurviewPolicyCompletion -Invalid $invalid -Payload $Response -Report:$report -Envelope
-        foreach ($field in 'HasMorePages', 'HasMore', 'IsTruncated') {
-            if ($field -in $properties -and ($Response.$field -isnot [bool] -or $Response.$field)) { throw $invalid }
-        }
-        foreach ($field in '@odata.nextLink', 'NextLink', 'ContinuationToken', 'NextPageToken') {
-            $token = $Response.$field
-            if ($null -ne $token -and ($token -isnot [string] -or -not [string]::IsNullOrWhiteSpace($token))) {
-                throw $invalid
-            }
-        }
-        foreach ($field in 'RecordCount', 'TotalResultCount', 'TotalCount', '@odata.count') {
-            if ($field -notin $properties) { continue }
-            $count = $Response.$field
-            if (($count -isnot [int] -and $count -isnot [long]) -or $count -notin -1, $records.Count) { throw $invalid }
-        }
+        Assert-PurviewCollectionCompletion -Payload $Response -RecordCount $records.Count -Invalid $invalid -RuleReport:$ruleReport
         if ($Response.ResultCode -eq 204) {
             if ($records.Count) { throw $invalid }
             if ($null -eq $collection -and $fields[0] -eq 'ResultData') { return }
@@ -1730,6 +1743,9 @@ function Resolve-PurviewPolicyCollection {
     if ($collection -isnot [array] -or $collection.Length -ne $records.Count) { throw $invalid }
     foreach ($record in $records) {
         Assert-PurviewPolicyCompletion -Invalid $invalid -Payload $record -Report:$report
+        if ($ruleReport) {
+            Assert-PurviewCollectionCompletion -Payload $record -RecordCount 1 -Invalid $invalid -RuleReport
+        }
         # DLP row codes were checked in context during the inventory scan.
         if (-not $dlpInventory -and $null -ne $record.ResultCode -and (Test-PurviewComplianceAdminError -Response $record)) { throw $invalid }
     }

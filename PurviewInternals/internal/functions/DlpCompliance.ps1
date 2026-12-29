@@ -88,15 +88,7 @@ function Invoke-PurviewDlpComplianceChange {
         [int]$ReadbackRetryDelayMilliseconds = 1500
     )
 
-    $adminRequest = @{
-        RefererPath       = '/datalossprevention/policies'
-        ClientPage        = 'datalosspreventionpolicies@mip'
-        TenantId          = $TenantId
-        AdditionalHeaders = @{
-            'x-clientpkgversion' = '1.1.722.14'
-            'x-servicetype'      = 'Ucc'
-        }
-    }
+    $adminRequest = Get-PurviewDlpAdminRequest -TenantId $TenantId
 
     Assert-PurviewConnectionNotDisconnected @ConnectionGuard
     $response = Invoke-PurviewAdminApiCommand @adminRequest -CmdletName $CmdletName -Parameters $Parameters
@@ -514,4 +506,128 @@ function ConvertTo-PurviewDlpCompliancePolicyStatus {
         if (-not (Test-PurviewDlpIdentifier -Values $identifiers -Target $Identity)) { return }
     }
     [pscustomobject]$status
+}
+
+function Get-PurviewDlpAdminRequest {
+    param([string]$TenantId)
+
+    return @{
+        RefererPath       = '/datalossprevention/policies'
+        ClientPage        = 'datalosspreventionpolicies@mip'
+        TenantId          = $TenantId
+        AdditionalHeaders = @{
+            'x-clientpkgversion' = '1.1.722.14'
+            'x-servicetype'      = 'Ucc'
+        }
+    }
+}
+
+function Get-PurviewDlpRuleGuid {
+    param($Record)
+
+    $guid = Get-PurviewComplianceAssignedGuid -Value $Record.Guid
+    if (-not $guid -or ($null -ne $Record.ExchangeObjectId -and
+            (Get-PurviewComplianceAssignedGuid -Value $Record.ExchangeObjectId) -ne $guid)) {
+        throw 'Invalid or conflicting DLP rule identifiers.'
+    }
+    return $guid
+}
+
+function Assert-PurviewDlpRuleParent {
+    param($Record, [guid]$PolicyGuid, [switch]$Scoped)
+
+    foreach ($field in 'Policy', 'PolicyGuid', 'PolicyId') {
+        $value = $Record.$field
+        # Only the scoped Policy establishes ownership. Inventory can carry a zero placeholder.
+        if (-not ($Scoped -and $field -eq 'Policy') -and
+            ($null -eq $value -or ($value -is [string] -and [string]::IsNullOrWhiteSpace($value)) -or
+             (($value -is [string] -or $value -is [guid]) -and ($value -as [guid]) -eq [guid]::Empty))) {
+            continue
+        }
+        if ((Get-PurviewComplianceAssignedGuid -Value $value) -ne $PolicyGuid.ToString()) {
+            throw 'Invalid or conflicting DLP rule parent.'
+        }
+    }
+}
+
+function Get-PurviewScopedDlpRule {
+    param([guid]$PolicyGuid, [string]$TenantId, [string]$Identity)
+
+    $ErrorActionPreference = 'Stop'
+    try {
+        $session = $script:purviewPortalSession
+        $guard = @{
+            Epoch              = $script:purviewDisconnectEpoch
+            ConnectionRevision = $script:purviewConnectionRevision
+            ConnectionTenantId = Resolve-PurviewSessionTenantId
+        }
+        $tenant = Resolve-PurviewSessionTenantId -WebSession $session -TenantId $TenantId
+        if (-not $session -or [string]::IsNullOrWhiteSpace($tenant)) { throw 'Missing session or tenant.' }
+
+        $request = Get-PurviewDlpAdminRequest -TenantId $tenant
+        $parameters = @{ policy = $PolicyGuid.ToString() }
+        Assert-PurviewConnectionNotDisconnected @guard
+        $response = Invoke-PurviewAdminApiCommand @request -CmdletName 'Get-DlpComplianceRule' -Parameters $parameters -WebSession $session -PreserveJsonArray
+        Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
+        Assert-PurviewCollectionEnvelope -Response $response -Field 'value'
+        $scoped = @(Resolve-PurviewPolicyCollection -Response $response -ResourceName GetDlpComplianceRule)
+        $seen = @{}
+        $keys = foreach ($rule in $scoped) {
+            Assert-PurviewDlpRuleParent -Record $rule -PolicyGuid $PolicyGuid -Scoped
+            $key = Get-PurviewDlpRuleGuid -Record $rule
+            if ($seen.ContainsKey($key)) { throw 'Duplicate scoped rule.' }
+            $seen[$key] = $true
+            $key
+        }
+
+        Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
+        if (-not [object]::ReferenceEquals($session, $script:purviewPortalSession)) { throw 'Session changed.' }
+        $response = Invoke-PurviewRegisteredRoute -Name GetDlpComplianceRule -TenantId $tenant -WebSession $session -PreserveJsonArray
+        Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
+        $inventory = @(Resolve-PurviewPolicyCollection -Response $response -ResourceName GetDlpComplianceRule)
+        $index = @{}
+        foreach ($rule in $inventory) {
+            $key = Get-PurviewDlpRuleGuid -Record $rule
+            if ($index.ContainsKey($key)) { throw 'Ambiguous inventory rule.' }
+            $index[$key] = $rule
+        }
+
+        $rows = foreach ($key in $keys) {
+            $rule = $index[$key]
+            if ($rule.Name -isnot [string] -or [string]::IsNullOrWhiteSpace($rule.Name) -or
+                $rule.Name -match '[\p{Cc}\p{Zl}\p{Zp}]') {
+                throw 'Missing inventory rule or invalid name.'
+            }
+            Assert-PurviewDlpRuleParent -Record $rule -PolicyGuid $PolicyGuid
+            [pscustomobject]@{
+                PSTypeName = 'PurviewPortal.DlpComplianceRuleRelationship'
+                Name       = $rule.Name
+                Guid       = [guid]$key
+                Policy     = $PolicyGuid
+            }
+        }
+        Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
+        if (-not [object]::ReferenceEquals($session, $script:purviewPortalSession)) { throw 'Session changed.' }
+    }
+    catch {
+        Remove-PurviewRequestErrorRecord -Record $_
+        throw 'Unable to verify DLP rule relationships. Check the portal connection and retry with complete, consistent rule data.'
+    }
+
+    $identityGuid = Get-PurviewComplianceAssignedGuid -Value $Identity
+    foreach ($row in $rows) {
+        if (-not $Identity -or $row.Guid.ToString() -eq $identityGuid) {
+            $row
+            continue
+        }
+        $rule = $index[$row.Guid.ToString()]
+        foreach ($field in 'Name', 'DisplayName', 'Identity', 'RuleId', 'Guid', 'ImmutableId', 'Id') {
+            $value = $rule.$field
+            if (($value -is [string] -or $value -is [guid]) -and
+                [string]::Equals([string]$value, $Identity, [StringComparison]::OrdinalIgnoreCase)) {
+                $row
+                break
+            }
+        }
+    }
 }
