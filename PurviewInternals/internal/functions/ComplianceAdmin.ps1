@@ -1729,6 +1729,11 @@ function Get-PurviewRetentionBindingMatch {
     if ($Bindings -isnot [array]) { return 'Unknown' }
     # A display label or an ID from a different namespace cannot rule out a match.
     $locationGuid = Get-PurviewComplianceAssignedGuid -Value $Location
+    if (-not $locationGuid -and $Workload -ne 'Exchange') {
+        # AbsoluteUri omits the default HTTPS port. Keep the caller's spelling for output.
+        $site = ([uri]$Location).AbsoluteUri.TrimEnd('/')
+    }
+    else { $site = $null }
     $result = 'None'
     foreach ($binding in $Bindings) {
         $aliases = @()
@@ -1748,6 +1753,9 @@ function Get-PurviewRetentionBindingMatch {
                 continue
             }
             if (-not $locationGuid -and (Test-PurviewRetentionLiteral -Location $alias -Workload $Workload)) {
+                if ($site -and [string]::Equals($site, ([uri]$alias).AbsoluteUri.TrimEnd('/'), [StringComparison]::OrdinalIgnoreCase)) {
+                    return 'Explicit'
+                }
                 $resolved = $true
             }
             if ($locationGuid -and ($aliasGuid = Get-PurviewComplianceAssignedGuid -Value $alias)) {
@@ -1782,6 +1790,8 @@ function Assert-PurviewRetentionDetailIdentity {
     param($Policy, $Detail)
 
     $matched = $false
+    $hasStableId = $false
+    $matchedStableId = $false
     $invalid = 'Retention policy detail does not match the inventory.'
     foreach ($field in 'Name', 'Identity', 'Guid', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id', 'PolicyId') {
         if ($field -eq 'PolicyId') {
@@ -1792,12 +1802,16 @@ function Assert-PurviewRetentionDetailIdentity {
             $expected = Get-PurviewComplianceIdentifier -Value $Policy.$field
             $actual = Get-PurviewComplianceIdentifier -Value $Detail.$field
         }
+        # A non-GUID Identity can be a display name, as in pipeline identity resolution.
+        $stable = $field -ne 'Name' -and ($field -ne 'Identity' -or (Get-PurviewComplianceAssignedGuid -Value $expected))
+        if ($expected -and $stable) { $hasStableId = $true }
         if ($expected -and $actual) {
             if (-not [string]::Equals($expected, $actual, [StringComparison]::OrdinalIgnoreCase)) { throw $invalid }
             $matched = $true
+            if ($stable) { $matchedStableId = $true }
         }
     }
-    if (-not $matched) { throw $invalid }
+    if (-not $matched -or ($hasStableId -and -not $matchedStableId)) { throw $invalid }
 }
 
 function Get-PurviewRetentionLocationAssessment {

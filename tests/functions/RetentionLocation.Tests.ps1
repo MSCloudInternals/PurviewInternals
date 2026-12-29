@@ -76,12 +76,42 @@ Describe 'Retention location lookup' {
         (Get-PurviewRetentionPolicy @lookup).Assessment | Should -Be Unknown
     }
 
-    It 'uses a validated assigned ID and accepts a matching name in detail, in inventory order' {
+    It 'compares equivalent <_> site URLs for both bindings and exceptions' -ForEach @('SharePoint', 'OneDrive') {
+        $workload = $_
+        $original = 'https://Example.com:443/sites/Team/'
+        $canonical = 'https://example.com/sites/team'
+        $policy."${workload}Location" = @(@{ ImmutableIdentity = $canonical })
+        $row = Get-PurviewRetentionPolicy -Location $original -Workload $workload
+        $row.Location | Should -BeExactly $original
+        $row.Assessment | Should -Be IncludedExplicitly
+        (Get-PurviewRetentionPolicy -Location 'https://example.com:8443/sites/team' -Workload $workload).Assessment | Should -Be NotIncluded
+        $policy."${workload}Location" = @('All')
+        $policy."${workload}LocationException" = @(@{ Name = $original })
+        $row = Get-PurviewRetentionPolicy -Location $canonical -Workload $workload
+        $row.Location | Should -BeExactly $canonical
+        $row.Assessment | Should -Be Excluded
+    }
+
+    It 'rejects name-only detail when inventory assigns <_>' -ForEach @(
+        'PolicyId', 'PolicyGuid', 'Guid', 'Identity', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id'
+    ) {
+        $inventory.ResultData[0][$_] = '11111111-2222-3333-4444-555555555555'
+        { Get-PurviewRetentionPolicy @lookup } | Should -Throw '*does not match the inventory*'
+    }
+
+    It 'rejects LastPage false before reading details' {
+        $inventory.LastPage = $false
+        { Get-PurviewRetentionPolicy @lookup } | Should -Throw '*incomplete retention*'
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It 'matches assigned policy IDs and falls back to case-insensitive names for name-only inventory' {
+        $policy | Add-Member -NotePropertyName PolicyGuid -NotePropertyValue 'first'
         $inventory.ResultData[0].PolicyId = 'first'
         $inventory.ResultData += @{ Name = 'Second' }
         Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals {
             @{ value = @(@{
-                Name = 'Second'
+                Name = 'SECOND'
                 ExchangeLocation = @('other@example.com')
                 ExchangeLocationException = @()
                 AdaptiveScopeLocation = @()
@@ -179,6 +209,7 @@ Describe 'Retention location lookup' {
         $inventory.ResultData += @{ Name = 'Second'; PolicyId = 'two' }
         Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals { $bad } -ParameterFilter { $Parameters.Identity -eq 'two' }
         foreach ($bad in @(
+            @{ value = @(@{ Name = 'Second' }) }
             @{ value = @(@{ Name = 'Other' }) }
             @{ value = @(@{ Name = 'Second'; PolicyGuid = 'wrong' }) }
             @{ value = @(@{ Name = 'Second'; ErrorMessage = 'failed' }) }
