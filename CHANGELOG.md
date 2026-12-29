@@ -11,6 +11,7 @@
 
 ### Changed
 
+- Auto-label `-Status`, DLP `-WithDiagnostics` and retention `-Location` require HTTP 200 and reject partial statuses and continuation markers on envelopes and rows before emitting results. Network share reads also require HTTP 200 so partial settings cannot produce a verified group count.
 - The [release build](docs/release-signing.md) combines the bootstrap and function scripts into one `PurviewInternals.psm1`. The source checkout keeps separate scripts. The module exports 364 commands.
 
 ## [0.2.0] - Audit and policy visibility

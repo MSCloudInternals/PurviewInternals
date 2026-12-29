@@ -285,7 +285,7 @@ Get-PurviewRetentionPolicy -Location 'https://contoso.sharepoint.com/sites/Finan
 Get-PurviewRetentionPolicy -Location 'https://contoso-my.sharepoint.com/personal/alex_contoso_com' -Workload OneDrive
 ```
 
-The lookup validates the full inventory and reads distribution details once per policy. It stops before detail reads if there are more than 100 policies. Inventory and detail responses must omit `LastPage` or set it to `true`. The lookup rejects partial content (`ResultCode = 206`). If the inventory supplies a stable policy ID, the detail must confirm a stable ID. For name-only entries, the lookup compares names case-insensitively and uses `DisplayName` when `Name` is absent or blank on either side. An incomplete inventory, failed read, inconsistent identity or connection change stops the lookup without emitting partial results. Use `-TenantId` to select a tenant. Use `-Raw` separately to inspect the original list response.
+The lookup validates the full inventory and reads distribution details once per policy. It stops before detail reads if there are more than 100 policies. Inventory and detail reads require HTTP 200. The lookup rejects partial result codes (including `0206` and `+206`), partial statuses and continuation markers on either the envelope or a policy row. If the inventory supplies a stable policy ID, the detail must confirm a stable ID. For name-only entries, the lookup compares names case-insensitively and uses `DisplayName` when `Name` is absent or blank on either side. An incomplete inventory, failed read, inconsistent identity or connection change stops the lookup without emitting partial results. Use `-TenantId` to select a tenant. Use `-Raw` separately to inspect the original list response.
 
 | Assessment | Meaning for the selected workload |
 |---|---|
@@ -435,7 +435,7 @@ Use `-WithDiagnostics` separately from `-Status`, `-Summary` and `-Raw`. Each `P
 
 ### Aggregate report validation
 
-Auto-label `-Status` and DLP `-WithDiagnostics` each read the inventory once. Both validate every row before output, including rows outside the filter. `-Identity` matches the same fields as DLP status and also accepts `ExchangeObjectId`. Duplicate or unassigned GUIDs, missing names, malformed counters, service errors, partial responses (206 or `PartialContent`) and inconsistent counts stop the report. A supplied `LastPage` must be Boolean true. Both `RecordCount` and `TotalResultCount` accept integer `-1` for unknown.
+Auto-label `-Status` and DLP `-WithDiagnostics` each read the inventory once. Both require HTTP 200 and validate every row before output, including rows outside the filter. An empty inventory can still return `ResultCode = 204` in the JSON body. `-Identity` matches the same fields as DLP status and also accepts `ExchangeObjectId`. Duplicate or unassigned GUIDs, missing names, malformed counters, service errors, partial responses (206 or `PartialContent`) and inconsistent counts stop the report. As with retention location lookups, envelopes and rows may omit `ResultStatus` or supply exactly `Success`. If present, `LastPage` must be Boolean true and `HasMore`, `HasMorePages` and `IsTruncated` must be Boolean false. Both `RecordCount` and `TotalResultCount` accept integer `-1` for unknown.
 
 For these two reports, the envelope and individual rows may omit `ResultCode`. When present, the code must be integer `200` or one of the exact strings `"200"` and `"Success"`. Only an empty envelope may instead use integer `204` or the exact string `"204"`. A 204 response still requires consistent counts and paging, no service errors and either an empty array or explicit null `ResultData`. Null `value` is invalid. Null codes, signs, leading zeros, whitespace and other spellings stop the report.
 
@@ -492,7 +492,7 @@ The observed PolicyConfig response had `ResultCode` equal to `Success`, `RecordC
 
 A verified empty inventory has one PolicyConfig record with `DlpNetworkShareGroupsPsws` equal to `[]` and `DlpNetworkShareGroups` containing the JSON string `{"groups":[]}`. In this case `Get-PurviewEndpointDlpNetworkShareGroup` emits no rows and `Get-PurviewDlpSetting` reports an empty `NetworkShareGroups` array and a `NetworkShareGroupCount` of zero.
 
-If either field is missing, the representations disagree, or the response indicates failure or incomplete results, the dedicated reader throws. When the shared settings parser can read the record, both summary properties are `$null` for unverified inventories. Use `Get-PurviewDlpSetting -Raw` to inspect the original response.
+The dedicated reader and non-raw `Get-PurviewDlpSetting` both stop on HTTP 206 before reporting any groups or count. If either field is missing, the representations disagree, or the response indicates failure or incomplete results, the dedicated reader throws. When the shared settings parser can read the record, both summary properties are `$null` for unverified inventories. Use `Get-PurviewDlpSetting -Raw` to inspect the original response.
 
 ## Endpoint DLP machine status history
 

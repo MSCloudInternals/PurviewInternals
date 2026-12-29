@@ -176,6 +176,8 @@ Describe 'Aggregate policy reports' {
 
     It 'accepts canonical success codes alongside omitted codes' {
         foreach ($inventory in $auto, $dlp) {
+            $inventory.ResultStatus = 'Success'
+            $inventory.ResultData[0].ResultStatus = 'Success'
             $inventory.ResultCode = '200'
             $inventory.ResultData[0].ResultCode = 200L
         }
@@ -201,6 +203,13 @@ Describe 'Aggregate policy reports' {
             'unknown', '', $null, $true, 200.0, @(200), 201, 204, '204') {
             @{ Target = 'response'; Field = 'ResultCode'; Bad = $badCode }
             @{ Target = 'row'; Field = 'ResultCode'; Bad = $badCode }
+        }
+        foreach ($target in 'response', 'row') {
+            @{ Target = $target; Field = 'ResultStatus'; Bad = 'PartialSuccess' }
+            @{ Target = $target; Field = 'ResultStatus'; Bad = 'PartialContent' }
+            @{ Target = $target; Field = 'HasMore'; Bad = $true }
+            @{ Target = $target; Field = 'IsTruncated'; Bad = 'false' }
+            @{ Target = $target; Field = 'ContinuationToken'; Bad = 'next' }
         }
         @{ Target = 'response'; Field = 'ResultCode'; Bad = 206 }
         @{ Target = 'response'; Field = 'ResultCode'; Bad = '206 ' }
@@ -337,6 +346,84 @@ Describe 'Policy report JSON transport' {
             $script:purviewPortalSession = $script:previousReportSession
             Remove-Variable previousReportSession -Scope Script
         }
+    }
+
+    It 'requires HTTP 200 for both reports while preserving legacy reads on 206' {
+        Mock Invoke-WebRequest -ModuleName PurviewInternals {
+            @{
+                StatusCode = 206
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '{"ResultData":[{"Name":"Pilot","Guid":"11111111-1111-1111-1111-111111111111"}]}'
+            }
+        }
+        { Get-PurviewAutoSensitivityLabelPolicy -Status } | Should -Throw '*Unable to retrieve*'
+        { Get-PurviewDlpCompliancePolicy -WithDiagnostics } | Should -Throw '*Unable to retrieve*'
+        (Get-PurviewAutoSensitivityLabelPolicy).Name | Should -Be Pilot
+        (Get-PurviewDlpCompliancePolicy -Status).Name | Should -Be Pilot
+    }
+
+    It 'accepts empty body code 204 on HTTP 200 across inventories' {
+        Mock Invoke-WebRequest -ModuleName PurviewInternals {
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '{"ResultCode":204,"ResultStatus":"Success","ResultData":null}'
+            }
+        }
+        @(Get-PurviewAutoSensitivityLabelPolicy -Status).Count | Should -Be 0
+        @(Get-PurviewDlpCompliancePolicy -WithDiagnostics).Count | Should -Be 0
+        @(Get-PurviewRetentionPolicy -Location alex@example.com -Workload Exchange).Count | Should -Be 0
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 3
+    }
+
+    It 'checks retention HTTP inventory <ListCode> and detail <DetailCode>' -ForEach @(
+        @{ ListCode = 206; DetailCode = 200; Calls = 1 }
+        @{ ListCode = 200; DetailCode = 206; Calls = 2 }
+        @{ ListCode = 200; DetailCode = 200; Calls = 2 }
+    ) {
+        Mock Get-PurviewPortalRequestHeader -ModuleName PurviewInternals { @{} }
+        Mock Invoke-WebRequest -ModuleName PurviewInternals {
+            if ($Uri -match 'InvokeCommand') {
+                return @{
+                    StatusCode = $DetailCode
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Content = '{"value":[{"Name":"Pilot","ExchangeLocation":["All"],"ExchangeLocationException":[]}]}'
+                }
+            }
+            @{
+                StatusCode = $ListCode
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '{"ResultData":[{"Name":"Pilot"}]}'
+            }
+        }
+        $lookup = @{ Location = 'alex@example.com'; Workload = 'Exchange'; TenantId = 'fixture-tenant' }
+        if ($ListCode -eq 200 -and $DetailCode -eq 200) {
+            (Get-PurviewRetentionPolicy @lookup).Name | Should -Be Pilot
+        }
+        else {
+            $seen = [Collections.Generic.List[object]]::new()
+            { Get-PurviewRetentionPolicy @lookup | ForEach-Object { $seen.Add($_) } } | Should -Throw
+            $seen.Count | Should -Be 0
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times $Calls
+    }
+
+    It 'requires HTTP 200 before reporting an empty network share inventory' {
+        Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} }
+        Mock Invoke-WebRequest -ModuleName PurviewInternals {
+            @{
+                StatusCode = $httpCode
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '{"ResultData":[{"DlpNetworkShareGroupsPsws":[],"DlpNetworkShareGroups":"{\"groups\":[]}"}]}'
+            }
+        }
+        $httpCode = 206
+        { Get-PurviewEndpointDlpNetworkShareGroup } | Should -Throw
+        { Get-PurviewDlpSetting } | Should -Throw
+        (Get-PurviewDlpSetting -Raw).ResultData.Count | Should -Be 1
+        $httpCode = 200
+        @(Get-PurviewEndpointDlpNetworkShareGroup).Count | Should -Be 0
+        (Get-PurviewDlpSetting).NetworkShareGroupCount | Should -Be 0
     }
 
     It 'preserves offset text through the proxy only for the new reports' {

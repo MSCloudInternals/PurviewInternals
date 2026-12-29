@@ -1662,37 +1662,14 @@ function Get-PurviewMailFlowChange {
 }
 
 function Assert-PurviewPolicyCompletion {
-    param($Payload, $Invalid, [switch]$Report, [switch]$Envelope)
+    param($Payload, $Invalid, [int]$RecordCount, [switch]$Report, [switch]$Envelope, [switch]$StrictCounts)
 
     $properties = if ($Payload -is [Collections.IDictionary]) { $Payload.psbase.Keys }
     else { $Payload.PSObject.Properties.Name }
     if ('LastPage' -in $properties -and ($Payload.LastPage -isnot [bool] -or -not $Payload.LastPage)) {
         throw $Invalid
     }
-    $code = $Payload.ResultCode
-    if ($Report) {
-        if ('ResultCode' -notin $properties) { return }
-        # Compare exact wire spellings without numeric or HTTP enum coercion.
-        if ($code -isnot [int] -and $code -isnot [long] -and $code -isnot [string]) { throw $Invalid }
-        $text = [string]$code
-        if ($text.Equals('Success') -or $text.Equals('200') -or ($Envelope -and $text.Equals('204'))) { return }
-        throw $Invalid
-    }
-
-    # Retention also accepts service-specific result codes.
-    if (($null -ne $code -and $code -isnot [int] -and $code -isnot [long] -and $code -isnot [string]) -or
-        ($code -is [string] -and $code.Length -ne $code.Trim().Length) -or
-        $code -in '206', 'PartialContent') {
-        throw $Invalid
-    }
-}
-
-function Assert-PurviewCollectionCompletion {
-    param($Payload, [int]$RecordCount, [string]$Invalid, [switch]$RuleReport)
-
-    $properties = if ($Payload -is [Collections.IDictionary]) { $Payload.psbase.Keys }
-    else { $Payload.PSObject.Properties.Name }
-    if ($RuleReport -and 'ResultStatus' -in $properties -and
+    if ('ResultStatus' -in $properties -and
         ($Payload.ResultStatus -isnot [string] -or -not $Payload.ResultStatus.Equals('Success'))) {
         throw $Invalid
     }
@@ -1709,8 +1686,24 @@ function Assert-PurviewCollectionCompletion {
         if ($field -notin $properties) { continue }
         $count = $Payload.$field
         if ($count -isnot [int] -and $count -isnot [long]) { throw $Invalid }
-        if ($count -eq -1 -and (-not $RuleReport -or $field -eq 'TotalResultCount')) { continue }
+        if ($count -eq -1 -and (-not $StrictCounts -or $field -eq 'TotalResultCount')) { continue }
         if ($count -ne $RecordCount) { throw $Invalid }
+    }
+    $code = $Payload.ResultCode
+    if ($Report) {
+        if ('ResultCode' -notin $properties) { return }
+        # Compare exact wire spellings without numeric or HTTP enum coercion.
+        if ($code -isnot [int] -and $code -isnot [long] -and $code -isnot [string]) { throw $Invalid }
+        $text = [string]$code
+        if ($text.Equals('Success') -or $text.Equals('200') -or ($Envelope -and $text.Equals('204'))) { return }
+        throw $Invalid
+    }
+
+    # Retention accepts service-specific codes. Compare numerically to catch +206 and 0206.
+    if (($null -ne $code -and $code -isnot [int] -and $code -isnot [long] -and $code -isnot [string]) -or
+        ($code -is [string] -and $code.Length -ne $code.Trim().Length) -or
+        206.0 -eq $code -or $code -in 'PartialContent', 'PartialSuccess') {
+        throw $Invalid
     }
 }
 
@@ -1733,8 +1726,7 @@ function Resolve-PurviewPolicyCollection {
         $fields = (Get-PurviewComplianceEnvelopeInfo -Record $Response).Fields
         if ($fields.Count -ne 1) { throw $invalid }
         $collection = $Response.($fields[0])
-        Assert-PurviewPolicyCompletion -Invalid $invalid -Payload $Response -Report:$report -Envelope
-        Assert-PurviewCollectionCompletion -Payload $Response -RecordCount $records.Count -Invalid $invalid -RuleReport:$ruleReport
+        Assert-PurviewPolicyCompletion -Invalid $invalid -Payload $Response -Report:$report -Envelope -RecordCount $records.Count -StrictCounts:$ruleReport
         if ($Response.ResultCode -eq 204) {
             if ($records.Count) { throw $invalid }
             if ($null -eq $collection -and $fields[0] -eq 'ResultData') { return }
@@ -1742,10 +1734,7 @@ function Resolve-PurviewPolicyCollection {
     }
     if ($collection -isnot [array] -or $collection.Length -ne $records.Count) { throw $invalid }
     foreach ($record in $records) {
-        Assert-PurviewPolicyCompletion -Invalid $invalid -Payload $record -Report:$report
-        if ($ruleReport) {
-            Assert-PurviewCollectionCompletion -Payload $record -RecordCount 1 -Invalid $invalid -RuleReport
-        }
+        Assert-PurviewPolicyCompletion -Invalid $invalid -Payload $record -Report:$report -RecordCount 1 -StrictCounts:$ruleReport
         # DLP row codes were checked in context during the inventory scan.
         if (-not $dlpInventory -and $null -ne $record.ResultCode -and (Test-PurviewComplianceAdminError -Response $record)) { throw $invalid }
     }
@@ -1993,10 +1982,11 @@ function Get-PurviewRetentionLocationAssessment {
         }
         TenantId = $TenantId
         PreserveJsonArray = $true
+        RequireHttp200 = $true
     }
 
     try {
-        $response = Invoke-PurviewRegisteredRoute -Name 'GetRetentionPolicy' -TenantId $TenantId -PreserveJsonArray
+        $response = Invoke-PurviewRegisteredRoute -Name 'GetRetentionPolicy' -TenantId $TenantId -PreserveJsonArray -RequireHttp200
         Assert-PurviewConnectionNotDisconnected @guard
         $policies = @(Resolve-PurviewPolicyCollection -Response $response)
         if ($policies.Count -eq 0) { return }
