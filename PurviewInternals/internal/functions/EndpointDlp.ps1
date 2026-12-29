@@ -1208,7 +1208,7 @@ function Get-PurviewPolicyConfigState {
         }
     }
 
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpSetting' -TenantId $TenantId -Headers $Headers
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpSetting' -TenantId $TenantId -Headers $Headers -RequireHttp200:$ReadNetworkShareInventory
     # Successful PolicyConfig envelopes can include an ErrorData template.
     # Only ignore the template when every field is an empty string. Leave the
     # original response, sibling errors and selected record checks intact.
@@ -1451,32 +1451,11 @@ function Test-PurviewNetworkShareGroupEnvelope {
     foreach ($payload in $response, $Record) {
         if ($payload -is [array]) { continue }
         try {
-            Assert-PurviewPolicyCompletion -Payload $payload -Report -Invalid 'Incomplete PolicyConfig inventory.'
+            Assert-PurviewPolicyCompletion -Payload $payload -Report -RecordCount 1 -StrictCounts -Invalid 'Incomplete PolicyConfig inventory.'
         }
         catch {
             Remove-PurviewRequestErrorRecord -Record $_
             return $false
-        }
-        $properties = $payload.PSObject.Properties.Name
-        if ('ResultStatus' -in $properties -and
-            ($payload.ResultStatus -isnot [string] -or -not $payload.ResultStatus.Equals('Success'))) {
-            return $false
-        }
-        foreach ($field in 'HasMorePages', 'HasMore', 'IsTruncated') {
-            if ($field -in $properties -and ($payload.$field -isnot [bool] -or $payload.$field)) { return $false }
-        }
-        foreach ($field in '@odata.nextLink', 'NextLink', 'ContinuationToken', 'NextPageToken') {
-            $token = $payload.$field
-            if ($null -ne $token -and ($token -isnot [string] -or -not [string]::IsNullOrWhiteSpace($token))) {
-                return $false
-            }
-        }
-        foreach ($field in 'RecordCount', 'TotalResultCount', 'TotalCount', '@odata.count') {
-            if ($field -notin $properties) { continue }
-            $count = $payload.$field
-            if ($count -isnot [int] -and $count -isnot [long]) { return $false }
-            if ($field -eq 'TotalResultCount' -and $count -eq -1) { continue }
-            if ($count -ne 1) { return $false }
         }
     }
 

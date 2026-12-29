@@ -17,6 +17,8 @@ Describe 'Retention location lookup' {
     }
 
     It 'keeps service-specific retention codes outside the aggregate report allowlist' {
+        $inventory.ResultStatus = 'Success'
+        $inventory.ResultData[0].ResultStatus = 'Success'
         $inventory.ResultCode = 'Success'
         $inventory.ResultData[0].ResultCode = 'Success'
         (Get-PurviewRetentionPolicy @lookup).Assessment | Should -Be IncludedByAll
@@ -106,6 +108,11 @@ Describe 'Retention location lookup' {
     }
 
     It 'rejects <Field> on otherwise valid inventory and detail responses' -ForEach @(
+        @{ Field = 'ResultStatus'; Data = 'PartialSuccess' }
+        @{ Field = 'ResultStatus'; Data = 'PartialContent' }
+        @{ Field = 'ResultCode'; Data = '+206' }
+        @{ Field = 'ResultCode'; Data = '0206' }
+        @{ Field = 'ResultCode'; Data = '206.0' }
         @{ Field = 'ResultCode'; Data = 206 }
         @{ Field = 'ResultCode'; Data = '206' }
         @{ Field = 'LastPage'; Data = $null }
@@ -248,6 +255,8 @@ Describe 'Retention location lookup' {
             @{ value = @(@{ Name = 'One' }); TotalResultCount = 2 }
             @{ value = @(@{ Name = 'One' }, @{ Name = 'ONE' }) }
             @{ value = @(@{ Name = 'One' }, $null) }
+            @{ value = @(@{ Name = 'One'; HasMore = $true }) }
+            @{ value = @(@{ Name = 'One'; ResultStatus = 'PartialContent' }) }
             @{ value = @(@{ Name = 'One'; ResultCode = 500 }) }
             @{ value = @(1..101 | ForEach-Object { @{ Name = "Policy $_" } }) }
         )) {
@@ -261,6 +270,8 @@ Describe 'Retention location lookup' {
         Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals { $bad } -ParameterFilter { $Parameters.Identity -eq 'two' }
         $attempt = 0
         foreach ($bad in @(
+            @{ value = @(@{ Name = 'Second'; PolicyId = 'two'; HasMore = $true }) }
+            @{ value = @(@{ Name = 'Second'; PolicyId = 'two'; ResultStatus = 'PartialSuccess' }) }
             @{ ResultCode = 206; value = @(@{ Name = 'Second'; PolicyId = 'two' }) }
             @{ LastPage = $null; value = @(@{ Name = 'Second'; PolicyId = 'two' }) }
             @{ value = @(@{ Name = 'Second' }) }
