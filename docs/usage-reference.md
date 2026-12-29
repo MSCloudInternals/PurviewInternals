@@ -273,7 +273,7 @@ Remove-PurviewAlertPolicy -Identity 'File Deletion Pilot' -WhatIf
 
 ## Sensitivity labels and retention
 
-Use a mailbox address or site URL to inspect the configured scope of each policy.
+For Exchange, supply one literal mailbox address with a dotted domain, without a display name. For SharePoint and OneDrive, supply an absolute HTTPS site URL with a dotted DNS host and no credentials, query or fragment. Encode spaces in site paths as `%20`. All three workloads also accept a nonzero GUID. Wildcards and literal whitespace are rejected before any reads. The lookup checks syntax only and cannot confirm that the mailbox or site exists.
 
 ```powershell
 Get-PurviewRetentionPolicy -Location 'alex@example.com' -Workload Exchange |

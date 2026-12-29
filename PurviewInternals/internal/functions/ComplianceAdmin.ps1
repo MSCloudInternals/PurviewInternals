@@ -1670,15 +1670,24 @@ function Resolve-PurviewRetentionCollection {
         $fields = (Get-PurviewComplianceEnvelopeInfo -Record $Response).Fields
         if ($fields.Count -ne 1) { throw $invalid }
         $collection = $Response.($fields[0])
-        if (($null -ne $Response.LastPage -and ($Response.LastPage -isnot [bool] -or -not $Response.LastPage)) -or
-            $Response.HasMorePages -or $Response.HasMore -or $Response.IsTruncated -or
-            $Response.'@odata.nextLink' -or $Response.NextLink -or $Response.ContinuationToken -or $Response.NextPageToken) {
+        $properties = if ($Response -is [Collections.IDictionary]) { $Response.psbase.Keys }
+        else { $Response.PSObject.Properties.Name }
+        if ($null -ne $Response.LastPage -and ($Response.LastPage -isnot [bool] -or -not $Response.LastPage)) {
             throw $invalid
         }
+        foreach ($field in 'HasMorePages', 'HasMore', 'IsTruncated') {
+            if ($field -in $properties -and ($Response.$field -isnot [bool] -or $Response.$field)) { throw $invalid }
+        }
+        foreach ($field in '@odata.nextLink', 'NextLink', 'ContinuationToken', 'NextPageToken') {
+            $token = $Response.$field
+            if ($null -ne $token -and ($token -isnot [string] -or -not [string]::IsNullOrWhiteSpace($token))) {
+                throw $invalid
+            }
+        }
         foreach ($field in 'RecordCount', 'TotalResultCount', 'TotalCount', '@odata.count') {
+            if ($field -notin $properties) { continue }
             $count = $Response.$field
-            if ($null -ne $count -and (($count -isnot [int] -and $count -isnot [long]) -or
-                $count -notin -1, $records.Count)) { throw $invalid }
+            if (($count -isnot [int] -and $count -isnot [long]) -or $count -notin -1, $records.Count) { throw $invalid }
         }
         if ($Response.ResultCode -eq 204) {
             if ($records.Count) { throw $invalid }
@@ -1692,13 +1701,33 @@ function Resolve-PurviewRetentionCollection {
     $records
 }
 
+function Test-PurviewRetentionLiteral {
+    param([string]$Location, [string]$Workload)
+
+    if ($Location -match '[\s\p{Cc}*?]') { return $false }
+    if ($Workload -eq 'Exchange') {
+        if ($Location.Length -gt 254 -or $Location -notmatch "^([^@]{1,64})@([^@]+)$") { return $false }
+        $local = $Matches[1]
+        $domain = $Matches[2]
+        if ($local -notmatch '^[a-z0-9!#$%&''+/=^_`{|}~-]+(?:\.[a-z0-9!#$%&''+/=^_`{|}~-]+)*$') { return $false }
+    }
+    else {
+        $site = $null
+        if (-not [uri]::TryCreate($Location, [UriKind]::Absolute, [ref]$site) -or
+            -not $site.IsWellFormedOriginalString() -or $site.Scheme -ne 'https' -or
+            $site.HostNameType -ne [UriHostNameType]::Dns -or $site.UserInfo -or $site.Fragment -or
+            $Location -match '^https://[^/]*@') { return $false }
+        $domain = $site.Host
+    }
+    $label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
+    return $domain.Length -le 253 -and $domain -match "^$label(\.$label)+$"
+}
+
 function Get-PurviewRetentionBindingMatch {
-    param($Bindings, [string]$Location)
+    param($Bindings, [string]$Location, [string]$Workload)
 
     if ($Bindings -isnot [array]) { return 'Unknown' }
     # A display label or an ID from a different namespace cannot rule out a match.
-    $address = '^[^@\s]+@[^@\s]+$'
-    $site = '^https://[^\s]+$'
     $locationGuid = Get-PurviewComplianceAssignedGuid -Value $Location
     $result = 'None'
     foreach ($binding in $Bindings) {
@@ -1713,9 +1742,12 @@ function Get-PurviewRetentionBindingMatch {
             if ($alias -isnot [string] -or $alias -ne $alias.Trim() -or
                 -not (Get-PurviewComplianceIdentifier -Value $alias)) { continue }
             if ([string]::Equals($alias, $Location, [StringComparison]::OrdinalIgnoreCase)) { return 'Explicit' }
-            if ([string]::Equals($alias, 'All', [StringComparison]::OrdinalIgnoreCase)) { $result = 'All' }
-            if (($alias -match $address -and $Location -match $address) -or
-                ($alias -match $site -and $Location -match $site)) {
+            if ([string]::Equals($alias, 'All', [StringComparison]::OrdinalIgnoreCase)) {
+                $resolved = $true
+                if ($result -eq 'None') { $result = 'All' }
+                continue
+            }
+            if (-not $locationGuid -and (Test-PurviewRetentionLiteral -Location $alias -Workload $Workload)) {
                 $resolved = $true
             }
             if ($locationGuid -and ($aliasGuid = Get-PurviewComplianceAssignedGuid -Value $alias)) {
@@ -1723,7 +1755,8 @@ function Get-PurviewRetentionBindingMatch {
                 $resolved = $true
             }
         }
-        if (-not $resolved -and $result -ne 'All') { $result = 'Unknown' }
+        # Only an explicit match can override an unresolved binding.
+        if (-not $resolved) { $result = 'Unknown' }
     }
     return $result
 }
@@ -1732,12 +1765,12 @@ function Resolve-PurviewRetentionScope {
     param($Record, [string]$Workload, [string]$Location)
 
     $field = "${Workload}Location"
-    $exception = Get-PurviewRetentionBindingMatch -Bindings $Record."${field}Exception" -Location $Location
+    $exception = Get-PurviewRetentionBindingMatch -Bindings $Record."${field}Exception" -Location $Location -Workload $Workload
     if ($exception -eq 'Explicit') { return 'Excluded' }
     if ($Record.AdaptiveScopeLocation -isnot [array]) { return 'Unknown' }
     if ($Record.AdaptiveScopeLocation.Length) { return 'Unsupported' }
     if ($exception -ne 'None') { return 'Unknown' }
-    switch (Get-PurviewRetentionBindingMatch -Bindings $Record.$field -Location $Location) {
+    switch (Get-PurviewRetentionBindingMatch -Bindings $Record.$field -Location $Location -Workload $Workload) {
         'Explicit' { return 'IncludedExplicitly' }
         'All'      { return 'IncludedByAll' }
         'None'     { return 'NotIncluded' }

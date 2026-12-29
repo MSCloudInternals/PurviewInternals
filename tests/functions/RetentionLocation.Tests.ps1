@@ -35,6 +35,20 @@ Describe 'Retention location lookup' {
         }
     }
 
+    It 'keeps unresolved inclusions unknown alongside All (All first = <AllFirst>)' -ForEach @(
+        @{ AllFirst = $true }
+        @{ AllFirst = $false }
+    ) {
+        $policy.ExchangeLocation += [pscustomobject]@{ Name = 'Unresolved' }
+        if (-not $AllFirst) { [array]::Reverse($policy.ExchangeLocation) }
+        (Get-PurviewRetentionPolicy @lookup).Assessment | Should -Be Unknown
+
+        $policy.ExchangeLocation += $lookup.Location
+        (Get-PurviewRetentionPolicy @lookup).Assessment | Should -Be IncludedExplicitly
+        $policy.ExchangeLocationException = @($lookup.Location)
+        (Get-PurviewRetentionPolicy @lookup).Assessment | Should -Be Excluded
+    }
+
     It 'checks the selected workload and gives exceptions precedence' {
         $site = 'https://example.sharepoint.com/sites/Pilot'
         $policy.SharePointLocation = @(@{ ImmutableIdentity = $site.ToUpperInvariant() })
@@ -87,6 +101,51 @@ Describe 'Retention location lookup' {
         { Get-PurviewRetentionPolicy -Location 'All' -Workload Exchange } | Should -Throw
         { Get-PurviewRetentionPolicy -Location 'alex@example.com' -Workload Teams } | Should -Throw
         Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It 'rejects invalid <Workload> literals before any read' -ForEach @(
+        @{ Workload = 'Exchange'; Invalid = @('Pilot', 'https://example.com', 'https://alex@example.com',
+            'alex@', 'alex@domain', 'alex@@example.com', 'a..b@example.com', '*@example.com',
+            'Alex <alex@example.com>', 'alex@-example.com', ' alex@example.com') }
+        @{ Workload = 'SharePoint'; Invalid = @('alex@example.com', 'http://example.com', 'https://',
+            'https://example.com/sites/*', 'https://example.com/a b', 'https://example.com/%zz') }
+        @{ Workload = 'OneDrive'; Invalid = @('alex@example.com', '/personal/alex', 'https://user@example.com',
+            'https://example.com/?a=1', 'https://example.com/#fragment', 'https://bad_host.example.com') }
+    ) {
+        foreach ($literal in ($Invalid + @([guid]::Empty.ToString(), 'not-a-guid'))) {
+            { Get-PurviewRetentionPolicy -Location $literal -Workload $Workload } | Should -Throw
+        }
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 0
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It 'accepts nonzero GUIDs for <_>' -ForEach @('Exchange', 'SharePoint', 'OneDrive') {
+        $id = '11111111-2222-3333-4444-555555555555'
+        $policy."${_}Location" = @(@{ ImmutableIdentity = "{$id}" })
+        (Get-PurviewRetentionPolicy -Location $id -Workload $_).Assessment | Should -Be IncludedExplicitly
+    }
+
+    It 'accepts typed completion indicators and literal mailbox and site paths' {
+        $inventory.HasMorePages = $false
+        $inventory.LastPage = $true
+        $inventory.'@odata.nextLink' = $null
+        $inventory.TotalResultCount = 1
+        (Get-PurviewRetentionPolicy -Location 'alex.s+test@example.com' -Workload Exchange).Assessment | Should -Be IncludedByAll
+        (Get-PurviewRetentionPolicy -Location 'https://example.com/sites/A%20B' -Workload SharePoint).Assessment | Should -Be NotIncluded
+    }
+
+    It 'rejects malformed continuation metadata before detail reads' {
+        foreach ($inventory in @(
+            @{ ResultData = @($policy); HasMorePages = 0 }
+            @{ ResultData = @($policy); HasMorePages = $null }
+            [pscustomobject]@{ ResultData = @($policy); '@odata.nextLink' = $false }
+            @{ ResultData = @($policy); NextLink = 0 }
+            @{ ResultData = @($policy); HasMore = '' }
+            @{ ResultData = @($policy); ContinuationToken = $false }
+        )) {
+            { Get-PurviewRetentionPolicy @lookup } | Should -Throw '*incomplete retention*'
+        }
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 0
     }
 
     It 'returns no assessments or detail requests for an empty validated inventory' {

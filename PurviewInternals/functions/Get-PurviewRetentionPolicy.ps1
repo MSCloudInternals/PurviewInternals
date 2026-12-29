@@ -4,8 +4,9 @@ function Get-PurviewRetentionPolicy {
     Gets retention policies from Purview.
 
     .PARAMETER Location
-    Compare one literal location with detailed policy bindings. Returns one assessment per
-    policy, not an effective retention or enforcement decision. Limited to 100 policies.
+    Supply a literal mailbox address for Exchange or an absolute HTTPS site URL for
+    SharePoint or OneDrive. All three accept a nonzero GUID. Wildcards are unsupported.
+    Returns configured scope for up to 100 policies. This does not verify enforcement.
 
     .PARAMETER Workload
     Select Exchange, SharePoint or OneDrive for location lookup. Requires Location and excludes Raw.
@@ -43,8 +44,9 @@ function Get-PurviewRetentionPolicy {
     )
 
     if ($PSCmdlet.ParameterSetName -eq 'Location') {
-        if ($Location -ne $Location.Trim() -or $Location -match '\p{Cc}' -or $Location -in 'All', '*') {
-            throw 'Specify a single location identifier.'
+        if ($Location -match '\s' -or (-not (Get-PurviewComplianceAssignedGuid -Value $Location) -and
+            -not (Test-PurviewRetentionLiteral -Location $Location -Workload $Workload))) {
+            throw 'Specify an Exchange mailbox address, a SharePoint or OneDrive HTTPS site URL, or a nonzero GUID.'
         }
         Get-PurviewRetentionLocationAssessment -Location $Location -Workload $Workload -TenantId $TenantId
         return
