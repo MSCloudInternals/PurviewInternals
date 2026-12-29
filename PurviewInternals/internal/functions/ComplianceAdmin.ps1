@@ -1656,6 +1656,17 @@ function Get-PurviewMailFlowChange {
     }
 }
 
+function Assert-PurviewRetentionCompletion {
+    param($Payload)
+
+    $properties = if ($Payload -is [Collections.IDictionary]) { $Payload.psbase.Keys }
+    else { $Payload.PSObject.Properties.Name }
+    if ($Payload.ResultCode -in '206', 'PartialContent' -or
+        ('LastPage' -in $properties -and ($Payload.LastPage -isnot [bool] -or -not $Payload.LastPage))) {
+        throw 'Invalid or incomplete retention policy collection.'
+    }
+}
+
 function Resolve-PurviewRetentionCollection {
     param($Response, [switch]$Detail)
 
@@ -1672,9 +1683,7 @@ function Resolve-PurviewRetentionCollection {
         $collection = $Response.($fields[0])
         $properties = if ($Response -is [Collections.IDictionary]) { $Response.psbase.Keys }
         else { $Response.PSObject.Properties.Name }
-        if ($null -ne $Response.LastPage -and ($Response.LastPage -isnot [bool] -or -not $Response.LastPage)) {
-            throw $invalid
-        }
+        Assert-PurviewRetentionCompletion -Payload $Response
         foreach ($field in 'HasMorePages', 'HasMore', 'IsTruncated') {
             if ($field -in $properties -and ($Response.$field -isnot [bool] -or $Response.$field)) { throw $invalid }
         }
@@ -1696,6 +1705,7 @@ function Resolve-PurviewRetentionCollection {
     }
     if ($collection -isnot [array] -or $collection.Length -ne $records.Count) { throw $invalid }
     foreach ($record in $records) {
+        Assert-PurviewRetentionCompletion -Payload $record
         if ($null -ne $record.ResultCode -and (Test-PurviewComplianceAdminError -Response $record)) { throw $invalid }
     }
     $records
@@ -1786,6 +1796,13 @@ function Resolve-PurviewRetentionScope {
     }
 }
 
+function Get-PurviewRetentionPolicyName {
+    param($Record)
+
+    if (-not [string]::IsNullOrWhiteSpace($Record.Name)) { return $Record.Name }
+    return $Record.DisplayName
+}
+
 function Assert-PurviewRetentionDetailIdentity {
     param($Policy, $Detail)
 
@@ -1794,7 +1811,11 @@ function Assert-PurviewRetentionDetailIdentity {
     $matchedStableId = $false
     $invalid = 'Retention policy detail does not match the inventory.'
     foreach ($field in 'Name', 'Identity', 'Guid', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id', 'PolicyId') {
-        if ($field -eq 'PolicyId') {
+        if ($field -eq 'Name') {
+            $expected = Get-PurviewRetentionPolicyName -Record $Policy
+            $actual = Get-PurviewRetentionPolicyName -Record $Detail
+        }
+        elseif ($field -eq 'PolicyId') {
             $expected = Get-PurviewCompliancePolicyId -Record $Policy
             $actual = Get-PurviewCompliancePolicyId -Record $Detail
         }
@@ -1860,7 +1881,7 @@ function Get-PurviewRetentionLocationAssessment {
         $null = Resolve-PurviewCompliancePipelineIdentity -InputObject @{ value = $details } @validate
         $results = for ($i = 0; $i -lt $policies.Count; $i++) {
             [pscustomobject]@{
-                Name = $targets[$i].Name
+                Name = Get-PurviewRetentionPolicyName -Record $policies[$i]
                 PolicyIdentity = $targets[$i].Identity
                 Workload = $Workload
                 Location = $Location

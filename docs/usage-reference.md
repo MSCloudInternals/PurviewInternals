@@ -282,7 +282,7 @@ Get-PurviewRetentionPolicy -Location 'https://contoso.sharepoint.com/sites/Finan
 Get-PurviewRetentionPolicy -Location 'https://contoso-my.sharepoint.com/personal/alex_contoso_com' -Workload OneDrive
 ```
 
-The lookup validates the full inventory and reads distribution details once per policy. It stops before detail reads if there are more than 100 policies. An inventory with `LastPage = false` is incomplete. If the inventory supplies a stable policy ID, the detail must confirm a stable ID. Name-only inventory entries use case-insensitive name matching. An incomplete inventory, failed read, inconsistent identity or connection change stops the lookup without emitting partial results. Use `-TenantId` to select a tenant. Use `-Raw` separately to inspect the original list response.
+The lookup validates the full inventory and reads distribution details once per policy. It stops before detail reads if there are more than 100 policies. Inventory and detail responses must omit `LastPage` or set it to `true`. The lookup rejects partial content (`ResultCode = 206`). If the inventory supplies a stable policy ID, the detail must confirm a stable ID. For name-only entries, the lookup compares names case-insensitively and uses `DisplayName` when `Name` is absent or blank on either side. An incomplete inventory, failed read, inconsistent identity or connection change stops the lookup without emitting partial results. Use `-TenantId` to select a tenant. Use `-Raw` separately to inspect the original list response.
 
 | Assessment | Meaning for the selected workload |
 |---|---|

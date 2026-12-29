@@ -99,6 +99,51 @@ Describe 'Retention location lookup' {
         { Get-PurviewRetentionPolicy @lookup } | Should -Throw '*does not match the inventory*'
     }
 
+    It 'rejects <Field> on otherwise valid inventory and detail responses' -ForEach @(
+        @{ Field = 'ResultCode'; Data = 206 }
+        @{ Field = 'ResultCode'; Data = '206' }
+        @{ Field = 'LastPage'; Data = $null }
+    ) {
+        $inventory[$Field] = $Data
+        { Get-PurviewRetentionPolicy @lookup } | Should -Throw '*incomplete retention*'
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 0
+
+        $inventory.Remove($Field)
+        $response = [pscustomobject]@{ value = @($policy) }
+        $response | Add-Member -NotePropertyName $Field -NotePropertyValue $Data
+        Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals { $response }
+        { Get-PurviewRetentionPolicy @lookup } | Should -Throw '*incomplete retention*'
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 1
+    }
+
+    It 'matches inventory <InventoryField> to detail <DetailField> without weakening ID checks' -ForEach @(
+        @{ InventoryField = 'DisplayName'; DetailField = 'Name' }
+        @{ InventoryField = 'Name'; DetailField = 'DisplayName' }
+    ) {
+        $inventory.ResultData = @(@{ $InventoryField = 'Pilot' })
+        $policy.PSObject.Properties.Remove('Name')
+        $policy | Add-Member -NotePropertyName $DetailField -NotePropertyValue 'PILOT'
+        $row = Get-PurviewRetentionPolicy @lookup
+        $row.Name | Should -BeExactly 'Pilot'
+        $row.PolicyIdentity | Should -BeExactly 'Pilot'
+        $row.Assessment | Should -Be IncludedByAll
+
+        $inventory.ResultData[0].PolicyId = 'first'
+        { Get-PurviewRetentionPolicy @lookup } | Should -Throw '*does not match the inventory*'
+        $policy | Add-Member -NotePropertyName PolicyGuid -NotePropertyValue 'wrong'
+        { Get-PurviewRetentionPolicy @lookup } | Should -Throw '*does not match the inventory*'
+        $policy.PolicyGuid = 'first'
+        $policy.$DetailField = 'Other'
+        { Get-PurviewRetentionPolicy @lookup } | Should -Throw '*does not match the inventory*'
+    }
+
+    It 'does not let matching DisplayName hide a conflicting Name' {
+        $inventory.ResultData[0].DisplayName = 'Pilot'
+        $policy | Add-Member -NotePropertyName DisplayName -NotePropertyValue 'Pilot'
+        $policy.Name = 'Other'
+        { Get-PurviewRetentionPolicy @lookup } | Should -Throw '*does not match the inventory*'
+    }
+
     It 'rejects LastPage false before reading details' {
         $inventory.LastPage = $false
         { Get-PurviewRetentionPolicy @lookup } | Should -Throw '*incomplete retention*'
@@ -208,7 +253,10 @@ Describe 'Retention location lookup' {
     It 'withholds the first policy when a later detail fails validation' {
         $inventory.ResultData += @{ Name = 'Second'; PolicyId = 'two' }
         Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals { $bad } -ParameterFilter { $Parameters.Identity -eq 'two' }
+        $attempt = 0
         foreach ($bad in @(
+            @{ ResultCode = 206; value = @(@{ Name = 'Second'; PolicyId = 'two' }) }
+            @{ LastPage = $null; value = @(@{ Name = 'Second'; PolicyId = 'two' }) }
             @{ value = @(@{ Name = 'Second' }) }
             @{ value = @(@{ Name = 'Other' }) }
             @{ value = @(@{ Name = 'Second'; PolicyGuid = 'wrong' }) }
@@ -220,6 +268,13 @@ Describe 'Retention location lookup' {
             $seen = [Collections.Generic.List[object]]::new()
             { Get-PurviewRetentionPolicy @lookup | ForEach-Object { $seen.Add($_) } } | Should -Throw
             $seen.Count | Should -Be 0
+            $attempt++
+            Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times $attempt -ParameterFilter {
+                $Parameters.Identity -eq 'Pilot'
+            }
+            Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times $attempt -ParameterFilter {
+                $Parameters.Identity -eq 'two'
+            }
         }
     }
 
