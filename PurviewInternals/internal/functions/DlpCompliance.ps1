@@ -453,6 +453,13 @@ function Assert-PurviewDlpPolicyStatusCollection {
         else {
             $Response.PSObject.Properties.Name
         }
+        if ('HasMorePages' -in $properties -and ($Response.HasMorePages -isnot [bool] -or $Response.HasMorePages)) {
+            throw $invalid
+        }
+        $nextLink = $Response.'@odata.nextLink'
+        if ($null -ne $nextLink -and ($nextLink -isnot [string] -or -not [string]::IsNullOrWhiteSpace($nextLink))) {
+            throw $invalid
+        }
         foreach ($field in 'RecordCount', 'TotalResultCount') {
             if ($field -notin $properties) { continue }
             $count = $Response.$field

@@ -361,13 +361,13 @@ Get-PurviewDlpCompliancePolicy -Status |
 Get-PurviewDlpCompliancePolicy -Status -Identity 'Devices Pilot' -TenantId $tenantId
 ```
 
-`-Status` reads the full list once with the existing permissions. It cannot be combined with `-Summary` or `-Raw`. `-Identity` uses a case-insensitive exact match against `Name`, `DisplayName`, `Guid`, `PolicyId`, `ImmutableId`, `Id` or `Identity` before projection. Each `PurviewPortal.DlpCompliancePolicyStatus` has the following fields.
+`-Status` reads the full list once with the existing permissions. It cannot be combined with `-Summary` or `-Raw`. The short form `-S` still selects `-Summary`. `-Identity` uses a case-insensitive exact match against `Name`, `DisplayName`, `Guid`, `PolicyId`, `ImmutableId`, `Id` or `Identity` before projection. Each `PurviewPortal.DlpCompliancePolicyStatus` has the following fields.
 
 - `Name` and `Guid` identify the policy. Every row requires a nonblank string name and a valid, assigned GUID. An invalid row stops the entire report.
 - `Mode`, `DistributionStatus`, `DistributionSyncStatus` and `SimulationStatus` preserve separate service values. After policy removal, `Mode` may report `PendingDeletion`. `DistributionStatus` can remain `Pending` while `DistributionSyncStatus` is `Success` and the portal shows **Sync completed**.
 - `ExpectedLocations`, `CompletedLocations` and `FailedLocations` are nonnegative integer counts when reported. Missing or null counts and states remain null. Integer zero is a reported count. Floating-point values such as `0.0` are invalid.
 
-The command checks the full collection before filtering. Each supplied `RecordCount` or `TotalResultCount` must be an integer equal to the number of rows or `-1` for unknown. A missing count is allowed. An explicit null count is invalid.
+The command checks the full collection before filtering, even for an empty result. If present, `HasMorePages` must be Boolean `false`. A nonblank `@odata.nextLink` or a non-string value other than null stops the report before any output. Each supplied `RecordCount` or `TotalResultCount` must be an integer equal to the number of rows or `-1` for unknown. A missing count is allowed. An explicit null count is invalid.
 
 An empty array is valid. An explicit null `ResultData` is valid only with `ResultCode` 204, consistent paging and counts, and no service errors. A null `value` is always invalid, even with 204. The status view also rejects missing responses, missing collections, single records outside an array, null rows and responses indicating more pages.
 
@@ -539,7 +539,7 @@ Packaged rows follow the JSON inventory order.
 
 By default, `Get-PurviewAuditSearchResult`, `Get-PurviewAuditSearchSummary`, and `Get-PurviewAuditEventAggregate` each read one history page. The history `ContinuationToken` is opaque. To read the next page for the same tenant, pass the token from the preceding result unchanged. Use the same `-PageSize` when supplied. Follow `HasMorePages` rather than inferring continuation from the service-reported page number or total counts. The summary uses the search history creation time and search user when available. To summarize a page already in memory, pipe it to `Get-PurviewAuditSearchSummary` or pass it with `-InputObject`. Both forms work locally. `Get-PurviewAuditEventAggregate -By User -ContinuationToken $auditPage.ContinuationToken` groups that next page's search jobs by search user. Aggregate counts and percentages describe the selected page.
 
-A page claiming `hasMorePages` without a nonblank continuation token stops the read. By default, a nonempty job error message also stops the read. Use `Get-PurviewAuditSearchResult -RedactFailedJobErrors` to clear string `errorMessage` on copies of rows with status exactly `Failed` and two valid nonempty GUIDs in `jobId` and `requestId`. This affects both `Records` and `Raw`. Other fields, including search requests, remain visible. Service errors and nested error data still stop the read.
+The history response can omit `hasMorePages`. When present, it must be a Boolean or a Boolean string such as `"true"` or `"false"`. Null, numeric values such as `1` and other malformed flags stop the read. A true flag requires a nonblank continuation token. By default, a nonempty job error message also stops the read. Use `Get-PurviewAuditSearchResult -RedactFailedJobErrors` to clear string `errorMessage` on copies of rows with status exactly `Failed` and two valid nonempty GUIDs in `jobId` and `requestId`. This affects both `Records` and `Raw`. Other fields, including search requests, remain visible. Service errors and nested error data still stop the read.
 
 Token-bearing requests go only to the Purview audit history endpoint. If a request fails or the portal redirects, use `Connect-PurviewPortal` to reconnect and retry from the first page.
 

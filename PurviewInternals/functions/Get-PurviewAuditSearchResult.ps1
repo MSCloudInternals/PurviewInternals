@@ -5,8 +5,9 @@ function Get-PurviewAuditSearchResult {
 
     .DESCRIPTION
     Returns an empty page when the service supplies an empty or null pageResult.
-    An unusable pageResult or a claim of more pages without a usable token
-    stops the command. By default, nonempty job error messages reject the page.
+    An unusable pageResult, malformed hasMorePages flag or claim of more pages
+    without a usable token stops the command. By default, nonempty job error
+    messages reject the page.
 
     .PARAMETER RedactFailedJobErrors
     Clear string errorMessage on copies of Failed rows with valid job and
@@ -43,8 +44,12 @@ function Get-PurviewAuditSearchResult {
 
     $response = Invoke-PurviewRegisteredRoute -Name 'GetAuditLogSearch' -Headers $headers -TenantId $TenantId -PlaceholderValues @{ PageSize = $PageSize } -ErrorAction Stop
     $page = $null
+    $hasMorePages = $false
     if ($response -is [System.Management.Automation.PSCustomObject]) {
         $page = $response.PSObject.Properties['pageResult']
+        if ($null -ne $response.PSObject.Properties['hasMorePages']) {
+            $hasMorePages = ConvertFrom-PurviewBooleanValue $response.hasMorePages
+        }
     }
     # A failed job can carry its own error text on an otherwise successful page.
     # Copy only the affected rows and their containers, preserving all other errors.
@@ -73,7 +78,8 @@ function Get-PurviewAuditSearchResult {
     }
     if ($null -eq $page -or ($null -ne $page.Value -and $page.Value -isnot [array]) -or
         ($null -ne $response.continuationToken -and $response.continuationToken -isnot [string]) -or
-        ((ConvertFrom-PurviewBooleanValue $response.hasMorePages) -and [string]::IsNullOrWhiteSpace($response.continuationToken)) -or
+        $null -eq $hasMorePages -or
+        ($hasMorePages -and [string]::IsNullOrWhiteSpace($response.continuationToken)) -or
         (Test-PurviewComplianceAdminError -Response $response) -or
         @($page.Value | Where-Object { $null -ne $_ -and $_ -isnot [System.Management.Automation.PSCustomObject] } | Select-Object -First 1).Count -gt 0) {
         $ErrorActionPreference = 'Stop'
