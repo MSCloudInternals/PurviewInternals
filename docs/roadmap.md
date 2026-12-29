@@ -4,7 +4,7 @@
 
 Version **0.2.0** introduces [audit job lookup](usage-reference.md#look-up-an-existing-audit-search-job), [paged events for completed jobs](usage-reference.md#read-events-from-a-completed-audit-search), [bounded Activity Explorer reports](usage-reference.md#activity-explorer-paging) and [DLP policy status](usage-reference.md#check-dlp-policy-status).
 
-The unreleased [DLP rule lookup](usage-reference.md#verify-rules-for-one-dlp-policy) verifies membership for one policy GUID even when inventory lacks parent IDs. Populated alert correlation remains open.
+The 0.3.0 [DLP rule lookup](usage-reference.md#verify-rules-for-one-dlp-policy) verifies membership for one policy GUID even when inventory lacks parent IDs. Populated alert correlation remains open.
 
 The next priorities are identifying alerts that need attention and showing where sensitive data is concentrated.
 
@@ -20,7 +20,7 @@ This is a proposed sequence. Milestones describe user outcomes and can ship in s
 
 The [DLP policy status view](usage-reference.md#check-dlp-policy-status) starts the policy impact milestone. [Portal comparisons](portal-coverage.md#dlp-policy-sync-status) cover completed and in-progress sync. Verify a failed distribution and populated simulation results before adding failure details or reporting policy impact.
 
-**0.3.0 policy impact progress.** [Retention location lookup](usage-reference.md#sensitivity-labels-and-retention) has merged for configured Exchange, SharePoint and OneDrive bindings. The current [aggregate inventory views](portal-coverage.md#aggregate-policy-inventory) add auto-label `-Status` and DLP `-WithDiagnostics`. Populated simulation results, distribution failures, per-location outcomes and effective enforcement still need evidence.
+**0.3.0 · Policy impact and diagnostics.** [Retention location lookup](usage-reference.md#sensitivity-labels-and-retention) checks configured Exchange, SharePoint and OneDrive bindings. The [aggregate inventory views](portal-coverage.md#aggregate-policy-inventory) add auto-label `-Status` and DLP `-WithDiagnostics`. [Endpoint DLP network share inventory](usage-reference.md#endpoint-dlp-network-share-groups) lists groups and paths. Populated simulation results, distribution failures, per-location outcomes and effective enforcement still need evidence.
 
 **Evidence and remaining work**
 

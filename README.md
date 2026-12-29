@@ -25,14 +25,14 @@ This is a community project. It is not affiliated with, endorsed by, or supporte
 
 Requires PowerShell **7.6 or later** (`pwsh`). Offline CI exercises PowerShell 7.6 and 7.7. Windows PowerShell 5.1 is not supported.
 
-Install the published, signed module from the [PowerShell Gallery](https://www.powershellgallery.com/packages/PurviewInternals).
+To install a published version, use the [PowerShell Gallery](https://www.powershellgallery.com/packages/PurviewInternals).
 
 ```powershell
 Install-PSResource -Name PurviewInternals -Repository PSGallery -Scope CurrentUser
 Import-Module PurviewInternals
 ```
 
-Version 0.2.0 introduces audit job lookup, paged audit events, bounded Activity Explorer reports and DLP policy status. If your installed Gallery module is still 0.1.0, use the [source checkout](#from-github) for these features.
+For [0.3.0 · Policy impact and diagnostics](CHANGELOG.md#030---policy-impact-and-diagnostics), use the unsigned [source checkout](#from-github). Its 364 commands include retention location checks, DLP diagnostics and scoped rule lookup, auto-label status and endpoint DLP network share inventory.
 
 ### From GitHub
 
@@ -170,7 +170,7 @@ The local Purview MCP server exposes curated read-only tools for bounded reads. 
 | `Get-PurviewDlpEdmSchema` | Inspect the directory response for DLP Exact Data Match schemas. [Usage example](docs/usage-reference.md#dlp-exact-data-match-schema-diagnostics). |
 | `Get-PurviewMipSavedQuery` | Inspect one saved-query response using the native Content Explorer tenant filter and page size of 100 by default. |
 | `Get-PurviewSensitivityLabel` | List sensitivity labels. |
-| `Get-PurviewRetentionPolicy` | List retention policies. |
+| `Get-PurviewRetentionPolicy` | List retention policies or [check configured bindings by location](docs/usage-reference.md#sensitivity-labels-and-retention) with `-Location` and `-Workload`. |
 | `Get-PurviewEDiscoveryCase` | List or filter eDiscovery cases. |
 | `Get-PurviewInsiderRiskPolicy` | List Insider Risk Management policies. |
 | `Search-PurviewCatalog` | Search a provisioned Purview Data Catalog. |

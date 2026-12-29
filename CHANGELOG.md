@@ -1,14 +1,17 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.0] - Policy impact and diagnostics
 
 ### Added
 
 - `Get-PurviewDlpComplianceRule -ScopedPolicyGuid` verifies rules for one policy against inventory and returns only `Name`, `Guid` and `Policy`. Both reads require HTTP 200. Optional `-Identity` filters verified rows and preserves literal timestamp-shaped names. The existing `-Policy` filter stays local.
-
 - `Get-PurviewEndpointDlpNetworkShareGroup` lists network share groups and their paths with literal name and ID filters. `Get-PurviewDlpSetting` exposes `NetworkShareGroups` and a nullable `NetworkShareGroupCount` so missing data stays distinct from zero.
 - `Get-PurviewAutoSensitivityLabelPolicy -Status` and `Get-PurviewDlpCompliancePolicy -WithDiagnostics` report aggregate inventory fields with optional exact identity filtering. DLP diagnostics show result and error availability without payload contents. The existing DLP status view retains its nine fields.
 - `Get-PurviewRetentionPolicy -Location -Workload` assesses configured Exchange, SharePoint or OneDrive bindings for up to 100 policies. It reports exclusions, explicit matches, all-location coverage and unresolved or unsupported scopes without claiming effective enforcement.
+
+### Changed
+
+- The [release build](docs/release-signing.md) combines the bootstrap and function scripts into one `PurviewInternals.psm1`. The source checkout keeps separate scripts. The module exports 364 commands.
 
 ## [0.2.0] - Audit and policy visibility
 
