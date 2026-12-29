@@ -71,6 +71,234 @@ Describe 'DLP compliance policy and rule commands' {
         }
     }
 
+    It 'serializes the scoped Ucc read and correlates a DataInsights response' {
+        Mock Invoke-WebRequest {
+            $content = if ($Method -eq 'Post' -and $Uri -like '*/InvokeCommand') {
+                '{"value":[{"Guid":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","Policy":"55555555-5555-5555-5555-555555555555"}]}'
+            }
+            else {
+                '{"ResultData":[{"Name":"Pilot","Guid":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"}]}'
+            }
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $content }
+        } -ModuleName PurviewInternals
+        (Get-PurviewDlpComplianceRule -ScopedPolicyGuid '55555555-5555-5555-5555-555555555555').Name | Should -Be Pilot
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $Method -eq 'Post' -and $Headers['x-servicetype'] -eq 'Ucc' -and
+            $Body -cmatch '"policy"\s*:\s*"55555555-5555-5555-5555-555555555555"'
+        }
+    }
+
+    Context 'Scoped rule HTTP responses' {
+        BeforeEach {
+            $policy = '55555555-5555-5555-5555-555555555555'
+            $timestamp = '2026-12-29T01:02:03.4500000+02:00'
+            $status = @{ Admin = 200; Inventory = 200 }
+            Mock Invoke-WebRequest {
+                if ($Uri -like '*/InvokeCommand') {
+                    $code = $status.Admin
+                    $content = '{"value":[{"Guid":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","Policy":"55555555-5555-5555-5555-555555555555"}]}'
+                }
+                else {
+                    $code = $status.Inventory
+                    $content = '{"ResultData":[{"Name":"2026-12-29T01:02:03.4500000+02:00","Guid":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"}]}'
+                }
+                @{ StatusCode = $code; Headers = @{ 'Content-Type' = 'application/json' }; Content = $content }
+            } -ModuleName PurviewInternals
+        }
+
+        It 'rejects HTTP <Code> on <Read> before inspecting its valid body' -ForEach @(
+            @{ Read = 'Admin'; Code = 206; Inspected = 0 }
+            @{ Read = 'Inventory'; Code = 206; Inspected = 1 }
+            @{ Read = 'Admin'; Code = 201; Inspected = 0 }
+            @{ Read = 'Inventory'; Code = 204; Inspected = 1 }
+        ) {
+            $status[$Read] = $Code
+            Mock Test-PurviewUnexpectedHtmlResponse { $false } -ModuleName PurviewInternals
+            $received = [Collections.Generic.List[object]]::new()
+            { Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy | ForEach-Object { $received.Add($_) } } |
+                Should -Throw 'Unable to verify DLP rule relationships.*'
+            $received.Count | Should -Be 0
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times ($Inspected + 1)
+            Should -Invoke Test-PurviewUnexpectedHtmlResponse -ModuleName PurviewInternals -Exactly -Times $Inspected
+        }
+
+        It 'rejects conflicting Guid and <Member> inventory members before output' -ForEach @(
+            @{ Member = 'Guid' }
+            @{ Member = 'guid' }
+        ) {
+            # The last GUID matches the scoped read. Decoding with last-key-wins would accept it.
+            Mock Invoke-WebRequest {
+                @{
+                    StatusCode = 200
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Content = '{"ResultData":[{"Name":"Pilot","Guid":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb","' +
+                        $Member + '":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"}]}'
+                }
+            } -ModuleName PurviewInternals -ParameterFilter { $Uri -notlike '*/InvokeCommand' }
+
+            $received = [Collections.Generic.List[object]]::new()
+            { Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy | ForEach-Object { $received.Add($_) } } |
+                Should -Throw 'Unable to verify DLP rule relationships.*'
+            $received.Count | Should -Be 0
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+        }
+
+        It 'keeps timestamp names literal for output and exact matching on HTTP 200' {
+            $row = Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy -Identity $timestamp
+            $row.Name | Should -BeOfType [string]
+            $row.Name | Should -BeExactly $timestamp
+            Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy -Identity '2026-12-28T23:02:03.450Z' | Should -BeNullOrEmpty
+        }
+
+        It 'keeps default inventory HTTP and date handling for legacy reads' {
+            $status.Inventory = 206
+            (Get-PurviewDlpComplianceRule).Name | Should -BeOfType [datetime]
+        }
+    }
+
+    Context 'Scoped DLP rule relationships' {
+        BeforeEach {
+            $policy = '55555555-5555-5555-5555-555555555555'
+            $id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+            $other = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+            $admin = @{ value = @(@{ Name = 'Private'; Guid = $id; Policy = $policy; ExchangeObjectId = $id }) }
+            $inventory = @{ ResultData = @(
+                @{ Name = 'Pilot'; Guid = $other; Policy = [guid]::Empty }
+                @{ Name = 'Pilot'; Guid = $id; ExchangeObjectId = $id; Policy = [guid]::Empty.ToString(); ParentPolicyName = '' }
+            ) }
+            Mock Invoke-PurviewAdminApiCommand { $admin } -ModuleName PurviewInternals
+            Mock Invoke-PurviewRegisteredRoute { $inventory } -ModuleName PurviewInternals
+        }
+
+        It 'pins both reads and projects only the verified relationship by GUID' {
+            $row = Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy -Name pilot -TenantId override
+            $row.PSObject.TypeNames[0] | Should -Be 'PurviewPortal.DlpComplianceRuleRelationship'
+            ($row.PSObject.Properties.Name -join ',') | Should -Be 'Name,Guid,Policy'
+            $row.Name | Should -Be 'Pilot'
+            $row.Guid | Should -Be ([guid]$id)
+            $row.Policy | Should -Be ([guid]$policy)
+            Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+                $CmdletName -ceq 'Get-DlpComplianceRule' -and $Parameters.Count -eq 1 -and 'policy' -cin $Parameters.Keys -and
+                $Parameters.policy -eq $policy -and $TenantId -eq 'override' -and $PreserveJsonArray -and
+                $RefererPath -eq '/datalossprevention/policies' -and $ClientPage -eq 'datalosspreventionpolicies@mip' -and
+                $AdditionalHeaders['x-servicetype'] -eq 'Ucc' -and $WebSession
+            }
+            Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+                $Name -eq 'GetDlpComplianceRule' -and $TenantId -eq 'override' -and $PreserveJsonArray -and $WebSession
+            }
+        }
+
+        It 'keeps exact identity aliases and accepts empty scoped arrays' {
+            Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy -Identity 'Pil*' | Should -BeNullOrEmpty
+            (Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy -Guid $id).Name | Should -Be Pilot
+            (Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy -Guid "{$id}").Name | Should -Be Pilot
+            $inventory.ResultData[1].Guid = "{$id}"
+            (Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy -Identity $id).Name | Should -Be Pilot
+            $admin.value = @()
+            Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy | Should -BeNullOrEmpty
+        }
+
+        It 'only matches scalar string and GUID aliases' {
+            $inventory.ResultData[1].Identity = @('alias')
+            $inventory.ResultData[1].RuleId = $true
+            $inventory.ResultData[1].Id = 17
+            $inventory.ResultData[1].ImmutableId = [guid]$other
+            foreach ($target in 'alias', 'True', '17', 'Private') {
+                Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy -Identity $target | Should -BeNullOrEmpty
+            }
+            (Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy -Identity $other).Guid | Should -Be ([guid]$id)
+        }
+
+        It 'rejects unsafe names even when excluded by identity' {
+            foreach ($separator in 0, 10, 127, 133, 8232, 8233) {
+                $inventory.ResultData[1].Name = 'Pilot' + [char]$separator + 'Private'
+                { Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy -Identity missing } | Should -Throw 'Unable to verify*'
+            }
+        }
+
+        It 'leaves downstream exceptions intact' {
+            { Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy | ForEach-Object { throw 'downstream' } } |
+                Should -Throw 'downstream'
+        }
+
+        It 'requires explicit success when ResultStatus is present on <_>' -ForEach 'admin','inventory','admin row','inventory row' {
+            $payload = switch ($_) {
+                'admin' { $admin }
+                'inventory' { $inventory }
+                'admin row' { $admin.value[0] }
+                'inventory row' { $inventory.ResultData[0] }
+            }
+            foreach ($status in 'PartialSuccess', 'PartialContent', 'Failed', $null, $true, @('Success')) {
+                $payload.ResultStatus = $status
+                { Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy } | Should -Throw 'Unable to verify*'
+            }
+            $payload.ResultStatus = 'Success'
+            (Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy).Name | Should -Be Pilot
+        }
+
+        It 'stops before inventory if the session reference changes without a revision change' {
+            Mock Invoke-PurviewAdminApiCommand {
+                & (Get-Module PurviewInternals) {
+                    $script:purviewPortalSession.Dispose()
+                    $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                }
+                $admin
+            } -ModuleName PurviewInternals
+            { Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy } | Should -Throw 'Unable to verify*'
+            Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 0 -Exactly
+        }
+
+        It 'keeps scoped order for multiple matches with duplicate names and top-level inventory arrays' {
+            $admin.value += @{ Guid = $other; Policy = $policy }
+            Mock Invoke-PurviewRegisteredRoute { ,$inventory.ResultData } -ModuleName PurviewInternals
+            $rows = @(Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy -Name Pilot)
+            $rows.Count | Should -Be 2
+            $rows[0].Guid | Should -Be ([guid]$id)
+            $rows[1].Guid | Should -Be ([guid]$other)
+        }
+
+        It 'rejects incompatible options and zero before either read' {
+            { Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy -Raw } | Should -Throw '*cannot be combined*'
+            { Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy -Policy x } | Should -Throw '*cannot be combined*'
+            { Get-PurviewDlpComplianceRule -ScopedPolicyGuid ([guid]::Empty) } | Should -Throw '*nonempty*'
+            Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Times 0 -Exactly
+            Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 0 -Exactly
+        }
+
+        It 'fails before filtering or streaming for <_>' -ForEach @(
+            'wrong parent','zero parent','zero rule','duplicate','missing','ambiguous','exchange','inventory parent',
+            'next link','partial','count','row continuation','inventory error','row error','singleton','array','transport','tenant','revision'
+        ) {
+            $case = $_
+            $admin.value += @{ Guid = $other; Policy = $policy }
+            switch ($case) {
+                'wrong parent' { $admin.value[1].Policy = $id }
+                'zero parent' { $admin.value[1].Policy = [guid]::Empty }
+                'zero rule' { $admin.value[1].Guid = [guid]::Empty }
+                'duplicate' { $admin.value[1].Guid = $id }
+                'missing' { $inventory.ResultData = @($inventory.ResultData[1]) }
+                'ambiguous' { $inventory.ResultData += $inventory.ResultData[0] }
+                'exchange' { $admin.value[1].ExchangeObjectId = $id }
+                'inventory parent' { $inventory.ResultData[0].Policy = $id }
+                'next link' { $admin.'@odata.nextLink' = 'Private' }
+                'partial' { $inventory.ResultCode = 206 }
+                'count' { $inventory.TotalCount = 3 }
+                'row continuation' { $inventory.ResultData[0].HasMore = $true }
+                'inventory error' { $inventory.ErrorData = @{ Message = 'Private' } }
+                'row error' { $admin.value[1].error = @{ message = 'Private' } }
+                'singleton' { $admin.value = $admin.value[0] }
+                'array' { Mock Invoke-PurviewAdminApiCommand { ,@($admin) } -ModuleName PurviewInternals }
+                'transport' { Mock Invoke-PurviewRegisteredRoute { throw 'Private' } -ModuleName PurviewInternals }
+                'tenant' { Mock Invoke-PurviewAdminApiCommand { & (Get-Module PurviewInternals) { $script:purviewPortalConnection.TenantId = 'changed' }; $admin } -ModuleName PurviewInternals }
+                'revision' { Mock Invoke-PurviewRegisteredRoute { & (Get-Module PurviewInternals) { $script:purviewConnectionRevision = [object]::new() }; $inventory } -ModuleName PurviewInternals }
+            }
+            $received = [Collections.Generic.List[object]]::new()
+            { Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy -RuleId $id | ForEach-Object { $received.Add($_) } } |
+                Should -Throw 'Unable to verify DLP rule relationships.*'
+            $received.Count | Should -Be 0
+        }
+    }
+
     It '<Verb> <Kind> skips empty GUIDs before the resource ID' -ForEach @($operations | Where-Object Verb -ne New) {
         Mock Invoke-PurviewAdminApiCommand { @{ value = @() } } -ModuleName PurviewInternals
         $record = @{ Identity = [guid]::Empty; Guid = [guid]::Empty.ToString('B'); Name = 'Other' }

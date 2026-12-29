@@ -655,7 +655,11 @@ function Invoke-PurviewRegisteredRoute {
 
         [switch]$PreserveJsonArray,
 
-        [switch]$PreserveJsonDateStrings
+        [switch]$PreserveJsonDateStrings,
+
+        [switch]$RequireHttp200,
+
+        [switch]$ValidateJsonMemberNames
     )
 
     $disconnectEpoch = $script:purviewDisconnectEpoch
@@ -763,6 +767,9 @@ function Invoke-PurviewRegisteredRoute {
                $result = Invoke-PurviewPageRequest -ContentExplorer -Method Get -Path "/apiproxy$resolvedPath" -Headers $Headers -WebSession $WebSession -RawResponse:$RawResponse -PreserveJsonArray:$PreserveJsonArray
            }
            else {
+               if ($RequireHttp200) {
+                   $invokeParams.RequireHttp200 = $true
+               }
                if ($route.PSObject.Properties['tenantQueryParameterName']) {
                    $invokeParams.TenantQueryParameterName = [string]$route.tenantQueryParameterName
                }
@@ -779,6 +786,9 @@ function Invoke-PurviewRegisteredRoute {
                if ($Name -eq 'GetPurviewClassificationType') {
                    # Keep the top-level JSON shape for validation by the caller.
                    return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray -PreserveJsonDateStrings -JsonAsHashtable)
+               }
+               if ($ValidateJsonMemberNames) {
+                   $invokeParams.ValidateJsonMemberNames = $true
                }
                if ($PreserveJsonDateStrings) {
                    $invokeParams.PreserveJsonDateStrings = $true

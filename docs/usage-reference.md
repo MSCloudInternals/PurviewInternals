@@ -385,6 +385,22 @@ Get-PurviewDlpComplianceRule -Policy '55555555-5555-5555-5555-555555555555'
 Get-PurviewDlpComplianceRule -Identity 'Devices Pilot Rule'
 ```
 
+### Verify rules for one DLP policy
+
+`-Policy` is a local filter and can miss rules when the inventory has blank parent fields or an all-zero policy GUID. Use the policy's assigned `Guid` with `-ScopedPolicyGuid` to perform two reads in the same portal session and tenant.
+
+```powershell
+$policyGuid = '55555555-5555-5555-5555-555555555555'
+Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policyGuid
+Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policyGuid -Identity 'Devices Pilot Rule'
+```
+
+Both reads require HTTP 200 before decoding. HTTP 206 (Partial Content) stops the command without output even when the body appears complete. Timestamp-shaped inventory names remain literal strings for output and exact matching.
+
+The scoped Admin API read must return the requested parent for every rule. The command matches each rule GUID to one inventory record and returns `PurviewPortal.DlpComplianceRuleRelationship` objects containing only inventory `Name`, rule `Guid` and verified `Policy`. Both identifiers are GUIDs. Incomplete responses, conflicting identifiers or ambiguous matches stop the command before any output. An empty scoped list returns no rows.
+
+Optional `-Identity` (aliases `-Name`, `-RuleId`, `-Guid`) matches scalar string or GUID inventory identifiers and names exactly, ignoring case. Rule GUIDs match with or without braces. Use `-Raw` and `-Policy` separately from `-ScopedPolicyGuid`.
+
 ### Check DLP policy status
 
 ```powershell

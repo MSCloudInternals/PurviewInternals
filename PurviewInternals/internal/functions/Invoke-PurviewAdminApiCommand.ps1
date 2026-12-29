@@ -23,7 +23,11 @@ function Invoke-PurviewAdminApiCommand {
 
         [switch]$RawResponse,
 
-        [switch]$PreserveJsonArray
+        [switch]$PreserveJsonArray,
+
+        [switch]$PreserveJsonDateStrings,
+
+        [switch]$RequireHttp200
     )
 
     $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch }
@@ -93,7 +97,8 @@ function Invoke-PurviewAdminApiCommand {
         $response = Invoke-PurviewSessionWebRequest -Request $invokeParams -ExcludeDefaultHeaders $excludedDefaults
         $noResponse = $null -eq $response
         $statusCode = $response.StatusCode
-        if ($null -eq $response -or ($null -eq $statusCode -and -not $isRead) -or
+        if ($null -eq $response -or ($RequireHttp200 -and $statusCode -ne 200) -or
+            ($null -eq $statusCode -and -not $isRead) -or
             ($null -ne $statusCode -and ($statusCode -lt 200 -or $statusCode -ge 300))) {
             $failedStatusCode = $statusCode
             throw 'Purview admin InvokeCommand returned an unsuccessful HTTP status.'
@@ -117,7 +122,8 @@ function Invoke-PurviewAdminApiCommand {
             finally {
                 $document.Dispose()
             }
-            $result = ConvertFrom-Json -InputObject $content -Depth 50 -NoEnumerate:$PreserveJsonArray -ErrorAction Stop
+            $dateKind = if ($PreserveJsonDateStrings) { 'String' } else { 'Default' }
+            $result = ConvertFrom-Json -InputObject $content -Depth 50 -NoEnumerate:$PreserveJsonArray -DateKind $dateKind -ErrorAction Stop
             if ($CmdletName -in 'Get-ComplianceSearch', 'Get-ComplianceCase', 'Get-ComplianceSearchAction') {
                 Restore-PurviewJsonName -Record $result -Json $content -Depth 50
             }

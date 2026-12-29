@@ -4,6 +4,8 @@
 
 Version **0.2.0** introduces [audit job lookup](usage-reference.md#look-up-an-existing-audit-search-job), [paged events for completed jobs](usage-reference.md#read-events-from-a-completed-audit-search), [bounded Activity Explorer reports](usage-reference.md#activity-explorer-paging) and [DLP policy status](usage-reference.md#check-dlp-policy-status).
 
+The unreleased [DLP rule lookup](usage-reference.md#verify-rules-for-one-dlp-policy) verifies membership for one policy GUID even when inventory lacks parent IDs. Populated alert correlation remains open.
+
 The next priorities are identifying alerts that need attention and showing where sensitive data is concentrated.
 
 This is a proposed sequence. Milestones describe user outcomes and can ship in smaller releases. A feature on the list still needs a supported path through the portal session. Dates, command names and Microsoft preview capabilities can change.

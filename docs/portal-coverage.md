@@ -32,6 +32,10 @@ Both live inventory responses supplied the exact string `"Success"` in the envel
 
 Populated errors, distribution results and simulation outcomes remain unverified. These observations cannot establish enforcement, completion or absence of matches.
 
+### DLP rule membership
+
+[Scoped rule lookup](usage-reference.md#verify-rules-for-one-dlp-policy) uses the existing DLP Admin API context and rule inventory. In a lab with nine policies, all 13 inventory rules had blank parent names and zero policy GUIDs. Two selections of one synthetic policy each returned one rule with the selected parent GUID, matching rule and Exchange object GUIDs, and no continuation. Multi-page results remain unverified and the command rejects continuation signals. This lookup establishes configured membership only.
+
 ### DLP policy sync status
 
 The [status view](usage-reference.md#check-dlp-policy-status) uses the existing DataInsights policy detail read. Across eight existing policies, `DistributionSyncStatus` was `Success` and the portal showed **Sync completed**. A new policy returned `Pending` for that field and showed **Sync in progress**. The nine-row response reported `LastPage = true`, `RecordCount = 9` and `TotalResultCount = -1` (unknown). All nine reported `DistributionStatus` as `Pending` and null `SimulationStatus`. All three location counts were zero on the existing policies. These observations do not verify deployment, enforcement, failure details or simulation results.

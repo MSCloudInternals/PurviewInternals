@@ -142,6 +142,7 @@ The local Purview MCP server exposes curated read-only tools for bounded reads. 
 | `Get-PurviewCopilotDataShareSetting` | Read the Security Copilot data-sharing settings payload from the Purview portal. |
 | `Get-PurviewDevice` | Query endpoint device inventory with bounded paging. |
 | `Get-PurviewDeviceHealth` | Retrieve endpoint device health counts. |
+| `Get-PurviewEndpointDlpNetworkShareGroup` | List [network share groups and paths](docs/usage-reference.md#endpoint-dlp-network-share-groups) or filter by name or ID. |
 | `Get-PurviewEndpointDlpMachineStatusHistory` | Retrieve aggregate Endpoint DLP machine counts over time. |
 | `Set-PurviewAdaptiveScope` | Update an adaptive scope query or description. |
 | `Set-PurviewInformationBarrierSegment` | Update an information barrier segment's user group filter. |
@@ -152,6 +153,7 @@ The local Purview MCP server exposes curated read-only tools for bounded reads. 
 | `New-PurviewRetentionLabel`, `Set-PurviewRetentionLabel`, `Remove-PurviewRetentionLabel` | Manage retention labels. |
 | `New-PurviewRetentionPolicy`, `Set-PurviewRetentionPolicy`, `Remove-PurviewRetentionPolicy` | Manage retention policies and their locations. |
 | `Get-PurviewRetentionRule`, `New-PurviewRetentionRule`, `Set-PurviewRetentionRule`, `Remove-PurviewRetentionRule` | List and manage rules within retention policies. [Usage examples](docs/usage-reference.md#sensitivity-labels-and-retention). |
+| `Get-PurviewAutoSensitivityLabelPolicy` | List auto-label policies or use `-Status` for [aggregate policy status](docs/usage-reference.md#auto-sensitivity-labeling). |
 | `New-PurviewAutoSensitivityLabelPolicy`, `Set-PurviewAutoSensitivityLabelPolicy`, `Remove-PurviewAutoSensitivityLabelPolicy` | Manage auto-sensitivity label policies and their locations. [Usage examples](docs/usage-reference.md#auto-sensitivity-labeling). |
 | `Get-PurviewAutoSensitivityLabelRule`, `New-PurviewAutoSensitivityLabelRule`, `Set-PurviewAutoSensitivityLabelRule`, `Remove-PurviewAutoSensitivityLabelRule` | List and manage rules within auto-sensitivity label policies. [Usage examples](docs/usage-reference.md#auto-sensitivity-labeling). |
 | `Get-PurviewFilePlanPropertyAuthority`, `Get-PurviewFilePlanPropertyCategory`, `Get-PurviewFilePlanPropertyCitation`, `Get-PurviewFilePlanPropertyDepartment`, `Get-PurviewFilePlanPropertyReferenceId`, `Get-PurviewFilePlanPropertySubCategory` | List Records Management file plan properties. [Usage examples](docs/usage-reference.md#records-management-file-plan-properties). |
@@ -161,8 +163,8 @@ The local Purview MCP server exposes curated read-only tools for bounded reads. 
 | `New-PurviewFilePlanPropertyDepartment`, `Remove-PurviewFilePlanPropertyDepartment` | Create or remove a file plan department. |
 | `New-PurviewFilePlanPropertyReferenceId`, `Remove-PurviewFilePlanPropertyReferenceId` | Create or remove a file plan reference ID. |
 | `New-PurviewFilePlanPropertySubCategory`, `Remove-PurviewFilePlanPropertySubCategory` | Create or remove a file plan subcategory. |
-| `Get-PurviewDlpCompliancePolicy` | List, summarize, or filter DLP compliance policies and use `-Status` to [check distribution, sync and simulation status](docs/usage-reference.md#check-dlp-policy-status). |
-| `Get-PurviewDlpComplianceRule` | List DLP compliance rules or filter by policy and rule identity. |
+| `Get-PurviewDlpCompliancePolicy` | List, summarize, or filter DLP compliance policies and use `-Status` to [check distribution, sync and simulation status](docs/usage-reference.md#check-dlp-policy-status). Use `-WithDiagnostics` for [aggregate diagnostics](docs/usage-reference.md#check-dlp-policy-diagnostics). |
+| `Get-PurviewDlpComplianceRule` | List DLP compliance rules, filter inventory locally or [verify rules for one policy GUID](docs/usage-reference.md#verify-rules-for-one-dlp-policy). |
 | `New-PurviewDlpCompliancePolicy`, `Set-PurviewDlpCompliancePolicy`, `Remove-PurviewDlpCompliancePolicy` | Manage DLP compliance policies, including Endpoint DLP device scope. [Usage examples](docs/usage-reference.md#dlp-compliance-policies-and-rules). |
 | `New-PurviewDlpComplianceRule`, `Set-PurviewDlpComplianceRule`, `Remove-PurviewDlpComplianceRule` | Manage DLP compliance rules. [Usage examples](docs/usage-reference.md#dlp-compliance-policies-and-rules). |
 | `Get-PurviewDlpEdmSchema` | Inspect the directory response for DLP Exact Data Match schemas. [Usage example](docs/usage-reference.md#dlp-exact-data-match-schema-diagnostics). |
