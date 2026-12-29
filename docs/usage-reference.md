@@ -2,7 +2,9 @@
 
 Start with the [project README](../README.md) for installation and a first connection. This page covers session behavior, advanced examples, route qualification, and contributor workflows.
 
-Version 0.2.0 introduces [audit job lookup](#look-up-an-existing-audit-search-job), [event metadata](#read-events-from-a-completed-audit-search), [bounded Activity Explorer reports](#activity-explorer-paging) and [DLP policy status](#check-dlp-policy-status). If your installed Gallery module is still 0.1.0, use the [source checkout](../README.md#from-github) for these examples.
+Version 0.2.0 introduces [audit job lookup](#look-up-an-existing-audit-search-job), [event metadata](#read-events-from-a-completed-audit-search), [bounded Activity Explorer reports](#activity-explorer-paging) and [DLP policy status](#check-dlp-policy-status).
+
+Use the unsigned [0.3.0 source checkout](../README.md#from-github) to check [configured retention locations](#sensitivity-labels-and-retention), inspect [DLP diagnostics](#check-dlp-policy-diagnostics), [verify rules by policy GUID](#verify-rules-for-one-dlp-policy), review [auto-label status](#auto-sensitivity-labeling) and list [endpoint DLP network share groups](#endpoint-dlp-network-share-groups).
 
 ## Usage
 
