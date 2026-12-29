@@ -1,3 +1,32 @@
+Describe 'Assert-PurviewJsonDocument' {
+    It 'requires an object only when requested' {
+        InModuleScope PurviewInternals {
+            Assert-PurviewJsonDocument -Json '{"items":[]}' -RequireObject
+            Assert-PurviewJsonDocument -Json '[{}]'
+            { Assert-PurviewJsonDocument -Json '[{}]' -RequireObject } | Should -Throw 'Expected a JSON object.'
+        }
+    }
+
+    It 'rejects exact duplicates during parsing' {
+        InModuleScope PurviewInternals {
+            { Assert-PurviewJsonDocument -Json '{"id":1,"id":2}' } | Should -Throw -ErrorId 'JsonException,Assert-PurviewJsonDocument'
+        }
+    }
+
+    It 'rejects case-insensitive duplicate names inside nested arrays' {
+        InModuleScope PurviewInternals {
+            { Assert-PurviewJsonDocument -Json '{"items":[{"id":1,"ID":2}]}' } | Should -Throw 'Ambiguous JSON property names.'
+        }
+    }
+
+    It 'accepts the configured depth and rejects deeper documents' {
+        InModuleScope PurviewInternals {
+            Assert-PurviewJsonDocument -Json '{"items":[{}]}' -Depth 3
+            { Assert-PurviewJsonDocument -Json '{"items":[{}]}' -Depth 2 } | Should -Throw -ErrorId 'JsonReaderException,Assert-PurviewJsonDocument'
+        }
+    }
+}
+
 Describe 'Invoke-PurviewRegisteredRoute' {
     It 'blocks preview routes unless explicitly allowed' {
         InModuleScope PurviewInternals {
@@ -28,6 +57,28 @@ Describe 'Invoke-PurviewRegisteredRoute' {
 
             $result = Invoke-PurviewRegisteredRoute -Name 'GetDlpCompliancePolicy' -TenantId '11111111-1111-1111-1111-111111111111'
             $result.value | Should -Be @('ok')
+        }
+    }
+
+    It 'merges caller switches with <Route> defaults and preserves singleton arrays' -ForEach @(
+        @{ Route = 'GetAuditEnabled' }
+        @{ Route = 'GetAuditLogSearch' }
+        @{ Route = 'GetPurviewClassificationType' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Route = $Route } {
+            Mock Invoke-PurviewProxyRequest { return ,@('only') }
+
+            $result = Invoke-PurviewRegisteredRoute -Name $Route -RequireHttp200 -ValidateJsonMemberNames -PreserveJsonDateStrings
+
+            Should -Invoke Invoke-PurviewProxyRequest -Times 1 -Exactly
+            Should -Invoke Invoke-PurviewProxyRequest -Times 1 -Exactly -ParameterFilter {
+                $RequireHttp200 -and $ValidateJsonMemberNames -and $PreserveJsonDateStrings -and $PreserveJsonArray -and
+                ($Route -ne 'GetAuditLogSearch' -or $OpaqueJsonProperty -ceq 'continuationToken') -and
+                ($Route -ne 'GetPurviewClassificationType' -or $JsonAsHashtable)
+            }
+            ($result -is [array]) | Should -BeTrue
+            $result | Should -HaveCount 1
+            $result[0] | Should -Be 'only'
         }
     }
 

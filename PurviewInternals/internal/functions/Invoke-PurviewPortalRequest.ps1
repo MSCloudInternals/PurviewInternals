@@ -186,18 +186,7 @@ function Invoke-PurviewPortalRequest {
         if ([int]$response.StatusCode -notin 200..299 -or $contentType -notmatch 'json') {
             throw 'Expected a successful JSON response.'
         }
-        # JsonDocument rejects comments and trailing commas by default. Validate
-        # decoded names before PowerShell can collapse duplicate properties.
-        $options = [System.Text.Json.JsonDocumentOptions]::new()
-        $options.MaxDepth = 50
-        $document = [System.Text.Json.JsonDocument]::Parse([string]$content, $options)
-        try {
-            if ($document.RootElement.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) {
-                throw 'Expected a JSON object.'
-            }
-            Assert-PurviewJsonMemberName -Element $document.RootElement
-        }
-        finally { $document.Dispose() }
+        Assert-PurviewJsonDocument -Json ([string]$content) -RequireObject
         $result = ConvertFrom-Json -InputObject $content -Depth 50 -NoEnumerate -ErrorAction Stop
         Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
         return $result
@@ -215,21 +204,4 @@ function Invoke-PurviewPortalRequest {
 
     Assert-PurviewConnectionNotDisconnected @connectionGuard -AfterDispatch
     return $result
-}
-
-function Assert-PurviewJsonMemberName {
-    param([System.Text.Json.JsonElement]$Element)
-
-    if ($Element.ValueKind -eq [System.Text.Json.JsonValueKind]::Object) {
-        $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-        foreach ($property in $Element.EnumerateObject()) {
-            if (-not $names.Add($property.Name)) { throw 'Ambiguous JSON property names.' }
-            Assert-PurviewJsonMemberName -Element $property.Value
-        }
-    }
-    elseif ($Element.ValueKind -eq [System.Text.Json.JsonValueKind]::Array) {
-        foreach ($item in $Element.EnumerateArray()) {
-            Assert-PurviewJsonMemberName -Element $item
-        }
-    }
 }

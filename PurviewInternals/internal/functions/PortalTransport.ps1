@@ -111,6 +111,48 @@ function ConvertFrom-PurviewIntegerValue {
     return $null
 }
 
+function Assert-PurviewJsonMemberName {
+    param([System.Text.Json.JsonElement]$Element)
+
+    if ($Element.ValueKind -eq [System.Text.Json.JsonValueKind]::Object) {
+        $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($property in $Element.EnumerateObject()) {
+            if (-not $names.Add($property.Name)) { throw 'Ambiguous JSON property names.' }
+            Assert-PurviewJsonMemberName -Element $property.Value
+        }
+    }
+    elseif ($Element.ValueKind -eq [System.Text.Json.JsonValueKind]::Array) {
+        foreach ($item in $Element.EnumerateArray()) {
+            Assert-PurviewJsonMemberName -Element $item
+        }
+    }
+}
+
+function Assert-PurviewJsonDocument {
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyString()]
+        [string]$Json,
+
+        [int]$Depth = 50,
+
+        [switch]$RequireObject
+    )
+
+    # Validate decoded names before PowerShell can collapse duplicate properties.
+    $options = [System.Text.Json.JsonDocumentOptions]@{ MaxDepth = $Depth; AllowDuplicateProperties = $false }
+    $document = [System.Text.Json.JsonDocument]::Parse($Json, $options)
+    try {
+        if ($RequireObject -and $document.RootElement.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) {
+            throw 'Expected a JSON object.'
+        }
+        Assert-PurviewJsonMemberName -Element $document.RootElement
+    }
+    finally {
+        $document.Dispose()
+    }
+}
+
 function Restore-PurviewJsonName {
     param([object]$Record, [string]$Json, [int]$Depth)
 
@@ -767,48 +809,41 @@ function Invoke-PurviewRegisteredRoute {
                $result = Invoke-PurviewPageRequest -ContentExplorer -Method Get -Path "/apiproxy$resolvedPath" -Headers $Headers -WebSession $WebSession -RawResponse:$RawResponse -PreserveJsonArray:$PreserveJsonArray
            }
            else {
-               if ($RequireHttp200) {
-                   $invokeParams.RequireHttp200 = $true
+               foreach ($option in 'RequireHttp200', 'ValidateJsonMemberNames', 'PreserveJsonDateStrings', 'PreserveJsonArray') {
+                   if ($PSBoundParameters[$option]) {
+                       $invokeParams[$option] = $true
+                   }
                }
                if ($route.PSObject.Properties['tenantQueryParameterName']) {
                    $invokeParams.TenantQueryParameterName = [string]$route.tenantQueryParameterName
                }
-               if ($Name -eq 'GetAuditEnabled') {
-                   # Preserve singleton JSON arrays so status validation can reject them.
-                   return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray)
+
+               switch ($Name) {
+                   'GetAuditRecords' {
+                       $invokeParams.AuditEventRequestId = [guid]$resolvedPlaceholders.RequestId
+                   }
+                   'GetAuditLogSearch' {
+                       $invokeParams.PreserveJsonArray = $true
+                       $invokeParams.OpaqueJsonProperty = 'continuationToken'
+                   }
+                   'GetPurviewClassificationType' {
+                       $invokeParams.PreserveJsonArray = $true
+                       $invokeParams.PreserveJsonDateStrings = $true
+                       $invokeParams.JsonAsHashtable = $true
+                   }
+                   { $_ -in 'GetDlpSetting', 'GetCopilotDataShareSettings' } {
+                       # Settings can contain opaque date strings.
+                       $invokeParams.PreserveJsonDateStrings = $true
+                   }
+                   { $_ -in 'GetAuditEnabled', 'GetPurviewDeviceOnboardingPackage', 'GetPurviewDeviceOffboardingPackage' } {
+                       # Preserve singleton arrays so callers can reject invalid response shapes.
+                       $invokeParams.PreserveJsonArray = $true
+                   }
                }
-               if ($Name -eq 'GetAuditRecords') {
-                   $invokeParams.AuditEventRequestId = [guid]$resolvedPlaceholders.RequestId
-               }
-               if ($Name -eq 'GetAuditLogSearch') {
-                   return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray -OpaqueJsonProperty continuationToken)
-               }
-               if ($Name -eq 'GetPurviewClassificationType') {
-                   # Keep the top-level JSON shape for validation by the caller.
-                   return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray -PreserveJsonDateStrings -JsonAsHashtable)
-               }
-               if ($ValidateJsonMemberNames) {
-                   $invokeParams.ValidateJsonMemberNames = $true
-               }
-               if ($PreserveJsonDateStrings) {
-                   $invokeParams.PreserveJsonDateStrings = $true
-               }
-               if ($Name -eq 'GetDlpSetting') {
-                   # Set-PolicyConfig echoes WhenChangedUTC as an opaque wire string.
-                   $invokeParams.PreserveJsonDateStrings = $true
-               }
-               if ($Name -eq 'GetCopilotDataShareSettings') {
-                   # Optional settings maps can contain opaque strings.
-                   $invokeParams.PreserveJsonDateStrings = $true
-               }
-               if ($Name -in 'GetPurviewDeviceOnboardingPackage', 'GetPurviewDeviceOffboardingPackage') {
-                   # Keep singleton arrays intact so the package cmdlet can reject them.
-                   return ,(Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray)
-               }
-               $result = Invoke-PurviewProxyRequest @invokeParams -PreserveJsonArray:$PreserveJsonArray
+               $result = Invoke-PurviewProxyRequest @invokeParams
            }
 
-           if ($PreserveJsonArray -and $result -is [array]) {
+           if (($PreserveJsonArray -or $invokeParams['PreserveJsonArray']) -and $result -is [array]) {
                return ,$result
            }
            return $result
