@@ -364,7 +364,7 @@ Get-PurviewDlpCompliancePolicy -Status -Identity 'Devices Pilot' -TenantId $tena
 `-Status` reads the full list once with the existing permissions. It cannot be combined with `-Summary` or `-Raw`. `-Identity` uses a case-insensitive exact match against `Name`, `DisplayName`, `Guid`, `PolicyId`, `ImmutableId`, `Id` or `Identity` before projection. Each `PurviewPortal.DlpCompliancePolicyStatus` has the following fields.
 
 - `Name` and `Guid` identify the policy. Every row requires a nonblank string name and a valid, assigned GUID. An invalid row stops the entire report.
-- `Mode`, `DistributionStatus`, `DistributionSyncStatus` and `SimulationStatus` preserve separate service values. For example, `DistributionStatus` can remain `Pending` while `DistributionSyncStatus` is `Success` and the portal shows **Sync completed**.
+- `Mode`, `DistributionStatus`, `DistributionSyncStatus` and `SimulationStatus` preserve separate service values. After policy removal, `Mode` may report `PendingDeletion`. `DistributionStatus` can remain `Pending` while `DistributionSyncStatus` is `Success` and the portal shows **Sync completed**.
 - `ExpectedLocations`, `CompletedLocations` and `FailedLocations` are nonnegative integer counts when reported. Missing or null counts and states remain null. Integer zero is a reported count. Floating-point values such as `0.0` are invalid.
 
 The command checks the full collection before filtering. Each supplied `RecordCount` or `TotalResultCount` must be an integer equal to the number of rows or `-1` for unknown. A missing count is allowed. An explicit null count is invalid.
@@ -579,7 +579,9 @@ The portal returned twelve pages of 150 records and a final page of 38, all with
 
 Each page must return HTTP 200 with no continuation header, null `auditSearchRequestMetadata` and integer zero for all six counters (`pageNumber`, `totalPages`, `pageSize`, `currentPageResultCount`, `resultIndexOffset` and `totalCount`). Nonterminal pages must contain 150 rows. The final page must account for the exact remainder. A repeated token, duplicate or empty record GUID, unsupported response or change to the verified connection stops the read before any output.
 
-Only `JobId`, `RecordId`, `CreationDateUtc`, `Operation` and `RecordType` are returned. Operation labels start with an ASCII letter and allow ASCII letters, digits, underscores, periods, spaces, hyphens and en dashes up to 128 characters. Trailing spaces are preserved. Record types must be JSON integers from 0 through 2,147,483,647.
+Only `JobId`, `RecordId`, `CreationDateUtc`, `Operation` and `RecordType` are returned. The service’s `creationDate` must match the observed UTC format `yyyy-MM-ddTHH:mm:ssZ` exactly, with literal `T` and `Z`, no surrounding whitespace and no fractional seconds.
+
+Operation labels start with an ASCII letter and allow ASCII letters, digits, underscores, periods, spaces, hyphens and en dashes up to 128 characters. Trailing spaces are preserved. Record types must be JSON integers from 0 through 2,147,483,647.
 
 ### Graph v1.0 audit history transport
 
@@ -623,7 +625,7 @@ if ($report.HasMorePages) {
 }
 ```
 
-`Records` retains every record in service order. `PagesRead` includes short and empty pages. `LimitReached` is true only when the limit stops the batch with continuation available. `NextPageParameters` resumes one page unless you supply a new limit. Page and identity counters restart with each batch, even when you resume from a previous report.
+`Records` retains every record in service order. `PagesRead` includes short and empty pages. `LimitReached` is true only when the limit stops the batch with continuation available. `NextPageParameters` resumes one page unless you supply a new limit. Page and identity counters restart with each batch, even when you resume from a previous report. When reconciling batches, also check for duplicate `RecordIdentity` values across batch boundaries.
 
 A failed page, oversized response, repeated continuation cursor or connection change stops the batch without emitting a partial report. To protect identifiers and cursors, bounded page read failures use a generic error message and omit the inner exception.
 
