@@ -28,6 +28,8 @@ function Invoke-PurviewPageRequest {
 
         [switch]$PreserveJsonDateStrings,
 
+        [switch]$ValidateJsonMemberNames,
+
         [switch]$RequireHttp200
     )
 
@@ -188,10 +190,15 @@ function Invoke-PurviewPageRequest {
     $result = $content
     if ($contentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($content)) {
         try {
+            if ($ValidateJsonMemberNames) { Assert-PurviewJsonDocument -Json $content }
             $dateKind = if ($PreserveJsonDateStrings) { 'String' } else { 'Default' }
             $result = $content | ConvertFrom-Json -Depth 50 -NoEnumerate:$PreserveJsonArray -DateKind $dateKind
         }
         catch {
+            if ($ValidateJsonMemberNames) {
+                Remove-PurviewRequestErrorRecord -Record $_
+                throw 'Invalid Purview page JSON.'
+            }
             $result = $content
         }
     }

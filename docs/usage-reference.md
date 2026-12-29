@@ -689,9 +689,9 @@ $summary | Select-Object StartTime, EndTime, PagesRead, LimitReached, RecordCoun
 $summary.Workloads | Format-Table Workload, RecordCount
 ```
 
-The default is one page. Set `-MaxPages` from 1 to 10. If `LimitReached` is true, more pages were available. Use [page mode](#activity-explorer-paging) separately to resume a search. An incomplete HTTP response or a failed page stops the summary without emitting partial counts.
+The default is one page. Set `-MaxPages` from 1 to 10. If `LimitReached` is true, more pages were available. Use [page mode](#activity-explorer-paging) separately to resume a search. Each page must return HTTP 200. Duplicate JSON fields, explicit truncation, a conflicting page record count or a failed page stop the summary without emitting partial counts.
 
-Each returned row counts once, including repeated identities. Workload names group case-insensitively and retain their first spelling. Blank or missing workloads contribute to `MissingWorkloadCount` only. Add that count to the workload totals to recover `RecordCount`. Identity counters follow the same rules as bounded page mode. These figures describe the returned activity records. They cannot establish unique item counts, classification totals or complete tenant coverage.
+Each returned row counts once, including repeated identities. Workload names group case-insensitively and retain their first spelling. A missing, null, empty or space-only workload increments `MissingWorkloadCount` instead of forming a group. Summary mode accepts workload labels made of ASCII letters, digits, spaces, hyphens and underscores. Other values stop the summary. Add that count to the workload totals to recover `RecordCount`. Identity counters follow the same rules as bounded page mode. These figures describe the returned activity records. They cannot establish unique item counts, classification totals or complete tenant coverage.
 
 ## Activity Explorer paging
 

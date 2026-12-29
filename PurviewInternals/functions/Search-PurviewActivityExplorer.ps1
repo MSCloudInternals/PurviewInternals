@@ -79,6 +79,33 @@ function Search-PurviewActivityExplorer {
         [switch]$WorkloadSummary
     )
 
+    function Assert-PurviewActivitySummaryPage {
+        param($Response)
+
+        # LastPage controls continuation. Only RecordCount describes this page.
+        if ($null -ne $Response.IsTruncated -and -not [object]::Equals($Response.IsTruncated, $false)) {
+            throw 'Truncated Activity Explorer page.'
+        }
+        $count = $Response.RecordCount
+        if ($null -ne $count -and (($count -isnot [int] -and $count -isnot [long]) -or
+            $count -notin -1, $Response.ResultData.Length)) {
+            throw 'Inconsistent Activity Explorer record count.'
+        }
+        $code = $Response.ResultCode
+        if ($null -ne $code) {
+            if ($code -isnot [string] -and $code -isnot [int] -and $code -isnot [long]) {
+                throw 'Invalid Activity Explorer result code.'
+            }
+            $emptyPage = [string]$code -ceq '204' -and $Response.LastPage -and $Response.ResultData.Length -eq 0
+            if (-not $emptyPage -and [string]$code -cnotin '200', 'Success') {
+                throw 'Unexpected Activity Explorer result code.'
+            }
+        }
+        if ($null -ne $Response.ResultStatus -and -not [object]::Equals($Response.ResultStatus, 'Success')) {
+            throw 'Unexpected Activity Explorer result status.'
+        }
+    }
+
     function Get-PurviewActivityExplorerPage {
         param(
             [datetime]$StartTime,
@@ -121,7 +148,7 @@ function Search-PurviewActivityExplorer {
             WaterMark   = $WaterMark
         }
         $bodyJson = ConvertTo-Json -InputObject $body -Depth 10 -Compress
-        $response = Invoke-PurviewPageRequest -Method Post -Path $path -Headers $headers -Body $bodyJson -ContentType 'text/plain' -PreserveJsonArray -PreserveJsonDateStrings -RequireHttp200:$SummaryOnly
+        $response = Invoke-PurviewPageRequest -Method Post -Path $path -Headers $headers -Body $bodyJson -ContentType 'text/plain' -PreserveJsonArray -PreserveJsonDateStrings -RequireHttp200:$SummaryOnly -ValidateJsonMemberNames:$SummaryOnly
 
         if (Test-PurviewComplianceAdminError -Response $response) {
             throw 'Activity Explorer search is unavailable.'
@@ -132,21 +159,7 @@ function Search-PurviewActivityExplorer {
             throw 'Activity Explorer did not return a usable page with LastPage and ResultData.'
         }
 
-        if ($SummaryOnly) {
-            $code = $response.ResultCode
-            if ($null -ne $code) {
-                if ($code -isnot [string] -and $code -isnot [int] -and $code -isnot [long]) {
-                    throw 'Invalid Activity Explorer result code.'
-                }
-                $emptyPage = [string]$code -ceq '204' -and $response.LastPage -and $response.ResultData.Length -eq 0
-                if (-not $emptyPage -and [string]$code -cnotin '200', 'Success') {
-                    throw 'Unexpected Activity Explorer result code.'
-                }
-            }
-            if ($null -ne $response.ResultStatus -and -not [object]::Equals($response.ResultStatus, 'Success')) {
-                throw 'Unexpected Activity Explorer result status.'
-            }
-        }
+        if ($SummaryOnly) { Assert-PurviewActivitySummaryPage -Response $response }
 
         if (-not $response.LastPage -and ($response.WaterMark -isnot [string] -or [string]::IsNullOrWhiteSpace($response.WaterMark))) {
             throw 'Activity Explorer indicated another page but did not return a usable WaterMark.'
@@ -179,7 +192,7 @@ function Search-PurviewActivityExplorer {
 
             if ($SummaryOnly) {
                 $workload = $record.Workload
-                if ($null -ne $workload -and ($workload -isnot [string] -or $workload -match '[\p{Cc}\p{Zl}\p{Zp}]')) {
+                if ($null -ne $workload -and ($workload -isnot [string] -or $workload -cnotmatch '\A[A-Za-z0-9 _-]*\z')) {
                     throw 'Invalid Activity Explorer workload.'
                 }
                 [pscustomobject]@{ RecordIdentity = $identity; Workload = $workload }

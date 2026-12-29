@@ -61,7 +61,7 @@ Describe 'Bounded Activity Explorer' {
         }
 
         It 'rejects malformed workloads on later pages without partial output or service details' {
-            foreach ($bad in '[]','{}','123','true','"secret-\u001b"') {
+            foreach ($bad in '[]','{}','123','true','"secret-\u001b"','"alice@example.test"','"C:\\secret"','"https://example.test"') {
                 $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":false,"WaterMark":"secret-cursor","ResultData":[{"Workload":"Exchange"}]}'))
                 $script:pages.Enqueue((ConvertFrom-Json ('{"LastPage":true,"ResultData":[{"Workload":' + $bad + '}]}')))
                 $outputRows = [Collections.Generic.List[object]]::new()
@@ -74,12 +74,28 @@ Describe 'Bounded Activity Explorer' {
         It 'rejects incomplete service results for workload summaries' {
             foreach ($json in @(
                 '{"LastPage":true,"ResultData":[],"ResultCode":206}'
+                '{"LastPage":true,"ResultData":[{}],"IsTruncated":true}'
+                '{"LastPage":true,"ResultData":[{}],"RecordCount":2}'
+                '{"LastPage":true,"ResultData":[{}],"RecordCount":"1"}'
                 '{"LastPage":true,"ResultData":[],"ResultStatus":"PartialContent"}'
                 '{"LastPage":true,"ResultData":[{}],"ResultCode":204}'
             )) {
+                $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":false,"WaterMark":"private-next","ResultData":[{"Workload":"Teams"}]}'))
                 $script:pages.Enqueue((ConvertFrom-Json $json))
-                { Search-PurviewActivityExplorer -WorkloadSummary } | Should -Throw '*No report was returned*'
+                $received = [Collections.Generic.List[object]]::new()
+                { Search-PurviewActivityExplorer -WorkloadSummary -MaxPages 2 | ForEach-Object { $received.Add($_) } } |
+                    Should -Throw 'Activity Explorer could not read a usable page. No report was returned.'
+                $received.Count | Should -Be 0
             }
+        }
+
+        It 'accepts numeric success codes and distinguishes unknown counts from an empty page' {
+            $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":false,"ResultCode":200,"RecordCount":1,"WaterMark":"next","ResultData":[{"Workload":"Endpoint devices"}]}'))
+            $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":true,"ResultCode":204,"RecordCount":-1,"IsTruncated":false,"ResultData":[]}'))
+            $summary = Search-PurviewActivityExplorer -WorkloadSummary -MaxPages 2
+            $summary.PagesRead | Should -Be 2
+            $summary.RecordCount | Should -Be 1
+            $summary.Workloads[0].Workload | Should -BeExactly 'Endpoint devices'
         }
 
         It 'counts encoded records while preserving the original record and page modes' {

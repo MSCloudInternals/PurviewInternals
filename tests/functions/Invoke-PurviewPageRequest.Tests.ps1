@@ -32,6 +32,27 @@ Describe 'Invoke-PurviewPageRequest' {
         }
     }
 
+    It 'rejects duplicate JSON fields on a later workload page without exposing partial results' {
+        InModuleScope PurviewInternals {
+            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            Mock Test-PurviewConnectionRefreshRequired { $false }
+            Mock Get-PurviewPortalRequestHeader { @{} }
+            Mock Invoke-PurviewSessionWebRequest {
+                $json = if (($Request.Body | ConvertFrom-Json).WaterMark) {
+                    '{"ResultCode":206,"ResultCode":200,"LastPage":true,"ResultData":[]}'
+                } else {
+                    '{"LastPage":false,"WaterMark":"private-token","ResultData":[{"Workload":"Teams"}]}'
+                }
+                [pscustomobject]@{ StatusCode = 200; Content = $json; Headers = @{ 'Content-Type' = 'application/json' } }
+            }
+            $received = [Collections.Generic.List[object]]::new()
+            { Search-PurviewActivityExplorer -TenantId 'synthetic' -WorkloadSummary -MaxPages 2 | ForEach-Object { $received.Add($_) } } |
+                Should -Throw 'Activity Explorer could not read a usable page. No report was returned.'
+            $received.Count | Should -Be 0
+            Should -Invoke Invoke-PurviewSessionWebRequest -Times 2 -Exactly
+        }
+    }
+
     It 'rejects partial HTTP success only when a complete response is required' {
         InModuleScope PurviewInternals {
             $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()

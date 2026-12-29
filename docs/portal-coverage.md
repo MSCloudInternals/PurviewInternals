@@ -75,7 +75,7 @@ A read-only recheck on 2026-12-29 again returned empty records and timestamps fo
 
 ### Activity Explorer paging
 
-The [workload summary](usage-reference.md#activity-explorer-workload-counts) counts activity records within the requested page limit. A seven-day lab read on 2026-12-29 returned 48 records across two workloads with no missing or repeated identities. A comparison with portal workload totals remains open.
+The [workload summary](usage-reference.md#activity-explorer-workload-counts) counts activity records within the requested page limit. A seven-day lab read on 2026-12-29 returned 48 records across two workloads with no missing or repeated identities. An independent tally of the same responses matched the summary at page sizes 25 and 100, with workload counts of 40 and 8. A one-page cap at size 25 returned 24 records and flagged the limit. Separate searches over the same window sometimes returned different rows. A comparison with portal workload totals remains open.
 
 For a seven-day window defined by `$end = [datetime]::UtcNow` and `$start = $end.AddDays(-7)`, `$first = Search-PurviewActivityExplorer -StartTime $start -EndTime $end -AsPage -PageSize 1` returned one record. Running `$params = $first.NextPageParameters` followed by `Search-PurviewActivityExplorer @params` returned one more. Both pages reported `HasMorePages: true`. The two distinct, nonempty `RecordIdentity` values matched the first two in order at `-PageSize 50` for the same window.
 
