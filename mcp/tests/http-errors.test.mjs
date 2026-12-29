@@ -81,6 +81,8 @@ function checkDenials(op, fixture, events) {
 
 for (const [surface, op] of [
     ["proxy", "get_dlp_settings"], ["portal", "get_audit_overview"],
+    // This getter replaces transport errors with an unavailable report. Captured denials must still disconnect.
+    ["proxy", "get_dlp_alert_insights"],
     ["admin", "list_compliance_searches"], ["admin", "list_exchange_retention_policies"],
 ]) {
     test(`${op} disconnects after wrapped ${surface} denials`, () =>
