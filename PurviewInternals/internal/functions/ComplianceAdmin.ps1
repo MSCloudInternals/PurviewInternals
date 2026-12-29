@@ -1662,15 +1662,27 @@ function Get-PurviewMailFlowChange {
 }
 
 function Assert-PurviewPolicyCompletion {
-    param($Payload, $Invalid)
+    param($Payload, $Invalid, [switch]$Report, [switch]$Envelope)
 
     $properties = if ($Payload -is [Collections.IDictionary]) { $Payload.psbase.Keys }
     else { $Payload.PSObject.Properties.Name }
+    if ('LastPage' -in $properties -and ($Payload.LastPage -isnot [bool] -or -not $Payload.LastPage)) {
+        throw $Invalid
+    }
     $code = $Payload.ResultCode
+    if ($Report) {
+        if ('ResultCode' -notin $properties) { return }
+        # Compare exact wire spellings without numeric or HTTP enum coercion.
+        if ($code -isnot [int] -and $code -isnot [long] -and $code -isnot [string]) { throw $Invalid }
+        $text = [string]$code
+        if ($text.Equals('200') -or ($Envelope -and $text.Equals('204'))) { return }
+        throw $Invalid
+    }
+
+    # Retention also accepts service-specific result codes.
     if (($null -ne $code -and $code -isnot [int] -and $code -isnot [long] -and $code -isnot [string]) -or
         ($code -is [string] -and $code.Length -ne $code.Trim().Length) -or
-        $code -in '206', 'PartialContent' -or
-        ('LastPage' -in $properties -and ($Payload.LastPage -isnot [bool] -or -not $Payload.LastPage))) {
+        $code -in '206', 'PartialContent') {
         throw $Invalid
     }
 }
@@ -1681,6 +1693,7 @@ function Resolve-PurviewPolicyCollection {
     $invalid = if ($ResourceName -eq 'RetentionPolicy') { 'Invalid or incomplete retention policy collection.' }
     else { 'Invalid or incomplete policy collection.' }
     if ($null -eq $Response) { throw $invalid }
+    $report = $ResourceName -in 'GetAutoSensitivityLabelPolicy', 'GetDlpCompliancePolicy'
     $dlpInventory = $ResourceName -eq 'GetDlpCompliancePolicy'
     $records = @(Resolve-PurviewDataInsightsResult -Response $Response -ResourceName $ResourceName -ValidateRecordEnvelope -DlpPolicyInventory:$dlpInventory)
     if ($Detail) {
@@ -1694,7 +1707,7 @@ function Resolve-PurviewPolicyCollection {
         $collection = $Response.($fields[0])
         $properties = if ($Response -is [Collections.IDictionary]) { $Response.psbase.Keys }
         else { $Response.PSObject.Properties.Name }
-        Assert-PurviewPolicyCompletion -Invalid $invalid -Payload $Response
+        Assert-PurviewPolicyCompletion -Invalid $invalid -Payload $Response -Report:$report -Envelope
         foreach ($field in 'HasMorePages', 'HasMore', 'IsTruncated') {
             if ($field -in $properties -and ($Response.$field -isnot [bool] -or $Response.$field)) { throw $invalid }
         }
@@ -1716,7 +1729,7 @@ function Resolve-PurviewPolicyCollection {
     }
     if ($collection -isnot [array] -or $collection.Length -ne $records.Count) { throw $invalid }
     foreach ($record in $records) {
-        Assert-PurviewPolicyCompletion -Invalid $invalid -Payload $record
+        Assert-PurviewPolicyCompletion -Invalid $invalid -Payload $record -Report:$report
         # DLP row codes were checked in context during the inventory scan.
         if (-not $dlpInventory -and $null -ne $record.ResultCode -and (Test-PurviewComplianceAdminError -Response $record)) { throw $invalid }
     }

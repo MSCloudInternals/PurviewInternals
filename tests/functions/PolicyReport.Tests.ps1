@@ -162,7 +162,33 @@ Describe 'Aggregate policy reports' {
         Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 0
     }
 
+    It 'accepts canonical success codes alongside omitted codes' {
+        foreach ($inventory in $auto, $dlp) {
+            $inventory.ResultCode = '200'
+            $inventory.ResultData[0].ResultCode = 200L
+        }
+        @(Get-PurviewAutoSensitivityLabelPolicy -Status).Count | Should -Be 2
+        @(Get-PurviewDlpCompliancePolicy -WithDiagnostics).Count | Should -Be 9
+    }
+
+    It 'requires canonical 204 for a null ResultData envelope' {
+        $payload = @{ ResultCode = '204'; ResultData = $null; RecordCount = 0; LastPage = $true }
+        Mock Invoke-PurviewRegisteredRoute { $payload } -ModuleName PurviewInternals
+        @(Get-PurviewAutoSensitivityLabelPolicy -Status).Count | Should -Be 0
+        @(Get-PurviewDlpCompliancePolicy -WithDiagnostics).Count | Should -Be 0
+        foreach ($code in '0204', '+204', '204 ', 204.0, 200) {
+            $payload.ResultCode = $code
+            { Get-PurviewAutoSensitivityLabelPolicy -Status } | Should -Throw '*Invalid or incomplete*'
+            { Get-PurviewDlpCompliancePolicy -WithDiagnostics } | Should -Throw '*Invalid or incomplete*'
+        }
+    }
+
     It 'rejects <Field> on the <Target> before even a filtered match escapes' -ForEach @(
+        foreach ($badCode in '0206', '+206', '0204', '+204', '0200', '+200', '200 ', '200.0',
+            'unknown', '', $null, $true, 200.0, @(200), 201, 204, '204') {
+            @{ Target = 'response'; Field = 'ResultCode'; Bad = $badCode }
+            @{ Target = 'row'; Field = 'ResultCode'; Bad = $badCode }
+        }
         @{ Target = 'response'; Field = 'ResultCode'; Bad = 206 }
         @{ Target = 'response'; Field = 'ResultCode'; Bad = '206 ' }
         @{ Target = 'response'; Field = 'ResultCode'; Bad = 'PartialContent ' }
