@@ -145,7 +145,9 @@ Describe 'Purview release stage publication' {
             $warnings.Count | Should -Be 1
             $warnings[0] | Should -BeOfType ([Management.Automation.WarningRecord])
             $warnings[0].Message | Should -BeExactly "Could not remove release staging directory '$($work.FullName)': Simulated cleanup failure"
-            & $stager -Commit $commit -Destination $destination -VerifyOnly
+            # Verify in a clean process so the simulated cleanup failure stays local.
+            & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $stager -Commit $commit -Destination $destination -VerifyOnly
+            $LASTEXITCODE | Should -Be 0
         }
 
         It 'preserves the original staging failure' {
@@ -165,6 +167,15 @@ Describe 'Purview release stage publication' {
         @(Get-ChildItem -LiteralPath $parent -Force).Count | Should -Be 0
     }
 
+    It 'rejects altered function input before consolidation' {
+        Mock Expand-Archive {
+            [IO.Compression.ZipFile]::ExtractToDirectory($LiteralPath, $DestinationPath)
+            Add-Content -LiteralPath (Join-Path $DestinationPath 'PurviewInternals/functions/Get-PurviewDiscoveryRoute.ps1') -Value '# Changed'
+        }
+        { & $stager -Commit $commit -Destination $destination } | Should -Throw '*Get-PurviewDiscoveryRoute.ps1 differs*'
+        Test-Path -LiteralPath $destination | Should -BeFalse
+    }
+
     It 'preserves a destination created during staging' {
         Mock Expand-Archive {
             [IO.Compression.ZipFile]::ExtractToDirectory($LiteralPath, $DestinationPath)
@@ -179,54 +190,113 @@ Describe 'Purview release stage publication' {
 Describe 'Purview release payload binding' {
     BeforeAll {
         $PSNativeCommandUseErrorActionPreference = $true
-        $repo = Join-Path $TestDrive 'fixture'
-        $build = Join-Path $repo 'build'
-        $null = New-Item -Path "$build/metadata", "$repo/PurviewInternals" -ItemType Directory -Force
-        $stager = Join-Path $build 'Stage-PurviewRelease.ps1'
-        Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../build/Stage-PurviewRelease.ps1') -Destination $stager
-        foreach ($name in 'purview-surface-registry.json', 'purview-spec-candidates.json') {
-            Set-Content -LiteralPath "$build/metadata/$name" -Value '{}'
-        }
-        Set-Content -LiteralPath "$repo/LICENSE" -Value ("Fixture license " + [char]0xA9)
-        $encoding = [Text.UTF8Encoding]::new($true)
-        $scriptBytes = $encoding.GetPreamble() + $encoding.GetBytes("# Fixture`n# Mixed endings`r`n# No final newline")
-        [IO.File]::WriteAllBytes("$repo/PurviewInternals/Fixture.ps1", $scriptBytes)
-        [IO.File]::WriteAllBytes("$repo/PurviewInternals/Fixture.ps1xml", [Text.Encoding]::UTF8.GetBytes("<Configuration />`n"))
-        [IO.File]::WriteAllBytes("$repo/PurviewInternals/Fixture.txt", [byte[]](0, 128, 255, 10))
-        git -C $repo init --quiet --object-format=sha1
-        git -C $repo -c core.autocrlf=false add -- PurviewInternals build/metadata LICENSE
-        git -C $repo -c core.hooksPath=./no-hooks -c user.name='Offline test' -c user.email='offline@example.invalid' commit --quiet --no-gpg-sign -m Fixture
+        $repo = Join-Path $PSScriptRoot '../..'
+        $stager = Join-Path $repo 'build/Stage-PurviewRelease.ps1'
         $commit = git -C $repo rev-parse HEAD
+        $reference = Join-Path $TestDrive 'reference'
+        & $stager -Commit $commit -Destination $reference
+        $scriptBytes = [IO.File]::ReadAllBytes("$reference/PurviewInternals/PurviewInternals.psm1")
         $scriptTrailer = "`r`n# SIG # Begin signature block`r`n# Zml4dHVyZQ==`r`n# SIG # End signature block`r`n"
         $xmlTrailer = "`r`n<!-- SIG # Begin signature block -->`r`n<!-- Zml4dHVyZQ== -->`r`n<!-- SIG # End signature block -->`r`n"
     }
 
     BeforeEach {
         $stage = Join-Path $TestDrive ([guid]::NewGuid().ToString())
-        & $stager -Commit $commit -Destination $stage
+        Copy-Item -LiteralPath $reference -Destination $stage -Recurse
+    }
+
+    It 'reproduces the six-file release with no development loader or loose scripts' {
+        $second = Join-Path $TestDrive 'second'
+        & $stager -Commit $commit -Destination $second
+        $root = Join-Path $second 'PurviewInternals'
+        $files = Get-ChildItem -LiteralPath $root -File -Recurse -Force
+        $files.Count | Should -Be 6
+        foreach ($file in $files) {
+            $relative = [IO.Path]::GetRelativePath($second, $file.FullName)
+            (Get-FileHash -LiteralPath $file.FullName).Hash |
+                Should -BeExactly (Get-FileHash -LiteralPath (Join-Path $reference $relative)).Hash
+        }
+        $text = [IO.File]::ReadAllText("$root/PurviewInternals.psm1")
+        $text.Contains('. $file.FullName') | Should -BeFalse
+        $text.Contains('function Get-PurviewDiscoveryRoute') | Should -BeTrue
+        $text.Contains("`r") | Should -BeFalse
+    }
+
+    It 'ignores valid sibling metadata when the package lacks <artifact>' -ForEach @(
+        @{ artifact = 'purview-surface-registry.json'; reader = 'Get-PurviewDiscoveryRoute'; errorPattern = '*surface registry was not found*' }
+        @{ artifact = 'purview-spec-candidates.json'; reader = 'Get-PurviewNodocSpecCandidate'; errorPattern = '*spec candidate artifact was not found*' }
+    ) {
+        $module = Join-Path $stage 'PurviewInternals'
+        $packaged = Join-Path $module "metadata/$artifact"
+        $sibling = Join-Path $stage 'build/metadata'
+        $null = [IO.Directory]::CreateDirectory($sibling)
+        Move-Item -LiteralPath $packaged -Destination $sibling
+
+        # Exercise the same sibling file with the unmodified development loader.
+        $archive = Join-Path $stage 'source.zip'
+        git -C $repo archive --format=zip --output=$archive $commit -- PurviewInternals/
+        $development = Join-Path $stage 'development'
+        [IO.Compression.ZipFile]::ExtractToDirectory($archive, $development)
+        Move-Item -LiteralPath (Join-Path $development 'PurviewInternals') -Destination (Join-Path $stage 'source')
+        $probe = {
+            param($directory, $artifact, $reader)
+            $ErrorActionPreference = 'Stop'
+            $loaded = Import-Module (Join-Path $directory 'PurviewInternals.psd1') -PassThru
+            & $loaded { param($name) Get-PurviewReleaseMetadataPath -Name $name } $artifact
+            try {
+                if (@(& $reader).Count) { 'loaded' }
+            }
+            catch { $_.Exception.Message }
+        }
+        $pwsh = (Get-Process -Id $PID).Path
+        $sourceResult = & $pwsh -NoProfile -NonInteractive -CommandWithArgs ($probe.ToString()) (Join-Path $stage 'source') $artifact $reader
+        $sourceResult[0] | Should -BeExactly (Join-Path $sibling $artifact)
+        $sourceResult[1] | Should -BeExactly 'loaded'
+        $releaseResult = & $pwsh -NoProfile -NonInteractive -CommandWithArgs ($probe.ToString()) $module $artifact $reader
+        $releaseResult[0] | Should -BeExactly $packaged
+        $releaseResult[1] | Should -BeLike $errorPattern
+    }
+
+    It 'rejects a reintroduced development directory even when empty' {
+        $null = New-Item -ItemType Directory -Path "$stage/PurviewInternals/functions"
+        { & $stager -Commit $commit -Destination $stage -VerifyOnly } | Should -Throw '*differ from the release inventory*'
+    }
+
+    It 'regenerates from checked Git inputs during independent verification' {
+        Mock Expand-Archive {
+            [IO.Compression.ZipFile]::ExtractToDirectory($LiteralPath, $DestinationPath)
+            Add-Content -LiteralPath (Join-Path $DestinationPath 'PurviewInternals/PurviewInternals.psm1') -Value '# Changed'
+        }
+        { & $stager -Commit $commit -Destination $stage -VerifyOnly } |
+            Should -Throw '*Module input PurviewInternals/PurviewInternals.psm1 differs*'
+    }
+
+    It 'rejects substitution of the development loader for the generated module' {
+        git -C $repo cat-file blob "${commit}:PurviewInternals/PurviewInternals.psm1" > "$stage/PurviewInternals/PurviewInternals.psm1"
+        { & $stager -Commit $commit -Destination $stage -VerifyOnly } | Should -Throw '*PurviewInternals.psm1 differs*'
     }
 
     It 'accepts byte-identical unsigned files and the two observed trailer layouts' {
         & $stager -Commit $commit -Destination $stage -VerifyOnly
-        [IO.File]::AppendAllText("$stage/PurviewInternals/Fixture.ps1", $scriptTrailer)
-        [IO.File]::AppendAllText("$stage/PurviewInternals/Fixture.ps1xml", $xmlTrailer)
+        [IO.File]::AppendAllText("$stage/PurviewInternals/PurviewInternals.psm1", $scriptTrailer)
+        [IO.File]::AppendAllText("$stage/PurviewInternals/PurviewInternals.Format.ps1xml", $xmlTrailer)
         & $stager -Commit $commit -Destination $stage -VerifyOnly
     }
 
     It 'rejects a changed signed payload even when a trailer has the expected layout' {
-        $file = "$stage/PurviewInternals/Fixture.ps1"
+        $file = "$stage/PurviewInternals/PurviewInternals.psm1"
         [IO.File]::WriteAllBytes($file, $scriptBytes + [Text.Encoding]::ASCII.GetBytes(" $scriptTrailer"))
-        { & $stager -Commit $commit -Destination $stage -VerifyOnly } | Should -Throw '*Fixture.ps1 differs from the release commit*'
+        { & $stager -Commit $commit -Destination $stage -VerifyOnly } | Should -Throw '*PurviewInternals.psm1 differs from the release commit*'
     }
 
     It 'rejects bytes after the terminal trailer' {
-        [IO.File]::AppendAllText("$stage/PurviewInternals/Fixture.ps1", $scriptTrailer + 'extra')
-        { & $stager -Commit $commit -Destination $stage -VerifyOnly } | Should -Throw '*Fixture.ps1 differs from the release commit*'
+        [IO.File]::AppendAllText("$stage/PurviewInternals/PurviewInternals.psm1", $scriptTrailer + 'extra')
+        { & $stager -Commit $commit -Destination $stage -VerifyOnly } | Should -Throw '*PurviewInternals.psm1 differs from the release commit*'
     }
 
     It 'requires exact bytes for unsigned artifact files' {
-        [IO.File]::AppendAllText("$stage/PurviewInternals/Fixture.txt", $scriptTrailer)
-        { & $stager -Commit $commit -Destination $stage -VerifyOnly } | Should -Throw '*Fixture.txt differs from the release commit*'
+        [IO.File]::AppendAllText("$stage/PurviewInternals/LICENSE.txt", $scriptTrailer)
+        { & $stager -Commit $commit -Destination $stage -VerifyOnly } | Should -Throw '*LICENSE.txt differs from the release commit*'
     }
 
     It 'rejects an unexpected file in the release inventory' {

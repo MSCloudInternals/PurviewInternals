@@ -8,12 +8,51 @@ requires every staged PowerShell file to have a valid embedded Authenticode
 signature, the configured full certificate subject and certificate profile EKU,
 and a timestamp.
 The signature policy covers `.ps1`, `.psm1`, `.psd1`, `.ps1xml`, `.cdxml`,
-and `.xaml`. The artifact includes the tracked files under `PurviewInternals/` and
-the repository license as `LICENSE.txt`. It also includes the surface registry
-and fallback spec candidates from `build/metadata/` in the module's `metadata/` directory. Staging and pre-upload verification
-both check that the license and JSON bytes match the blobs at the dispatched commit.
+and `.xaml`. The release contains three signable files and three data files
+under `PurviewInternals/`.
+
+| File | Source at the dispatched commit |
+| --- | --- |
+| `PurviewInternals.psm1` | Generated from the module bootstrap and function scripts |
+| `PurviewInternals.psd1` | Original manifest |
+| `PurviewInternals.Format.ps1xml` | Original format definitions |
+| `LICENSE.txt` | Repository `LICENSE` |
+| `metadata/purview-surface-registry.json` | Matching file in `build/metadata/` |
+| `metadata/purview-spec-candidates.json` | Matching file in `build/metadata/` |
+
 [PowerShell signing formats](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_signing?view=powershell-7.6)
 and [Microsoft certificate and timestamp guidance](https://learn.microsoft.com/en-us/azure/artifact-signing/concept-certificate-management).
+
+## Reproduce the unsigned release locally
+
+Use PowerShell 7.6 or later with Git and choose a new destination outside the checkout.
+
+```powershell
+$commit = git rev-parse HEAD
+$stage = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+./build/Stage-PurviewRelease.ps1 -Commit $commit -Destination $stage
+./build/Stage-PurviewRelease.ps1 -Commit $commit -Destination $stage -VerifyOnly
+pwsh -NoProfile -NonInteractive -File ./build/Test-PurviewReleaseImport.ps1 -ModulePath (Join-Path $stage PurviewInternals)
+```
+
+Development imports still load individual scripts. Staging checks the archived
+inputs against Git blobs, keeps the Utility bootstrap and replaces the loading
+loop with the source text from `internal/functions/` followed by `functions/`.
+Each group uses ordinal path order. The generator retains comment-based help,
+uses UTF-8 without a BOM and LF line endings, and replaces the development
+metadata helper only when its complete definition matches the expected source.
+Staging and verification fail if the definition changes or is missing or duplicated.
+
+The generated helper resolves both JSON artifacts only under the module's own
+`metadata/` directory. If either artifact is missing, its reader reports an error
+even when a valid copy exists in a sibling `build/metadata/` directory.
+Development imports retain the repository fallback.
+
+Every `-VerifyOnly` run rebuilds the expected module in fresh temporary storage
+from the specified commit, which must match HEAD. It rejects links, missing or
+additional paths, and changes to unsigned payload bytes. It accepts the supported
+terminal signature trailer on signable files. Only the separate Windows
+Authenticode check establishes signature validity and signer identity.
 
 ## Operator setup
 
@@ -70,8 +109,8 @@ gh workflow run sign-release.yml --repo MSCloudInternals/PurviewInternals --ref 
 A successful run retains `PurviewInternals-signed-<commit>-<attempt>` as a
 14-day Actions artifact. Download and extract it, then use PowerShell 7.6 or later on Windows to independently verify the extracted module against the approved
 release commit and publisher subject. The stage check compares the file inventory
-and Git blob bytes, allowing the Windows signature trailer on PowerShell scripts,
-modules, manifests, and format XML. The signature check validates the embedded
+and unsigned bytes against the regenerated module and original Git blobs,
+allowing the Windows signature trailer on the module, manifest and format XML. The signature check validates the embedded
 signature, publisher, profile EKU, and timestamp. The import smoke test loads the
 extracted module in a clean PowerShell process and checks its packaged discovery metadata.
 
