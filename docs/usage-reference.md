@@ -4,7 +4,7 @@ Start with the [project README](../README.md) for installation and a first conne
 
 Version 0.2.0 introduces [audit job lookup](#look-up-an-existing-audit-search-job), [event metadata](#read-events-from-a-completed-audit-search), [bounded Activity Explorer reports](#activity-explorer-paging) and [DLP policy status](#check-dlp-policy-status).
 
-Use the unsigned [0.3.0 source checkout](../README.md#from-github) to check [configured retention locations](#sensitivity-labels-and-retention), inspect [DLP diagnostics](#check-dlp-policy-diagnostics), [verify rules by policy GUID](#verify-rules-for-one-dlp-policy), review [auto-label status](#auto-sensitivity-labeling) and list [endpoint DLP network share groups](#endpoint-dlp-network-share-groups).
+Version 0.3.0 added commands and options to check [configured retention locations](#sensitivity-labels-and-retention), inspect [DLP diagnostics](#check-dlp-policy-diagnostics), [verify rules by policy GUID](#verify-rules-for-one-dlp-policy), review [auto-label status](#auto-sensitivity-labeling) and list [endpoint DLP network share groups](#endpoint-dlp-network-share-groups).
 
 ## Usage
 
@@ -285,7 +285,7 @@ Get-PurviewRetentionPolicy -Location 'https://contoso.sharepoint.com/sites/Finan
 Get-PurviewRetentionPolicy -Location 'https://contoso-my.sharepoint.com/personal/alex_contoso_com' -Workload OneDrive
 ```
 
-The lookup validates the full inventory and reads distribution details once per policy. It stops before detail reads if there are more than 100 policies. Inventory and detail reads require HTTP 200. The lookup rejects partial result codes (including `0206` and `+206`), partial statuses and continuation markers on either the envelope or a policy row. If the inventory supplies a stable policy ID, the detail must confirm a stable ID. For name-only entries, the lookup compares names case-insensitively and uses `DisplayName` when `Name` is absent or blank on either side. An incomplete inventory, failed read, inconsistent identity or connection change stops the lookup without emitting partial results. Use `-TenantId` to select a tenant. Use `-Raw` separately to inspect the original list response.
+In 0.3.1, each result has the PowerShell type name `PurviewPortal.RetentionPolicyLocationAssessment`. The lookup validates the full inventory and reads distribution details once per policy. It stops before detail reads if there are more than 100 policies. Inventory and detail reads require HTTP 200. The lookup rejects partial result codes (including `0206` and `+206`), partial statuses and continuation markers on either the envelope or a policy row. If the inventory supplies a stable policy ID, the detail must confirm a stable ID. For name-only entries, the lookup compares names case-insensitively and uses `DisplayName` when `Name` is absent or blank on either side. An incomplete inventory, failed read, inconsistent identity or connection change stops the lookup without emitting partial results. Use `-TenantId` to select a tenant. Use `-Raw` separately to inspect the original list response.
 
 | Assessment | Meaning for the selected workload |
 |---|---|
@@ -341,7 +341,7 @@ Get-PurviewAutoSensitivityLabelPolicy -Status -Identity 'Pilot' -TenantId $tenan
 
 Each `PurviewPortal.AutoSensitivityLabelPolicyStatus` identifies the policy by `Name` and `Guid`. It reports `Mode`, `Enabled`, `DistributionStatus`, `DistributionSyncStatus`, `TestModeStatus`, `TestModeVerdict`, `LastSimulationCompletionDate` and `LastSimulationPolicyVersion` when supplied. The counters are `ItemsMatchedDuringTestMode`, `PendingItemsCount`, `CompletedItemsCount`, `FailedItemsCount` and `CompletedItemsCountInInterval`. A policy can be enabled in test mode with unknown sync status and zero counters.
 
-Use `-Identity` alone for matching inventory records. Neither `-Status` nor `-Identity` can be combined with `-Raw`. See [aggregate report validation](#aggregate-report-validation) for both policy views.
+Use `-Identity` alone for matching inventory records. In 0.3.1, both inventory and status lookups accept GUIDs with or without braces. Neither `-Status` nor `-Identity` can be combined with `-Raw`. See [aggregate report validation](#aggregate-report-validation) for both policy views.
 
 Create a policy with `-Name` and `-ApplySensitivityLabel`. Use `-Mode` with `TestWithoutNotifications`, `TestWithNotifications`, `Enable`, or `Disable`. Policy creation accepts Exchange, SharePoint, and OneDrive locations. Use the corresponding `Add` and `Remove` location parameters to change the policy scope.
 
@@ -411,7 +411,7 @@ Get-PurviewDlpCompliancePolicy -Status |
 Get-PurviewDlpCompliancePolicy -Status -Identity 'Devices Pilot' -TenantId $tenantId
 ```
 
-`-Status` reads the full list once with the existing permissions. It cannot be combined with `-Summary` or `-Raw`. The short form `-S` still selects `-Summary`. `-Identity` uses a case-insensitive exact match against `Name`, `DisplayName`, `Guid`, `PolicyId`, `ImmutableId`, `Id`, `Identity` or `ExchangeObjectId` before projection. GUIDs also match with or without braces. Each `PurviewPortal.DlpCompliancePolicyStatus` has the following fields.
+`-Status` reads the full list once with the existing permissions. It cannot be combined with `-Summary` or `-Raw`. The short form `-S` still selects `-Summary`. `-Identity` uses a case-insensitive exact match against `Name`, `DisplayName`, `Guid`, `PolicyId`, `ImmutableId`, `Id`, `Identity` or `ExchangeObjectId` before projection. GUIDs also match with or without braces. For a default inventory lookup without `-Status` or `-WithDiagnostics`, use the GUID without braces. Each `PurviewPortal.DlpCompliancePolicyStatus` has the following fields.
 
 - `Name` and `Guid` identify the policy. Every row requires a nonblank string name and a valid, assigned GUID. An invalid row stops the entire report.
 - `Mode`, `DistributionStatus`, `DistributionSyncStatus` and `SimulationStatus` preserve separate service values. After policy removal, `Mode` may report `PendingDeletion`. `DistributionStatus` can remain `Pending` while `DistributionSyncStatus` is `Success` and the portal shows **Sync completed**.
@@ -493,6 +493,8 @@ The observed PolicyConfig response had `ResultCode` equal to `Success`, `RecordC
 A verified empty inventory has one PolicyConfig record with `DlpNetworkShareGroupsPsws` equal to `[]` and `DlpNetworkShareGroups` containing the JSON string `{"groups":[]}`. In this case `Get-PurviewEndpointDlpNetworkShareGroup` emits no rows and `Get-PurviewDlpSetting` reports an empty `NetworkShareGroups` array and a `NetworkShareGroupCount` of zero.
 
 The dedicated reader and non-raw `Get-PurviewDlpSetting` both stop on HTTP 206 before reporting any groups or count. If either field is missing, the representations disagree, or the response indicates failure or incomplete results, the dedicated reader throws. When the shared settings parser can read the record, both summary properties are `$null` for unverified inventories. Use `Get-PurviewDlpSetting -Raw` to inspect the original response.
+
+A change to another endpoint setting can also replace the network share list. In 0.3.1, if parsing fails, drops a share entry or produces a group without a usable name, the setter stops before sending the replacement. Inspect the original settings with `Get-PurviewDlpSetting -Raw` and verify the groups in the portal before retrying.
 
 ## Endpoint DLP machine status history
 
