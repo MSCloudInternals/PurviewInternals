@@ -60,7 +60,8 @@ function Get-PurviewDlpCompliancePolicy {
 
     $routeName = if ($Summary) { 'GetDlpCompliancePolicySummary' } else { 'GetDlpCompliancePolicy' }
     try {
-        $response = Invoke-PurviewRegisteredRoute -Name $routeName -TenantId $TenantId -PreserveJsonArray -PreserveJsonDateStrings:$WithDiagnostics -RequireHttp200:$WithDiagnostics
+        $response = Invoke-PurviewRegisteredRoute -Name $routeName -TenantId $TenantId -PreserveJsonArray `
+            -PreserveJsonDateStrings:$WithDiagnostics -RequireHttp200:($Status -or $WithDiagnostics)
     }
     catch {
         if ($Status -or $WithDiagnostics) { throw 'Unable to retrieve DLP policy status.' }
@@ -68,18 +69,12 @@ function Get-PurviewDlpCompliancePolicy {
     }
 
     if ($WithDiagnostics) {
-        Get-PurviewPolicyReport -Response $response -ResourceName $routeName -Identity $Identity
+        Get-PurviewPolicyReport -Response $response -ResourceName $routeName -View DlpDiagnostics -Identity $Identity
         return
     }
 
     if ($Status) {
-        $records = @(Resolve-PurviewDataInsightsResult -Response $response -ResourceName $routeName -ValidateRecordEnvelope)
-        Assert-PurviewDlpPolicyStatusCollection -Response $response -RecordCount $records.Count
-        # Validate the whole response before emitting even a filtered result.
-        $results = foreach ($record in $records) {
-            ConvertTo-PurviewDlpCompliancePolicyStatus -Record $record -Identity $Identity
-        }
-        $results
+        Get-PurviewPolicyReport -Response $response -ResourceName $routeName -View DlpStatus -Identity $Identity
         return
     }
 
