@@ -25,7 +25,7 @@ This is a source and documentation review. It includes features that may be hidd
 
 ### Aggregate policy inventory
 
-A sanitized inventory sample showed `LastPage = true`, exact record counts and `TotalResultCount = -1` for both reads. Each policy had a distinct GUID equal to its Exchange object ID, and matching string `Identity` and `Id` values.
+Both live inventory responses supplied the exact string `"Success"` in the envelope’s `ResultCode` and omitted `ResultCode` on individual rows. A sanitized inventory sample showed `LastPage = true`, exact record counts and `TotalResultCount = -1` for both reads. Each policy had a distinct GUID equal to its Exchange object ID, and matching string `Identity` and `Id` values.
 
 - Both [auto-label policies](usage-reference.md#auto-sensitivity-labeling) reported `TestWithoutNotifications`, enabled true, sync `Unknown` and distribution `Pending`. All five counters were zero. Test status, verdict, last simulation completion date and version were null.
 - All nine [DLP policies](usage-reference.md#check-dlp-policy-diagnostics) reported sync `Success`, distribution `Pending` and zero location counts. One simulation flag was true and eight were false. Results, error metadata, update time, simulation status and both item counts were null.

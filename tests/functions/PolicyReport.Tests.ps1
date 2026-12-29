@@ -162,6 +162,18 @@ Describe 'Aggregate policy reports' {
         Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 0
     }
 
+    It 'accepts the observed Success envelope with omitted row codes and also accepts exact Success on rows' {
+        $auto.ResultCode = 'Success'
+        $dlp.ResultCode = 'Success'
+        @(Get-PurviewAutoSensitivityLabelPolicy -Status).Count | Should -Be 2
+        @(Get-PurviewDlpCompliancePolicy -WithDiagnostics).Count | Should -Be 9
+
+        $auto.ResultData[-1].ResultCode = 'Success'
+        $dlp.ResultData[-1].ResultCode = 'Success'
+        @(Get-PurviewAutoSensitivityLabelPolicy -Status).Count | Should -Be 2
+        @(Get-PurviewDlpCompliancePolicy -WithDiagnostics).Count | Should -Be 9
+    }
+
     It 'accepts canonical success codes alongside omitted codes' {
         foreach ($inventory in $auto, $dlp) {
             $inventory.ResultCode = '200'
@@ -184,7 +196,8 @@ Describe 'Aggregate policy reports' {
     }
 
     It 'rejects <Field> on the <Target> before even a filtered match escapes' -ForEach @(
-        foreach ($badCode in '0206', '+206', '0204', '+204', '0200', '+200', '200 ', '200.0',
+        foreach ($badCode in 'success', 'SUCCESS', ' Success', 'Success ', "Success`n",
+            '0206', '+206', '0204', '+204', '0200', '+200', '200 ', '200.0',
             'unknown', '', $null, $true, 200.0, @(200), 201, 204, '204') {
             @{ Target = 'response'; Field = 'ResultCode'; Bad = $badCode }
             @{ Target = 'row'; Field = 'ResultCode'; Bad = $badCode }

@@ -1675,7 +1675,7 @@ function Assert-PurviewPolicyCompletion {
         # Compare exact wire spellings without numeric or HTTP enum coercion.
         if ($code -isnot [int] -and $code -isnot [long] -and $code -isnot [string]) { throw $Invalid }
         $text = [string]$code
-        if ($text.Equals('200') -or ($Envelope -and $text.Equals('204'))) { return }
+        if ($text.Equals('Success') -or $text.Equals('200') -or ($Envelope -and $text.Equals('204'))) { return }
         throw $Invalid
     }
 
