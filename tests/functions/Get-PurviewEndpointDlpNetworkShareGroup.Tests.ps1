@@ -6,6 +6,32 @@ Describe 'Endpoint DLP network share inventory' {
         }
     }
 
+    It 'keeps network share state uniform regardless of the HTTP requirement' {
+        $fixture = '{"ResultData":[{"DlpNetworkShareGroupsPsws":["{\"groupName\":\"Pilot\"}"]}]}'
+        InModuleScope PurviewInternals {
+            (Get-Command Get-PurviewPolicyConfigState).Parameters.Keys | Should -Not -Contain 'ReadNetworkShareInventory'
+            foreach ($strict in $false, $true) {
+                $state = Get-PurviewPolicyConfigState -RequireHttp200:$strict
+                ($state.NetworkShareGroups -is [array]) | Should -BeTrue
+                $state.NetworkShareGroups[0].groupName | Should -BeExactly 'Pilot'
+                (ConvertTo-PurviewEndpointDlpNetworkShareGroup -State $state).Name | Should -BeExactly 'Pilot'
+                ConvertTo-PurviewEndpointDlpNetworkShareGroup -State $state -NetworkShareGroups $null | Should -BeNullOrEmpty
+            }
+        }
+    }
+
+    It 'keeps malformed share JSON readable for verification but blocks replacement writes' {
+        $fixture = '{"ResultData":[{"EndpointDlpGlobalSettingsPsws":[],"DlpNetworkShareGroupsPsws":["{broken"]}]}'
+        Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals {}
+        InModuleScope PurviewInternals {
+            $state = Get-PurviewPolicyConfigState
+            ($state.NetworkShareGroups -is [array]) | Should -BeTrue
+            $state.HasWritableEndpointDlpSettings | Should -BeFalse
+        }
+        { Set-PurviewEndpointDlpAuditFileActivitySetting -Enabled $true -Confirm:$false } | Should -Throw '*readable endpoint DLP settings list*'
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Times 0 -Exactly
+    }
+
     It 'recognizes the observed empty PolicyConfig inventory' {
         $fixture = '{"ResultCode":"Success","RecordCount":1,"TotalResultCount":-1,"LastPage":true,"ResultData":[{"DlpNetworkShareGroupsPsws":[],"DlpNetworkShareGroups":"{\"groups\":[]}"}]}'
         @(Get-PurviewEndpointDlpNetworkShareGroup).Count | Should -Be 0

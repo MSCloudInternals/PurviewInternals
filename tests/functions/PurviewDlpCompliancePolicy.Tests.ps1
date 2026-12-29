@@ -198,6 +198,16 @@ Describe 'DLP compliance policy and rule commands' {
             Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy | Should -BeNullOrEmpty
         }
 
+        It 'normalizes braced scoped rule GUIDs and assigned aliases only' {
+            $inventory.ResultData[1].RuleId = $other
+            $inventory.ResultData[1].ImmutableId = [guid]::Empty
+            foreach ($alias in $id, $other) {
+                (Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy -Identity "{$alias}").Guid | Should -Be ([guid]$id)
+            }
+            Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy -Identity "{$policy}" | Should -BeNullOrEmpty
+            Get-PurviewDlpComplianceRule -ScopedPolicyGuid $policy -Identity ([guid]::Empty.ToString('B')) | Should -BeNullOrEmpty
+        }
+
         It 'only matches scalar string and GUID aliases' {
             $inventory.ResultData[1].Identity = @('alias')
             $inventory.ResultData[1].RuleId = $true

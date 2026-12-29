@@ -511,15 +511,8 @@ function ConvertTo-PurviewDlpCompliancePolicyStatus {
 function Get-PurviewDlpAdminRequest {
     param([string]$TenantId)
 
-    return @{
-        RefererPath       = '/datalossprevention/policies'
-        ClientPage        = 'datalosspreventionpolicies@mip'
-        TenantId          = $TenantId
-        AdditionalHeaders = @{
-            'x-clientpkgversion' = '1.1.722.14'
-            'x-servicetype'      = 'Ucc'
-        }
-    }
+    return New-PurviewUccAdminRequest -TenantId $TenantId `
+        -RefererPath '/datalossprevention/policies' -ClientPage 'datalosspreventionpolicies@mip'
 }
 
 function Get-PurviewDlpRuleGuid {
@@ -556,11 +549,7 @@ function Get-PurviewScopedDlpRule {
     $ErrorActionPreference = 'Stop'
     try {
         $session = $script:purviewPortalSession
-        $guard = @{
-            Epoch              = $script:purviewDisconnectEpoch
-            ConnectionRevision = $script:purviewConnectionRevision
-            ConnectionTenantId = Resolve-PurviewSessionTenantId
-        }
+        $guard = Get-PurviewComplianceConnectionGuard -TrackActiveTenant
         $tenant = Resolve-PurviewSessionTenantId -WebSession $session -TenantId $TenantId
         if (-not $session -or [string]::IsNullOrWhiteSpace($tenant)) { throw 'Missing session or tenant.' }
 
@@ -620,20 +609,11 @@ function Get-PurviewScopedDlpRule {
         throw 'Unable to verify DLP rule relationships. Check the portal connection and retry with complete, consistent rule data.'
     }
 
-    $identityGuid = Get-PurviewComplianceAssignedGuid -Value $Identity
     foreach ($row in $rows) {
-        if (-not $Identity -or $row.Guid.ToString() -eq $identityGuid) {
-            $row
-            continue
-        }
         $rule = $index[$row.Guid.ToString()]
-        foreach ($field in 'Name', 'DisplayName', 'Identity', 'RuleId', 'Guid', 'ImmutableId', 'Id') {
-            $value = $rule.$field
-            if (($value -is [string] -or $value -is [guid]) -and
-                [string]::Equals([string]$value, $Identity, [StringComparison]::OrdinalIgnoreCase)) {
-                $row
-                break
-            }
+        if (-not $Identity -or (Test-PurviewRecordIdentity -Record $rule -Identity $Identity -NormalizeGuid `
+            -Fields 'Name', 'DisplayName', 'Identity', 'RuleId', 'Guid', 'ImmutableId', 'Id')) {
+            $row
         }
     }
 }

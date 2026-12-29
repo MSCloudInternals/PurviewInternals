@@ -1023,6 +1023,33 @@ function Test-PurviewComplianceSearchActionEvidence {
     return $true
 }
 
+function New-PurviewUccAdminRequest {
+    param(
+        [string]$RefererPath,
+        [string]$ClientPage,
+        [string]$TenantId,
+        [switch]$UseExchangeAdmin,
+        [switch]$IncludeExchangePackageVersion
+    )
+
+    $request = @{
+        RefererPath = $RefererPath
+        ClientPage = $ClientPage
+        TenantId = $TenantId
+    }
+    # Exchange reads keep the package version, while Exchange writes omit both headers.
+    if (-not $UseExchangeAdmin -or $IncludeExchangePackageVersion) {
+        $request.AdditionalHeaders = @{ 'x-clientpkgversion' = '1.1.722.14' }
+    }
+    if ($UseExchangeAdmin) {
+        $request.UseExchangeAdmin = $true
+    }
+    else {
+        $request.AdditionalHeaders['x-servicetype'] = 'Ucc'
+    }
+    return $request
+}
+
 function Invoke-PurviewComplianceAdminRead {
     param(
         [string]$CmdletName,
@@ -1083,23 +1110,9 @@ function Invoke-PurviewComplianceAdminRead {
         throw 'Specify a valid identity.'
     }
 
-    $request = @{
-        CmdletName        = $CmdletName
-        RefererPath       = $RefererPath
-        ClientPage        = $ClientPage
-        TenantId          = $TenantId
-        PreserveJsonArray = $true
-        AdditionalHeaders = @{
-            'x-clientpkgversion' = '1.1.722.14'
-        }
-    }
-    if ($ExcludeServiceTypeHeader) {
-        $request.UseExchangeAdmin = $true
-    }
-    else {
-        $request.AdditionalHeaders['x-servicetype'] = 'Ucc'
-    }
-    $response = Invoke-PurviewAdminApiCommand @request
+    $request = New-PurviewUccAdminRequest -RefererPath $RefererPath -ClientPage $ClientPage -TenantId $TenantId `
+        -UseExchangeAdmin:$ExcludeServiceTypeHeader -IncludeExchangePackageVersion
+    $response = Invoke-PurviewAdminApiCommand @request -CmdletName $CmdletName -PreserveJsonArray
     if (Test-PurviewComplianceAdminError -Response $response) {
         throw "Purview reported that $CmdletName failed."
     }
@@ -1734,13 +1747,15 @@ function Resolve-PurviewPolicyCollection {
     $records
 }
 
-function Test-PurviewPolicyReportIdentity {
-    param($Record, [string]$Identity)
+function Test-PurviewRecordIdentity {
+    param($Record, [string]$Identity, [string[]]$Fields, [switch]$NormalizeGuid)
 
-    foreach ($field in 'Name', 'DisplayName', 'Identity', 'PolicyId', 'Guid', 'ImmutableId', 'Id', 'ExchangeObjectId') {
+    $identityGuid = if ($NormalizeGuid) { Get-PurviewComplianceAssignedGuid -Value $Identity }
+    foreach ($field in $Fields) {
         $value = $Record.$field
-        if (($value -is [string] -or $value -is [guid]) -and
-            [string]::Equals([string]$value, $Identity, [StringComparison]::OrdinalIgnoreCase)) {
+        if ($value -isnot [string] -and $value -isnot [guid]) { continue }
+        if ([string]::Equals([string]$value, $Identity, [StringComparison]::OrdinalIgnoreCase) -or
+            ($identityGuid -and (Get-PurviewComplianceAssignedGuid -Value $value) -eq $identityGuid)) {
             return $true
         }
     }
@@ -1823,7 +1838,8 @@ function Get-PurviewPolicyReport {
                     -not $value.PSObject.Properties.Name)) { 'Empty' }
             else { 'Present' }
         }
-        if (-not $Identity -or (Test-PurviewPolicyReportIdentity -Record $record -Identity $Identity)) {
+        if (-not $Identity -or (Test-PurviewRecordIdentity -Record $record -Identity $Identity -NormalizeGuid `
+            -Fields 'Name', 'DisplayName', 'Identity', 'PolicyId', 'Guid', 'ImmutableId', 'Id', 'ExchangeObjectId')) {
             [pscustomobject]$row
         }
     }
@@ -1965,18 +1981,12 @@ function Get-PurviewRetentionLocationAssessment {
         ValidateRetentionIdentity = $true
         IncludeSourceField = $true
     }
-    $request = @{
-        CmdletName = 'Get-RetentionCompliancePolicy'
-        RefererPath = '/datalifecyclemanagement/microsoft365/retentionpolicies'
-        ClientPage = 'datalifecyclemanagementretentionpolicies@mip'
-        AdditionalHeaders = @{
-            'x-clientpkgversion' = '1.1.722.14'
-            'x-servicetype' = 'Ucc'
-        }
-        TenantId = $TenantId
-        PreserveJsonArray = $true
-        RequireHttp200 = $true
-    }
+    $request = New-PurviewUccAdminRequest -TenantId $TenantId `
+        -RefererPath '/datalifecyclemanagement/microsoft365/retentionpolicies' `
+        -ClientPage 'datalifecyclemanagementretentionpolicies@mip'
+    $request.CmdletName = 'Get-RetentionCompliancePolicy'
+    $request.PreserveJsonArray = $true
+    $request.RequireHttp200 = $true
 
     try {
         $response = Invoke-PurviewRegisteredRoute -Name 'GetRetentionPolicy' -TenantId $TenantId -PreserveJsonArray -RequireHttp200
@@ -2001,6 +2011,7 @@ function Get-PurviewRetentionLocationAssessment {
         $null = Resolve-PurviewCompliancePipelineIdentity -InputObject @{ value = $details } @validate
         $results = for ($i = 0; $i -lt $policies.Count; $i++) {
             [pscustomobject]@{
+                PSTypeName = 'PurviewPortal.RetentionPolicyLocationAssessment'
                 Name = Get-PurviewRetentionPolicyName -Record $policies[$i]
                 PolicyIdentity = $targets[$i].Identity
                 Workload = $Workload
@@ -2149,20 +2160,8 @@ function Invoke-PurviewComplianceAdminChange {
     if ([string]::IsNullOrWhiteSpace($TenantId) -and $ConnectionGuard.ContainsKey('ConnectionTenantId')) {
         $TenantId = $ConnectionGuard.ConnectionTenantId
     }
-    $adminRequest = @{
-        RefererPath = $RefererPath
-        ClientPage = $ClientPage
-        TenantId = $TenantId
-    }
-    if ($UseExchangeAdmin) {
-        $adminRequest.UseExchangeAdmin = $true
-    }
-    else {
-        $adminRequest.AdditionalHeaders = @{
-            'x-clientpkgversion' = '1.1.722.14'
-            'x-servicetype'      = 'Ucc'
-        }
-    }
+    $adminRequest = New-PurviewUccAdminRequest -RefererPath $RefererPath -ClientPage $ClientPage `
+        -TenantId $TenantId -UseExchangeAdmin:$UseExchangeAdmin
 
     Assert-PurviewConnectionNotDisconnected @ConnectionGuard
     try {

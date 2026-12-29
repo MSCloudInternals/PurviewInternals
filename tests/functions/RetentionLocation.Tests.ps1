@@ -26,6 +26,7 @@ Describe 'Retention location lookup' {
 
     It 'uses the setter readback context and projects only location evidence' {
         $row = Get-PurviewRetentionPolicy @lookup
+        $row.PSObject.TypeNames[0] | Should -BeExactly 'PurviewPortal.RetentionPolicyLocationAssessment'
         $row.Assessment | Should -Be IncludedByAll
         $row.PolicyIdentity | Should -Be Pilot
         $row.Location | Should -Be $lookup.Location
