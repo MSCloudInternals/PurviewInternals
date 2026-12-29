@@ -32,7 +32,7 @@ Install-PSResource -Name PurviewInternals -Repository PSGallery -Scope CurrentUs
 Import-Module PurviewInternals
 ```
 
-For [0.3.0 · Policy impact and diagnostics](CHANGELOG.md#030---policy-impact-and-diagnostics), use the unsigned [source checkout](#from-github). Its 364 commands include retention location checks, DLP diagnostics and scoped rule lookup, auto-label status and endpoint DLP network share inventory.
+The unsigned [0.3.1 source checkout](#from-github) includes [stricter DLP status checks and safeguards for network share settings](CHANGELOG.md#031---policy-reporting-and-settings-reliability). It keeps the same 364 commands as 0.3.0.
 
 ### From GitHub
 

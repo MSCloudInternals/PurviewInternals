@@ -2,7 +2,7 @@
 
 [Roadmap and priorities](roadmap.md) · [0.1.0 source](https://github.com/MSCloudInternals/PurviewInternals/tree/v0.1.0) · [Public command inventory](../PurviewInternals/PurviewInternals.psd1) · [MCP tools](../mcp/README.md)
 
-Reviewed 2026-12-28 against **361 exported commands** in 0.1.0. The audit job and event commands bring the total to 363 in 0.2.0. The 0.3.0 source exports **364 commands** with the addition of `Get-PurviewEndpointDlpNetworkShareGroup`. The [registry](../build/metadata/purview-surface-registry.json) contains 45 discovery views (`discoveryRoutes`) and 133 routes, 130 marked stable. Those counts measure different things. A view can call several routes, and one route can serve many commands. None is a denominator for portal parity.
+Reviewed 2026-12-28 against **361 exported commands** in 0.1.0. The audit job and event commands bring the total to 363 in 0.2.0. Version 0.3.0 added `Get-PurviewEndpointDlpNetworkShareGroup` for a total of **364 commands**. The 0.3.1 source keeps that count. The [registry](../build/metadata/purview-surface-registry.json) contains 45 discovery views (`discoveryRoutes`) and 133 routes, 130 marked stable. Those counts measure different things. A view can call several routes, and one route can serve many commands. None is a denominator for portal parity.
 
 The tables compare documented portal tasks with the public PowerShell commands in source. Examples are representative. **Gap** means no dedicated public workflow was identified for that task. **Verify** means related data or a generic command exists and needs a closer comparison before adding anything. A read does not imply write support. Several [Admin API writes](purview-read-endpoints.md) remain preview operations.
 
@@ -10,7 +10,7 @@ This is a source and documentation review. It includes features that may be hidd
 
 ## Security and information protection
 
-| Portal task | 0.3.0 source coverage | Remaining work |
+| Portal task | 0.3.1 source coverage | Remaining work |
 | --- | --- | --- |
 | [DLP alert triage](https://learn.microsoft.com/en-us/purview/dlp-alerts-dashboard-learn) | `Get-PurviewAlertPolicy`, `Get-PurviewDlpAlertInsight`, aggregation settings | **Gap.** Only the [empty Standard list](#dlp-alerts-standard-tab) was observed. Verify populated rows, detail, policy and rule correlation, assignment and status history. |
 | [DLP policy evaluation](https://learn.microsoft.com/en-us/purview/dlp-learn-about-dlp) | DLP policy and rule commands, [verified rule membership](#dlp-rule-membership), [policy sync status](#dlp-policy-sync-status) in 0.2.0, [aggregate diagnostics](#aggregate-policy-inventory), settings, email templates and workflow inventory | **Gap.** Simulation matches, distribution errors, policy tips, overrides and exception reporting. **Verify** workload-specific actions and template coverage before adding parameters. |
@@ -31,6 +31,8 @@ Both live inventory responses supplied the exact string `"Success"` in the envel
 - All nine [DLP policies](usage-reference.md#check-dlp-policy-diagnostics) reported sync `Success`, distribution `Pending` and zero location counts. One simulation flag was true and eight were false. Results, error metadata, update time, simulation status and both item counts were null.
 
 Populated errors, distribution results and simulation outcomes remain unverified. These observations cannot establish enforcement, completion or absence of matches.
+
+In paired 0.3.1 lab reads, braced GUIDs selected the same policies as plain GUIDs for DLP status, DLP diagnostics and both auto-label policy views. The default DLP policy inventory lookup matched only the plain GUID. Network share inventory was empty during these checks. Tests for malformed entries and blocked writes used offline fixtures.
 
 ### DLP rule membership
 
@@ -81,7 +83,7 @@ A terminal page establishes only that continuation ended. It cannot establish un
 
 ## Audit, investigations and insider risk
 
-| Portal task | 0.3.0 source coverage | Remaining work |
+| Portal task | 0.3.1 source coverage | Remaining work |
 | --- | --- | --- |
 | [Audit searches](https://learn.microsoft.com/en-us/purview/audit-search) and [exports](https://learn.microsoft.com/en-us/purview/audit-log-export-records) | Audit configuration, retention and history. `Get-PurviewAuditSearchResult` returns jobs. `Get-PurviewAuditEventAggregate` groups those jobs. Commands introduced in 0.2.0 [look up one job](usage-reference.md#look-up-an-existing-audit-search-job) and [read event metadata across up to 20 pages](usage-reference.md#read-events-from-a-completed-audit-search). Live validation confirmed that `Get-PurviewAuditSearchEvent` returned the same 1,838 distinct record IDs as the portal’s 13 pages. SHA-256 digests matched after lowercasing each GUID, sorting and joining with LF separators. A 12-page cap failed without output. Jobs with two and zero events returned the expected counts. | **Gap.** CSV export comparison and export status remain unverified. Later add job submission and cancellation if supported. |
 | [eDiscovery access](https://learn.microsoft.com/en-us/purview/edisc-compliance-boundaries) | Cases, case administrators and role mappings | **Gap.** Per-case members and groups, scoped access, data sources and custodians. **Verify** administrative unit and compliance boundary effects. Case administrators alone cannot establish case membership. |
@@ -107,7 +109,7 @@ A terminal page establishes only that continuation ended. It cannot establish un
 
 ## Retention and records
 
-| Portal task | 0.3.0 source coverage | Remaining work |
+| Portal task | 0.3.1 source coverage | Remaining work |
 | --- | --- | --- |
 | [Retention and policy lookup](https://learn.microsoft.com/en-us/purview/retention) | Policies, rules, labels, label policies, adaptive scopes, app policies and rules. The [location lookup](usage-reference.md#sensitivity-labels-and-retention) checks configured Exchange, SharePoint and OneDrive bindings across up to 100 policies. | **Gap.** Effective policy application by location, distribution detail, resolved scope membership and label publication status. Distinguish configured scope from observed application. |
 | [Records and disposition](https://learn.microsoft.com/en-us/purview/disposition) | Settings, file plan property commands, retention events, disposition statistics | **Gap.** Event types and processing results, pending reviews by stage, reviewers, due dates, decision history and proof of disposition. Defer approval and destruction. |

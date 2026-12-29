@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.1] - Policy reporting and settings reliability
+
+### Fixed
+
+- `Get-PurviewDlpCompliancePolicy -Status` now requires HTTP 200 and checks the entire inventory for incomplete results and duplicate policy GUIDs before returning any rows. Its nine output fields are unchanged. Like `-WithDiagnostics`, it ignores the contents of row-level `DistributionResults` and `ErrorMetadata`.
+- Endpoint DLP settings changes stop before dispatch when network share parsing fails or drops entries. The inventory reader rejects a bare array, including a single-element array. The settings summary distinguishes unverified groups from a verified count of zero.
+- Registered proxy routes retain caller options for HTTP status checks, JSON validation and preservation of arrays and date strings.
+
+### Changed
+
+- DLP status and diagnostics, auto-label policy lookups and scoped DLP rule lookups accept GUIDs with or without braces. DLP status also matches `ExchangeObjectId`. Default DLP policy inventory filtering is unchanged.
+- `Get-PurviewRetentionPolicy -Location` now identifies each result as `PurviewPortal.RetentionPolicyLocationAssessment`. The properties are unchanged.
+
 ## [0.3.0] - Policy impact and diagnostics
 
 ### Added
