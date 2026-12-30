@@ -24,6 +24,8 @@ The [DLP policy status view](usage-reference.md#check-dlp-policy-status) starts 
 
 **0.3.1 · Policy reporting and settings reliability.** The [source changes](../CHANGELOG.md#031---policy-reporting-and-settings-reliability) tighten incomplete response handling, improve GUID matching and protect network share settings during replacement writes. The remaining portal evidence requirements still apply.
 
+**0.4.0 · In development.** The [DLP policy map](usage-reference.md#map-dlp-rules-to-policies) traces rules to policies and shows distribution status.
+
 **Evidence and remaining work**
 
 - **DLP alerts.** The [Standard list and offline check](portal-coverage.md#dlp-alerts-standard-tab) cover only an empty list. Capture a populated Standard list and one detail response with the same synthetic alert ID. Record filters, paging fields, role, license and any Defender handoff.

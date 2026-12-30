@@ -1,0 +1,90 @@
+function Get-PurviewDlpPolicyMap {
+    <#
+    .SYNOPSIS
+    Maps DLP rules to policies and reports policy distribution state.
+    .DESCRIPTION
+    Checks each policy scope against one rule inventory. Verified rows have a confirmed
+    parent. NoRulesReturned marks an empty scope. Unresolved marks an inventory rule
+    without a scoped match. Distribution state cannot establish enforcement.
+    .PARAMETER MaxPolicies
+    Stops before requesting rules if more policies are returned. Defaults to 25.
+    .PARAMETER TenantId
+    Selects the tenant for all reads in the current session.
+    .EXAMPLE
+    Get-PurviewDlpPolicyMap | Where-Object Relationship -NE Verified
+    .EXAMPLE
+    Get-PurviewDlpPolicyMap -MaxPolicies 50 | Export-Csv ./policy-map.csv -NoTypeInformation
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [ValidateRange(1, 100)]
+        [int]$MaxPolicies = 25,
+        [string]$TenantId
+    )
+
+    function ConvertTo-PurviewDlpPolicyMapEntry {
+        param($Policy, $Rule)
+
+        if ($null -ne $Rule) { Assert-PurviewDlpRuleName -Rule $Rule }
+        [pscustomobject]@{
+            PSTypeName             = 'PurviewPortal.DlpPolicyMapEntry'
+            Relationship           = if ($null -eq $Policy) { 'Unresolved' } elseif ($null -eq $Rule) { 'NoRulesReturned' } else { 'Verified' }
+            PolicyName             = $Policy.Name
+            PolicyGuid             = if ($Policy) { [guid]$Policy.Guid }
+            RuleName               = $Rule.Name
+            RuleGuid               = if ($Rule) { [guid]$Rule.Guid }
+            Mode                   = $Policy.Mode
+            DistributionStatus     = $Policy.DistributionStatus
+            DistributionSyncStatus = $Policy.DistributionSyncStatus
+            FailedLocations        = $Policy.FailedLocations
+        }
+    }
+
+    $ErrorActionPreference = 'Stop'
+    try {
+        $session = $script:purviewPortalSession
+        $guard = Get-PurviewComplianceConnectionGuard -TrackActiveTenant
+        $tenant = Resolve-PurviewSessionTenantId -WebSession $session -TenantId $TenantId
+        if (-not $session -or [string]::IsNullOrWhiteSpace($tenant)) { throw 'Missing session or tenant.' }
+
+        Assert-PurviewConnectionNotDisconnected @guard
+        $response = Invoke-PurviewRegisteredRoute -Name GetDlpCompliancePolicy -TenantId $tenant -WebSession $session `
+            -RequireHttp200 -ValidateJsonMemberNames -PreserveJsonArray -PreserveJsonDateStrings
+        Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
+        if (-not [object]::ReferenceEquals($session, $script:purviewPortalSession)) { throw 'Session changed.' }
+        $policies = @(Get-PurviewPolicyReport -Response $response -ResourceName GetDlpCompliancePolicy -View DlpStatus)
+    }
+    catch {
+        Remove-PurviewRequestErrorRecord -Record $_
+        throw 'Unable to read complete DLP policy status for the map.'
+    }
+    if ($policies.Count -gt $MaxPolicies) {
+        throw 'Policy count exceeds MaxPolicies. Choose a higher limit up to 100 or query a single policy with Get-PurviewDlpComplianceRule -ScopedPolicyGuid.'
+    }
+
+    try {
+        $ids = @($policies | ForEach-Object { $_.Guid })
+        $membership = Get-PurviewDlpRuleMembership -PolicyGuids $ids -Tenant $tenant -Session $session -Guard $guard
+        $rows = @(
+            foreach ($policy in $policies) {
+                $keys = $membership.ByPolicy[$policy.Guid]
+                if ($keys.Count -eq 0) { ConvertTo-PurviewDlpPolicyMapEntry -Policy $policy }
+                foreach ($key in $keys) {
+                    ConvertTo-PurviewDlpPolicyMapEntry -Policy $policy -Rule $membership.Inventory[$key]
+                }
+            }
+            foreach ($key in $membership.Inventory.psbase.Keys) {
+                if (-not $membership.Owners.ContainsKey($key)) {
+                    ConvertTo-PurviewDlpPolicyMapEntry -Rule $membership.Inventory[$key]
+                }
+            }
+        )
+        Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
+    }
+    catch {
+        Remove-PurviewRequestErrorRecord -Record $_
+        throw 'Unable to verify the DLP policy map. Check the connection and retry with complete, consistent rule data.'
+    }
+    $rows
+}

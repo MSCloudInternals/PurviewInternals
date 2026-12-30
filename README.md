@@ -164,6 +164,7 @@ The local Purview MCP server exposes curated read-only tools for bounded reads. 
 | `New-PurviewFilePlanPropertyReferenceId`, `Remove-PurviewFilePlanPropertyReferenceId` | Create or remove a file plan reference ID. |
 | `New-PurviewFilePlanPropertySubCategory`, `Remove-PurviewFilePlanPropertySubCategory` | Create or remove a file plan subcategory. |
 | `Get-PurviewDlpCompliancePolicy` | List, summarize, or filter DLP compliance policies and use `-Status` to [check distribution, sync and simulation status](docs/usage-reference.md#check-dlp-policy-status). Use `-WithDiagnostics` for [aggregate diagnostics](docs/usage-reference.md#check-dlp-policy-diagnostics). |
+| `Get-PurviewDlpPolicyMap` | [Trace rules to policies](docs/usage-reference.md#map-dlp-rules-to-policies) and check distribution status across policies (0.4.0 development) |
 | `Get-PurviewDlpComplianceRule` | List DLP compliance rules, filter inventory locally or [verify rules for one policy GUID](docs/usage-reference.md#verify-rules-for-one-dlp-policy). |
 | `New-PurviewDlpCompliancePolicy`, `Set-PurviewDlpCompliancePolicy`, `Remove-PurviewDlpCompliancePolicy` | Manage DLP compliance policies, including Endpoint DLP device scope. [Usage examples](docs/usage-reference.md#dlp-compliance-policies-and-rules). |
 | `New-PurviewDlpComplianceRule`, `Set-PurviewDlpComplianceRule`, `Remove-PurviewDlpComplianceRule` | Manage DLP compliance rules. [Usage examples](docs/usage-reference.md#dlp-compliance-policies-and-rules). |

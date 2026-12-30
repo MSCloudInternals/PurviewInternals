@@ -403,6 +403,30 @@ The scoped Admin API read must return the requested parent for every rule. The c
 
 Optional `-Identity` (aliases `-Name`, `-RuleId`, `-Guid`) matches scalar string or GUID inventory identifiers and names exactly, ignoring case. Rule GUIDs match with or without braces. Use `-Raw` and `-Policy` separately from `-ScopedPolicyGuid`.
 
+### Map DLP rules to policies
+
+**Planned for 0.4.0.** In the [development checkout](../README.md#from-github), use the map to trace a rule GUID back to its policy even when the rule inventory has a blank or zero parent ID. Save one snapshot and filter it locally.
+
+```powershell
+$map = @(Get-PurviewDlpPolicyMap)
+$ruleGuid = [guid]'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+$map | Where-Object RuleGuid -EQ $ruleGuid
+$map | Where-Object Relationship -NE Verified
+$map | Where-Object FailedLocations -GT 0 | Sort-Object PolicyGuid -Unique
+```
+
+Each `PurviewPortal.DlpPolicyMapEntry` includes `Relationship`, `PolicyName`, `PolicyGuid`, `RuleName`, `RuleGuid`, `Mode`, `DistributionStatus`, `DistributionSyncStatus` and `FailedLocations`. Missing fields are null.
+
+| Relationship | What the reads established |
+| --- | --- |
+| Verified | A scoped rule identified this policy as its parent and matched one inventory rule by GUID. |
+| NoRulesReturned | The policy scope returned an empty list. Rule fields are null. |
+| Unresolved | The inventory rule had no scoped match. Policy fields are null. The rule may still have a parent. |
+
+The command reads policy status once, checks each policy scope, then reads rule inventory once. The default limit is 25 policies. Use `-MaxPolicies` from 1 to 100 to set the request budget. Exceeding the limit stops the command before any rule reads. For one known policy use `Get-PurviewDlpComplianceRule -ScopedPolicyGuid`.
+
+The reads occur sequentially. Incomplete responses, conflicting parents, missing inventory matches for scoped rules and connection changes stop the report before output. Retry after policy edits settle. Distribution status describes the policy at read time and cannot prove enforcement or explain a historical alert on its own.
+
 ### Check DLP policy status
 
 ```powershell
