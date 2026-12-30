@@ -435,7 +435,6 @@ foreach ($file in 'DomainRecords', 'AuditSearch', 'Get-PurviewDevice', 'Get-Purv
 function Get-PurviewAccount { [pscustomobject]@{ TenantProperties = @{ displayName = 'fake-secret' } } }
 function Get-PurviewPageHeader { @{} }
 function Get-PurviewPortalRequestHeader { @{} }
-function Get-PurviewSpoPolicyHeader { @{} }
 
 $script:responses = @{
     GetPurviewDevice = '[]'
