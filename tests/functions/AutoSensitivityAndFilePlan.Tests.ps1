@@ -67,23 +67,20 @@ Describe 'Auto-sensitivity labeling and file plan properties' {
             }
         }
         $errorCases = @(
-            $operations
+            foreach ($operation in $operations) { $operation + @{ Mode = 'write' } }
             foreach ($getter in $getters) {
-                $getter + @{ Raw = $false }
-                $getter + @{ Raw = $true }
+                $getter + @{ Mode = 'records' }
+                $getter + @{ Mode = 'raw' }
             }
         )
-        $encodedErrorCases = foreach ($case in $errorCases) {
-            foreach ($encoding in 'object array', 'string array') {
-                $case + @{ Encoding = $encoding }
-            }
-        }
         $pipelineChanges = foreach ($operation in $inputCommands) {
             foreach ($change in 'revision', 'epoch', 'tenant') {
                 $operation + @{ Change = $change }
             }
         }
     }
+
+    BeforeAll { . "$PSScriptRoot/../assets/ComplianceAdminFailure.ps1" }
 
     BeforeEach {
         InModuleScope PurviewInternals {
@@ -598,34 +595,15 @@ Describe 'Auto-sensitivity labeling and file plan properties' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
     }
 
-    It '<Command> redacts JSON errors in an encoded <Encoding> before emitting records' -ForEach $encodedErrorCases {
-        $errorObject = @{ error = 'AUTOSENSITIVITY-RESPMARKER'; ResultStatus = 'Failed' }
-        $element = if ($Encoding -eq 'string array') { ConvertTo-Json -InputObject $errorObject -Compress } else { $errorObject }
-        $encodedArray = ConvertTo-Json -InputObject @($element) -Compress
-        Mock Invoke-WebRequest {
-            @{
-                StatusCode = 200
-                Headers = @{ 'Content-Type' = 'application/json' }
-                Content = ConvertTo-Json -InputObject @{ value = @(@{ Name = 'A' }, @{ ResultData = $encodedArray }) } -Depth 5
-            }
-        } -ModuleName PurviewInternals
-        $records = [System.Collections.Generic.List[object]]::new()
-        $caught = try {
-            & {
-                if ($Command -like 'Get-*') {
-                    & $Command -Raw:$Raw
-                }
-                else {
-                    & $Command @arguments -Confirm:$false
-                }
-            } | ForEach-Object { $records.Add($_) }
+    It '<Command> redacts an encoded error without emitting output in <Mode> mode' -ForEach $errorCases {
+        Mock Invoke-WebRequest { Get-AdminFailureResponse } -ModuleName PurviewInternals
+        Assert-RedactedAdminFailure -ExpectedMessage "Purview reported that $Backend failed." -Action {
+            if ($Mode -eq 'write') { & $Command @arguments -Confirm:$false }
+            else { & $Command -Raw:($Mode -eq 'raw') }
         }
-        catch { $_ }
-        $caught.Exception.Message | Should -BeExactly "Purview reported that $Backend failed."
-        ($global:Error | Out-String) | Should -Not -Match 'AUTOSENSITIVITY-RESPMARKER'
-        $records.Count | Should -Be 0
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
     }
+
     It 'fails closed when JSON string nesting exceeds the decoder limit' {
         $encodedArray = '{"Name":"deep record"}'
         for ($depth = 0; $depth -lt 5; $depth++) {
@@ -641,4 +619,19 @@ Describe 'Auto-sensitivity labeling and file plan properties' {
         { Get-PurviewAutoSensitivityLabelRule -Raw } | Should -Throw '*Get-AutoSensitivityLabelRule failed*'
     }
 
+}
+
+Describe 'Admin API error detection in JSON-encoded arrays' {
+    InModuleScope PurviewInternals {
+        It 'classifies <Case> after decoding ResultData' -ForEach @(
+            @{ Case = 'failed status alone'; Json = '[{"ResultStatus":"Failed"}]'; Failed = $true }
+            @{ Case = 'error alone'; Json = '[{"error":"private"}]'; Failed = $true }
+            @{ Case = 'error in a JSON string'; Json = '["{\"error\":\"private\"}"]'; Failed = $true }
+            @{ Case = 'empty error template'; Json = '[{"ErrorData":{"Message":null}}]'; Failed = $false }
+            @{ Case = 'valid JSON string'; Json = '["{\"Name\":\"Pilot\"}"]'; Failed = $false }
+        ) {
+            $row = [pscustomobject]@{ ResultData = $Json }
+            Test-PurviewComplianceAdminError -Response $row | Should -Be $Failed
+        }
+    }
 }
