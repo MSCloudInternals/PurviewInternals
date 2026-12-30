@@ -37,16 +37,24 @@ Describe 'File plan property CRUD' {
             }
         }
         $readbackFailures = foreach ($operation in $creates) {
-            foreach ($scenario in @(
-                @{ Shape = 'missing'; Content = '{"value":[]}'; Attempts = 3 }
-                @{ Shape = 'duplicate'; Content = '{"value":[{"Name":"Pilot"},{"Name":"Pilot"}]}'; Attempts = 1 }
-                @{ Shape = 'different assigned ID'; Content = '{"value":[{"Name":"Pilot","Guid":"22222222-2222-2222-2222-222222222222"}]}'; Attempts = 3 }
-                @{ Shape = 'different canonical name'; Content = '{"value":[{"Name":"Other","DisplayName":"Pilot","Guid":"11111111-1111-1111-1111-111111111111"}]}'; Attempts = 3 }
-            )) {
-                $operation + $scenario
+            # Each caller opts in to canonical-name matching. Exercise retry
+            # outcomes once for ordinary properties and once for parent-scoped ones.
+            $operation + @{
+                Shape = 'different canonical name'; Attempts = 3
+                Content = '{"value":[{"Name":"Other","DisplayName":"Pilot","Guid":"11111111-1111-1111-1111-111111111111"}]}'
+            }
+            if ($operation.Command -in 'New-PurviewFilePlanPropertyCategory', 'New-PurviewFilePlanPropertySubCategory') {
+                $operation + @{ Shape = 'missing'; Content = '{"value":[]}'; Attempts = 3 }
+                $operation + @{ Shape = 'duplicate'; Content = '{"value":[{"Name":"Pilot"},{"Name":"Pilot"}]}'; Attempts = 1 }
+                $operation + @{
+                    Shape = 'different assigned ID'; Attempts = 3
+                    Content = '{"value":[{"Name":"Pilot","Guid":"22222222-2222-2222-2222-222222222222"}]}'
+                }
             }
         }
     }
+
+    BeforeAll { . "$PSScriptRoot/../assets/ComplianceAdminFailure.ps1" }
 
     BeforeEach {
         InModuleScope PurviewInternals {
@@ -162,26 +170,10 @@ Describe 'File plan property CRUD' {
     }
 
     It '<Command> redacts JSON errors before emitting records' -ForEach $operations {
-        $errorObject = @{ error = 'FILEPLAN-RESPMARKER'; ResultStatus = 'Failed' }
-        $element = ConvertTo-Json -InputObject $errorObject -Compress
-        $encodedArray = ConvertTo-Json -InputObject @($element) -Compress
-        Mock Invoke-WebRequest {
-            @{
-                StatusCode = 200
-                Headers = @{ 'Content-Type' = 'application/json' }
-                Content = ConvertTo-Json -InputObject @{ value = @(@{ Name = 'A' }, @{ ResultData = $encodedArray }) } -Depth 5
-            }
-        } -ModuleName PurviewInternals
-        $records = [System.Collections.Generic.List[object]]::new()
-        $caught = try {
-            & {
-                & $Command @arguments -Confirm:$false
-            } | ForEach-Object { $records.Add($_) }
+        Mock Invoke-WebRequest { Get-AdminFailureResponse } -ModuleName PurviewInternals
+        Assert-RedactedAdminFailure -ExpectedMessage "Purview reported that $Backend failed." -Action {
+            & $Command @arguments -Confirm:$false
         }
-        catch { $_ }
-        $caught.Exception.Message | Should -BeExactly "Purview reported that $Backend failed."
-        ($global:Error | Out-String) | Should -Not -Match 'FILEPLAN-RESPMARKER'
-        $records.Count | Should -Be 0
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
     }
 
@@ -246,24 +238,23 @@ Describe 'File plan property CRUD' {
 
         { & $Command @arguments -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times ($Attempts + 1)
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times $Attempts -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $Read
+        }
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
             (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $Backend
         }
     }
 
     It '<Command> redacts nested readback failures and stops retrying' -ForEach $creates {
-        Mock Invoke-WebRequest {
-            @{
-                StatusCode = 200
-                Headers = @{ 'Content-Type' = 'application/json' }
-                Content = '{"value":[{"Name":"Pilot"},{"ResultData":"[{\"Error\":\"FILEPLAN-READMARKER\",\"ResultStatus\":\"Failed\"}]"}]}'
-            }
-        } -ModuleName PurviewInternals -ParameterFilter {
+        Mock Invoke-WebRequest { Get-AdminFailureResponse } -ModuleName PurviewInternals -ParameterFilter {
             (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $Read
         }
-        { & $Command @arguments -PassThru -Confirm:$false } | Should -Throw '*could not confirm a unique record*'
-        ($global:Error | Out-String) | Should -Not -Match 'FILEPLAN-READMARKER'
+        Assert-RedactedAdminFailure -ExpectedMessage "$Backend completed, but PassThru could not confirm a unique record." -Action {
+            & $Command @arguments -PassThru -Confirm:$false
+        }
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
+        Should -Invoke Start-Sleep -ModuleName PurviewInternals -Exactly -Times 0
     }
 
     It '<Command> stops readback retries if the active tenant changes' -ForEach $creates {
@@ -339,81 +330,65 @@ Describe 'File plan property CRUD' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
     }
 
-    It '<Command> never dispatches from a getter response with an ambiguous record' -ForEach $inputCommands {
+    It '<Command> stops before removing an earlier sibling when a later record is ambiguous' -ForEach $inputCommands {
         $getter = $Command -replace '^Remove-', 'Get-'
         $readBackend = $Backend -replace '^Remove-', 'Get-'
-        $inner = @{ Name = 'Inner'; Guid = '22222222-2222-2222-2222-222222222222' }
-        $shapes = @(
-            @{ Value = $inner }
-            @{ Value = @($inner) }
-            @{ Value = (ConvertTo-Json -InputObject $inner -Compress) }
-            @{ Value = (ConvertTo-Json -InputObject @($inner) -Compress) }
-        )
-        foreach ($field in 'ResultData', 'value', 'resultData', 'Value') {
-            foreach ($shape in $shapes) {
-                $ambiguous = @{ Name = 'Outer'; Guid = '11111111-1111-1111-1111-111111111111'; $field = $shape.Value }
-                $responseJson = ConvertTo-Json -InputObject @{ value = @(@{ Name = 'Earlier sibling' }, $ambiguous) } -Depth 7
-                Mock Invoke-WebRequest {
-                    @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $responseJson }
-                } -ModuleName PurviewInternals -ParameterFilter {
-                    (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $readBackend
-                }
-                { & $getter | & $Command -Confirm:$false } | Should -Throw '*Ambiguous compliance response*'
+        Mock Invoke-WebRequest {
+            @{
+                StatusCode = 200
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '{"value":[{"Name":"Earlier sibling"},{"Name":"Outer","ResultData":"[{\"Name\":\"Inner\"}]"}]}'
             }
+        } -ModuleName PurviewInternals -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $readBackend
         }
-        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 16
+        { & $getter | & $Command -Confirm:$false } | Should -Throw '*Ambiguous compliance response*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter {
             (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $Backend
         }
     }
 
-    It '<Command> refuses dual envelopes in getter responses before dispatch' -ForEach $inputCommands {
-        $getter = $Command -replace '^Remove-', 'Get-'
-        $readBackend = $Backend -replace '^Remove-', 'Get-'
-        $first = @(@{ Name = 'First'; Guid = '11111111-1111-1111-1111-111111111111' })
-        $second = @(@{ Name = 'Second'; Guid = '22222222-2222-2222-2222-222222222222' })
-        $firstJson = ConvertTo-Json -InputObject $first -Compress
-        $secondJson = ConvertTo-Json -InputObject $second -Compress
-        foreach ($envelope in @(
-            @{ value = $first; ResultData = $second }
-            @{ Value = $firstJson; resultData = $secondJson }
-            @{ Value = $first; resultData = $secondJson }
-            @{ value = $firstJson; ResultData = $second }
+    # The six getters use the same Admin reader. Run each remaining envelope
+    # variant once through that reader and check that no record escapes.
+    It 'rejects <Shape> before returning any file plan records' -ForEach @(
+        foreach ($field in 'ExchangeObjectId', 'ImmutableId', 'ImmutableIdentity', 'Guid', 'Identity', 'Id', 'Name', 'DisplayName') {
+            @{
+                Shape = "encoded collection with outer $field"
+                Envelope = @{ $field = '11111111-1111-1111-1111-111111111111'; ResultData = '[{"Name":"Inner"}]' }
+                Pattern = '*Ambiguous compliance response*'
+            }
+        }
+        foreach ($variant in @(
+            @{ Kind = 'a native object'; Field = 'value'; Data = @{ Name = 'Inner' } }
+            @{ Kind = 'a native array'; Field = 'Value'; Data = @(@{ Name = 'Inner' }) }
+            @{ Kind = 'an encoded object'; Field = 'ResultData'; Data = '{"Name":"Inner"}' }
+            @{ Kind = 'an encoded array'; Field = 'resultData'; Data = '[{"Name":"Inner"}]' }
         )) {
-            $responseJson = ConvertTo-Json -InputObject $envelope -Depth 7
-            Mock Invoke-WebRequest {
-                @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $responseJson }
-            } -ModuleName PurviewInternals -ParameterFilter {
-                (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $readBackend
+            @{
+                Shape = "later row with $($variant.Kind) in $($variant.Field)"
+                Envelope = @{ value = @(@{ Name = 'Earlier sibling' }, @{ Name = 'Outer'; $variant.Field = $variant.Data }) }
+                Pattern = '*Ambiguous compliance response*'
             }
-            { & $getter | & $Command -Confirm:$false } | Should -Throw '*Multiple response envelopes*'
         }
-        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 4
-        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter {
-            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $Backend
+        $native = @(@{ Name = 'First' })
+        $encoded = '[{"Name":"Second"}]'
+        foreach ($pair in @(
+            @{ Shape = 'two native collections'; Envelope = @{ value = $native; ResultData = $native } }
+            @{ Shape = 'two encoded collections'; Envelope = @{ Value = $encoded; resultData = $encoded } }
+            @{ Shape = 'encoded ResultData and native value'; Envelope = @{ Value = $native; resultData = $encoded } }
+            @{ Shape = 'native ResultData and encoded value'; Envelope = @{ value = $encoded; ResultData = $native } }
+        )) {
+            $pair + @{ Pattern = '*Multiple response envelopes*' }
         }
-    }
-
-    It '<Command> rejects a getter envelope paired with any supported identity property' -ForEach $inputCommands {
-        $getter = $Command -replace '^Remove-', 'Get-'
-        $readBackend = $Backend -replace '^Remove-', 'Get-'
-        $identityFields = 'ExchangeObjectId', 'ImmutableId', 'ImmutableIdentity', 'Guid', 'Identity', 'Id', 'Name', 'DisplayName'
-        foreach ($field in $identityFields) {
-            $responseJson = ConvertTo-Json -Depth 7 -InputObject @{
-                $field = '11111111-1111-1111-1111-111111111111'
-                ResultData = '[{"Name":"Inner","Guid":"22222222-2222-2222-2222-222222222222"}]'
-            }
-            Mock Invoke-WebRequest {
-                @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $responseJson }
-            } -ModuleName PurviewInternals -ParameterFilter {
-                (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $readBackend
-            }
-            { & $getter | & $Command -Confirm:$false } | Should -Throw '*Ambiguous compliance response*'
-        }
-        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times $identityFields.Count
-        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter {
-            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $Backend
-        }
+    ) {
+        $responseJson = ConvertTo-Json -InputObject $Envelope -Depth 7
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $responseJson }
+        } -ModuleName PurviewInternals
+        $seen = [Collections.Generic.List[object]]::new()
+        { Get-PurviewFilePlanPropertyCategory | ForEach-Object { $seen.Add($_) } } | Should -Throw $Pattern
+        $seen.Count | Should -Be 0
     }
 
     It '<Command> consumes normalized envelopes with bracketed scalar record fields without parse errors' -ForEach $inputCommands {
