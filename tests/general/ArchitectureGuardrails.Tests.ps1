@@ -247,6 +247,7 @@ Describe 'PurviewInternals architecture guardrails' {
             'AuditSearch.ps1' = @('Find-PurviewAuditSearchJob', 'ConvertFrom-PurviewAuditEventPage')
             'DomainRecords.ps1' = 'Resolve-PurviewPolicyCollection'
             'PortalTransport.ps1' = 'Invoke-PurviewRegisteredRoute'
+            'Invoke-PurviewAdminApiCommand.ps1' = 'Invoke-PurviewAdminApiCommand'
         }.GetEnumerator()) {
             $file = $scripts["internal/functions/$($anchor.Key)"]
             $definitions = $file.EndBlock.Statements.Where({ $_ -is [FunctionDefinitionAst] }).Name
