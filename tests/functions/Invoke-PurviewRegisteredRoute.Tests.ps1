@@ -106,9 +106,9 @@ Describe 'Invoke-PurviewRegisteredRoute' {
     It 'passes explicit response options through without depending on a route default' {
         InModuleScope PurviewInternals {
             Mock Invoke-PurviewProxyRequest { return ,@('only') }
-            $result = Invoke-PurviewRegisteredRoute -Name GetAuditLogSearch -PreserveJsonArray -OpaqueJsonProperty 'externalId'
+            $result = Invoke-PurviewRegisteredRoute -Name GetAuditLogSearch -PreserveJsonArray -PreserveJsonNames -OpaqueJsonProperty 'externalId'
             Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 1 -ParameterFilter {
-                $PreserveJsonArray -and $OpaqueJsonProperty -ceq 'externalId'
+                $PreserveJsonArray -and $PreserveJsonNames -and $OpaqueJsonProperty -ceq 'externalId'
             }
             ($result -is [array]) | Should -BeTrue
             $result | Should -HaveCount 1

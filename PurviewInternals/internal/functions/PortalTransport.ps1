@@ -744,7 +744,9 @@ function Invoke-PurviewRegisteredRoute {
 
         [guid]$AuditEventRequestId,
 
-        [switch]$JsonAsHashtable
+        [switch]$JsonAsHashtable,
+
+        [switch]$PreserveJsonNames
     )
 
     $disconnectEpoch = $script:purviewDisconnectEpoch
@@ -831,7 +833,7 @@ function Invoke-PurviewRegisteredRoute {
            return Invoke-PurviewPortalRequest @invokeParams
        }
        'Proxy' {
-           foreach ($option in 'RequireHttp200', 'ValidateJsonMemberNames', 'PreserveJsonDateStrings', 'PreserveJsonArray', 'JsonAsHashtable') {
+           foreach ($option in 'RequireHttp200', 'ValidateJsonMemberNames', 'PreserveJsonDateStrings', 'PreserveJsonArray', 'JsonAsHashtable', 'PreserveJsonNames') {
                if ($PSBoundParameters[$option]) {
                    $invokeParams[$option] = $true
                }
