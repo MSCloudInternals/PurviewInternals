@@ -34,6 +34,7 @@ function Get-PurviewComplianceCase {
         TenantId                   = $TenantId
         Raw                        = $Raw
         BoundParameters            = $PSBoundParameters
+        PreserveJsonNames          = $true
         ResourceIdentityProperties = 'CaseId'
         FilterProperties           = [ordered]@{
             Identity = 'Identity', 'Name', 'DisplayName', 'UnrestrictedName', 'Guid', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id', 'CaseId'
