@@ -14,7 +14,7 @@ function Get-PurviewRecordsManagementSetting {
         [string]$TenantId
     )
 
-    $headers = Get-PurviewSpoPolicyHeader -TenantId $TenantId -RefererPath '/settings/application-settings/recordsmanagement'
+    $headers = Get-PurviewPortalRequestHeader -TenantId $TenantId -RefererPath '/settings/application-settings/recordsmanagement' -ClientPage 'settings_appview@scc-runtime'
     $advancedRecordVersioning = Invoke-PurviewRegisteredRoute -Name 'GetRecordsManagementAdvancedRecordVersioningDisabled' -Headers $headers -TenantId $TenantId
     $allowDeleteSharePoint = Invoke-PurviewRegisteredRoute -Name 'GetRecordsManagementAllowKeepLabelDeletionSharePoint' -Headers $headers -TenantId $TenantId
     $allowDeleteOneDrive = Invoke-PurviewRegisteredRoute -Name 'GetRecordsManagementAllowKeepLabelDeletionOneDrive' -Headers $headers -TenantId $TenantId

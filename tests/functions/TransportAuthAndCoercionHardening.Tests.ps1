@@ -333,7 +333,7 @@ Describe 'Strict Purview response parsing' {
     }
 
     It 'parses direct and inverted records management flags' {
-        Mock Get-PurviewSpoPolicyHeader -ModuleName PurviewInternals { @{} }
+        Mock Get-PurviewPortalRequestHeader -ModuleName PurviewInternals { @{} }
         Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
             [pscustomobject]@{
                 value = switch ($Name) {

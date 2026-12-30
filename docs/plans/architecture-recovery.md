@@ -108,9 +108,7 @@ Audit status and both device package reads preserve arrays explicitly so their v
 
 ### 4. Thin wrappers and repeated reads
 
-Compare `Get-PurviewSpoPolicyHeader` with direct `Get-PurviewPortalRequestHeader` in its sole caller `Get-PurviewRecordsManagementSetting`. Compare defaults and bound arguments parameter by parameter, including referer, client page, request context, package version and session.
-
-Before removing the header wrapper, migrate Get-PurviewSpoPolicyHeader.Tests.ps1 to the public boundary, adapt mocks in TransportAuthAndCoercionHardening and Get-PurviewCmdlets, and update the FakePurview stub.
+The records management reader now calls `Get-PurviewPortalRequestHeader` directly. It passes the same tenant and referer and supplies the wrapper's client page explicitly. The request context default is identical. Omitted package version and session still select the connected version and active session. The public test checks headers on all four requests.
 
 Compare the raw JournalRule callbacks side by side in New (line 70), Set (96), Enable and Disable (75 each). Each calls `Invoke-PurviewAdminApiCommand @Request -CmdletName 'Get-JournalRule' -PreserveJsonArray -ErrorAction Stop`. Compare this with the existing Admin read operation. Share only a pinned raw read if it removes meaningful duplication. The public getter also reads transport configuration. In `JournalRuleCrud.Tests.ps1` check exact request counts, array shape, identity, drift and zero writes under WhatIf.
 
@@ -147,7 +145,7 @@ The initial screen left 109 computed command sites for manual interpretation, in
 | Get-RetentionPolicy | Get-RetentionLocationAssessment, Assert-RetentionDetailIdentity, Get-RetentionPolicyName, Get-RetentionBindingMatch, Resolve-RetentionScope, Test-RetentionLiteral | Keep location semantics together. Compare aliases, exceptions and exact detail identity before simplifying any layer. |
 | Set-EndpointDlpPrinterGroup, Set-RemovableMediaGroup | ConvertTo-PrinterRecord, ConvertTo-RemovableMediaRecord | Compare record shapes and replacement safety. Keep separate where defaults or validation differ. |
 | Get-NodocSpecCandidate | Get-SpecCandidateArtifactPath | Retain until build/Test-PurviewReleaseImport.ps1 also verifies the replacement alongside Get-PurviewSurfaceRegistryPath. |
-| Get-RecordsManagementSetting | Get-SpoPolicyHeader | Test the direct header builder in step 4. |
+| Get-RecordsManagementSetting | Get-SpoPolicyHeader | Removed in step 4 after comparing the four requests. |
 
 The four authentication validation profiles in `Set-PurviewConnectionSettingsCore` record GetCachedRoles, GetSpaAuthCode and GetToken on success and in the optional probe catch. Keep these separate from route decisions. Revisit them with session ownership and verify validation results for success and failure before moving either path.
 

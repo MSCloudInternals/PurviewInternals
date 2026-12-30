@@ -4684,7 +4684,7 @@ Describe 'initial Purview cmdlets' {
 
     It 'returns records management settings with admin-friendly normalized properties' {
         InModuleScope PurviewInternals {
-            Mock Get-PurviewSpoPolicyHeader { @{ 'x-xsrf-token' = 'token' } }
+            Mock Get-PurviewPortalRequestHeader { @{ 'x-xsrf-token' = 'token' } }
 
             Mock Invoke-PurviewRegisteredRoute { [pscustomobject]@{ value = $false } } -ParameterFilter { $Name -eq 'GetRecordsManagementAdvancedRecordVersioningDisabled' }
             Mock Invoke-PurviewRegisteredRoute { [pscustomobject]@{ value = $true } } -ParameterFilter { $Name -eq 'GetRecordsManagementAllowKeepLabelDeletionSharePoint' }
