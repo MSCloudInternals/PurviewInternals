@@ -410,7 +410,7 @@ function Get-PurviewComplianceManagerOverview {
     [pscustomobject]@{ OverallScore = [pscustomobject]@{ aggregatedScorePercentage = 55.34 }; UserInfo = 'fake-secret' }
 }
 # Exercise the public getters and their parsers against synthetic transport responses.
-foreach ($file in 'DomainRecords', 'Get-PurviewDevice', 'Get-PurviewAlertPolicy', 'Get-PurviewAdaptiveScope', 'Get-PurviewInformationBarrierPolicy', 'Get-PurviewInformationBarrierSegment', 'Get-PurviewDlpSensitiveInformationType', 'ComplianceAdmin', 'EndpointDlp', 'Get-PurviewDeviceConfigurationPolicy',
+foreach ($file in 'DomainRecords', 'AuditSearch', 'Get-PurviewDevice', 'Get-PurviewAlertPolicy', 'Get-PurviewAdaptiveScope', 'Get-PurviewInformationBarrierPolicy', 'Get-PurviewInformationBarrierSegment', 'Get-PurviewDlpSensitiveInformationType', 'ComplianceAdmin', 'EndpointDlp', 'Get-PurviewDeviceConfigurationPolicy',
     'Get-PurviewRoleDefinition', 'Get-PurviewDeviceHealth', 'Get-PurviewFilePlanPropertyAuthority',
     'Get-PurviewFilePlanPropertyCategory', 'Get-PurviewFilePlanPropertyCitation',
     'Get-PurviewFilePlanPropertyReferenceId', 'Get-PurviewFilePlanPropertySubCategory',

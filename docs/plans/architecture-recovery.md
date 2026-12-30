@@ -60,7 +60,7 @@ Pin these nine literal calls from internal functions to public commands. Reject 
 | DomainRecords.ps1 | Resolve-PurviewInsiderRiskTenantId | Get-PurviewConnection |
 | DomainRecords.ps1 | Assert-PurviewAuditReadConnection | Get-PurviewConnection |
 | Invoke-PurviewServiceRequest.ps1 | Invoke-PurviewServiceRequest | Get-PurviewAccessToken |
-| DomainRecords.ps1 | Find-PurviewAuditSearchJob | Get-PurviewAuditSearchResult |
+| AuditSearch.ps1 | Find-PurviewAuditSearchJob | Get-PurviewAuditSearchResult |
 
 Preserve refresh, session identity and token lifetime until drift tests permit moving shared connection mechanics inward. Revisit the history getter during the audit pilot.
 
@@ -79,6 +79,10 @@ Proceed in order, one family per PR. Preserve independent checks when consolidat
 Run `./tests/pester.ps1 -Path tests/general/ArchitectureGuardrails.Tests.ps1 -Output Normal` and the full offline suite. Verify the module, build and manifest diff is empty. Require independent review of both fixture results and guard logic. No tenant calls are needed.
 
 ### 2. Audit pilot
+
+PR #201 established the ownership checks. PR #202 (`b7db35e`) added the first-page and continuation destination checks before the ownership change. The two audit readers now choose the event request ID or history response options. The dispatcher forwards only explicitly bound options. The proxy retains independent event validation and shares `Assert-PurviewAuditReadConnection` with the public reader. Job lookup and event-page parsing live in `AuditSearch.ps1`. The lookup still calls the public history getter under its existing exception.
+
+#### Migration criteria and original baseline
 
 Move job resolution and event-page interpretation from `DomainRecords.ps1` into audit ownership. Trace `Get-PurviewAuditSearchJob` and `Get-PurviewAuditSearchEvent` through `Find-PurviewAuditSearchJob` and its public history getter. Preserve pinned reads across binding, paging and refresh. Move selection for `GetAuditRecords` and `GetAuditLogSearch` out of `Invoke-PurviewRegisteredRoute`.
 
@@ -141,11 +145,10 @@ The four authentication validation profiles in `Set-PurviewConnectionSettingsCor
 
 ## Temporary registered-route decisions
 
-The ten entries below are in `PortalTransport.ps1`, inside `Invoke-PurviewRegisteredRoute`. Freeze each named decision until its owning feature can pass the indicated checks. Never expand an exception to the surrounding file.
+The eight remaining entries below are in `PortalTransport.ps1`, inside `Invoke-PurviewRegisteredRoute`. Freeze each named decision until its owning feature can pass the indicated checks. Never expand an exception to the surrounding file.
 
 | Route | Reason to retain temporarily | Retirement proof |
 | --- | --- | --- |
-| GetAuditRecords, GetAuditLogSearch | Request binding and opaque continuation values | Audit pilot above |
 | GetMipSavedQueries | Native Content Explorer page context | Equivalent method, headers, session and raw response |
 | GetPurviewClassificationType | Hashtable, date strings and array shape | Compare property casing, dates and empty/singleton lists |
 | GetDlpSetting, GetCopilotDataShareSettings | Opaque dates | Timestamp-shaped values survive typed and raw reads. Verify exact WhenChangedUTC through the DLP mutation ConcurrencyToken in Get-PurviewCmdlets.Tests.ps1 |

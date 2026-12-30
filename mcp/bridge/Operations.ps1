@@ -1559,7 +1559,7 @@ function Invoke-ReadCommand {
                     $registeredRoute = Get-Command Invoke-PurviewRegisteredRoute -CommandType Function
                     function Invoke-PurviewRegisteredRoute {
                         [CmdletBinding()]
-                        param($Name, $Headers, $TenantId, $Body, $PlaceholderValues, [string]$ExpectedProxyGetUri, [switch]$PreserveJsonArray)
+                        param($Name, $Headers, $TenantId, $Body, $PlaceholderValues, [string]$ExpectedProxyGetUri, [switch]$PreserveJsonArray, [string]$OpaqueJsonProperty)
                         $wire = & $registeredRoute @PSBoundParameters
                         if ($Name -ceq 'GetPurviewRoleDefinition') {
                             # Only enumerate after validating the top-level array expected by the getter.

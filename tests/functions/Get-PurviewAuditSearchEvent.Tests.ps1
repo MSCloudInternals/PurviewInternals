@@ -531,7 +531,7 @@ Describe 'Purview audit event continuation transport' {
         It 'sends the registered continuation once on an isolated session and refuses redirects' {
             $failure = {
                 Invoke-PurviewRegisteredRoute -Name GetAuditRecords -PlaceholderValues @{ RequestId = $requestId } -RawResponse `
-                    -Headers $transport.Headers -WebSession $transport.Session -Debug
+                    -AuditEventRequestId $requestId -Headers $transport.Headers -WebSession $transport.Session -Debug
             } | Should -Throw '*HTTP 302*' -PassThru
             $failure.ToString() | Should -Not -Match 'canary'
             Should -Invoke Invoke-WebRequest -Exactly -Times 1
@@ -555,7 +555,7 @@ Describe 'Purview audit event continuation transport' {
             try {
                 {
                     Invoke-PurviewRegisteredRoute -Name GetAuditRecords -PlaceholderValues @{ RequestId = $requestId } -RawResponse `
-                        -TenantId $tenant -Headers $transport.Headers
+                        -AuditEventRequestId $requestId -TenantId $tenant -Headers $transport.Headers
                 } | Should -Throw '*continuation failed*'
                 Should -Invoke Get-PurviewConnection -Exactly -Times 1 -ParameterFilter { $Status }
                 Should -Invoke Invoke-WebRequest -Exactly -Times 0

@@ -54,6 +54,7 @@
     "PurviewInternals/functions/Get-PurviewSubscribedSku.ps1",
     "PurviewInternals/functions/Get-PurviewTransportJournalingConfig.ps1",
     "PurviewInternals/functions/Test-PurviewCommunicationComplianceCapability.ps1",
+    "PurviewInternals/internal/functions/AuditSearch.ps1",
     "PurviewInternals/internal/functions/ComplianceAdmin.ps1",
     "PurviewInternals/internal/functions/DomainRecords.ps1",
     "PurviewInternals/internal/functions/EndpointDlp.ps1",

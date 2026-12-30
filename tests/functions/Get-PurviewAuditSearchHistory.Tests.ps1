@@ -74,6 +74,7 @@ Describe 'Purview audit search history paging' {
             [pscustomobject]@{ pageResult = @([pscustomobject]@{ searchUser = 'synthetic-user' }); pageSize = 1 }
         } -ParameterFilter {
             $Name -eq 'GetAuditLogSearch' -and $TenantId -eq 'synthetic-tenant' -and
+            $PreserveJsonArray -and $OpaqueJsonProperty -ceq 'continuationToken' -and
             $PlaceholderValues.PageSize -eq 1 -and $Headers['x-ms-continuationtoken'] -ceq 'Ab+/%2b=='
         }
 
