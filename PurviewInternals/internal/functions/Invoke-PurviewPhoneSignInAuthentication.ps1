@@ -167,25 +167,6 @@ function Get-PurviewPhoneSignInFlowToken {
     return [string]$AuthState.sFT
 }
 
-function Test-PurviewPhoneSignInRemoteNgcChallengeSent {
-    [OutputType([bool])]
-    [CmdletBinding()]
-    param(
-        $RemoteNgcParams
-    )
-
-    if (-not $RemoteNgcParams) {
-        return $false
-    }
-
-    $entropyProperty = $RemoteNgcParams.PSObject.Properties['Entropy']
-    if (-not $entropyProperty) {
-        return $false
-    }
-
-    return -not [string]::IsNullOrWhiteSpace([string]$entropyProperty.Value)
-}
-
 function Invoke-PurviewPhoneSignInStartRemoteNgcChallenge {
     [OutputType([object])]
     [CmdletBinding()]
