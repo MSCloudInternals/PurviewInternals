@@ -403,6 +403,7 @@ function Set-PurviewExample {
         @{ Case = 'a process-only binding'; Source = 'function Get-PurviewValue { process { function Get-PurviewExample {} } end { Get-PurviewExample } }'; Reason = 'calls public command' }
         @{ Case = 'a duplicate alias'; Source = 'function Get-PurviewValue { [Alias("X","x")]param() }'; Reason = 'duplicates alias' }
         @{ Case = 'a shadowing alias'; Source = 'function Get-PurviewValue { [Alias("Get-PurviewExample")]param() }'; Reason = 'shadows a module command' }
+        @{ Case = 'a stale phone challenge check'; Source = 'function Get-PurviewValue { if (Test-PurviewPhoneSignInRemoteNgcChallengeSent $params) {} }'; Reason = 'missing command Test-PurviewPhoneSignInRemoteNgcChallengeSent' }
         @{ Case = 'a surviving caller'; Source = 'function Get-PurviewReplacement {}'; Reason = 'missing command Get-PurviewValue' }
         @{ Case = 'a conditional owner'; Source = 'if ($false) { function Get-PurviewValue {} }'; Reason = 'import-time' }
         @{ Case = 'a duplicate'; Source = 'function Get-PurviewPolicyReport {}'; Reason = 'duplicates Get-PurviewPolicyReport' }
