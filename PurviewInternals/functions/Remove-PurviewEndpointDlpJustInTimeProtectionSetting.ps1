@@ -40,7 +40,7 @@ function Remove-PurviewEndpointDlpJustInTimeProtectionSetting {
 
     if ($PSCmdlet.ShouldProcess('endpoint DLP just-in-time protection', 'Remove Purview endpoint DLP just-in-time protection')) {
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-        $null = Invoke-PurviewAdminApiCommand -CmdletName 'Remove-JitConfiguration' -RefererPath '/settings/application-settings/datalossprevention?settingid=JustInTimeProtectionSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters @{ Identity = $identity } -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
+        $null = Invoke-PurviewAdminApiCommand -CmdletName 'Remove-JitConfiguration' -RejectionErrorId 'PurviewAdminCommandRejected' -RefererPath '/settings/application-settings/datalossprevention?settingid=JustInTimeProtectionSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters @{ Identity = $identity } -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
     }
 

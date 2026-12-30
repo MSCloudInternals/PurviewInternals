@@ -29,7 +29,10 @@ function Invoke-PurviewAdminApiCommand {
 
         [switch]$PreserveJsonNames,
 
-        [switch]$RequireHttp200
+        [switch]$RequireHttp200,
+
+        [ValidateNotNullOrWhiteSpace()]
+        [string]$RejectionErrorId
     )
 
     $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch }
@@ -51,6 +54,7 @@ function Invoke-PurviewAdminApiCommand {
     $headers = Get-PurviewPortalRequestHeader -TenantId $resolvedTenantId -RefererPath $RefererPath -ClientPage $ClientPage -WebSession $resolvedSession
     if ($CmdletName -eq 'Set-PolicyConfig') {
         $headers['Origin'] = 'https://purview.microsoft.com'
+        $RejectionErrorId = 'PurviewPolicyConfigWriteRejected'
     }
     if ($AdditionalHeaders) {
         foreach ($entry in @($AdditionalHeaders.GetEnumerator())) {
@@ -183,8 +187,7 @@ function Invoke-PurviewAdminApiCommand {
         $requestSession.Dispose()
     }
 
-    $reportsRejection = $CmdletName -in 'Set-PolicyConfig', 'New-JitConfiguration', 'Set-JitConfiguration', 'Remove-JitConfiguration'
-    if ($reportsRejection -and $result.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject] -and (
+    if ($RejectionErrorId -and $result.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject] -and (
             ($result.ResultStatus -is [string] -and $result.ResultStatus -in 'Failed', 'Failure', 'Error') -or
             ($result.ErrorMessage -is [string] -and -not [string]::IsNullOrWhiteSpace($result.ErrorMessage)) -or
             ($result.ErrorData -is [string] -and -not [string]::IsNullOrWhiteSpace($result.ErrorData)) -or
@@ -192,11 +195,10 @@ function Invoke-PurviewAdminApiCommand {
             ($result.error.code -is [string] -and -not [string]::IsNullOrWhiteSpace($result.error.code)) -or
             ($result.error.message -is [string] -and -not [string]::IsNullOrWhiteSpace($result.error.message))
         )) {
-        $errorId = if ($CmdletName -eq 'Set-PolicyConfig') { 'PurviewPolicyConfigWriteRejected' } else { 'PurviewAdminCommandRejected' }
         $exception = [System.InvalidOperationException]::new("Purview reported that $CmdletName failed.")
         $ErrorActionPreference = 'Stop'
         throw [System.Management.Automation.ErrorRecord]::new(
-            $exception, $errorId, [System.Management.Automation.ErrorCategory]::InvalidResult, $null
+            $exception, $RejectionErrorId, [System.Management.Automation.ErrorCategory]::InvalidResult, $null
         )
     }
 

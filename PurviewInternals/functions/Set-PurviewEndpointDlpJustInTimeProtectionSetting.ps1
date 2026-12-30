@@ -53,7 +53,7 @@ function Set-PurviewEndpointDlpJustInTimeProtectionSetting {
 
             if ($PSCmdlet.ShouldProcess('endpoint DLP just-in-time protection', 'Enable Purview endpoint DLP just-in-time protection')) {
                 Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-                $null = Invoke-PurviewAdminApiCommand -CmdletName 'New-JitConfiguration' -RefererPath $refererPath -ClientPage $clientPage -TenantId $TenantId -Parameters $parameters -AdditionalHeaders $additionalHeaders
+                $null = Invoke-PurviewAdminApiCommand -CmdletName 'New-JitConfiguration' -RejectionErrorId 'PurviewAdminCommandRejected' -RefererPath $refererPath -ClientPage $clientPage -TenantId $TenantId -Parameters $parameters -AdditionalHeaders $additionalHeaders
                 Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
             }
         }
@@ -75,7 +75,7 @@ function Set-PurviewEndpointDlpJustInTimeProtectionSetting {
 
             if ($PSCmdlet.ShouldProcess('endpoint DLP just-in-time protection', 'Disable Purview endpoint DLP just-in-time protection')) {
                 Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-                $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-JitConfiguration' -RefererPath $refererPath -ClientPage $clientPage -TenantId $TenantId -Parameters $parameters -AdditionalHeaders $additionalHeaders
+                $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-JitConfiguration' -RejectionErrorId 'PurviewAdminCommandRejected' -RefererPath $refererPath -ClientPage $clientPage -TenantId $TenantId -Parameters $parameters -AdditionalHeaders $additionalHeaders
                 Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
             }
         }

@@ -108,6 +108,26 @@ Describe 'Invoke-PurviewAdminApiCommand' {
             }
         }
 
+        It 'does not infer rejection handling from the name <Backend>' -ForEach @(
+            @{ Backend = 'New-JitConfiguration' }
+            @{ Backend = 'Set-JitConfiguration' }
+            @{ Backend = 'Remove-JitConfiguration' }
+        ) {
+            Mock Invoke-WebRequest -ModuleName PurviewInternals {
+                [pscustomobject]@{
+                    StatusCode = 200
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Content = '{"ResultStatus":"Failed"}'
+                }
+            }
+            InModuleScope PurviewInternals -Parameters @{ Backend = $Backend } {
+                param($Backend)
+                $response = Invoke-PurviewAdminApiCommand -CmdletName $Backend -RefererPath '/settings' -ClientPage 'settings'
+                $response.ResultStatus | Should -BeExactly 'Failed'
+            }
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+        }
+
         It 'raises a redacted terminating error when Set-PolicyConfig reports <Case>' -ForEach @(
             @{ Case = 'failure status'; Content = '{"ResultStatus":"Failed","Message":"synthetic-private-detail"}' }
             @{ Case = 'top-level error message'; Content = '{"ErrorMessage":"synthetic-private-detail"}' }
