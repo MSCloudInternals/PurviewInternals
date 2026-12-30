@@ -577,3 +577,112 @@ Describe 'Purview audit event continuation transport' {
         }
     }
 }
+
+Describe 'Public audit read dispatch contracts' {
+    InModuleScope PurviewInternals {
+        BeforeEach {
+            $audit = @{
+                Original = $script:purviewPortalSession
+                Active = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                Replacement = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                Tenant = [guid]::NewGuid().ToString()
+                Job = [pscustomobject]@{
+                    JobId = [guid]::NewGuid()
+                    RequestId = [guid]::NewGuid()
+                    Status = 'Succeeded'
+                    CompletedTimeUtc = [datetime]::UtcNow
+                    TotalItemCount = 0
+                }
+                History = Get-PurviewRegisteredRoute -Name GetAuditLogSearch | Select-Object *
+                Events = Get-PurviewRegisteredRoute -Name GetAuditRecords | Select-Object *
+            }
+            $script:purviewPortalSession = $audit.Active
+            Mock Resolve-PurviewSessionTenantId { $audit.Tenant }
+            Mock Get-PurviewConnection {
+                [pscustomobject]@{ Connected = $true; AccountVerification = 'Verified'; ResourceTenantVerification = 'Verified' }
+            }
+            Mock Find-PurviewAuditSearchJob { $audit.Job }
+            Mock Get-PurviewPageHeader { @{} }
+            Mock Get-PurviewPortalContextHeaders { @{} }
+            Mock Test-PurviewConnectionRefreshRequired { $false }
+            Mock Get-PurviewRegisteredRoute {
+                if ($Name -eq 'GetAuditRecords') { return $audit.Events }
+                if ($Name -eq 'GetAuditLogSearch') { return $audit.History }
+                throw 'Unexpected route'
+            }
+            Mock Invoke-WebRequest { throw 'Unexpected dispatch' }
+        }
+
+        AfterEach {
+            $script:purviewPortalSession = $audit.Original
+            $audit.Active.Dispose()
+            $audit.Replacement.Dispose()
+        }
+
+        It 'rejects <Change> before dispatching <Read>' -ForEach @(
+            foreach ($read in 'History','Continuation','Events') {
+                foreach ($change in 'surface','method','origin','path','query','refresh','header session','route session','prepared URI','prepared method','prepared session') {
+                    @{ Read = $read; Change = $change }
+                }
+            }
+            @{ Read = 'Events'; Change = 'request id' }
+        ) {
+            $route = if ($Read -eq 'Events') { $audit.Events } else { $audit.History }
+            switch ($Change) {
+                'surface' { $route.surface = 'Portal' }
+                'method' { $route.method = 'POST' }
+                'origin' { $route.path = 'https://example.test' + $route.path }
+                'path' { $route.path = $route.path.Replace('/adtsch/', '/other/') }
+                'query' { $route.path += '&extra=1' }
+                'request id' { $route.path = $route.path.Replace('{RequestId}', [guid]::NewGuid().ToString()) }
+                'header session' {
+                    Mock Get-PurviewPageHeader { $script:purviewPortalSession = $audit.Replacement; @{} }
+                }
+                'route session' {
+                    Mock Get-PurviewRegisteredRoute {
+                        $script:purviewPortalSession = $audit.Replacement
+                        if ($Name -eq 'GetAuditRecords') { return $audit.Events }
+                        return $audit.History
+                    }
+                }
+                'prepared URI' { Mock Set-PurviewWebRequestBody { $Request.Uri += '&extra=1' } }
+                'prepared method' { Mock Set-PurviewWebRequestBody { $Request.Method = 'POST' } }
+                'prepared session' { Mock Set-PurviewWebRequestBody { $Request.WebSession = $audit.Replacement } }
+                'refresh' {
+                    Mock Test-PurviewConnectionRefreshRequired { $true }
+                    Mock Update-PurviewConnectionSettings { $script:purviewPortalSession = $audit.Replacement }
+                }
+            }
+            $token = if ($Read -eq 'Continuation') { 'synthetic-cursor' } else { '' }
+            $failure = {
+                if ($Read -eq 'Events') { Get-PurviewAuditSearchEvent -JobId $audit.Job.JobId -ErrorAction Stop }
+                else { Get-PurviewAuditSearchResult -TenantId $audit.Tenant -PageSize 37 -ContinuationToken $token -ErrorAction Stop }
+            } | Should -Throw -PassThru
+            $failure.Exception.Message | Should -Not -Match 'synthetic-cursor|example.test'
+            Should -Invoke Invoke-WebRequest -Exactly -Times 0
+            if ($Change -like 'prepared *') { Should -Invoke Set-PurviewWebRequestBody -Exactly -Times 1 }
+            if ($Change -eq 'refresh') { Should -Invoke Update-PurviewConnectionSettings -Exactly -Times 1 }
+        }
+
+        It 'sends the requested history page size and only the caller cursor' {
+            Mock Invoke-WebRequest {
+                # The transport restores session defaults before Pester checks call history.
+                if ($WebSession.Headers.ContainsKey('x-ms-continuationtoken')) { throw 'Unexpected inherited token' }
+                [pscustomobject]@{ StatusCode = 200; Headers = @{'Content-Type'='application/json'}; Content = '{"pageResult":[]}' }
+            }
+            $audit.Active.Headers['x-ms-continuationtoken'] = 'stale'
+            foreach ($token in '', 'opaque  +/==') {
+                (Get-PurviewAuditSearchResult -TenantId $audit.Tenant -PageSize 37 -ContinuationToken $token).RecordCount | Should -Be 0
+            }
+            Should -Invoke Invoke-WebRequest -Exactly -Times 2 -ParameterFilter {
+                $Uri -ceq 'https://purview.microsoft.com/apiproxy/adtsch/AuditLogSearch?pageSize=37' -and $Method -eq 'GET'
+            }
+            Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter {
+                !$Headers['x-ms-continuationtoken'] -and $WebSession -eq $audit.Active
+            }
+            Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter {
+                $Headers['x-ms-continuationtoken'] -ceq 'opaque  +/==' -and $WebSession -ne $audit.Active
+            }
+        }
+    }
+}

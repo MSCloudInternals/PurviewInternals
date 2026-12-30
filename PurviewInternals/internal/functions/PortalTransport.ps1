@@ -691,6 +691,8 @@ function Invoke-PurviewRegisteredRoute {
 
         [hashtable]$PlaceholderValues,
 
+        [string]$ExpectedProxyGetUri,
+
         [switch]$AllowUnstable,
 
         [switch]$RawResponse,
@@ -705,6 +707,8 @@ function Invoke-PurviewRegisteredRoute {
     )
 
     $disconnectEpoch = $script:purviewDisconnectEpoch
+    $initialSession = $script:purviewPortalSession
+    $initialRevision = $script:purviewConnectionRevision
     $route = Get-PurviewRegisteredRoute -Name $Name
     if (-not $AllowUnstable -and -not $route.stable) {
         throw "Purview route '$Name' is not marked stable in the surface registry."
@@ -799,6 +803,16 @@ function Invoke-PurviewRegisteredRoute {
     }
 
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+    if ($PSBoundParameters.ContainsKey('ExpectedProxyGetUri')) {
+        # Validate the selected surface before forwarding headers to any transport.
+        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $initialRevision
+        if ($route.surface -ne 'Proxy' -or $invokeParams.Method -ne 'GET' -or $invokeParams.ContainsKey('Body') -or
+            ![object]::ReferenceEquals($initialSession, $script:purviewPortalSession) -or
+            ![string]::Equals("https://purview.microsoft.com/apiproxy$resolvedPath", $ExpectedProxyGetUri, [StringComparison]::Ordinal)) {
+            throw 'Unexpected registered proxy read destination or connection.'
+        }
+        $invokeParams.ExpectedProxyGetUri = $ExpectedProxyGetUri
+    }
     switch ([string]$route.surface) {
        'Portal' {
            return Invoke-PurviewPortalRequest @invokeParams

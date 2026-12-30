@@ -39,10 +39,19 @@ function Get-PurviewAuditSearchResult {
         [switch]$RedactFailedJobErrors
     )
 
+    $session = $script:purviewPortalSession
+    $revision = $script:purviewConnectionRevision
+    $epoch = $script:purviewDisconnectEpoch
     $headers = Get-PurviewPageHeader -Page 'Audit' -TenantId $TenantId -IncludeAcceptedStatusCode
+    Assert-PurviewConnectionNotDisconnected -Epoch $epoch -ConnectionRevision $revision
+    if (![object]::ReferenceEquals($session, $script:purviewPortalSession)) {
+        throw 'The Purview session changed while preparing audit history. Retry from the first page.'
+    }
     $headers['x-ms-continuationtoken'] = $ContinuationToken
 
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetAuditLogSearch' -Headers $headers -TenantId $TenantId -PlaceholderValues @{ PageSize = $PageSize } -ErrorAction Stop
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetAuditLogSearch' -Headers $headers -TenantId $TenantId `
+        -ExpectedProxyGetUri "https://purview.microsoft.com/apiproxy/adtsch/AuditLogSearch?pageSize=$PageSize" `
+        -PlaceholderValues @{ PageSize = $PageSize } -ErrorAction Stop
     $page = $null
     $hasMorePages = $false
     if ($response -is [System.Management.Automation.PSCustomObject]) {

@@ -623,7 +623,7 @@ By default, `Get-PurviewAuditSearchResult`, `Get-PurviewAuditSearchSummary`, and
 
 The history response can omit `hasMorePages`. When present, it must be a Boolean or a Boolean string such as `"true"` or `"false"`. Null, numeric values such as `1` and other malformed flags stop the read. A true flag requires a nonblank continuation token. By default, a nonempty job error message also stops the read. Use `Get-PurviewAuditSearchResult -RedactFailedJobErrors` to clear string `errorMessage` on copies of rows with status exactly `Failed` and two valid nonempty GUIDs in `jobId` and `requestId`. This affects both `Records` and `Raw`. Other fields, including search requests, remain visible. Service errors and nested error data still stop the read.
 
-Token-bearing requests go only to the Purview audit history endpoint. If a request fails or the portal redirects, use `Connect-PurviewPortal` to reconnect and retry from the first page.
+Each history page uses the Purview audit history endpoint with the requested page size. History and event reads stop before dispatch if the registered destination, HTTP method or active session changes during request preparation. If a request fails or the portal redirects, use `Connect-PurviewPortal` to reconnect and retry from the first page.
 
 ### Look up an existing audit search job
 

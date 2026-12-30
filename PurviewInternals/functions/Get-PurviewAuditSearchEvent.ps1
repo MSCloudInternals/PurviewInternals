@@ -49,6 +49,8 @@ function Get-PurviewAuditSearchEvent {
         throw 'Audit job count is unknown or exceeds the requested page limit.'
     }
 
+    $requestId = $job.RequestId.ToString('D')
+    $expectedUri = "https://purview.microsoft.com/apiproxy/adtsch/auditrecords/${requestId}?pageSize=150"
     $seen = [Collections.Generic.HashSet[guid]]::new()
     $tokens = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $token = $null
@@ -58,8 +60,8 @@ function Get-PurviewAuditSearchEvent {
             $headers = Get-PurviewPageHeader -Page Audit -TenantId $guard.ConnectionTenantId -Debug:$false -Verbose:$false
             if ($token) { $headers['x-ms-continuationtoken'] = $token }
             Assert-PurviewAuditReadConnection -Guard $guard -Session $session
-            $response = Invoke-PurviewRegisteredRoute -Name GetAuditRecords -RawResponse `
-                -TenantId $guard.ConnectionTenantId -Headers $headers -PlaceholderValues @{ RequestId = $job.RequestId.ToString('D') } `
+            $response = Invoke-PurviewRegisteredRoute -Name GetAuditRecords -RawResponse -ExpectedProxyGetUri $expectedUri `
+                -TenantId $guard.ConnectionTenantId -Headers $headers -PlaceholderValues @{ RequestId = $requestId } `
                 -Debug:$false -Verbose:$false
         }
         catch {
