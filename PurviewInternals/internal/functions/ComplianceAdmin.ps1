@@ -1068,6 +1068,8 @@ function Invoke-PurviewComplianceAdminRead {
 
         [switch]$Raw,
 
+        [switch]$PreserveJsonNames,
+
         [System.Collections.IDictionary]$BoundParameters,
 
         [System.Collections.Specialized.OrderedDictionary]$FilterProperties,
@@ -1118,6 +1120,7 @@ function Invoke-PurviewComplianceAdminRead {
 
     $request = New-PurviewUccAdminRequest -RefererPath $RefererPath -ClientPage $ClientPage -TenantId $TenantId `
         -UseExchangeAdmin:$ExcludeServiceTypeHeader -IncludeExchangePackageVersion
+    if ($PreserveJsonNames) { $request.PreserveJsonNames = $true }
     $response = Invoke-PurviewAdminApiCommand @request -CmdletName $CmdletName -PreserveJsonArray
     if (Test-PurviewComplianceAdminError -Response $response) {
         throw "Purview reported that $CmdletName failed."

@@ -27,6 +27,8 @@ function Invoke-PurviewAdminApiCommand {
 
         [switch]$PreserveJsonDateStrings,
 
+        [switch]$PreserveJsonNames,
+
         [switch]$RequireHttp200
     )
 
@@ -117,7 +119,7 @@ function Invoke-PurviewAdminApiCommand {
             Assert-PurviewJsonDocument -Json ([string]$content)
             $dateKind = if ($PreserveJsonDateStrings) { 'String' } else { 'Default' }
             $result = ConvertFrom-Json -InputObject $content -Depth 50 -NoEnumerate:$PreserveJsonArray -DateKind $dateKind -ErrorAction Stop
-            if ($CmdletName -in 'Get-ComplianceSearch', 'Get-ComplianceCase', 'Get-ComplianceSearchAction') {
+            if ($PreserveJsonNames) {
                 Restore-PurviewJsonName -Record $result -Json $content -Depth 50
             }
         }

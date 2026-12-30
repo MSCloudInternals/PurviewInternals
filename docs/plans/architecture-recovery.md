@@ -157,7 +157,7 @@ All named decisions in `Invoke-PurviewRegisteredRoute` have been retired. The ca
 
 ## Related transport work in steps 3 and 5
 
-- The eDiscovery reader selects name restoration through the proxy. Move the Admin Get-ComplianceCase, Get-ComplianceSearch and Get-ComplianceSearchAction branches to feature-selected decoding. Retain Restore-PurviewJsonName until timestamp-like identities survive round trips while real dates keep their types. Test nested arrays and raw reads.
+- The eDiscovery reader selects name restoration through the proxy. The compliance case, search and search action readers select the same behavior through the Admin API. Retain Restore-PurviewJsonName until timestamp-like identities survive round trips while real dates keep their types. Test nested arrays and raw reads.
 - Retain Set-PolicyConfig Origin selection and the rejection handling for Set-PolicyConfig and New/Set/Remove-JitConfiguration until the endpoint feature supplies their exact behavior. In Invoke-PurviewAdminApiCommand.Tests.ps1 verify headers, redacted error IDs, explicit rejection versus uncertain dispatch, successful empty response and one write only.
 - For access tokens, preserve resource and service type keys, session fingerprint, the five-minute expiry margin, defensive copies and the check that the same cache still owns the result at insertion. Test refresh and disconnect during token acquisition.
 
