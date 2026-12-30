@@ -17,5 +17,5 @@ function Get-PurviewCopilotDataShareSetting {
         [string]$TenantId
     )
 
-    return Invoke-PurviewRegisteredRoute -Name 'GetCopilotDataShareSettings' -TenantId $TenantId
+    return Invoke-PurviewRegisteredRoute -Name 'GetCopilotDataShareSettings' -TenantId $TenantId -PreserveJsonDateStrings
 }

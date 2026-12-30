@@ -78,6 +78,14 @@ Describe 'Invoke-PurviewRegisteredRoute' {
         }
     }
 
+    It 'does not infer date handling for <_>' -ForEach 'GetDlpSetting', 'GetCopilotDataShareSettings' {
+        InModuleScope PurviewInternals -Parameters @{ Route = $_ } {
+            Mock Invoke-PurviewProxyRequest {}
+            Invoke-PurviewRegisteredRoute -Name $Route -TenantId 'tenant'
+            Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 1 -ParameterFilter { !$PreserveJsonDateStrings }
+        }
+    }
+
     It 'uses only caller-selected decoding for classification types' {
         InModuleScope PurviewInternals {
             Mock Invoke-PurviewProxyRequest { return ,@('only') }

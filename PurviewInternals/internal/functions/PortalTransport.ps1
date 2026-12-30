@@ -846,10 +846,6 @@ function Invoke-PurviewRegisteredRoute {
            }
 
            switch ($Name) {
-               { $_ -in 'GetDlpSetting', 'GetCopilotDataShareSettings' } {
-                   # Settings can contain opaque date strings.
-                   $invokeParams.PreserveJsonDateStrings = $true
-               }
                { $_ -in 'GetAuditEnabled', 'GetPurviewDeviceOnboardingPackage', 'GetPurviewDeviceOffboardingPackage' } {
                    # Preserve singleton arrays so callers can reject invalid response shapes.
                    $invokeParams.PreserveJsonArray = $true

@@ -1208,7 +1208,7 @@ function Get-PurviewPolicyConfigState {
         }
     }
 
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpSetting' -TenantId $TenantId -Headers $Headers -PreserveJsonArray -RequireHttp200:$RequireHttp200
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpSetting' -TenantId $TenantId -Headers $Headers -PreserveJsonArray -RequireHttp200:$RequireHttp200 -PreserveJsonDateStrings
     # Successful PolicyConfig envelopes can include an ErrorData template.
     # Only ignore the template when every field is an empty string. Leave the
     # original response, sibling errors and selected record checks intact.

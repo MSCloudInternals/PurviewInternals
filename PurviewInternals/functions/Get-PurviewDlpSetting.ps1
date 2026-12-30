@@ -18,7 +18,7 @@ function Get-PurviewDlpSetting {
 
     $headers = Get-PurviewPageHeader -Page 'EndpointDlp' -TenantId $TenantId
     if ($Raw) {
-        $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpSetting' -TenantId $TenantId -Headers $headers -PreserveJsonArray
+        $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpSetting' -TenantId $TenantId -Headers $headers -PreserveJsonArray -PreserveJsonDateStrings
         Resolve-PurviewDataInsightsResult -Response $response -Raw
         return
     }
