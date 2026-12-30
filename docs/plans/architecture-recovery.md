@@ -62,7 +62,7 @@ Pin these nine literal calls from internal functions to public commands. Reject 
 | Invoke-PurviewServiceRequest.ps1 | Invoke-PurviewServiceRequest | Get-PurviewAccessToken |
 | AuditSearch.ps1 | Find-PurviewAuditSearchJob | Get-PurviewAuditSearchResult |
 
-Preserve refresh, session identity and token lifetime until drift tests permit moving shared connection mechanics inward. Revisit the history getter during the audit pilot.
+Preserve refresh, session identity and token lifetime until drift tests permit moving shared connection mechanics inward.
 
 
 - Check for unexpected import-time statements and file-level using directives in function scripts. Preserve the page profile assignment in Get-PurviewPageHeader and the frame, private header and weak owner initializers in Invoke-PurviewSessionWebRequest. Revisit those exceptions only with import-order and header isolation tests.
@@ -93,6 +93,8 @@ Keep the independent last-mile checks in `Invoke-PurviewProxyRequest` until a re
 Mutate each independently in the audit event and history suites. Require zero wrong-target requests, opaque token preservation, duplicate job rejection and no partial success on repeated cursors or page limits.
 
 ### 3. Other registered routes
+
+PR #203 moved audit ownership and retained the public history getter so job lookup uses the same paging and redaction contract. The saved-query reader now requests Content Explorer page context explicitly. Its public tests cover the GET, tenant headers, session, response shape and restoration after failure.
 
 First add public-to-mocked-HTTP coverage. Then replace placement-specific assertions in `Invoke-PurviewRegisteredRoute.Tests.ps1` and `Get-PurviewAuditSearchEvent.Tests.ps1` as each route moves, including the audit pilot.
 
@@ -145,11 +147,10 @@ The four authentication validation profiles in `Set-PurviewConnectionSettingsCor
 
 ## Temporary registered-route decisions
 
-The eight remaining entries below are in `PortalTransport.ps1`, inside `Invoke-PurviewRegisteredRoute`. Freeze each named decision until its owning feature can pass the indicated checks. Never expand an exception to the surrounding file.
+The seven remaining entries below are in `PortalTransport.ps1`, inside `Invoke-PurviewRegisteredRoute`. Freeze each named decision until its owning feature can pass the indicated checks. Never expand an exception to the surrounding file.
 
 | Route | Reason to retain temporarily | Retirement proof |
 | --- | --- | --- |
-| GetMipSavedQueries | Native Content Explorer page context | Equivalent method, headers, session and raw response |
 | GetPurviewClassificationType | Hashtable, date strings and array shape | Compare property casing, dates and empty/singleton lists |
 | GetDlpSetting, GetCopilotDataShareSettings | Opaque dates | Timestamp-shaped values survive typed and raw reads. Verify exact WhenChangedUTC through the DLP mutation ConcurrencyToken in Get-PurviewCmdlets.Tests.ps1 |
 | GetAuditEnabled, GetPurviewDeviceOnboardingPackage, GetPurviewDeviceOffboardingPackage | Detect malformed singleton arrays | Reject invalid shapes without flattening |

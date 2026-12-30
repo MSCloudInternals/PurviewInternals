@@ -707,7 +707,9 @@ function Invoke-PurviewRegisteredRoute {
 
         [string]$OpaqueJsonProperty,
 
-        [guid]$AuditEventRequestId
+        [guid]$AuditEventRequestId,
+
+        [switch]$ContentExplorer
     )
 
     $disconnectEpoch = $script:purviewDisconnectEpoch
@@ -807,6 +809,11 @@ function Invoke-PurviewRegisteredRoute {
     }
 
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+    if ($ContentExplorer -and ($route.surface -ne 'Proxy' -or $invokeParams.Method -ne 'GET' -or
+        $invokeParams.ContainsKey('Body') -or $PSBoundParameters.ContainsKey('ExpectedProxyGetUri') -or
+        $PSBoundParameters.ContainsKey('AuditEventRequestId') -or $PSBoundParameters.ContainsKey('OpaqueJsonProperty'))) {
+        throw 'Content Explorer requires a bodyless proxy GET without proxy-only options.'
+    }
     if ($PSBoundParameters.ContainsKey('ExpectedProxyGetUri')) {
         # Validate the selected surface before forwarding headers to any transport.
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $initialRevision
@@ -822,16 +829,18 @@ function Invoke-PurviewRegisteredRoute {
            return Invoke-PurviewPortalRequest @invokeParams
        }
        'Proxy' {
-           if ($Name -eq 'GetMipSavedQueries') {
-               # Use the native page context rather than adding generic proxy headers.
-               $result = Invoke-PurviewPageRequest -ContentExplorer -Method Get -Path "/apiproxy$resolvedPath" -Headers $Headers -WebSession $WebSession -RawResponse:$RawResponse -PreserveJsonArray:$PreserveJsonArray
+           foreach ($option in 'RequireHttp200', 'ValidateJsonMemberNames', 'PreserveJsonDateStrings', 'PreserveJsonArray') {
+               if ($PSBoundParameters[$option]) {
+                   $invokeParams[$option] = $true
+               }
+           }
+           if ($ContentExplorer) {
+               # The page carries its tenant in the resolved query and x-tid header.
+               $invokeParams.Remove('TenantId')
+               $invokeParams.Path = "/apiproxy$resolvedPath"
+               $result = Invoke-PurviewPageRequest -ContentExplorer @invokeParams
            }
            else {
-               foreach ($option in 'RequireHttp200', 'ValidateJsonMemberNames', 'PreserveJsonDateStrings', 'PreserveJsonArray') {
-                   if ($PSBoundParameters[$option]) {
-                       $invokeParams[$option] = $true
-                   }
-               }
                foreach ($option in 'OpaqueJsonProperty', 'AuditEventRequestId') {
                    if ($PSBoundParameters.ContainsKey($option)) {
                        $invokeParams[$option] = $PSBoundParameters[$option]

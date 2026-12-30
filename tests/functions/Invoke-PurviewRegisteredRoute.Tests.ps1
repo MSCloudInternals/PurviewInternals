@@ -92,6 +92,55 @@ Describe 'Invoke-PurviewRegisteredRoute' {
         }
     }
 
+    It 'does not infer native page context from the saved query route name' {
+        InModuleScope PurviewInternals {
+            Mock Invoke-PurviewPageRequest { throw 'Unexpected page request' }
+            Mock Invoke-PurviewProxyRequest { 'proxy' }
+            $values = @{ PageSize = 1; EncodedFilter = 'sample' }
+            $result = Invoke-PurviewRegisteredRoute -Name GetMipSavedQueries -AllowUnstable -TenantId 'tenant' -PlaceholderValues $values
+            $result | Should -BeExactly 'proxy'
+            Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 1
+            Should -Invoke Invoke-PurviewPageRequest -Exactly -Times 0
+        }
+    }
+
+    It 'forwards the selected page context, response options and caller session' {
+        InModuleScope PurviewInternals {
+            Mock Invoke-PurviewPageRequest { return ,@('only') }
+            $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            try {
+                $values = @{ PageSize = 1; EncodedFilter = 'sample' }
+                $result = Invoke-PurviewRegisteredRoute -Name GetMipSavedQueries -ContentExplorer -AllowUnstable `
+                    -TenantId 'tenant' -PlaceholderValues $values -WebSession $session -RawResponse -PreserveJsonArray
+                Should -Invoke Invoke-PurviewPageRequest -Exactly -Times 1 -ParameterFilter {
+                    $ContentExplorer -and $RawResponse -and $PreserveJsonArray -and
+                    [object]::ReferenceEquals($WebSession, $session) -and
+                    $Path -ceq '/apiproxy/di/find/MIPSavedQuery?PageSize=1&Filter=sample&tenantId=tenant'
+                }
+                ($result -is [array]) | Should -BeTrue
+                $result | Should -HaveCount 1
+            }
+            finally { $session.Dispose() }
+        }
+    }
+
+    It 'rejects incompatible page requests before dispatch' {
+        InModuleScope PurviewInternals {
+            Mock Invoke-PurviewPageRequest {}
+            Mock Invoke-PurviewProxyRequest {}
+            foreach ($options in @(
+                @{ Name = 'GetComplianceManagerPostureSummary' }
+                @{ Name = 'GetAuditLogSearch'; ExpectedProxyGetUri = 'https://purview.microsoft.com/apiproxy/adtsch/AuditLogSearch?pageSize=150' }
+                @{ Name = 'GetAuditRecords'; AuditEventRequestId = [guid]::NewGuid() }
+                @{ Name = 'GetAuditLogSearch'; OpaqueJsonProperty = 'continuationToken' }
+            )) {
+                { Invoke-PurviewRegisteredRoute @options -ContentExplorer -TenantId 'tenant' } | Should -Throw '*bodyless proxy GET*'
+            }
+            Should -Invoke Invoke-PurviewPageRequest -Exactly -Times 0
+            Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 0
+        }
+    }
+
     It 'forwards registry-defined POST bodies to the proxy surface' {
         InModuleScope PurviewInternals {
             Mock Invoke-PurviewProxyRequest {
