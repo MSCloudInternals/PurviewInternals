@@ -33,7 +33,7 @@ function Get-PurviewComplianceConnectionGuard {
         [switch]$TrackActiveTenant
     )
 
-    $guard = @{ Epoch = $Epoch; ConnectionRevision = $ConnectionRevision }
+    $guard = Get-PurviewConnectionRevisionGuard -Epoch $Epoch -ConnectionRevision $ConnectionRevision
     if ($TrackActiveTenant -or [string]::IsNullOrWhiteSpace($TenantId)) {
         $guard.ConnectionTenantId = [string](Resolve-PurviewSessionTenantId)
     }
