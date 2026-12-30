@@ -73,8 +73,9 @@ function New-PurviewComplianceSearchAction {
                 ReadbackGetter       = 'Get-PurviewComplianceSearchAction'
                 ReadbackIdentity     = $actionName
                 ResourceIdProperty   = 'ActionId'
-                ReadbackSearchName   = $SearchName
-                ReadbackSearchAction = $actionSwitch
+                ReadbackFilter       = @{ SearchName = $SearchName; Action = $actionSwitch }
+                ExpectedTextFields   = @{ SearchName = $SearchName; Action = $actionSwitch; ActionType = $actionSwitch }
+                MatchNamedIdentity   = $true
             }
             Invoke-PurviewComplianceAdminChange @change
         }

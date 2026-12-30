@@ -285,6 +285,25 @@ Describe 'Compliance case and search action Admin commands' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
     }
 
+    It 'binds the requested action and checks an opaque write identity against <Shape>' -ForEach @(
+        @{ Shape = 'the canonical name'; Identity = 'Pilot_Preview'; Matches = $true }
+        @{ Shape = 'a stale identity'; Identity = 'previous-action'; Matches = $false }
+    ) {
+        $reply = ConvertTo-Json -InputObject @{ Identity = $Identity; ActionType = 'preview'; SearchName = ' ' } -Compress
+        Mock Get-PurviewComplianceSearchAction -ModuleName PurviewInternals {
+            [pscustomobject]@{ Name = 'Pilot_Preview'; ActionType = 'Preview'; SearchName = 'Pilot' }
+        } -ParameterFilter { $SearchName -ceq 'Pilot' -and $Action -ceq 'Preview' -and $TenantId -ceq 'override' }
+        $create = { New-PurviewComplianceSearchAction -SearchName Pilot -Action preview -TenantId override -PassThru -Confirm:$false }
+        if ($Matches) {
+            (& $create).Name | Should -BeExactly 'Pilot_Preview'
+        }
+        else {
+            $create | Should -Throw '*could not confirm a unique record*'
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+        Should -Invoke Get-PurviewComplianceSearchAction -ModuleName PurviewInternals -Exactly -Times $(if ($Matches) { 1 } else { 3 })
+    }
+
     It 'requires the assigned action GUID even when the textual identity matches (<Shape>)' -ForEach @(
         @{ Shape = 'different GUID in another field'; Corroborates = $false; IdFields = @{ ActionId = '22222222-2222-2222-2222-222222222222' } }
         @{ Shape = 'missing GUID'; Corroborates = $false; IdFields = @{} }
