@@ -6588,6 +6588,17 @@ Describe 'DataInsights top-level JSON through the registered transport' {
         }
     }
 
+    It 'preserves the exact policy timestamp for both typed and raw DLP reads' {
+        $FixtureJson = '{"ResultData":[{"WhenChangedUTC":"2026-01-02T03:04:05.1200000Z","EndpointDlpGlobalSettingsPsws":[]}]}'
+        $typed = Get-PurviewDlpSetting -TenantId 'tenant-test'
+        $raw = Get-PurviewDlpSetting -TenantId 'tenant-test' -Raw
+        foreach ($record in $typed.RawPolicyConfig, $raw.ResultData[0]) {
+            $record.WhenChangedUTC | Should -BeOfType ([string])
+            $record.WhenChangedUTC | Should -BeExactly '2026-01-02T03:04:05.1200000Z'
+        }
+        Should -Invoke Invoke-PurviewSessionWebRequest -ModuleName PurviewInternals -Exactly -Times 2
+    }
+
     Context '<Getter>' -ForEach @(
         @{ Getter = 'Get-PurviewRetentionLabel' }
         @{ Getter = 'Get-PurviewMipSavedQuery' }
