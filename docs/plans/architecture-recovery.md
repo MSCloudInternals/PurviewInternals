@@ -34,7 +34,11 @@ Extend the existing Pester architecture suite. Run the same PowerShell AST check
 | New named route decisions in PortalTransport and moved or duplicated legacy exceptions | Caller-owned route selection and generic forwarding |
 | Missing literal readback getter | Existing dynamic getter strings and script-block readbacks |
 
-Resolve local definitions before module commands for unqualified calls. Use module-relative paths for ownership. Reject direct HTTP calls outside existing transport and authentication operations. Treat registered route names (including computed -Name) as data. Check literal ReadbackGetter command names separately from remote ReadbackCmdlet values and configuration flags. The latter have different dispatch paths.
+Resolve unqualified calls against unconditional local definitions in the same block or an earlier begin block. A process block can run zero times. Conditional bindings need review because the checker cannot prove which branches execute. Use module-relative paths for ownership. Public commands may never directly invoke the HTTP commands checked here. The scanner recognizes Invoke-WebRequest, Invoke-RestMethod, iwr, irm, curl, wget and Start-BitsTransfer. It also flags runtime alias creation, Invoke-Expression and dynamic dot sourcing.
+
+Treat registered route names (including computed -Name) as data. Check literal ReadbackGetter arguments and hashtable entries separately from remote ReadbackCmdlet values and configuration flags. The two interpolated getter expressions in ComplianceAdmin are pinned to their builders. Step 5 must still validate the resulting targets.
+
+The route checks cover PortalTransport and the Portal, Proxy, Page, Service and SessionWeb request files. Inspect comparisons on $Name, $Service and $route.name, selector method calls, switches over these selectors or $routeName, and literal Name profiles. Pin the dispatch surface, caller and decision form. Generic method and HTTP status switches remain valid. Review arbitrary variable aliases, lookup tables, string construction and changes inside a retained branch by hand. Add Admin API decision checks with the step 5 migration.
 
 This first gate targets known failure shapes. Review computed targets, type methods, indirect side effects, payload semantics and all changed exceptions manually. Extend fixtures before adopting new invocation conventions. Keep checks independent of Git history and avoid whole-file exemptions. Require a positive control for each restriction.
 
@@ -131,9 +135,11 @@ The initial screen left 109 computed command sites for manual interpretation, in
 | Get-NodocSpecCandidate | Get-SpecCandidateArtifactPath | Retain until build/Test-PurviewReleaseImport.ps1 also verifies the replacement alongside Get-PurviewSurfaceRegistryPath. |
 | Get-RecordsManagementSetting | Get-SpoPolicyHeader | Test the direct header builder in step 4. |
 
+The four authentication validation profiles in `Set-PurviewConnectionSettingsCore` record GetCachedRoles, GetSpaAuthCode and GetToken on success and in the optional probe catch. Keep these separate from route decisions. Revisit them with session ownership and verify validation results for success and failure before moving either path.
+
 ## Temporary registered-route decisions
 
-All entries are in `PortalTransport.ps1`, inside `Invoke-PurviewRegisteredRoute`. Freeze each named decision until its owning feature can pass the indicated checks. Never expand an exception to the surrounding file.
+The ten entries below are in `PortalTransport.ps1`, inside `Invoke-PurviewRegisteredRoute`. Freeze each named decision until its owning feature can pass the indicated checks. Never expand an exception to the surrounding file.
 
 | Route | Reason to retain temporarily | Retirement proof |
 | --- | --- | --- |

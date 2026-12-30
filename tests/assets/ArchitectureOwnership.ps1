@@ -17,6 +17,10 @@ function Get-PurviewOwnershipException {
     "$records Find-PurviewAuditSearchJob Get-PurviewAuditSearchResult"
     'internal/functions/Invoke-PurviewServiceRequest.ps1 Invoke-PurviewServiceRequest Get-PurviewAccessToken'
 
+    $admin = 'internal/functions/ComplianceAdmin.ps1'
+    "$admin Get-PurviewAdminResourceChange getter " + '"Get-$($Command.Noun)"'
+    "$admin Get-PurviewMailFlowChange getter " + '"Get-Purview$resource"'
+
     # HTTP dispatch and isolated authentication requests.
     $auth = 'internal/functions/AuthCommon.ps1'
     "$auth Get-PurviewGraphIdentityId Invoke-RestMethod"
@@ -37,45 +41,131 @@ function Get-PurviewOwnershipException {
         'GetAuditEnabled', 'GetPurviewDeviceOnboardingPackage', 'GetPurviewDeviceOffboardingPackage',
         'GetPurviewCatalogOverview') {
         $kind = if ($route -in 'GetMipSavedQueries', 'GetPurviewCatalogOverview') { 'comparison' } else { 'case' }
-        "$portal Invoke-PurviewRegisteredRoute $kind $route"
+        $surface = if ($route -eq 'GetPurviewCatalogOverview') { 'Service' } else { 'Proxy' }
+        "$portal Invoke-PurviewRegisteredRoute $surface $kind $route"
     }
-    foreach ($route in 'GetCachedRoles', 'GetSpaAuthCode', 'GetToken', 'GetToken') {
+    foreach ($route in 'GetCachedRoles', 'GetSpaAuthCode', 'GetToken', 'GetToken catch') {
         "$portal Set-PurviewConnectionSettingsCore profile $route"
     }
 }
 
-function Get-PurviewRouteUse {
-    param([StringConstantExpressionAst]$Literal)
+function Get-OwnershipExpression {
+    param($Node)
+    while ($Node -is [ParenExpressionAst]) { $Node = $Node.Pipeline.GetPureExpression() }
+    return $Node
+}
 
-    $parent = $Literal.Parent
-    if ($parent -is [BinaryExpressionAst] -and $parent.Operator -eq 'Ieq' -and
-        $parent.Left.Extent.Text -eq '$Name' -and $parent.Parent.Parent.Parent -is [IfStatementAst]) {
-        return 'comparison'
+function Test-ReadbackTarget {
+    param($Expression, $Source, $Owners, $Remaining)
+    $value = Get-OwnershipExpression $Expression
+    if ($value -is [ExpandableStringExpressionAst] -and
+        !$Remaining.Remove(("$Source getter $($value.Extent.Text)").ToLowerInvariant())) {
+        "$Source uses unreviewed interpolated ReadbackGetter"
     }
-    if ($parent -is [ArrayLiteralAst] -and $parent.Parent.Operator -eq 'Iin' -and
-        $parent.Parent.Left.Extent.Text -eq '$_') {
-        $parent = $parent.Parent
-        while ($parent -and $parent -isnot [ScriptBlockExpressionAst]) { $parent = $parent.Parent }
-        $parent = $parent.Parent
+    if ($value -is [StringConstantExpressionAst] -and $Owners[$value.Value] -notlike 'functions/*') {
+        "$Source names missing public ReadbackGetter $($value.Value)"
     }
-    if ($parent -is [SwitchStatementAst] -and $parent.Condition.Extent.Text -eq '$Name') { return 'case' }
-    if ($parent.Parent.Parent -is [HashtableAst]) {
-        foreach ($entry in $parent.Parent.Parent.KeyValuePairs) {
-            if ($entry.Item1.Value -eq 'Name' -and $entry.Item2 -eq $parent.Parent) { return 'profile' }
+}
+
+function Get-DispatchSurface {
+    param([Ast]$Node)
+    for ($block = $Node.Parent; $block; $block = $block.Parent) {
+        if ($block.Parent -is [SwitchStatementAst] -and
+            $block.Parent.Condition.Extent.Text -eq '[string]$route.surface') {
+            foreach ($clause in $block.Parent.Clauses) {
+                if ($block -eq $clause.Item2) { return $clause.Item1.Value }
+            }
         }
     }
-    return 'literal'
+    return 'unscoped'
+}
+
+function Get-TransportDecision {
+    param([FunctionDefinitionAst]$Definition)
+    $body = $Definition
+    foreach ($branch in $body.FindAll({ $args[0] -is [SwitchStatementAst] }, $true)) {
+        $selector = $branch.Condition.Extent.Text
+        if ($selector -notmatch '\$(Name|Service|route|routeName)\b') { continue }
+        if ($Definition.Name -ne 'Invoke-PurviewRegisteredRoute' -or $branch.Flags -ne 'None') {
+            'transport switch'
+            continue
+        }
+        if ($selector -eq '[string]$route.surface') {
+            foreach ($clause in $branch.Clauses) {
+                if ($clause.Item1 -isnot [StringConstantExpressionAst] -or
+                    $clause.Item1.Value -notin 'Portal', 'Proxy', 'Service') { 'transport switch' }
+            }
+            continue
+        }
+        $surface = Get-DispatchSurface $branch
+        if ($selector -ne '$Name') { 'transport switch'; continue }
+        foreach ($clause in $branch.Clauses) {
+            $key = $clause.Item1
+            if ($key -is [StringConstantExpressionAst]) { "$surface case $($key.Value)"; continue }
+            # The two grouped cases use exactly one membership expression.
+            if ($key -is [ScriptBlockExpressionAst] -and $key.ScriptBlock.EndBlock.Statements.Count -eq 1) {
+                $statement = $key.ScriptBlock.EndBlock.Statements[0]
+                if ($statement -is [PipelineAst]) {
+                    $test = $statement.GetPureExpression()
+                    if ($test -is [BinaryExpressionAst] -and $test.Operator -eq 'Iin' -and
+                        $test.Left.Extent.Text -eq '$_' -and $test.Right -is [ArrayLiteralAst]) {
+                        foreach ($item in $test.Right.Elements) {
+                            if ($item -is [StringConstantExpressionAst]) { "$surface case $($item.Value)" }
+                            else { 'transport switch' }
+                        }
+                        continue
+                    }
+                }
+            }
+            'transport switch'
+        }
+    }
+    foreach ($method in $body.FindAll({ $args[0] -is [InvokeMemberExpressionAst] }, $true)) {
+        if ($method.Expression.Extent.Text -in '$Name', '$Service', '$route.name') { 'selector method' }
+    }
+    foreach ($test in $body.FindAll({ $args[0] -is [BinaryExpressionAst] }, $true)) {
+        # A cookie-name check supplies the XsrfHeader switch, not a route.
+        if ($Definition.Name -eq 'Set-PurviewConnectionSettingsCore' -and
+            $test.Parent -is [CommandExpressionAst] -and $test.Parent.Parent.Parent.Parent -is [CommandParameterAst] -and
+            $test.Parent.Parent.Parent.Parent.ParameterName -eq 'XsrfHeader') { continue }
+        $left = Get-OwnershipExpression $test.Left
+        $right = Get-OwnershipExpression $test.Right
+        if ($right.Extent.Text -in '$Name', '$Service', '$route.name') { $left, $right = $right, $left }
+        if ($left.Extent.Text -notin '$Name', '$Service', '$route.name') { continue }
+        if ($left.Extent.Text -eq '$Name' -and $test.Operator -in 'Ieq', 'Ceq' -and
+            $right -is [StringConstantExpressionAst]) {
+            "$(Get-DispatchSurface $test) comparison $($right.Value)"
+        } else { 'unreviewed comparison' }
+    }
+    foreach ($table in $body.FindAll({ $args[0] -is [HashtableAst] }, $true)) {
+        foreach ($pair in $table.KeyValuePairs) {
+            if ($pair.Item1 -is [StringConstantExpressionAst] -and $pair.Item1.Value -eq 'Name' -and
+                $pair.Item2 -is [PipelineAst]) {
+                $value = Get-OwnershipExpression $pair.Item2.GetPureExpression()
+                if ($value -is [StringConstantExpressionAst]) {
+                    $context = ''
+                    for ($scope = $table.Parent; $scope; $scope = $scope.Parent) {
+                        if ($scope -is [CatchClauseAst]) { $context = ' catch'; break }
+                    }
+                    "profile $($value.Value)$context"
+                }
+            }
+        }
+    }
 }
 
 function Test-PurviewLocalCall {
     param([CommandAst]$Call, [string]$Name)
-    # A declaration in a sibling function or a conditional is not a local binding.
+    # Only credit unconditional declarations. Process may run zero times.
     for ($scope = $Call.Parent; $scope; $scope = $scope.Parent) {
         if ($scope -is [ScriptBlockAst] -and $scope.Parent -is [FunctionDefinitionAst]) {
             foreach ($block in $scope.BeginBlock, $scope.ProcessBlock, $scope.EndBlock) {
+                if (!$block -or ($block -ne $scope.BeginBlock -and
+                    ($Call.Extent.StartOffset -lt $block.Extent.StartOffset -or
+                     $Call.Extent.EndOffset -gt $block.Extent.EndOffset))) { continue }
                 foreach ($statement in $block.Statements) {
                     if ($statement -is [FunctionDefinitionAst] -and $statement.Name -eq $Name -and
-                        $statement.Extent.EndOffset -le $Call.Extent.StartOffset) { return $true }
+                        $statement.Extent.StartOffset -lt $Call.Extent.StartOffset) { return $true }
                 }
             }
         }
@@ -88,28 +178,40 @@ function Find-PurviewOwnershipViolation {
 
     $owners = @{}
     $aliases = @{}
+    # Consume once per occurrence. Tenant discovery uses two REST lookups.
     $remaining = [Collections.Generic.List[string]]::new()
-    foreach ($exception in $Exceptions) { $remaining.Add($exception) }
+    foreach ($exception in $Exceptions) { $remaining.Add($exception.ToLowerInvariant()) }
 
     foreach ($path in $Scripts.Keys) {
         $ast = $Scripts[$path]
-        if ($ast.UsingStatements.Count -or $ast.BeginBlock -or $ast.ProcessBlock -or $ast.ParamBlock -or
+        if ($ast.ScriptRequirements -or $ast.UsingStatements.Count -or $ast.BeginBlock -or $ast.ProcessBlock -or $ast.ParamBlock -or
             $ast.DynamicParamBlock -or $ast.CleanBlock -or $ast.EndBlock.Traps) {
             "$path has file-level declarations incompatible with consolidation"
         }
         foreach ($definition in $ast.EndBlock.Statements) {
             if ($definition -isnot [FunctionDefinitionAst]) {
                 if ($definition -is [AssignmentStatementAst] -and $definition.Operator -eq 'Equals' -and
-                    $remaining.Remove("$path init $($definition.Left.Extent.Text)")) { continue }
+                    $remaining.Remove(("$path init $($definition.Left.Extent.Text)").ToLowerInvariant())) {
+                    foreach ($command in $definition.Right.FindAll({ $args[0] -is [CommandAst] -or
+                        $args[0] -is [FunctionDefinitionAst] }, $true)) {
+                        if ($path -eq 'internal/functions/Get-PurviewPageHeader.ps1' -and
+                            $command -is [CommandAst] -and $command.Parent -eq $definition.Right -and
+                            $command.CommandElements[0] -is [ScriptBlockExpressionAst]) { continue }
+                        "$path has unexpected import-time command at line $($command.Extent.StartLineNumber)"
+                    }
+                    continue
+                }
                 "$path at line $($definition.Extent.StartLineNumber) has unexpected import-time code"
                 continue
             }
             $name = $definition.Name
+            if ($name.Contains(':')) { "$path uses scoped function name $name" }
             if ($owners.ContainsKey($name)) { "$path duplicates $name from $($owners[$name])" }
             $owners[$name] = $path
             foreach ($attribute in $definition.Body.ParamBlock.Attributes) {
-                if ($attribute.TypeName.Name -in 'Alias', 'AliasAttribute') {
+                if ($attribute.TypeName.GetReflectionAttributeType() -eq [System.Management.Automation.AliasAttribute]) {
                     foreach ($argument in $attribute.PositionalArguments) {
+                        if ($argument -isnot [StringConstantExpressionAst]) { "$path has unsupported alias"; continue }
                         if ($aliases.ContainsKey($argument.Value)) { "$path duplicates alias $($argument.Value)" }
                         $aliases[$argument.Value] = $name
                     }
@@ -123,7 +225,7 @@ function Find-PurviewOwnershipViolation {
 
     $domains = 'internal/functions/PolicyReport.ps1', 'internal/functions/RetentionLocation.ps1'
     $projectionCalls = 'Resolve-PurviewPolicyCollection', 'Get-PurviewComplianceAssignedGuid',
-        'Test-PurviewPolicyReportDate', 'Test-PurviewRecordIdentity'
+        'Test-PurviewRecordIdentity'
 
     foreach ($path in $Scripts.Keys) {
         $internal = $path -like 'internal/functions/*'
@@ -131,65 +233,62 @@ function Find-PurviewOwnershipViolation {
             if ($definition -isnot [FunctionDefinitionAst]) { continue }
             $caller = $definition.Name
             $source = "$path $caller"
-            foreach ($call in $definition.Body.FindAll({ $args[0] -is [CommandAst] }, $true)) {
+            foreach ($call in $definition.FindAll({ $args[0] -is [CommandAst] }, $true)) {
+                for ($i = 1; $i -lt $call.CommandElements.Count; $i++) {
+                    $arg = $call.CommandElements[$i]
+                    if ($arg -is [CommandParameterAst] -and $arg.ParameterName -eq 'ReadbackGetter') {
+                        $getter = $arg.Argument ?? $call.CommandElements[$i + 1]
+                        Test-ReadbackTarget $getter $source $owners $remaining
+                    }
+                }
                 $name = $call.GetCommandName()
                 $location = "$source at line $($call.Extent.StartLineNumber)"
                 if (!$name) {
+                    if ($call.InvocationOperator -eq 'Dot') { "$location uses dynamic dot sourcing" }
                     if ($path -eq $domains[0]) { "$location uses computed dispatch in a projection" }
                     continue
                 }
                 $target = ($name -split '\\')[-1]
+                if ($target -match '^(script|global|local|private):') { $target = $target.Split(':')[-1] }
                 if ($aliases.ContainsKey($target)) { $target = $aliases[$target] }
-                if ($target -in 'Invoke-WebRequest', 'Invoke-RestMethod', 'iwr', 'irm') {
-                    if (!$remaining.Remove("$source $target")) { "$location directly calls HTTP via $target" }
+                if ($target -in 'Invoke-WebRequest', 'Invoke-RestMethod', 'iwr', 'irm', 'curl', 'curl.exe',
+                    'wget', 'wget.exe', 'Start-BitsTransfer') {
+                    if (!$internal -or !$remaining.Remove(("$source $target").ToLowerInvariant())) { "$location directly calls HTTP via $target" }
                     continue
                 }
-                if ($target -notmatch '^[a-z]+-Purview') {
-                    if ($path -eq $domains[0]) { "$location calls unexpected projection dependency $target" }
-                    continue
-                }
+                if ($target -in 'Invoke-Expression', 'iex') { "$location invokes a computed expression" }
+                if ($target -in 'Set-Alias', 'New-Alias', 'sal', 'nal') { "$location creates a runtime alias" }
                 if ($name -eq $target -and (Test-PurviewLocalCall -Call $call -Name $target)) { continue }
                 $owner = $owners[$target]
-                if (!$owner) { "$location calls missing command $target" }
+                if (!$owner) {
+                    if ($target -match '^[a-z]+-Purview') { "$location calls missing command $target" }
+                    elseif ($path -eq $domains[0]) { "$location calls unexpected projection dependency $target" }
+                }
                 elseif ($internal -and $owner -like 'functions/*') {
-                    if (!$remaining.Remove("$source $target")) { "$location calls public command $target" }
+                    if (!$remaining.Remove(("$source $target").ToLowerInvariant())) { "$location calls public command $target" }
                 }
                 elseif ($internal -and $owner -in $domains -and $owner -ne $path) {
                     "$location calls $target in $owner"
                 }
-                elseif ($path -eq $domains[0] -and $target -notin $projectionCalls) {
+                elseif ($path -eq $domains[0] -and ($target -like 'Invoke-Purview*' -or
+                    ($owner -ne $path -and $target -notin $projectionCalls))) {
                     "$location calls unexpected projection dependency $target"
                 }
             }
 
             # Literal getter names in change splats refer to PowerShell commands.
             # Remote ReadbackCmdlet strings and calculated getters have separate contracts.
-            foreach ($table in $definition.Body.FindAll({ $args[0] -is [HashtableAst] }, $true)) {
+            foreach ($table in $definition.FindAll({ $args[0] -is [HashtableAst] }, $true)) {
                 foreach ($pair in $table.KeyValuePairs) {
-                    if ($pair.Item1.Value -ne 'ReadbackGetter') { continue }
+                    if ($pair.Item1 -isnot [StringConstantExpressionAst] -or $pair.Item1.Value -ne 'ReadbackGetter') { continue }
                     if ($pair.Item2 -isnot [PipelineAst]) { continue }
-                    $value = $pair.Item2.GetPureExpression()
-                    if ($value -is [StringConstantExpressionAst] -and $owners[$value.Value] -notlike 'functions/*') {
-                        "$source names missing public ReadbackGetter $($value.Value)"
-                    }
+                    Test-ReadbackTarget $pair.Item2.GetPureExpression() $source $owners $remaining
                 }
             }
 
             if ($path -notmatch '^internal/functions/(PortalTransport|Invoke-Purview(Portal|Proxy|Page|Service|SessionWeb)Request)\.ps1$') { continue }
-            foreach ($branch in $definition.Body.FindAll({ $args[0] -is [SwitchStatementAst] }, $true)) {
-                if ($caller -ne 'Invoke-PurviewRegisteredRoute' -or
-                    $branch.Condition.Extent.Text -notin '$Name', '[string]$route.surface') {
-                    "$source contains an unreviewed transport switch"
-                }
-            }
-            foreach ($literal in $definition.Body.FindAll({ $args[0] -is [StringConstantExpressionAst] }, $true)) {
-                if ($literal.Parent -is [MemberExpressionAst]) { continue }
-                if ($caller -eq 'Restore-PurviewJsonName' -and $literal.Value -ceq 'SearchId') { continue }
-                if ($literal.Value -cnotmatch '^(Get|Set|New|Remove|Search|Test|Invoke|Update)[A-Z]\w+$') { continue }
-                $kind = Get-PurviewRouteUse $literal
-                if (!$remaining.Remove("$source $kind $($literal.Value)")) {
-                    "$source selects feature route $($literal.Value)"
-                }
+            foreach ($decision in Get-TransportDecision $definition) {
+                if (!$remaining.Remove(("$source $decision").ToLowerInvariant())) { "$source selects feature route via $decision" }
             }
         }
     }
