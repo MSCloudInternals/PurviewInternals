@@ -5,6 +5,7 @@
 ### Added
 
 - `Search-PurviewActivityExplorer` can group returned records [by activity](docs/usage-reference.md#activity-explorer-counts-by-activity) with `-ActivitySummary` or [by workload](docs/usage-reference.md#activity-explorer-workload-counts) with `-WorkloadSummary`. Both summaries omit individual events. Check `LimitReached` and `DuplicateRecordCount` before interpreting the totals.
+- [`Get-PurviewDlpPolicyMap`](docs/usage-reference.md#map-dlp-rules-to-policies) matches scoped rules to policy distribution status and identifies empty scopes and unmatched inventory rules.
 
 ## [0.3.1] - Policy reporting and settings reliability
 
