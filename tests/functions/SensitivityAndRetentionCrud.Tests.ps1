@@ -91,6 +91,10 @@ Describe 'Sensitivity and retention CRUD' {
         }
     }
 
+    BeforeAll {
+        . "$PSScriptRoot/../assets/ComplianceAdminFailure.ps1"
+    }
+
     BeforeEach {
         InModuleScope PurviewInternals {
             $script:sensitivityRetentionConnection = @{
@@ -527,26 +531,11 @@ Describe 'Sensitivity and retention CRUD' {
             @{
                 StatusCode = 200
                 Headers = @{ 'Content-Type' = 'application/json' }
-                Content = '{"value":[{"Name":"A","ResultData":"[{\"error\":\"RESPMARKER112\",\"ResultStatus\":\"Failed\"}]"}]}'
+                Content = '{"value":[{"Name":"A","ResultData":"[{\"error\":\"RESPMARKER112\"}]"}]}'
             }
         } -ModuleName PurviewInternals -ParameterFilter {
             (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $ErrorCmdlet
         }
-
-        $records = [System.Collections.Generic.List[object]]::new()
-        $caught = try {
-            & {
-                switch ($Operation) {
-                    'get' { Get-PurviewRetentionRule }
-                    'raw get' { Get-PurviewRetentionRule -Raw }
-                    'create' { New-PurviewRetentionRule -Name A -Policy Requested -Confirm:$false }
-                    'update' { Set-PurviewRetentionRule -Identity A -Comment test -Confirm:$false }
-                    'remove' { Remove-PurviewRetentionRule -Identity A -Confirm:$false }
-                    'update readback' { Set-PurviewRetentionRule -Identity A -Comment test -PassThru -Confirm:$false }
-                }
-            } | ForEach-Object { $records.Add($_) }
-        }
-        catch { $_ }
 
         $expectedError = if ($Operation -eq 'update readback') {
             'Set-RetentionComplianceRule completed, but PassThru could not confirm a unique record.'
@@ -554,9 +543,19 @@ Describe 'Sensitivity and retention CRUD' {
         else {
             "Purview reported that $ErrorCmdlet failed."
         }
-        $caught.Exception.Message | Should -BeExactly $expectedError
-        ($global:Error | Out-String) | Should -Not -Match 'RESPMARKER112'
-        $records.Count | Should -Be 0
+        Assert-RedactedAdminFailure -ExpectedMessage $expectedError -Marker 'RESPMARKER112' -Action {
+            switch ($Operation) {
+                'get' { Get-PurviewRetentionRule }
+                'raw get' { Get-PurviewRetentionRule -Raw }
+                'create' { New-PurviewRetentionRule -Name A -Policy Requested -Confirm:$false }
+                'update' { Set-PurviewRetentionRule -Identity A -Comment test -Confirm:$false }
+                'remove' { Remove-PurviewRetentionRule -Identity A -Confirm:$false }
+                'update readback' { Set-PurviewRetentionRule -Identity A -Comment test -PassThru -Confirm:$false }
+            }
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            (ConvertFrom-Json -InputObject $Body).CmdletInput.CmdletName -eq $ErrorCmdlet
+        }
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times $RequestCount
     }
 
@@ -616,9 +615,10 @@ Describe 'Sensitivity and retention CRUD' {
             }
         } -ModuleName PurviewInternals
 
-        $caught = try { Set-PurviewRetentionRule -Identity Pilot -Comment Updated -PassThru -Confirm:$false } catch { $_ }
-        $caught.Exception.Message | Should -BeExactly 'Purview reported that Set-RetentionComplianceRule failed.'
-        ($global:Error | Out-String) | Should -Not -Match 'WRITE-RESPMARKER'
+        $expected = 'Purview reported that Set-RetentionComplianceRule failed.'
+        Assert-RedactedAdminFailure -ExpectedMessage $expected -Marker 'WRITE-RESPMARKER' -Action {
+            Set-PurviewRetentionRule -Identity Pilot -Comment Updated -PassThru -Confirm:$false
+        }
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
     }
 
@@ -720,11 +720,11 @@ Describe 'Sensitivity and retention CRUD' {
                     Content = '[{"Name":"A"},{"ResultData":{"error":"READ-RESPMARKER"}}]'
                 }
             } -ModuleName PurviewInternals
-            $records = [System.Collections.Generic.List[object]]::new()
-            $caught = try { Get-PurviewRetentionRule -Raw:$UseRaw | ForEach-Object { $records.Add($_) } } catch { $_ }
-            $caught.Exception.Message | Should -BeExactly 'Purview reported that Get-RetentionComplianceRule failed.'
-            ($global:Error | Out-String) | Should -Not -Match 'READ-RESPMARKER'
-            $records.Count | Should -Be 0
+            $expected = 'Purview reported that Get-RetentionComplianceRule failed.'
+            Assert-RedactedAdminFailure -ExpectedMessage $expected -Marker 'READ-RESPMARKER' -Action {
+                Get-PurviewRetentionRule -Raw:$UseRaw
+            }
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
         }
 
         It 'returns the raw response envelope' {
@@ -750,11 +750,11 @@ Describe 'Sensitivity and retention CRUD' {
                     Content = '{"value":[{"Name":"Pilot"},{"ResultData":{"value":[{"ErrorData":{"ExceptionName":"sensitive-request-data"}}]}}]}'
                 }
             } -ModuleName PurviewInternals
-            $records = [System.Collections.Generic.List[object]]::new()
-            $caught = try { Get-PurviewRetentionRule -Raw:$UseRaw | ForEach-Object { $records.Add($_) } } catch { $_ }
-            $caught.Exception.Message | Should -BeExactly 'Purview reported that Get-RetentionComplianceRule failed.'
-            $caught.ToString() | Should -Not -Match 'sensitive-request-data'
-            $records.Count | Should -Be 0
+            $expected = 'Purview reported that Get-RetentionComplianceRule failed.'
+            Assert-RedactedAdminFailure -ExpectedMessage $expected -Marker 'sensitive-request-data' -Action {
+                Get-PurviewRetentionRule -Raw:$UseRaw
+            }
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
         }
     }
 }

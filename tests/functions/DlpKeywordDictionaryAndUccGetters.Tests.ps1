@@ -46,6 +46,11 @@ Describe 'DLP keyword dictionaries and Ucc Admin getters' {
             }
         )
     }
+
+    BeforeAll {
+        . "$PSScriptRoot/../assets/ErrorHistory.ps1"
+    }
+
     BeforeEach {
         InModuleScope PurviewInternals {
             $script:wave8aOriginalConnection = @{
@@ -139,10 +144,7 @@ Describe 'DLP keyword dictionaries and Ucc Admin getters' {
             $previousErrors = $global:Error.ToArray()
             $null = & $Command
             $null = & $Command -Raw
-            $global:Error.Count | Should -Be $previousErrors.Count
-            for ($index = 0; $index -lt $previousErrors.Count; $index++) {
-                [object]::ReferenceEquals($global:Error[$index], $previousErrors[$index]) | Should -BeTrue
-            }
+            Assert-ErrorHistory -Expected $previousErrors
         }
         finally {
             $global:Error.Clear()
@@ -154,20 +156,12 @@ Describe 'DLP keyword dictionaries and Ucc Admin getters' {
         $reply = '[{"Name":"Pilot","value":"[draft]","ResultData":"{pending}"}]'
         $originalErrors = $global:Error.ToArray()
         try {
-            $global:Error.Clear()
-            foreach ($number in 1..256) {
-                Write-Error "entry$number" -ErrorAction SilentlyContinue
-            }
-            $global:Error.Count | Should -Be 256
-            $previousErrors = $global:Error.ToArray()
+            $previousErrors = Initialize-FullErrorHistory
 
             foreach ($raw in $false, $true) {
                 $null = & $Command -Raw:$raw
-                $global:Error.Count | Should -Be 256
+                Assert-ErrorHistory -Expected $previousErrors
                 $global:Error[-1].Exception.Message | Should -BeExactly 'entry1'
-                for ($index = 0; $index -lt $previousErrors.Count; $index++) {
-                    [object]::ReferenceEquals($global:Error[$index], $previousErrors[$index]) | Should -BeTrue
-                }
             }
         }
         finally {
@@ -290,20 +284,12 @@ Describe 'DLP keyword dictionaries and Ucc Admin getters' {
         $reply = '{"value":[null,"[draft]","[NaN]","[1,]","{pending}",{"Name":"real"}]}'
         $originalErrors = $global:Error.ToArray()
         try {
-            $global:Error.Clear()
-            foreach ($number in 1..256) {
-                Write-Error "entry$number" -ErrorAction SilentlyContinue
-            }
-            $global:Error.Count | Should -Be 256
-            $previousErrors = $global:Error.ToArray()
+            $previousErrors = Initialize-FullErrorHistory
 
             $records = @(& $Command)
             $records.Count | Should -Be 1
             $records[0].Name | Should -BeExactly 'real'
-            $global:Error.Count | Should -Be 256
-            for ($index = 0; $index -lt $previousErrors.Count; $index++) {
-                [object]::ReferenceEquals($global:Error[$index], $previousErrors[$index]) | Should -BeTrue
-            }
+            Assert-ErrorHistory -Expected $previousErrors
         }
         finally {
             $global:Error.Clear()

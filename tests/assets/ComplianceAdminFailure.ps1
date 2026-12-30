@@ -1,15 +1,37 @@
 # Check only errors produced by this call, even when the caller's history is full.
 function Assert-RedactedAdminFailure {
-    param([scriptblock]$Action, [string]$ExpectedMessage)
+    param(
+        [scriptblock]$Action,
+        [string]$ExpectedMessage,
+        [string]$Marker = 'PRIVATE-ADMIN-DETAIL',
+        [switch]$Like,
+        [switch]$NoInnerException
+    )
 
     $history = $global:Error.ToArray()
     $records = [Collections.Generic.List[object]]::new()
     try {
         $global:Error.Clear()
         $caught = try { & $Action | ForEach-Object { $records.Add($_) } } catch { $_ }
-        $caught.Exception.Message | Should -BeExactly $ExpectedMessage
+        # Keep service text out of assertion diffs in the console and test XML.
+        $matched = if ($null -eq $caught) {
+            $false
+        }
+        elseif ($Like) {
+            $caught.Exception.Message -like $ExpectedMessage
+        }
+        else {
+            [string]::Equals($caught.Exception.Message, $ExpectedMessage, [StringComparison]::Ordinal)
+        }
+        $matched | Should -BeTrue -Because 'the command must throw the expected Admin failure'
+        if ($NoInnerException) {
+            ($null -eq $caught.Exception.InnerException) | Should -BeTrue -Because 'decoder details must be removed'
+        }
         $records.Count | Should -Be 0
-        ($global:Error | Out-String) | Should -Not -Match 'PRIVATE-ADMIN-DETAIL'
+        # Also check unformatted text in case the console wraps a marker across lines.
+        $errors = @($caught) + $global:Error.ToArray()
+        $details = ($errors -join [Environment]::NewLine) + ($errors | Out-String)
+        ($details -match [regex]::Escape($Marker)) | Should -BeFalse -Because 'service details must stay private'
     }
     finally {
         $global:Error.Clear()

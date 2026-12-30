@@ -30,6 +30,12 @@ Describe 'Purview role group Admin commands' {
             }
         }
     }
+
+    BeforeAll {
+        . "$PSScriptRoot/../assets/ErrorHistory.ps1"
+        . "$PSScriptRoot/../assets/ComplianceAdminFailure.ps1"
+    }
+
     BeforeEach {
         InModuleScope PurviewInternals {
             $script:roleGroupOriginalConnection = @{
@@ -182,11 +188,7 @@ Describe 'Purview role group Admin commands' {
     It 'rejects duplicate encoded names without losing history to the decoder error' {
         $originalErrors = $global:Error.ToArray()
         try {
-            $global:Error.Clear()
-            foreach ($number in 1..256) {
-                Write-Error "entry$number" -ErrorAction SilentlyContinue
-            }
-            $previousErrors = $global:Error.ToArray()
+            $previousErrors = Initialize-FullErrorHistory
             try {
                 @{ ResultData = '[{"Name":"Pilot","Name":"private-duplicate-value"}]' } |
                     Remove-PurviewRoleGroup -Confirm:$false
@@ -195,10 +197,8 @@ Describe 'Purview role group Admin commands' {
             catch {
                 $_.Exception.Message | Should -BeExactly 'A compliance response envelope could not be decoded.'
             }
-            $global:Error.Count | Should -Be 256
-            for ($index = 1; $index -lt 256; $index++) {
-                [object]::ReferenceEquals($global:Error[$index], $previousErrors[$index - 1]) | Should -BeTrue
-            }
+            # The new error evicts only the oldest entry.
+            Assert-ErrorHistory -Expected $previousErrors[0..254] -Offset 1
         }
         finally {
             $global:Error.Clear()
@@ -253,21 +253,13 @@ Describe 'Purview role group Admin commands' {
         $reply = '{"value":[null,"","   ",{},{"ResultData":" "},"[draft]","[NaN]","[1,]","{pending}",{"Name":"Alice"}]}'
         $originalErrors = $global:Error.ToArray()
         try {
-            $global:Error.Clear()
-            foreach ($number in 1..256) {
-                Write-Error "entry$number" -ErrorAction SilentlyContinue
-            }
-            $global:Error.Count | Should -Be 256
-            $previousErrors = $global:Error.ToArray()
+            $previousErrors = Initialize-FullErrorHistory
 
             $records = @(Get-PurviewRoleGroupMember Pilot)
             $records | Should -HaveCount 1
             $records[0].Name | Should -BeExactly 'Alice'
             (Get-PurviewRoleGroupMember Pilot -Raw).value | Should -HaveCount 10
-            $global:Error.Count | Should -Be 256
-            for ($index = 0; $index -lt $previousErrors.Count; $index++) {
-                [object]::ReferenceEquals($global:Error[$index], $previousErrors[$index]) | Should -BeTrue
-            }
+            Assert-ErrorHistory -Expected $previousErrors
         }
         finally {
             $global:Error.Clear()
@@ -295,10 +287,10 @@ Describe 'Purview role group Admin commands' {
     ) {
         $reply = $InvalidBody
         $responseContentType = $MediaType
-        $caughtError = { Get-PurviewRoleGroupMember Pilot -Raw:$Raw } |
-            Should -Throw 'Purview admin InvokeCommand request failed for Get-RoleGroupMember.' -PassThru
-        $caughtError.Exception.InnerException | Should -BeNullOrEmpty
-        ($global:Error | Out-String) | Should -Not -Match 'private-parser-detail'
+        $expected = 'Purview admin InvokeCommand request failed for Get-RoleGroupMember.'
+        Assert-RedactedAdminFailure -ExpectedMessage $expected -NoInnerException -Marker 'private-parser-detail' -Action {
+            Get-PurviewRoleGroupMember Pilot -Raw:$Raw
+        }
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
     }
 
@@ -401,10 +393,10 @@ Describe 'Purview role group Admin commands' {
 
         It '<Command> rejects malformed readback after a single write' -ForEach $memberReadbacks {
             $readbackReply = '{"value":[{"Name":"private-readback-detail"}'
-            $caughtError = { & $Command @arguments -PassThru } |
-                Should -Throw 'Purview admin InvokeCommand request failed for Get-RoleGroupMember.' -PassThru
-            $caughtError.Exception.InnerException | Should -BeNullOrEmpty
-            ($global:Error | Out-String) | Should -Not -Match 'private-readback-detail'
+            $expected = 'Purview admin InvokeCommand request failed for Get-RoleGroupMember.'
+            Assert-RedactedAdminFailure -ExpectedMessage $expected -NoInnerException -Marker 'private-readback-detail' -Action {
+                & $Command @arguments -PassThru
+            }
             Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
         }
     }
