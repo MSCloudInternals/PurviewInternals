@@ -51,7 +51,16 @@ function Get-PurviewOwnershipException {
 
 function Get-OwnershipExpression {
     param($Node)
-    while ($Node -is [ParenExpressionAst]) { $Node = $Node.Pipeline.GetPureExpression() }
+    while ($Node -is [ParenExpressionAst] -or $Node -is [ConvertExpressionAst]) {
+        if ($Node -is [ConvertExpressionAst]) {
+            if ($Node.Type.TypeName.FullName -notin 'string', 'System.String') { break }
+            $Node = $Node.Child
+            continue
+        }
+        $inner = $Node.Pipeline.GetPureExpression()
+        if (!$inner) { break }
+        $Node = $inner
+    }
     return $Node
 }
 
@@ -81,8 +90,9 @@ function Get-DispatchSurface {
 }
 
 function Get-TransportDecision {
-    param([FunctionDefinitionAst]$Definition)
+    param([FunctionDefinitionAst]$Definition, [string[]]$RouteNames)
     $body = $Definition
+    $selectors = '$Name', '$Service', '$route.name', '$routeName'
     foreach ($branch in $body.FindAll({ $args[0] -is [SwitchStatementAst] }, $true)) {
         $selector = $branch.Condition.Extent.Text
         if ($selector -notmatch '\$(Name|Service|route|routeName)\b') { continue }
@@ -121,28 +131,37 @@ function Get-TransportDecision {
         }
     }
     foreach ($method in $body.FindAll({ $args[0] -is [InvokeMemberExpressionAst] }, $true)) {
-        if ($method.Expression.Extent.Text -in '$Name', '$Service', '$route.name') { 'selector method' }
+        if ((Get-OwnershipExpression $method.Expression).Extent.Text -in $selectors) { 'selector method' }
     }
     foreach ($test in $body.FindAll({ $args[0] -is [BinaryExpressionAst] }, $true)) {
+        # Boolean composition does not select a route. Nested comparisons are scanned separately.
+        if ($test.Operator -in 'And', 'Or', 'Xor') { continue }
         # A cookie-name check supplies the XsrfHeader switch, not a route.
         if ($Definition.Name -eq 'Set-PurviewConnectionSettingsCore' -and
             $test.Parent -is [CommandExpressionAst] -and $test.Parent.Parent.Parent.Parent -is [CommandParameterAst] -and
             $test.Parent.Parent.Parent.Parent.ParameterName -eq 'XsrfHeader') { continue }
         $left = Get-OwnershipExpression $test.Left
         $right = Get-OwnershipExpression $test.Right
-        if ($right.Extent.Text -in '$Name', '$Service', '$route.name') { $left, $right = $right, $left }
-        if ($left.Extent.Text -notin '$Name', '$Service', '$route.name') { continue }
+        if ($right.Extent.Text -in $selectors) { $left, $right = $right, $left }
+        if ($left.Extent.Text -notin $selectors) { continue }
         if ($left.Extent.Text -eq '$Name' -and $test.Operator -in 'Ieq', 'Ceq' -and
             $right -is [StringConstantExpressionAst]) {
             "$(Get-DispatchSurface $test) comparison $($right.Value)"
         } else { 'unreviewed comparison' }
     }
     foreach ($table in $body.FindAll({ $args[0] -is [HashtableAst] }, $true)) {
+        # Authentication validation rows carry a path and status. Other named
+        # objects matter here only if they identify an actual registry route.
+        $keys = foreach ($entry in $table.KeyValuePairs) {
+            if ($entry.Item1 -is [StringConstantExpressionAst]) { $entry.Item1.Value }
+        }
+        $isValidationProfile = $keys -contains 'Path' -and $keys -contains 'StatusCode'
         foreach ($pair in $table.KeyValuePairs) {
             if ($pair.Item1 -is [StringConstantExpressionAst] -and $pair.Item1.Value -eq 'Name' -and
                 $pair.Item2 -is [PipelineAst]) {
                 $value = Get-OwnershipExpression $pair.Item2.GetPureExpression()
                 if ($value -is [StringConstantExpressionAst]) {
+                    if (!$isValidationProfile -and $value.Value -notin $RouteNames) { continue }
                     $context = ''
                     for ($scope = $table.Parent; $scope; $scope = $scope.Parent) {
                         if ($scope -is [CatchClauseAst]) { $context = ' catch'; break }
@@ -174,7 +193,7 @@ function Test-PurviewLocalCall {
 }
 
 function Find-PurviewOwnershipViolation {
-    param([hashtable]$Scripts, [string[]]$Exceptions = @())
+    param([hashtable]$Scripts, [string[]]$Exceptions = @(), [string[]]$RouteNames = @())
 
     $owners = @{}
     $aliases = @{}
@@ -184,9 +203,13 @@ function Find-PurviewOwnershipViolation {
 
     foreach ($path in $Scripts.Keys) {
         $ast = $Scripts[$path]
-        if ($ast.ScriptRequirements -or $ast.UsingStatements.Count -or $ast.BeginBlock -or $ast.ProcessBlock -or $ast.ParamBlock -or
+        if (($ast.EndBlock -and !$ast.EndBlock.Unnamed) -or $ast.ScriptRequirements -or $ast.UsingStatements.Count -or
+            $ast.BeginBlock -or $ast.ProcessBlock -or $ast.ParamBlock -or
             $ast.DynamicParamBlock -or $ast.CleanBlock -or $ast.EndBlock.Traps) {
             "$path has file-level declarations incompatible with consolidation"
+        }
+        foreach ($scoped in $ast.FindAll({ $args[0] -is [FunctionDefinitionAst] -and $args[0].Name.Contains(':') }, $true)) {
+            "$path uses scoped function name $($scoped.Name)"
         }
         foreach ($definition in $ast.EndBlock.Statements) {
             if ($definition -isnot [FunctionDefinitionAst]) {
@@ -205,9 +228,9 @@ function Find-PurviewOwnershipViolation {
                 continue
             }
             $name = $definition.Name
-            if ($name.Contains(':')) { "$path uses scoped function name $name" }
             if ($owners.ContainsKey($name)) { "$path duplicates $name from $($owners[$name])" }
             $owners[$name] = $path
+            if (!$definition.Body.ParamBlock) { continue }
             foreach ($attribute in $definition.Body.ParamBlock.Attributes) {
                 if ($attribute.TypeName.GetReflectionAttributeType() -eq [System.Management.Automation.AliasAttribute]) {
                     foreach ($argument in $attribute.PositionalArguments) {
@@ -262,7 +285,10 @@ function Find-PurviewOwnershipViolation {
                 $owner = $owners[$target]
                 if (!$owner) {
                     if ($target -match '^[a-z]+-Purview') { "$location calls missing command $target" }
-                    elseif ($path -eq $domains[0]) { "$location calls unexpected projection dependency $target" }
+                    elseif ($path -eq $domains[0] -and $target -notin 'Sort-Object', 'Where-Object',
+                        'ForEach-Object', 'Select-Object', 'Write-Output') {
+                        "$location calls unexpected projection dependency $target"
+                    }
                 }
                 elseif ($internal -and $owner -like 'functions/*') {
                     if (!$remaining.Remove(("$source $target").ToLowerInvariant())) { "$location calls public command $target" }
@@ -287,8 +313,11 @@ function Find-PurviewOwnershipViolation {
             }
 
             if ($path -notmatch '^internal/functions/(PortalTransport|Invoke-Purview(Portal|Proxy|Page|Service|SessionWeb)Request)\.ps1$') { continue }
-            foreach ($decision in Get-TransportDecision $definition) {
-                if (!$remaining.Remove(("$source $decision").ToLowerInvariant())) { "$source selects feature route via $decision" }
+            foreach ($decision in Get-TransportDecision $definition $RouteNames) {
+                if ($decision -in 'transport switch', 'selector method', 'unreviewed comparison' -or
+                    !$remaining.Remove(("$source $decision").ToLowerInvariant())) {
+                    "$source selects feature route via $decision"
+                }
             }
         }
     }

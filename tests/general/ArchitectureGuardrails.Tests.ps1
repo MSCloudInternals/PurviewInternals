@@ -235,7 +235,10 @@ Describe 'PurviewInternals architecture guardrails' {
             if ($path -match '^(internal/)?functions/.+\.ps1$') { $scripts[$path] = $scriptFile.Ast }
         }
         $scripts.Count | Should -BeGreaterThan 0
-        Find-PurviewOwnershipViolation -Scripts $scripts -Exceptions (Get-PurviewOwnershipException) |
+        $registry = Get-Content -LiteralPath "$PSScriptRoot/../../build/metadata/purview-surface-registry.json" -Raw |
+            ConvertFrom-Json -Depth 80
+        $registry.routes.name | Should -Contain 'GetDlpSetting'
+        Find-PurviewOwnershipViolation -Scripts $scripts -RouteNames $registry.routes.name -Exceptions (Get-PurviewOwnershipException) |
             Should -BeNullOrEmpty
 
         foreach ($anchor in @{
@@ -350,6 +353,16 @@ Describe 'PowerShell ownership examples' {
         $scripts[$transport] = Get-ExampleAst 'function Invoke-PurviewRegisteredRoute {}'
     }
 
+    It 'handles absent parameter blocks and dynamic keys under strict mode' {
+        $scripts[$feature] = Get-ExampleAst 'function Get-PurviewValue { @{ $key = "v"; ReadbackGetter = ([string]"Get-PurviewExample") } }'
+        $scripts[$transport] = Get-ExampleAst 'function Invoke-PurviewRegisteredRoute { @{ $key = "v" }; if ((Get-Item .) -eq $value) {} }'
+        $errors = & {
+            Set-StrictMode -Version Latest
+            Find-PurviewOwnershipViolation $scripts
+        }
+        $errors | Should -BeNullOrEmpty
+    }
+
     It 'allows a new feature file, local shadowing, public composition and computed route data' {
         $scripts[$feature] = Get-ExampleAst @'
 function Get-PurviewValue {
@@ -375,6 +388,11 @@ function Set-PurviewExample {
         @{ Case = 'a native download'; Source = 'function Get-PurviewValue { curl.exe $uri }'; Reason = 'directly calls HTTP' }
         @{ Case = 'dynamic dot sourcing'; Source = 'function Get-PurviewValue { . $target }'; Reason = 'dynamic dot sourcing' }
         @{ Case = 'expression execution'; Source = 'function Get-PurviewValue { Get-Command X | Invoke-Expression }'; Reason = 'computed expression' }
+        @{ Case = 'a nested script definition'; Source = 'function Get-PurviewValue { function script:Get-PurviewHidden {} }'; Reason = 'scoped function name' }
+        @{ Case = 'a nested global definition'; Source = 'function Get-PurviewValue { function global:Get-PurviewHidden {} }'; Reason = 'scoped function name' }
+        @{ Case = 'an explicit file end block'; Source = 'end { function Get-PurviewValue {} }'; Reason = 'file-level' }
+        @{ Case = 'a cast getter'; Source = 'function Get-PurviewValue { @{ReadbackGetter=[string]"Get-PurviewGone"} }'; Reason = 'missing public ReadbackGetter' }
+        @{ Case = 'a cast direct getter'; Source = 'function Get-PurviewValue { Invoke-Change -ReadbackGetter ([string]"Get-PurviewGone") }'; Reason = 'missing public ReadbackGetter' }
         @{ Case = 'a scoped definition'; Source = 'function script:Get-PurviewValue {}'; Reason = 'scoped function name' }
         @{ Case = 'a runtime alias'; Source = 'function Get-PurviewValue { Set-Alias net Invoke-WebRequest }'; Reason = 'runtime alias' }
         @{ Case = 'a script requirement'; Source = "#requires -Version 7.6`nfunction Get-PurviewValue {}"; Reason = 'file-level' }
@@ -412,7 +430,7 @@ function Get-PurviewPolicyReport {
         function Read-Row { Format-Row 1 }
         Test-PurviewLocal 1
         Test-PurviewRecordIdentity
-        Read-Row
+        Read-Row | Where-Object { $_ } | Sort-Object Name | Select-Object Name | ForEach-Object { Write-Output $_ }
     }
 }
 '@
@@ -424,6 +442,7 @@ function Get-PurviewPolicyReport {
 
     It 'keeps projections free of <Source>' -ForEach @(
         @{ Source = 'Invoke-PurviewRegisteredRoute -Name GetDlpSetting'; Reason = 'unexpected projection dependency' }
+        @{ Source = '$Rows | ForEach-Object { Get-PurviewExample }'; Reason = 'calls public command' }
         @{ Source = 'Get-PurviewExample'; Reason = 'calls public command' }
         @{ Source = '$read = "Get-PurviewExample"; & $read'; Reason = 'computed dispatch' }
         @{ Source = 'Microsoft.PowerShell.Utility\Invoke-RestMethod $uri'; Reason = 'directly calls HTTP' }
@@ -438,9 +457,12 @@ function Invoke-PurviewRegisteredRoute {
     $opts = @{ SetCookie = $true; $key = 'NewSession' }
     switch ($Method) { 'GET' {} }
     switch ($StatusCode) { 404 {} }
-    if (('getExample' -ceq ($Name)) -and $enabled) {}
+    if ((([string]'getExample') -ceq ([System.String]$Name)) -and $enabled) {}
     switch ($Name) { { $_ -in 'First','Second' } {} }
-    $profile = @{ Name = 'Example' }
+    if ($Name -and $Other) {}
+    if ($Service -or $Enabled) {}
+    [pscustomobject]@{ Name = 'Generic' }
+    $profile = @{ Name = 'Example'; Path = '/sample'; StatusCode = 200 }
 }
 '@
         $pins = 'unscoped comparison GetExample', 'unscoped case First', 'unscoped case Second', 'profile Example' |
@@ -460,11 +482,11 @@ function Invoke-PurviewRegisteredRoute {
     }
 
     It 'distinguishes successful and failed validation profiles' {
-        $code = 'function Test-Profile { try { @{Name="GetToken"} } catch { @{Name="GetToken"} } }'
+        $code = 'function Test-Profile { try { @{Name="GetToken";Path="/token";StatusCode=200} } catch { @{Name="GetToken";Path="/token";StatusCode=200} } }'
         $pins = "$transport Test-Profile profile GetToken", "$transport Test-Profile profile GetToken catch"
         $scripts[$transport] = Get-ExampleAst $code
         Find-PurviewOwnershipViolation $scripts $pins | Should -BeNullOrEmpty
-        $scripts[$transport] = Get-ExampleAst 'function Test-Profile { @{Name="GetToken"}; @{Name="GetToken"} }'
+        $scripts[$transport] = Get-ExampleAst 'function Test-Profile { @{Name="GetToken";Path="/token";StatusCode=200}; @{Name="GetToken";Path="/token";StatusCode=200} }'
         $errors = @(Find-PurviewOwnershipViolation $scripts $pins)
         $errors[0] | Should -Match 'selects feature route'
         $errors[1] | Should -Match 'Unused ownership exception'
@@ -498,6 +520,9 @@ function Invoke-PurviewRegisteredRoute {
         '$routeName = $Name; switch ($routeName) { "GetNewFeature" {} }'
         'if ($Name -in "GetAuditRecords","GetNewFeature") {}'
         'if ($Name.Equals("GetNewFeature")) {}'
+        'if ($Name -and [string]$Name -eq "ResetAudit") {}'
+        'if (([string]$Name).Equals("ResetAudit")) {}'
+        'if ($routeName -eq "ResetAudit") {}'
         'if ($Name -eq "getNewFeature") {}'
         'if ($Name -eq "ResetAudit") {}'
         'switch ($Name) { "getdlpsetting" {} }'
@@ -508,7 +533,7 @@ function Invoke-PurviewRegisteredRoute {
         'if ($Name -eq "GetNewFeature") { return 1 }'
     ) {
         $scripts[$transport] = Get-ExampleAst "function Invoke-PurviewRegisteredRoute { $_ }"
-        Find-PurviewOwnershipViolation $scripts | Should -Match 'transport switch|feature route'
+        Find-PurviewOwnershipViolation $scripts -RouteNames 'GetDlpSetting' | Should -Match 'transport switch|feature route'
     }
 
     It 'pins the public call to its actual file and caller and allows public composition' {
