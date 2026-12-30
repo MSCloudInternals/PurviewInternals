@@ -2,6 +2,8 @@ using namespace System.Management.Automation
 using namespace System.Management.Automation.Language
 
 BeforeAll {
+    . "$PSScriptRoot/../assets/ArchitectureOwnership.ps1"
+
     function Find-PurviewResponseCast {
         param([Ast]$ScriptAst)
 
@@ -226,55 +228,26 @@ Describe 'PurviewInternals architecture guardrails' {
         $violations | Should -BeNullOrEmpty
     }
 
-    It 'gives each internal helper one owner and keeps policy dependencies one-way' {
-        $internalRoot = (Get-Item (Join-Path $moduleRoot 'internal/functions')).FullName
-        $internal = @($moduleScripts | Where-Object {
-            $_.File.Extension -eq '.ps1' -and
-                $_.File.FullName.StartsWith($internalRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::Ordinal)
-        })
-        $owners = @{}
-        $violations = foreach ($scriptFile in $internal) {
-            foreach ($definition in $scriptFile.Ast.FindAll({ $args[0] -is [FunctionDefinitionAst] }, $false)) {
-                $name = $definition.Name
-                if ($owners.ContainsKey($name)) {
-                    "$name is defined in $($owners[$name]) and $($scriptFile.File.Name)"
-                }
-                $owners[$name] = $scriptFile.File.Name
-            }
+    It 'checks ownership, import behavior and direct dependencies across both function trees' {
+        $scripts = @{}
+        foreach ($scriptFile in $moduleScripts) {
+            $path = [IO.Path]::GetRelativePath($moduleRoot, $scriptFile.File.FullName).Replace('\', '/')
+            if ($path -match '^(internal/)?functions/.+\.ps1$') { $scripts[$path] = $scriptFile.Ast }
         }
-        $violations | Should -BeNullOrEmpty
-        $owners['Get-PurviewPolicyReport'] | Should -Be 'PolicyReport.ps1'
-        $owners['Get-PurviewRetentionLocationAssessment'] | Should -Be 'RetentionLocation.ps1'
-        $owners['Resolve-PurviewPolicyCollection'] | Should -Be 'DomainRecords.ps1'
+        $scripts.Count | Should -BeGreaterThan 0
+        Find-PurviewOwnershipViolation -Scripts $scripts -Exceptions (Get-PurviewOwnershipException) |
+            Should -BeNullOrEmpty
 
-        # Public commands compose the two domains. Shared code cannot call back into them.
-        $domains = 'PolicyReport.ps1', 'RetentionLocation.ps1'
-        $violations = foreach ($scriptFile in $internal) {
-            $source = $scriptFile.File.Name
-            foreach ($call in $scriptFile.Ast.FindAll({ $args[0] -is [CommandAst] }, $true)) {
-                $name = $call.GetCommandName()
-                if (-not $name) { continue }
-                $name = ($name -split '\\')[-1]
-                $target = $owners[$name]
-                if ($target -in $domains -and $target -ne $source) {
-                    "${source}:$($call.Extent.StartLineNumber) calls $name in $target"
-                }
-                if ($source -eq 'PolicyReport.ps1' -and $name -match '^(Invoke-Purview|Invoke-WebRequest$|Invoke-RestMethod$|iwr$|irm$)') {
-                    "${source}:$($call.Extent.StartLineNumber) must project supplied records without calling $name"
-                }
-            }
+        foreach ($anchor in @{
+            'PolicyReport.ps1' = 'Get-PurviewPolicyReport'
+            'RetentionLocation.ps1' = 'Get-PurviewRetentionLocationAssessment'
+            'DomainRecords.ps1' = 'Resolve-PurviewPolicyCollection'
+            'PortalTransport.ps1' = 'Invoke-PurviewRegisteredRoute'
+        }.GetEnumerator()) {
+            $file = $scripts["internal/functions/$($anchor.Key)"]
+            $file.EndBlock.Statements.Where({ $_ -is [FunctionDefinitionAst] }).Name |
+                Should -Contain $anchor.Value
         }
-        $violations | Should -BeNullOrEmpty
-    }
-
-    It 'routes public HTTP calls through internal transport helpers' {
-        $violations = foreach ($scriptFile in $publicScripts) {
-            $scriptFile.Ast.FindAll({
-                param($node)
-                $node -is [CommandAst] -and $node.GetCommandName() -match '(^|\\)(Invoke-RestMethod|Invoke-WebRequest|irm|iwr)$'
-            }, $true) | ForEach-Object { '{0}:{1}: {2}' -f $_.Extent.File, $_.Extent.StartLineNumber, $_.Extent.Text }
-        }
-        $violations | Should -BeNullOrEmpty
     }
 
     It 'passes PSScriptAnalyzer without errors or warnings' -Skip:($env:CI -ne 'true' -and -not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
@@ -351,5 +324,127 @@ $response.name -as $targetType
         $ast = [Parser]::ParseInput($source, [ref]$null, [ref]$errors)
         $errors | Should -BeNullOrEmpty
         Find-PurviewResponseCast -ScriptAst $ast | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'PowerShell ownership examples' {
+    BeforeAll {
+        function Get-ExampleAst([string]$Source) {
+            $errors = $null
+            $ast = [Parser]::ParseInput($Source, [ref]$null, [ref]$errors)
+            if ($errors) { throw $errors[0] }
+            $ast
+        }
+    }
+
+    BeforeEach {
+        $feature = 'internal/functions/Example.ps1'
+        $report = 'internal/functions/PolicyReport.ps1'
+        $transport = 'internal/functions/PortalTransport.ps1'
+        $public = 'functions/Get-PurviewExample.ps1'
+        $scripts = @{
+            $feature = Get-ExampleAst 'function Get-PurviewValue($InputValue) { $InputValue }'
+            $report = Get-ExampleAst 'function Get-PurviewPolicyReport { param($Row) $Row.Name }'
+            $public = Get-ExampleAst 'function Get-PurviewExample { Get-PurviewValue 1; Get-PurviewPolicyReport }'
+        }
+        $scripts[$transport] = Get-ExampleAst 'function Invoke-PurviewRegisteredRoute {}'
+    }
+
+    It 'allows a new feature file, local shadowing, public composition and computed route data' {
+        $scripts[$feature] = Get-ExampleAst @'
+function Get-PurviewValue {
+    function Get-PurviewPolicyReport { param($Value) $Value }
+    Get-PurviewPolicyReport 1
+    Invoke-PurviewRegisteredRoute -Name $route
+}
+'@
+        $scripts[$transport] = Get-ExampleAst 'function Invoke-PurviewRegisteredRoute { param($Name) $Name }'
+        $scripts['functions/Set-PurviewExample.ps1'] = Get-ExampleAst @'
+function Set-PurviewExample {
+    Get-PurviewExample
+    $options = @{ ReadbackGetter = 'Get-PurviewExample' }
+    $other = @{ ReadbackCmdlet = 'Get-Remote'; ReadbackGetter = { Get-PurviewValue } }
+}
+'@
+        Find-PurviewOwnershipViolation $scripts | Should -BeNullOrEmpty
+    }
+
+    It 'rejects <Case>' -ForEach @(
+        @{ Case = 'a surviving caller'; Source = 'function Get-PurviewReplacement {}'; Reason = 'missing command Get-PurviewValue' }
+        @{ Case = 'a conditional owner'; Source = 'if ($false) { function Get-PurviewValue {} }'; Reason = 'import-time' }
+        @{ Case = 'a duplicate'; Source = 'function Get-PurviewPolicyReport {}'; Reason = 'duplicates Get-PurviewPolicyReport' }
+        @{ Case = 'an internal HTTP alias'; Source = 'function Get-PurviewValue { iwr $uri }'; Reason = 'directly calls HTTP' }
+        @{ Case = 'a public dependency'; Source = 'function Get-PurviewValue { Get-PurviewExample }'; Reason = 'calls public command' }
+        @{ Case = 'a domain dependency'; Source = 'function Get-PurviewValue { Get-PurviewPolicyReport }'; Reason = 'in internal/functions/PolicyReport.ps1' }
+        @{ Case = 'a shadow in the wrong scope'; Source = 'function Get-PurviewValue { function Get-PurviewPolicyReport {} }; function Get-PurviewOther { Get-PurviewPolicyReport }'; Reason = 'in internal/functions/PolicyReport.ps1' }
+        @{ Case = 'a qualified call despite a shadow'; Source = 'function Get-PurviewValue { function Get-PurviewExample {}; PurviewInternals\Get-PurviewExample }'; Reason = 'calls public command' }
+        @{ Case = 'a missing getter'; Source = 'function Get-PurviewValue { $args = @{ ReadbackGetter = "Get-PurviewGone" } }'; Reason = 'missing public ReadbackGetter' }
+        @{ Case = 'a using directive'; Source = "using namespace System.IO`nfunction Get-PurviewValue {}"; Reason = 'file-level' }
+    ) {
+        $scripts[$feature] = Get-ExampleAst $Source
+        (Find-PurviewOwnershipViolation $scripts) -join ' ' | Should -Match ([regex]::Escape($Reason))
+    }
+
+    It 'resolves function aliases without confusing them with parameter aliases' {
+        $scripts[$public] = Get-ExampleAst "function Get-PurviewExample { [Alias('ReadExample')]param([Alias('Id')]`$Name) }"
+        $scripts[$feature] = Get-ExampleAst 'function Get-PurviewValue { ReadExample }'
+        Find-PurviewOwnershipViolation $scripts | Should -Match 'calls public command Get-PurviewExample'
+    }
+
+    It 'keeps projections free of <_>' -ForEach @(
+        'Invoke-PurviewRegisteredRoute -Name GetDlpSetting'
+        'Get-PurviewExample'
+        '$read = "Get-PurviewExample"; & $read'
+        'Microsoft.PowerShell.Utility\Invoke-RestMethod $uri'
+    ) {
+        $scripts[$transport] = Get-ExampleAst 'function Invoke-PurviewRegisteredRoute {}'
+        $scripts[$report] = Get-ExampleAst "function Get-PurviewPolicyReport { $_ }"
+        Find-PurviewOwnershipViolation $scripts | Should -Match 'PolicyReport.ps1'
+    }
+
+    It 'binds a temporary route to its caller and rejects duplicate, moved and stale exceptions' {
+        $exception = "$transport Invoke-PurviewRegisteredRoute comparison GetDlpSetting"
+        $scripts[$transport] = Get-ExampleAst 'function Invoke-PurviewRegisteredRoute { if ($Name -eq "GetDlpSetting") { return 1 } }'
+        Find-PurviewOwnershipViolation $scripts @($exception) | Should -BeNullOrEmpty
+        $scripts[$transport] = Get-ExampleAst 'function Invoke-PurviewRegisteredRoute { if ($Name -eq "GetDlpSetting") {}; if ($Name -eq "GetDlpSetting") {} }'
+        Find-PurviewOwnershipViolation $scripts @($exception) | Should -Match 'selects feature route'
+        $scripts[$transport] = Get-ExampleAst 'function Invoke-PurviewRegisteredRoute { "GetDlpSetting" }'
+        @(Find-PurviewOwnershipViolation $scripts @($exception)).Count | Should -Be 2
+        $scripts[$transport] = Get-ExampleAst 'function Get-PurviewOther { if ($Name -eq "GetDlpSetting") {} }'
+        $errors = @(Find-PurviewOwnershipViolation $scripts @($exception))
+        $errors.Count | Should -Be 2
+        $errors[0] | Should -Match 'selects feature route'
+        $errors[1] | Should -Match 'Unused ownership exception'
+    }
+
+    It 'rejects feature selection inside transport via <_>' -ForEach @(
+        'switch ($Service) { "Dlp" { return 1 } }'
+        '$request = @{ Name = "GetDlpSetting" }'
+        'if ($Name -eq "GetNewFeature") { return 1 }'
+    ) {
+        $scripts[$transport] = Get-ExampleAst "function Get-PurviewOther { $_ }"
+        Find-PurviewOwnershipViolation $scripts | Should -Match 'transport switch|feature route'
+    }
+
+    It 'pins the public call to its actual file and caller and allows public composition' {
+        $exception = "$feature Get-PurviewValue Get-PurviewExample"
+        $scripts[$feature] = Get-ExampleAst 'function Get-PurviewValue { Get-PurviewExample }'
+        $scripts[$public] = Get-ExampleAst 'function Get-PurviewExample {}'
+        Find-PurviewOwnershipViolation $scripts @($exception) | Should -BeNullOrEmpty
+        $scripts[$feature] = Get-ExampleAst 'function Get-PurviewOther { Get-PurviewExample }'
+        @(Find-PurviewOwnershipViolation $scripts @($exception)).Count | Should -Be 2
+    }
+
+    It 'limits import-time state to the named initializer' {
+        $exception = "$feature init " + '$state'
+        $scripts[$feature] = Get-ExampleAst '$state = @{}; function Get-PurviewValue {}'
+        Find-PurviewOwnershipViolation $scripts @($exception) | Should -BeNullOrEmpty
+        $scripts[$feature] = Get-ExampleAst '$state = @{}; $extra = 1; function Get-PurviewValue {}'
+        Find-PurviewOwnershipViolation $scripts @($exception) | Should -Match 'import-time'
+    }
+
+    It 'keeps the public HTTP boundary even for qualified aliases' {
+        $scripts[$public] = Get-ExampleAst 'function Get-PurviewExample { Microsoft.PowerShell.Utility\irm $uri }'
+        Find-PurviewOwnershipViolation $scripts | Should -Match 'directly calls HTTP'
     }
 }
