@@ -25,6 +25,20 @@ Describe 'Get-PurviewMipSavedQuery' {
         }
     }
 
+    It 'rejects a saved-query route without its tenant before dispatch' {
+        Mock Get-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{ surface = 'Proxy'; method = 'GET'; path = '/di/find/MIPSavedQuery' }
+        }
+        { Get-PurviewMipSavedQuery } | Should -Throw '*Unexpected Content Explorer saved-query route*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It 'keeps the native page failure message' {
+        Mock Invoke-WebRequest -ModuleName PurviewInternals { throw 'private-fixture' }
+        $failure = { Get-PurviewMipSavedQuery } | Should -Throw -PassThru
+        $failure.Exception.Message | Should -BeExactly 'Purview page request failed for Get.'
+    }
+
     It 'preserves an opaque ResultData value of <ValueJson> and reads only once' -ForEach @(
         @{ ValueJson = 'null' }
         @{ ValueJson = '[]' }
@@ -34,6 +48,7 @@ Describe 'Get-PurviewMipSavedQuery' {
         @{ ValueJson = '"{}"'}
         @{ ValueJson = 'false' }
     ) {
+        $expectedSession = InModuleScope PurviewInternals { $script:purviewPortalSession }
         $result = @(Get-PurviewMipSavedQuery -Raw)
         $result | Should -HaveCount 1
         ConvertTo-Json -InputObject $result[0].ResultData -Compress | Should -BeExactly $ValueJson
@@ -45,6 +60,8 @@ Describe 'Get-PurviewMipSavedQuery' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
             $Method -eq 'GET' -and $null -eq $Body -and
                 $Uri -ceq 'https://purview.microsoft.com/apiproxy/di/find/MIPSavedQuery?PageSize=100&Filter=OrganizationalUnitRoot%20eq%2011111111-1111-1111-1111-111111111111%20and%20FeatureName%20eq%20%27ContentExplorer%27&tenantId=11111111-1111-1111-1111-111111111111' -and
+                [object]::ReferenceEquals($WebSession, $expectedSession) -and
+                $Headers['x-clientpage'] -ceq 'dataclassificationcontentexplorer@mip' -and
                 $Headers['x-tid'] -eq '11111111-1111-1111-1111-111111111111'
         }
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1

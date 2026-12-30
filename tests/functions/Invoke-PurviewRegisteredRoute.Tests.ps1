@@ -92,6 +92,18 @@ Describe 'Invoke-PurviewRegisteredRoute' {
         }
     }
 
+    It 'does not infer native page context from the saved query route name' {
+        InModuleScope PurviewInternals {
+            Mock Invoke-PurviewPageRequest { throw 'Unexpected page request' }
+            Mock Invoke-PurviewProxyRequest { 'proxy' }
+            $values = @{ PageSize = 1; EncodedFilter = 'sample' }
+            $result = Invoke-PurviewRegisteredRoute -Name GetMipSavedQueries -AllowUnstable -TenantId 'tenant' -PlaceholderValues $values
+            $result | Should -BeExactly 'proxy'
+            Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 1
+            Should -Invoke Invoke-PurviewPageRequest -Exactly -Times 0
+        }
+    }
+
     It 'forwards registry-defined POST bodies to the proxy surface' {
         InModuleScope PurviewInternals {
             Mock Invoke-PurviewProxyRequest {
