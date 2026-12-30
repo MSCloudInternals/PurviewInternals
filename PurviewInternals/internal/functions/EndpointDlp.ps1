@@ -1184,6 +1184,30 @@ function Get-PurviewPolicyConfigMutationParameter {
         return $parameters
     }
 
+function Invoke-PurviewPolicyConfigWrite {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [hashtable]$Parameters,
+
+        [string]$TenantId,
+
+        [ValidateSet('EndpointDlpSettings', 'DeviceDiagnosticsSettings', 'FileQuarantine', 'UserbasedAggregation')]
+        [string]$SettingId = 'EndpointDlpSettings'
+    )
+
+    $request = @{
+        CmdletName        = 'Set-PolicyConfig'
+        RefererPath       = "/settings/application-settings/datalossprevention?settingid=$SettingId"
+        ClientPage        = 'settings_appview@scc-runtime'
+        TenantId          = $TenantId
+        Parameters        = $Parameters
+        AdditionalHeaders = @{ Origin = 'https://purview.microsoft.com'; 'x-servicetype' = 'Ucc' }
+        RejectionErrorId  = 'PurviewPolicyConfigWriteRejected'
+    }
+    Invoke-PurviewAdminApiCommand @request
+}
+
 function Get-PurviewPolicyConfigState {
     [CmdletBinding()]
     [OutputType([pscustomobject])]

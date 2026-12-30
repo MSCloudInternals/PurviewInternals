@@ -74,7 +74,7 @@ function Set-PurviewDlpFileQuarantineSetting {
             }
             $parameters.SpoQuarantineLocation = $Location
             $parameters.SpoQuarantineText = [string]$desiredMessage
-            $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=FileQuarantine' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
+            $null = Invoke-PurviewPolicyConfigWrite -Parameters $parameters -TenantId $TenantId -SettingId 'FileQuarantine'
             Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
 
             $savedSetting = Wait-PurviewPolicyConfigReadback -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -SettingName 'file quarantine setting' -ErrorId 'PurviewFileQuarantineWriteUnconfirmed' -Read {

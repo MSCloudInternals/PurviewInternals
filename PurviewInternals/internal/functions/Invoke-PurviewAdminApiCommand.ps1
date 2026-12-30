@@ -52,10 +52,6 @@ function Invoke-PurviewAdminApiCommand {
     }
 
     $headers = Get-PurviewPortalRequestHeader -TenantId $resolvedTenantId -RefererPath $RefererPath -ClientPage $ClientPage -WebSession $resolvedSession
-    if ($CmdletName -eq 'Set-PolicyConfig') {
-        $headers['Origin'] = 'https://purview.microsoft.com'
-        $RejectionErrorId = 'PurviewPolicyConfigWriteRejected'
-    }
     if ($AdditionalHeaders) {
         foreach ($entry in @($AdditionalHeaders.GetEnumerator())) {
             $headers[$entry.Key] = $entry.Value

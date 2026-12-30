@@ -112,6 +112,7 @@ Describe 'Invoke-PurviewAdminApiCommand' {
             @{ Backend = 'New-JitConfiguration' }
             @{ Backend = 'Set-JitConfiguration' }
             @{ Backend = 'Remove-JitConfiguration' }
+            @{ Backend = 'Set-PolicyConfig' }
         ) {
             Mock Invoke-WebRequest -ModuleName PurviewInternals {
                 [pscustomobject]@{
@@ -125,7 +126,9 @@ Describe 'Invoke-PurviewAdminApiCommand' {
                 $response = Invoke-PurviewAdminApiCommand -CmdletName $Backend -RefererPath '/settings' -ClientPage 'settings'
                 $response.ResultStatus | Should -BeExactly 'Failed'
             }
-            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+                !$Headers.ContainsKey('Origin')
+            }
         }
 
         It 'raises a redacted terminating error when Set-PolicyConfig reports <Case>' -ForEach @(
@@ -145,7 +148,7 @@ Describe 'Invoke-PurviewAdminApiCommand' {
 
             $failure = InModuleScope PurviewInternals {
                 {
-                    Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings' -ClientPage 'settings' -ErrorAction SilentlyContinue
+                    Invoke-PurviewPolicyConfigWrite -Parameters @{} -ErrorAction SilentlyContinue
                 } | Should -Throw -ErrorId 'PurviewPolicyConfigWriteRejected' -PassThru
             }
 
@@ -154,7 +157,12 @@ Describe 'Invoke-PurviewAdminApiCommand' {
             Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
         }
 
-        It 'preserves an empty successful Set-PolicyConfig response' {
+        It 'preserves an empty successful Set-PolicyConfig response for <Page>' -ForEach @(
+            @{ Page = 'EndpointDlpSettings'; Options = @{} }
+            @{ Page = 'DeviceDiagnosticsSettings'; Options = @{ SettingId = 'DeviceDiagnosticsSettings' } }
+            @{ Page = 'FileQuarantine'; Options = @{ SettingId = 'FileQuarantine' } }
+            @{ Page = 'UserbasedAggregation'; Options = @{ SettingId = 'UserbasedAggregation' } }
+        ) {
             Mock Invoke-WebRequest -ModuleName PurviewInternals {
                 [pscustomobject]@{
                     StatusCode = 200
@@ -162,11 +170,17 @@ Describe 'Invoke-PurviewAdminApiCommand' {
                     Content = ''
                 }
             }
-            InModuleScope PurviewInternals {
-                Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings' -ClientPage 'settings' |
-                    Should -BeExactly ''
+            InModuleScope PurviewInternals -Parameters @{ Options = $Options } {
+                param($Options)
+                Invoke-PurviewPolicyConfigWrite -Parameters @{} @Options | Should -BeExactly ''
             }
-            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+            Should -Invoke Get-PurviewPortalRequestHeader -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+                $RefererPath -ceq "/settings/application-settings/datalossprevention?settingid=$Page" -and
+                    $ClientPage -ceq 'settings_appview@scc-runtime'
+            }
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+                $Headers.Origin -ceq 'https://purview.microsoft.com' -and $Headers['x-servicetype'] -ceq 'Ucc'
+            }
         }
 
         It 'keeps an HTTP error body out of shell history and preserves prior errors' {
