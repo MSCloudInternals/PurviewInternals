@@ -60,7 +60,7 @@ function Get-PurviewAuditSearchEvent {
             $headers = Get-PurviewPageHeader -Page Audit -TenantId $guard.ConnectionTenantId -Debug:$false -Verbose:$false
             if ($token) { $headers['x-ms-continuationtoken'] = $token }
             Assert-PurviewAuditReadConnection -Guard $guard -Session $session
-            $response = Invoke-PurviewRegisteredRoute -Name GetAuditRecords -RawResponse -ExpectedProxyGetUri $expectedUri `
+            $response = Invoke-PurviewRegisteredRoute -Name GetAuditRecords -RawResponse -ExpectedProxyGetUri $expectedUri -AuditEventRequestId $requestId `
                 -TenantId $guard.ConnectionTenantId -Headers $headers -PlaceholderValues @{ RequestId = $requestId } `
                 -Debug:$false -Verbose:$false
         }

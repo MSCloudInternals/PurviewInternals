@@ -62,7 +62,6 @@ Describe 'Invoke-PurviewRegisteredRoute' {
 
     It 'merges caller switches with <Route> defaults and preserves singleton arrays' -ForEach @(
         @{ Route = 'GetAuditEnabled' }
-        @{ Route = 'GetAuditLogSearch' }
         @{ Route = 'GetPurviewClassificationType' }
     ) {
         InModuleScope PurviewInternals -Parameters @{ Route = $Route } {
@@ -73,12 +72,23 @@ Describe 'Invoke-PurviewRegisteredRoute' {
             Should -Invoke Invoke-PurviewProxyRequest -Times 1 -Exactly
             Should -Invoke Invoke-PurviewProxyRequest -Times 1 -Exactly -ParameterFilter {
                 $RequireHttp200 -and $ValidateJsonMemberNames -and $PreserveJsonDateStrings -and $PreserveJsonArray -and
-                ($Route -ne 'GetAuditLogSearch' -or $OpaqueJsonProperty -ceq 'continuationToken') -and
                 ($Route -ne 'GetPurviewClassificationType' -or $JsonAsHashtable)
             }
             ($result -is [array]) | Should -BeTrue
             $result | Should -HaveCount 1
             $result[0] | Should -Be 'only'
+        }
+    }
+
+    It 'passes explicit response options through without depending on a route default' {
+        InModuleScope PurviewInternals {
+            Mock Invoke-PurviewProxyRequest { return ,@('only') }
+            $result = Invoke-PurviewRegisteredRoute -Name GetAuditLogSearch -PreserveJsonArray -OpaqueJsonProperty 'externalId'
+            Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 1 -ParameterFilter {
+                $PreserveJsonArray -and $OpaqueJsonProperty -ceq 'externalId'
+            }
+            ($result -is [array]) | Should -BeTrue
+            $result | Should -HaveCount 1
         }
     }
 

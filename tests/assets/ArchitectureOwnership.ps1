@@ -14,7 +14,7 @@ function Get-PurviewOwnershipException {
     "$portal Invoke-PurviewRegisteredRoute Get-PurviewConnection"
     "$records Resolve-PurviewInsiderRiskTenantId Get-PurviewConnection"
     "$records Assert-PurviewAuditReadConnection Get-PurviewConnection"
-    "$records Find-PurviewAuditSearchJob Get-PurviewAuditSearchResult"
+    "internal/functions/AuditSearch.ps1 Find-PurviewAuditSearchJob Get-PurviewAuditSearchResult"
     'internal/functions/Invoke-PurviewServiceRequest.ps1 Invoke-PurviewServiceRequest Get-PurviewAccessToken'
 
     $admin = 'internal/functions/ComplianceAdmin.ps1'
@@ -36,7 +36,7 @@ function Get-PurviewOwnershipException {
         'internal/functions/Invoke-PurviewSessionWebRequest.ps1 init $script:' + $variable
     }
 
-    foreach ($route in 'GetMipSavedQueries', 'GetAuditRecords', 'GetAuditLogSearch',
+    foreach ($route in 'GetMipSavedQueries',
         'GetPurviewClassificationType', 'GetDlpSetting', 'GetCopilotDataShareSettings',
         'GetAuditEnabled', 'GetPurviewDeviceOnboardingPackage', 'GetPurviewDeviceOffboardingPackage',
         'GetPurviewCatalogOverview') {
@@ -246,7 +246,7 @@ function Find-PurviewOwnershipViolation {
         if ($owners.ContainsKey($alias)) { "Alias $alias shadows a module command" }
     }
 
-    $domains = 'internal/functions/PolicyReport.ps1', 'internal/functions/RetentionLocation.ps1'
+    $domains = 'internal/functions/PolicyReport.ps1', 'internal/functions/RetentionLocation.ps1', 'internal/functions/AuditSearch.ps1'
     $projectionCalls = 'Resolve-PurviewPolicyCollection', 'Get-PurviewComplianceAssignedGuid',
         'Test-PurviewRecordIdentity'
 

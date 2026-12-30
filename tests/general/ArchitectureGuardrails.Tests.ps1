@@ -244,12 +244,15 @@ Describe 'PurviewInternals architecture guardrails' {
         foreach ($anchor in @{
             'PolicyReport.ps1' = 'Get-PurviewPolicyReport'
             'RetentionLocation.ps1' = 'Get-PurviewRetentionLocationAssessment'
+            'AuditSearch.ps1' = @('Find-PurviewAuditSearchJob', 'ConvertFrom-PurviewAuditEventPage')
             'DomainRecords.ps1' = 'Resolve-PurviewPolicyCollection'
             'PortalTransport.ps1' = 'Invoke-PurviewRegisteredRoute'
         }.GetEnumerator()) {
             $file = $scripts["internal/functions/$($anchor.Key)"]
-            $file.EndBlock.Statements.Where({ $_ -is [FunctionDefinitionAst] }).Name |
-                Should -Contain $anchor.Value
+            $definitions = $file.EndBlock.Statements.Where({ $_ -is [FunctionDefinitionAst] }).Name
+            foreach ($expected in $anchor.Value) {
+                $definitions | Should -Contain $expected
+            }
         }
     }
 
@@ -518,6 +521,8 @@ function Invoke-PurviewRegisteredRoute {
         'switch ($Name) { { $_.StartsWith("Get") } {} }'
         'switch ([string]$Name) { "GetNewFeature" {} }'
         '$routeName = $Name; switch ($routeName) { "GetNewFeature" {} }'
+        'switch ($Name) { "GetAuditRecords" {} }'
+        'switch ($Name) { "GetAuditLogSearch" {} }'
         'if ($Name -in "GetAuditRecords","GetNewFeature") {}'
         'if ($Name.Equals("GetNewFeature")) {}'
         'if ($Name -and [string]$Name -eq "ResetAudit") {}'

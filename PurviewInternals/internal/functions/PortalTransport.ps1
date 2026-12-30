@@ -703,7 +703,11 @@ function Invoke-PurviewRegisteredRoute {
 
         [switch]$RequireHttp200,
 
-        [switch]$ValidateJsonMemberNames
+        [switch]$ValidateJsonMemberNames,
+
+        [string]$OpaqueJsonProperty,
+
+        [guid]$AuditEventRequestId
     )
 
     $disconnectEpoch = $script:purviewDisconnectEpoch
@@ -828,18 +832,16 @@ function Invoke-PurviewRegisteredRoute {
                        $invokeParams[$option] = $true
                    }
                }
+               foreach ($option in 'OpaqueJsonProperty', 'AuditEventRequestId') {
+                   if ($PSBoundParameters.ContainsKey($option)) {
+                       $invokeParams[$option] = $PSBoundParameters[$option]
+                   }
+               }
                if ($route.PSObject.Properties['tenantQueryParameterName']) {
                    $invokeParams.TenantQueryParameterName = [string]$route.tenantQueryParameterName
                }
 
                switch ($Name) {
-                   'GetAuditRecords' {
-                       $invokeParams.AuditEventRequestId = [guid]$resolvedPlaceholders.RequestId
-                   }
-                   'GetAuditLogSearch' {
-                       $invokeParams.PreserveJsonArray = $true
-                       $invokeParams.OpaqueJsonProperty = 'continuationToken'
-                   }
                    'GetPurviewClassificationType' {
                        $invokeParams.PreserveJsonArray = $true
                        $invokeParams.PreserveJsonDateStrings = $true
