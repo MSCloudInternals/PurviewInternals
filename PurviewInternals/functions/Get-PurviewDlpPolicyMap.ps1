@@ -69,6 +69,7 @@ function Get-PurviewDlpPolicyMap {
         $rows = @(
             foreach ($policy in $policies) {
                 $keys = $membership.ByPolicy[$policy.Guid]
+                if ($null -eq $keys) { throw 'Missing policy scope.' }
                 if ($keys.Count -eq 0) { ConvertTo-PurviewDlpPolicyMapEntry -Policy $policy }
                 foreach ($key in $keys) {
                     ConvertTo-PurviewDlpPolicyMapEntry -Policy $policy -Rule $membership.Inventory[$key]

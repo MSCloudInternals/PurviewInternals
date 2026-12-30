@@ -425,7 +425,7 @@ Each `PurviewPortal.DlpPolicyMapEntry` includes `Relationship`, `PolicyName`, `P
 
 The command reads policy status once, checks each policy scope, then reads rule inventory once. The default limit is 25 policies. Use `-MaxPolicies` from 1 to 100 to set the request budget. Exceeding the limit stops the command before any rule reads. For one known policy use `Get-PurviewDlpComplianceRule -ScopedPolicyGuid`.
 
-The reads occur sequentially. Incomplete responses, conflicting parents, missing inventory matches for scoped rules and connection changes stop the report before output. Retry after policy edits settle. Distribution status describes the policy at read time and cannot prove enforcement or explain a historical alert on its own.
+The reads occur sequentially. The command stops before output if a response is incomplete, the connection changes, or a scoped rule has conflicting parents or no inventory match. Retry after policy edits settle. Distribution status describes the policy at read time and cannot prove enforcement or explain a historical alert on its own.
 
 ### Check DLP policy status
 
