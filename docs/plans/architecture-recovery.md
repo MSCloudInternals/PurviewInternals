@@ -120,7 +120,7 @@ Audit status and both device package reads preserve arrays explicitly so their v
 
 The records management reader now calls `Get-PurviewPortalRequestHeader` directly. It passes the same tenant and referer and supplies the wrapper's client page explicitly. The request context default is identical. Omitted package version and session still select the connected version and active session. The public test checks headers on all four requests.
 
-New, Set, Enable and Disable each need one unfiltered raw `Get-JournalRule` read. The public getter adds a transport configuration request and the standard readback path adds an identity filter. Keep the four single-call callbacks until another operation needs this exact contract.
+New, Set, Enable and Disable each need one unfiltered raw `Get-JournalRule` read. The public getter adds a transport configuration request and the default Admin cmdlet readback would add an identity filter. The callbacks compare identity after reading. Keep the four single-call callbacks until another operation needs this exact contract.
 
 ### 5. Admin write verification
 
@@ -134,34 +134,40 @@ Preserve the shared single write, bounded readback, redacted errors and uncertai
 | Transport journaling | The unfiltered singleton read corroborates name and textual identity. A filtered identity lookup would change the request. |
 | Retention changes | Adding or removing locations requires distribution detail and comparison of the requested location changes. Keep that pairing intact. |
 | File-plan subcategory | The parent must agree across acknowledgement and readback. Matching a child name alone is insufficient. |
-| Mail flow and Admin resources | Keep the computed public getters and their resource-specific evidence. The current nouns resolve to accepted domains, inbound and outbound connectors, remote domains, eDiscovery case admins, management roles and assignments. Exercise the corresponding callback before changing any noun. |
+| Mail flow and Admin resources | Keep the computed public getters and their resource-specific evidence. The seven `Get-Purview` suffixes are `AcceptedDomain`, `InboundConnector`, `OutboundConnector`, `RemoteDomain`, `EDiscoveryCaseAdmin`, `ManagementRole` and `ManagementRoleAssignment`. Exercise the corresponding callback before changing any noun. |
+
+The Admin and mail-flow callback tests exercise readback through `-PassThru`. See `AdminApiCrudCompletions.Tests.ps1`, `AcceptedDomainCrudAndCoercionSweep.Tests.ps1` and `MailFlowConnectorAndRemoteDomainCrud.Tests.ps1`.
 
 ### 6. DLP and reporting
 
 All six DLP policy and rule writers use `Get-PurviewConnectionRevisionGuard` before confirmation. The compliance guard uses the same epoch and revision snapshot and separately decides whether to track the active tenant. A replacement session can have the same tenant. The six writers pin both references with and without a tenant override. The native confirmation test replaces the session under the same tenant during rule removal and requires zero writes.
 
-Keep the count contracts separate in `DomainRecords.ps1`. Reports accept -1 for an unknown count. Strict scoped and rule inventories accept -1 only in `TotalResultCount`. Validate all rows before emitting results so malformed later rows produce no partial output.
+Default DLP policy and rule filters compare identifier text using ordinal, case-insensitive equality. Scoped DLP rule lookups, auto-label policy lookups and policy reports also match equivalent formats of assigned GUIDs. Keep the braced GUID cases in `PurviewDlpCompliancePolicy.Tests.ps1` and `PolicyReport.Tests.ps1` when changing these filters.
 
-At development commit `9b4b44b`, the original map and a scratch version with the row converter local to the public command each passed 158 tests. Both kept shared membership validation, one inventory read, one status read and bounded policy reads. They rejected ambiguous parents without partial output and distinguished unmatched rules from empty policies. Prefer the local converter at integration because only the map constructs these rows. The development branch remains separate.
+Keep the envelope count contracts separate in `DomainRecords.ps1`. Reports accept -1 for an unknown envelope count. Counts on individual report rows must be nonnegative when present. Strict scoped and rule inventories accept -1 only in `TotalResultCount`. Validate all rows before emitting results so malformed later rows produce no partial output.
+
+On the local development branch `feature/040-dlp-policy-map` at `9b4b44b`, the original map and a scratch version with the row converter local to the public command each passed 158 tests. Both kept shared membership validation, one inventory read, one status read and bounded policy reads. They rejected ambiguous parents without partial output and distinguished unmatched rules from empty policies. Prefer the local converter at integration because only the map constructs these rows. The development branch remains separate.
 
 ### 7. Remaining ownership review
 
 At baseline, 364 public commands reached 256 private helpers from multiple roots and 14 from one. Two helpers had no literal public path. The manifest still matches all 364 public commands. The repeat scan found 259 private helpers reached from multiple roots, 13 from one and one without a literal public path. The 109 computed command sites remain a manual review boundary.
 
-Retain `Invoke-PurviewBrowserContextRequest` for compatibility. It owns a browser process and profile lifetime. Profile locking, disconnect and cleanup have direct synthetic coverage. There is no literal public caller or MCP dependency. Revisit with the retained-profile lifecycle. The removed `Test-PurviewPhoneSignInRemoteNgcChallengeSent` predicate had no callers. The challenge can start without `Entropy`, as covered by the RemoteNGC case in `PurviewAuthenticationHardening.Tests.ps1`. Using that predicate to decide when to start would change the flow.
+Retain `Invoke-PurviewBrowserContextRequest` for the internal retained-profile capability described in [the usage reference](../usage-reference.md). It owns a browser process and profile lifetime. Profile locking, disconnect and cleanup have direct synthetic coverage. There is no literal public caller or MCP dependency. Revisit with the retained-profile lifecycle. The removed `Test-PurviewPhoneSignInRemoteNgcChallengeSent` predicate had no callers. The challenge can start without `Entropy`, as covered by the RemoteNGC case in `PurviewAuthenticationHardening.Tests.ps1`. Using that predicate to decide when to start would change the flow.
+
+Review shared operations by mode when changing a family. Keep the Admin checks in step 5, including singleton evidence for organization settings and target matching for retention labels addressed without a GUID. Graph pagination keeps the collection-specific version and row checks together. Conditional access uses the beta path. Sites require an ID, while administrative units can fall back to a display name when the ID is null. Recheck these constraints before extending the collection list.
 
 ## Single-root review queue at the baseline
 
-To repeat the screen, parse both function trees recursively, index script-level definitions case-insensitively, then walk literal CommandAst names recursively through both public and private definitions from each public filename with a visited set per root. Include nested script blocks and count a reachable helper once per root. Reconcile the result with manifest exports and inspect local shadowing, aliases and dynamic targets separately.
+To repeat the screen, use PowerShell `Parser.ParseFile` on both function trees recursively so the UTF-8 byte order mark on the phone sign-in script is handled correctly. Index script-level definitions case-insensitively, then walk literal CommandAst names recursively through both public and private definitions from each public filename with a visited set per root. Include nested script blocks and count a reachable helper once per root. Reconcile the result with manifest exports and inspect local shadowing, aliases and dynamic targets separately.
 
 The initial screen left 109 computed command sites for manual interpretation, including repeated calls to local script blocks. Count only function bodies, excluding the import-time page profile script block. The following groups account for all 14 single-root helpers. Names omit the Purview prefix.
 
-| Root | Operations | Decision and review trigger |
+| Root | Operations | Decision |
 | --- | --- | --- |
 | Get-AuditSearchEvent | ConvertFrom-AuditEventPage | Keep the wire parser independently testable under audit ownership. |
-| Get-DlpComplianceRule | Get-ScopedDlpRule, Get-DlpRuleGuid, Assert-DlpRuleParent | Keep membership validation cohesive. Policy mapping needs the same parent and rule validation. Keep inventory matching exact and normalize GUIDs only for reporting. |
+| Get-DlpComplianceRule | Get-ScopedDlpRule, Get-DlpRuleGuid, Assert-DlpRuleParent | Keep membership validation cohesive. Policy mapping needs the same parent and rule validation. Scoped membership joins normalize assigned GUIDs and reject conflicting parents. Keep the same checks when integrating the map. |
 | Get-RetentionPolicy | Get-RetentionLocationAssessment, Assert-RetentionDetailIdentity, Get-RetentionPolicyName, Get-RetentionBindingMatch, Resolve-RetentionScope, Test-RetentionLiteral | Keep location semantics together. Alias and exception matching establish scope. Detail reads still require exact identity. |
-| Set-EndpointDlpPrinterGroup, Set-RemovableMediaGroup | ConvertTo-PrinterRecord, ConvertTo-RemovableMediaRecord | Share property bag access. Printer names and flags can identify printers, while media records require device identifiers. Keep replacement checks separate. |
+| Set-EndpointDlpPrinterGroup, Set-RemovableMediaGroup | ConvertTo-PrinterRecord, ConvertTo-RemovableMediaRecord | Share property bag access. Both accept friendly names. Printers also accept printer flags and default `usbPrinter` based on USB identifiers. Keep replacement checks separate. |
 | Get-NodocSpecCandidate | Get-SpecCandidateArtifactPath | Keep both artifact paths covered by the staged import test. Revisit if packaging changes. |
 | Get-RecordsManagementSetting | Get-SpoPolicyHeader | Removed in step 4 after comparing the four requests. |
 
@@ -171,23 +177,25 @@ The four authentication validation profiles in `Set-PurviewConnectionSettingsCor
 
 All named decisions in `Invoke-PurviewRegisteredRoute` have been retired. The catalog overview reader requests array preservation from the Service adapter. Its HTTP tests cover zero, one and multiple hits and reject a singleton array around the envelope. Keep the dispatcher's route exception list empty.
 
-To check the guard against real regressions, replace only the dispatcher definition in the final syntax tree with each historical version. The guard reported 10 named decisions after #202, then 8, 7, 6, 4, 1 and 0 after #203 through #208. Repeating the check with the Admin command found four command comparisons before #210, three after it, one after the JIT change and none after the policy configuration change.
+To check the guard against real regressions, replace only the dispatcher definition in the final syntax tree with each historical version. The guard reported 10 named decisions after #202, then 8, 7, 6, 4, 1 and 0 after #203 through #208. Repeating the check with the Admin command found four command comparisons before #210, three after it, one after #213 and none after #214.
 
 ## Related transport work in steps 3 and 5
 
-- The eDiscovery reader requests name restoration explicitly. The public REST command retains its historical path match for eDiscovery cases. Passing the same address through `-Uri` keeps standard date decoding. Raw responses bypass decoding. The compliance case, search and search action readers select the same behavior through the Admin API. Retain `Restore-PurviewJsonName` to preserve timestamp-like identities. A paired check at baseline and after #213 preserved all six identity fields as text and kept creation dates typed in nested `ResultData` arrays with zero, one and two rows. Recheck raw and decoded reads before changing the decoder.
+- The eDiscovery reader requests name restoration explicitly. The public REST command retains its historical path match for eDiscovery cases. Passing the same address through `-Uri` keeps standard date decoding. Proxy raw responses bypass decoding. Admin requests validate and decode JSON before returning a raw HTTP response. The compliance case, search and search action readers explicitly request name restoration through the Admin API. Retain `Restore-PurviewJsonName` to preserve timestamp-like identities. A paired check at baseline and after #213 preserved all six identity fields as text and kept creation dates typed in nested `ResultData` arrays with zero, one and two rows. Recheck raw and decoded reads before changing the decoder.
 - JIT writes supply their own rejection error ID. The 26 policy configuration callers share one endpoint write operation that supplies Origin and the policy rejection ID. The three non-default settings pages pass their setting IDs explicitly. In Invoke-PurviewAdminApiCommand.Tests.ps1 verify headers, redacted error IDs, explicit rejection versus uncertain dispatch, successful empty response and one write only.
 - Test refresh and disconnect during token acquisition before changing cache ownership.
 
 ### State and exceptions
 
-Portal transport installs the active session, headers, identity and revision. Connection refresh and identity lookup update connection metadata. Authentication manages the retained profile and token cache. Disconnect invalidates both epoch and revision and clears the active state. The session request helper owns request frames and header isolation. Recheck direct assignments and mutation through references before restricting writers.
+Portal transport installs the active session, headers, identity and revision. Installing a new connection clears the retained profile and token cache. Refresh updates headers and connection metadata. Identity lookup updates connection metadata. Authentication manages the retained profile and token cache. Disconnect invalidates both epoch and revision and clears the active state. The session request helper owns request frames and header isolation. Recheck direct assignments and mutation through references before restricting writers.
+
+Authentication owns five direct HTTP calls in `AuthCommon.ps1` for Graph identity, isolated requests and tenant discovery. Service and session request handlers own one each. Before moving any of these seven calls, check request destinations, header isolation and error handling for that owner.
 
 Keep the four refresh calls, three connection lookups and Service token lookup in the connection review. Moving them requires equivalent session and tenant drift checks. The token owner must retain the resource and service keys, fingerprint checks, defensive copies, five-minute margin and cache reference check at insertion. Audit owns the ninth call until a shared history read preserves failed-job redaction, cursor isolation and dispatch checks. The four initializers and four validation profiles retain the review triggers above. No registered-route exceptions remain.
 
 ## Verification results
 
-The reviewed tree at `3c87d19` merged as `2d835b3`. Both hosted PowerShell suites (7.6.6 and 7.7.0) passed. Locally, PowerShell 7.6.6 on Linux passed 5,355 tests and skipped the eight Windows signature cases. Windows signature verification passed on #216. The subsequent guardrail change left the module, build and MCP trees unchanged. The unsigned consolidated module staged, verified and imported. All 192 MCP tests passed. The installed package passed the synthetic SSO check and completed 100 synthetic operations without signing in. No live tenant, signing or publication was involved.
+For each PR from #201 through #217, the merge tree matched the reviewed commit. The reviewed tree at `3c87d19` merged as `2d835b3`. Both hosted PowerShell suites (7.6.6 and 7.7.0) passed. Locally, PowerShell 7.6.6 on Linux passed 5,355 tests and skipped the eight Windows signature cases. Windows signature verification passed on #216. The subsequent guardrail change left the module, build and MCP trees unchanged. The unsigned consolidated module staged, verified and imported. All 192 MCP tests passed. The installed package passed the synthetic SSO check and completed 100 synthetic operations without signing in. No live tenant, signing or publication was involved.
 
 ## Reproduce the first gate
 
