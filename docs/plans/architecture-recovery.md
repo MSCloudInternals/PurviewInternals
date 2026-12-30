@@ -156,7 +156,7 @@ All named decisions in `Invoke-PurviewRegisteredRoute` have been retired. The ca
 ## Related transport work in steps 3 and 5
 
 - The eDiscovery reader selects name restoration through the proxy. The compliance case, search and search action readers select the same behavior through the Admin API. Retain Restore-PurviewJsonName until timestamp-like identities survive round trips while real dates keep their types. Test nested arrays and raw reads.
-- JIT writes supply their own rejection error ID. Retain Set-PolicyConfig Origin selection and rejection handling until the endpoint feature supplies both. In Invoke-PurviewAdminApiCommand.Tests.ps1 verify headers, redacted error IDs, explicit rejection versus uncertain dispatch, successful empty response and one write only.
+- JIT writes supply their own rejection error ID. The 26 policy configuration callers share one endpoint write operation that supplies Origin and the policy rejection ID. The three non-default settings pages pass their setting IDs explicitly. In Invoke-PurviewAdminApiCommand.Tests.ps1 verify headers, redacted error IDs, explicit rejection versus uncertain dispatch, successful empty response and one write only.
 - For access tokens, preserve resource and service type keys, session fingerprint, the five-minute expiry margin, defensive copies and the check that the same cache still owns the result at insertion. Test refresh and disconnect during token acquisition.
 
 ## Reproduce the first gate

@@ -70,7 +70,7 @@ function Set-PurviewEndpointDlpUnallowedApplication {
 
         if ($PSCmdlet.ShouldProcess(($Name -join ', '), 'Update Purview endpoint DLP restricted apps')) {
             Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-            $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
+            $null = Invoke-PurviewPolicyConfigWrite -Parameters $parameters -TenantId $TenantId
             Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -AfterDispatch
 
             $saved = Wait-PurviewPolicyConfigReadback -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -SettingName 'endpoint DLP restricted apps' -Read {

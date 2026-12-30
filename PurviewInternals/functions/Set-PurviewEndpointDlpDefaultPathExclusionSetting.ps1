@@ -80,7 +80,7 @@ function Set-PurviewEndpointDlpDefaultPathExclusionSetting {
 
         if ($PSCmdlet.ShouldProcess($Enabled, "Update Purview endpoint DLP $($platformMetadata.Platform) default path exclusion setting")) {
             Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision
-            $null = Invoke-PurviewAdminApiCommand -CmdletName 'Set-PolicyConfig' -RefererPath '/settings/application-settings/datalossprevention?settingid=EndpointDlpSettings' -ClientPage 'settings_appview@scc-runtime' -TenantId $TenantId -Parameters $parameters -AdditionalHeaders @{ 'x-servicetype' = 'Ucc' }
+            $null = Invoke-PurviewPolicyConfigWrite -Parameters $parameters -TenantId $TenantId
             $saved = Wait-PurviewPolicyConfigReadback -Epoch $disconnectEpoch -ConnectionRevision $connectionRevision -SettingName "$($platformMetadata.Platform) endpoint DLP default path exclusions" -Read {
                 Get-PurviewEndpointDlpSetting -TenantId $TenantId -ErrorAction Stop
             } -Matches {
