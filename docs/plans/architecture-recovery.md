@@ -100,6 +100,8 @@ First add public-to-mocked-HTTP coverage. Then replace placement-specific assert
 
 Keep generic option-forwarding and independent final dispatch tests. Retire the temporary dispatch decisions below individually. Replay native headers, singleton arrays, empty and malformed bodies, HTTP failures, duplicate JSON names, opaque dates and raw responses. Verify unaffected sibling routes. Exercise Get-PurviewMipSavedQuery, Get-PurviewClassificationType, Get-PurviewCopilotDataShareSetting, Get-PurviewDevicePackage, Get-PurviewCatalogOverview and Get-PurviewAuditSearchHistory test suites plus Get-PurviewCmdlets for settings. Add a placement check for each migrated responsibility before removing its exception.
 
+The classification type reader requests ordered dictionaries, date strings and intact arrays through the existing proxy decoder. Its tests preserve case-distinct nested keys and reject malformed definitions before emitting output.
+
 ### 4. Thin wrappers and repeated reads
 
 Compare `Get-PurviewSpoPolicyHeader` with direct `Get-PurviewPortalRequestHeader` in its sole caller `Get-PurviewRecordsManagementSetting`. Compare defaults and bound arguments parameter by parameter, including referer, client page, request context, package version and session.
@@ -147,11 +149,10 @@ The four authentication validation profiles in `Set-PurviewConnectionSettingsCor
 
 ## Temporary registered-route decisions
 
-The seven remaining entries below are in `PortalTransport.ps1`, inside `Invoke-PurviewRegisteredRoute`. Freeze each named decision until its owning feature can pass the indicated checks. Never expand an exception to the surrounding file.
+The six remaining entries below are in `PortalTransport.ps1`, inside `Invoke-PurviewRegisteredRoute`. Freeze each named decision until its owning feature can pass the indicated checks. Never expand an exception to the surrounding file.
 
 | Route | Reason to retain temporarily | Retirement proof |
 | --- | --- | --- |
-| GetPurviewClassificationType | Hashtable, date strings and array shape | Compare property casing, dates and empty/singleton lists |
 | GetDlpSetting, GetCopilotDataShareSettings | Opaque dates | Timestamp-shaped values survive typed and raw reads. Verify exact WhenChangedUTC through the DLP mutation ConcurrencyToken in Get-PurviewCmdlets.Tests.ps1 |
 | GetAuditEnabled, GetPurviewDeviceOnboardingPackage, GetPurviewDeviceOffboardingPackage | Detect malformed singleton arrays | Reject invalid shapes without flattening |
 | GetPurviewCatalogOverview | Service array enumeration | Preserve zero, one and many elements |
