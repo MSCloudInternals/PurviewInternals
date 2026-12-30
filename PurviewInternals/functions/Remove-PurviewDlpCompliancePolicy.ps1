@@ -47,7 +47,7 @@ function Remove-PurviewDlpCompliancePolicy {
             $targetIdentity = $target.Identity
             $parameters = @{ Identity = $targetIdentity }
 
-            $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch; ConnectionRevision = $script:purviewConnectionRevision }
+            $connectionGuard = Get-PurviewConnectionRevisionGuard
             if ($PSCmdlet.ShouldProcess($targetIdentity, 'Remove Purview DLP compliance policy')) {
                 Invoke-PurviewDlpComplianceChange -CmdletName 'Remove-DlpCompliancePolicy' -Parameters $parameters -TenantId $TenantId -ConnectionGuard $connectionGuard
             }

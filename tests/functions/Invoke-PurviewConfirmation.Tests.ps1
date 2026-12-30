@@ -236,6 +236,7 @@ Describe 'Purview mutations across native confirmation' {
 }
 
 Describe 'Native confirmation without a preflight read for <AdminCommand>' -ForEach @(
+    @{ AdminCommand = 'Remove-DlpComplianceRule'; Expression = 'Remove-PurviewDlpComplianceRule -Identity synthetic-first' }
     @{ AdminCommand = 'New-AdaptiveScope'; Expression = 'New-PurviewAdaptiveScope -Name synthetic-first -RawQuery synthetic -PassThru' }
     @{ AdminCommand = 'New-InformationBarrierPolicy'; Expression = 'New-PurviewInformationBarrierPolicy -Name synthetic-first -AssignedSegment A -SegmentsBlocked B -PassThru' }
     @{ AdminCommand = 'New-OrganizationSegment'; Expression = 'New-PurviewInformationBarrierSegment -Name synthetic-first -UserGroupFilter synthetic -PassThru' }
@@ -243,6 +244,7 @@ Describe 'Native confirmation without a preflight read for <AdminCommand>' -ForE
 ) {
     It 'handles <Scenario>' -ForEach @(
         @{ Scenario = 'reconnect during confirmation'; ErrorId = 'PurviewPortalConnectionChanged' }
+        @{ Scenario = 'same-tenant reconnect during confirmation'; SameTenant = $true; ErrorId = 'PurviewPortalConnectionChanged' }
         @{ Scenario = 'disconnect and reconnect during confirmation'; Disconnect = $true; ErrorId = 'PurviewPortalDisconnected' }
         @{ Scenario = 'reconnect during dispatch'; SwitchAt = 'Write'; ErrorId = 'PurviewPortalConnectionChanged'; Writes = 1 }
         if ($AdminCommand -like 'New-*') {
@@ -254,6 +256,7 @@ Describe 'Native confirmation without a preflight read for <AdminCommand>' -ForE
         @{ Scenario = 'declined confirmation'; Choice = 2 }
     ) {
         $callback = if ($ErrorId -and -not $SwitchAt) { $reconnect } else { '' }
+        if ($SameTenant) { $callback = '$secondTenant = $firstTenant; ' + $callback }
         if ($Disconnect) { $callback = '$null = Disconnect-PurviewPortal; ' + $callback }
         $confirmationHost = [PurviewConfirmationTestHost]::new($callback, [int]$Choice)
         $runspace = [runspacefactory]::CreateRunspace($confirmationHost)

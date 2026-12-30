@@ -1,3 +1,13 @@
+function Get-PurviewConnectionRevisionGuard {
+    param(
+        [object]$Epoch = $script:purviewDisconnectEpoch,
+
+        [object]$ConnectionRevision = $script:purviewConnectionRevision
+    )
+
+    return @{ Epoch = $Epoch; ConnectionRevision = $ConnectionRevision }
+}
+
 function Assert-PurviewConnectionNotDisconnected {
     param(
         [object]$Epoch,

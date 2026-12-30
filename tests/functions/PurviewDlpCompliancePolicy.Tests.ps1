@@ -436,6 +436,21 @@ Describe 'DLP compliance policy and rule commands' {
         }
     }
 
+    It '<Verb> <Kind> pins epoch and revision with or without a tenant override' -ForEach $operations {
+        $snapshot = & (Get-Module PurviewInternals) {
+            @{ Epoch = $script:purviewDisconnectEpoch; Revision = $script:purviewConnectionRevision }
+        }
+        Mock Invoke-PurviewDlpComplianceChange {} -ModuleName PurviewInternals
+        $arguments = $Options.Clone()
+        & "$Verb-PurviewDlpCompliance$Kind" @arguments -Confirm:$false
+        & "$Verb-PurviewDlpCompliance$Kind" @arguments -TenantId 'synthetic-override' -Confirm:$false
+        Should -Invoke Invoke-PurviewDlpComplianceChange -ModuleName PurviewInternals -Times 2 -Exactly -ParameterFilter {
+            $ConnectionGuard.Count -eq 2 -and
+                [object]::ReferenceEquals($ConnectionGuard.Epoch, $snapshot.Epoch) -and
+                [object]::ReferenceEquals($ConnectionGuard.ConnectionRevision, $snapshot.Revision)
+        }
+    }
+
     It '<Verb> <Kind> makes zero requests and emits no objects on WhatIf' -ForEach $operations {
         $arguments = $Options.Clone()
         if ($Verb -ne 'Remove') {

@@ -106,7 +106,7 @@ function Set-PurviewDlpComplianceRule {
                 throw 'Specify at least one update parameter.'
             }
 
-            $connectionGuard = @{ Epoch = $script:purviewDisconnectEpoch; ConnectionRevision = $script:purviewConnectionRevision }
+            $connectionGuard = Get-PurviewConnectionRevisionGuard
             if ($PSCmdlet.ShouldProcess($targetIdentity, 'Update Purview DLP compliance rule')) {
                 Invoke-PurviewDlpComplianceChange -CmdletName 'Set-DlpComplianceRule' -Parameters $parameters -TenantId $TenantId -ConnectionGuard $connectionGuard -PassThru:$PassThru -ReadbackIdentity $targetIdentity -InputRecord $target.Record
             }
