@@ -794,25 +794,34 @@ Describe 'Purview audit search job lookup' {
         ($failure | Out-String) | Should -Not -Match 'canary'
     }
 
-    It 'discards a matched job and stops if the <_> drifts during history lookup' -ForEach @('session','revision') {
-        $change = $_
+    It 'discards a matched job if the <Change> drifts on page <PageNumber>' -ForEach @(
+        @{ Change = 'session'; PageNumber = 1 }
+        @{ Change = 'revision'; PageNumber = 1 }
+        @{ Change = 'session'; PageNumber = 2 }
+        @{ Change = 'revision'; PageNumber = 2 }
+    ) {
         $module = Get-Module PurviewInternals
         $saved = & $module { @{ Session = $script:purviewPortalSession; Revision = $script:purviewConnectionRevision } }
         Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            $firstPage = $Headers['x-ms-continuationtoken'] -ceq ''
+            if ($firstPage -and $PageNumber -eq 2) {
+                return [pscustomobject]@{ pageResult = @($row); continuationToken = 'private-canary' }
+            }
             & $module {
                 param($Kind)
                 if ($Kind -eq 'session') { $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new() }
                 else { $script:purviewConnectionRevision = [object]::new() }
-            } $change
+            } $Change
+            if (-not $firstPage) { return [pscustomobject]@{ pageResult = @() } }
             [pscustomobject]@{ pageResult = @($row); continuationToken = 'private-canary' }
-        } -ParameterFilter { $Headers['x-ms-continuationtoken'] -ceq '' }
+        }
         try {
             $seen = [Collections.Generic.List[object]]::new()
             $failure = { Get-PurviewAuditSearchJob -JobId $jobGuid | ForEach-Object { $seen.Add($_) } } |
                 Should -Throw -ExpectedMessage 'Could not read audit search history.*' -PassThru
             $seen.Count | Should -Be 0
             ($failure | Out-String) | Should -Not -Match 'canary'
-            Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 1 -Exactly
+            Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times $PageNumber -Exactly
         }
         finally {
             & $module {
