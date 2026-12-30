@@ -455,6 +455,67 @@ function Assert-PurviewDlpRuleParent {
     }
 }
 
+function Get-PurviewDlpRuleMembership {
+    param([guid[]]$PolicyGuids, [string]$Tenant, $Session, [hashtable]$Guard)
+
+    $readOptions = @{
+        WebSession              = $session
+        RequireHttp200          = $true
+        PreserveJsonArray       = $true
+        PreserveJsonDateStrings = $true
+    }
+    $owners = @{}
+    $byPolicy = @{}
+    foreach ($policyGuid in $PolicyGuids) {
+        $request = Get-PurviewDlpAdminRequest -TenantId $tenant
+        $parameters = @{ policy = $policyGuid.ToString() }
+        Assert-PurviewConnectionNotDisconnected @guard
+        $response = Invoke-PurviewAdminApiCommand @request -CmdletName 'Get-DlpComplianceRule' -Parameters $parameters @readOptions
+        Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
+        Assert-PurviewCollectionEnvelope -Response $response -Field 'value'
+        $scoped = @(Resolve-PurviewPolicyCollection -Response $response -ResourceName 'GetDlpComplianceRule' `
+            -ResultCodeMode StrictReport -StrictCounts)
+        $byPolicy[$policyGuid.ToString()] = @(foreach ($rule in $scoped) {
+            Assert-PurviewDlpRuleParent -Record $rule -PolicyGuid $policyGuid -Scoped
+            $key = Get-PurviewDlpRuleGuid -Record $rule
+            if ($owners.ContainsKey($key)) { throw 'Duplicate scoped rule.' }
+            $owners[$key] = $policyGuid
+            $key
+        })
+        if (-not [object]::ReferenceEquals($session, $script:purviewPortalSession)) { throw 'Session changed.' }
+    }
+
+    # Index inventory once, even when checking every policy.
+    Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
+    if (-not [object]::ReferenceEquals($session, $script:purviewPortalSession)) { throw 'Session changed.' }
+    $response = Invoke-PurviewRegisteredRoute -Name GetDlpComplianceRule -TenantId $tenant -ValidateJsonMemberNames @readOptions
+    Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
+    $inventory = @(Resolve-PurviewPolicyCollection -Response $response -ResourceName 'GetDlpComplianceRule' `
+        -ResultCodeMode StrictReport -StrictCounts)
+    $index = [ordered]@{}
+    foreach ($rule in $inventory) {
+        $key = Get-PurviewDlpRuleGuid -Record $rule
+        if ($index.Contains($key)) { throw 'Ambiguous inventory rule.' }
+        $index[$key] = $rule
+    }
+
+    foreach ($key in $owners.Keys) {
+        if (-not $index.Contains($key)) { throw 'Missing inventory rule.' }
+        Assert-PurviewDlpRuleParent -Record $index[$key] -PolicyGuid $owners[$key]
+    }
+    if (-not [object]::ReferenceEquals($session, $script:purviewPortalSession)) { throw 'Session changed.' }
+    return @{ Inventory = $index; ByPolicy = $byPolicy; Owners = $owners }
+}
+
+function Assert-PurviewDlpRuleName {
+    param($Rule)
+
+    if ($Rule.Name -isnot [string] -or [string]::IsNullOrWhiteSpace($Rule.Name) -or
+        $Rule.Name -match '[\p{Cc}\p{Zl}\p{Zp}]') {
+        throw 'Missing inventory rule or invalid name.'
+    }
+}
+
 function Get-PurviewScopedDlpRule {
     param([guid]$PolicyGuid, [string]$TenantId, [string]$Identity)
 
@@ -465,49 +526,12 @@ function Get-PurviewScopedDlpRule {
         $tenant = Resolve-PurviewSessionTenantId -WebSession $session -TenantId $TenantId
         if (-not $session -or [string]::IsNullOrWhiteSpace($tenant)) { throw 'Missing session or tenant.' }
 
-        $readOptions = @{
-            WebSession              = $session
-            RequireHttp200          = $true
-            PreserveJsonArray       = $true
-            PreserveJsonDateStrings = $true
-        }
-        $request = Get-PurviewDlpAdminRequest -TenantId $tenant
-        $parameters = @{ policy = $PolicyGuid.ToString() }
-        Assert-PurviewConnectionNotDisconnected @guard
-        $response = Invoke-PurviewAdminApiCommand @request -CmdletName 'Get-DlpComplianceRule' -Parameters $parameters @readOptions
-        Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
-        Assert-PurviewCollectionEnvelope -Response $response -Field 'value'
-        $scoped = @(Resolve-PurviewPolicyCollection -Response $response -ResourceName 'GetDlpComplianceRule' `
-            -ResultCodeMode StrictReport -StrictCounts)
-        $seen = @{}
-        $keys = foreach ($rule in $scoped) {
-            Assert-PurviewDlpRuleParent -Record $rule -PolicyGuid $PolicyGuid -Scoped
-            $key = Get-PurviewDlpRuleGuid -Record $rule
-            if ($seen.ContainsKey($key)) { throw 'Duplicate scoped rule.' }
-            $seen[$key] = $true
-            $key
-        }
-
-        Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
-        if (-not [object]::ReferenceEquals($session, $script:purviewPortalSession)) { throw 'Session changed.' }
-        $response = Invoke-PurviewRegisteredRoute -Name GetDlpComplianceRule -TenantId $tenant -ValidateJsonMemberNames @readOptions
-        Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
-        $inventory = @(Resolve-PurviewPolicyCollection -Response $response -ResourceName 'GetDlpComplianceRule' `
-            -ResultCodeMode StrictReport -StrictCounts)
-        $index = @{}
-        foreach ($rule in $inventory) {
-            $key = Get-PurviewDlpRuleGuid -Record $rule
-            if ($index.ContainsKey($key)) { throw 'Ambiguous inventory rule.' }
-            $index[$key] = $rule
-        }
-
+        $membership = Get-PurviewDlpRuleMembership -PolicyGuids $PolicyGuid -Tenant $tenant -Session $session -Guard $guard
+        $index = $membership.Inventory
+        $keys = $membership.ByPolicy[$PolicyGuid.ToString()]
         $rows = foreach ($key in $keys) {
             $rule = $index[$key]
-            if ($rule.Name -isnot [string] -or [string]::IsNullOrWhiteSpace($rule.Name) -or
-                $rule.Name -match '[\p{Cc}\p{Zl}\p{Zp}]') {
-                throw 'Missing inventory rule or invalid name.'
-            }
-            Assert-PurviewDlpRuleParent -Record $rule -PolicyGuid $PolicyGuid
+            Assert-PurviewDlpRuleName -Rule $rule
             [pscustomobject]@{
                 PSTypeName = 'PurviewPortal.DlpComplianceRuleRelationship'
                 Name       = $rule.Name

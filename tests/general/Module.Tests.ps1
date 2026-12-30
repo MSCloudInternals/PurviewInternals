@@ -112,6 +112,7 @@ Describe 'PurviewInternals module' {
             'Get-PurviewDlpAlertInsight',
             'Get-PurviewDlpCompliancePolicy',
             'Get-PurviewDlpComplianceRule',
+            'Get-PurviewDlpPolicyMap',
             'Get-PurviewDlpEdmSchema',
             'Get-PurviewDlpFileQuarantineSetting',
             'Get-PurviewFilePlanPropertyAuthority',

@@ -156,6 +156,147 @@ Describe 'DLP compliance policy and rule commands' {
         }
     }
 
+    Context 'DLP policy map' {
+        BeforeEach {
+            $first = 'abcdefab-1111-1111-1111-111111111111'
+            $second = '22222222-2222-2222-2222-222222222222'
+            $ruleId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+            $extra = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+            $status = @{ ResultData = @(
+                @{ Guid = $first; Name = 'Pilot'; Mode = 'Enable'; FailedLocations = 2; DistributionStatus = 'Pending' }
+                @{ Guid = $second; Name = 'Pilot' }
+            ) }
+            $rules = @{ ResultData = @(
+                @{ Name = 'Rule'; Guid = $ruleId; Policy = [guid]::Empty; Comment = 'PRIVATE' }
+                @{ Name = 'Rule'; Guid = $extra }
+            ) }
+            $lastScope = @{ value = @() }
+            Mock Invoke-PurviewRegisteredRoute {
+                if ($Name -eq 'GetDlpCompliancePolicy') { return $status }
+                if ($Name -eq 'GetDlpComplianceRule') { return $rules }
+                throw 'Unexpected read'
+            } -ModuleName PurviewInternals
+            Mock Invoke-PurviewAdminApiCommand {
+                if ($Parameters.policy -eq $first) { return @{ value = @(@{ Guid = "{$ruleId}"; Policy = $first }) } }
+                $lastScope
+            } -ModuleName PurviewInternals
+        }
+
+        It 'joins by GUID and separates empty scopes from unmatched inventory in N + 2 reads' {
+            $map = @(Get-PurviewDlpPolicyMap -TenantId override -MaxPolicies 2)
+            $map.Count | Should -Be 3
+            ($map.Relationship -join ',') | Should -Be 'Verified,NoRulesReturned,Unresolved'
+            $map[0].PSObject.TypeNames[0] | Should -Be 'PurviewPortal.DlpPolicyMapEntry'
+            ($map[0].PSObject.Properties.Name -join ',') | Should -Be 'Relationship,PolicyName,PolicyGuid,RuleName,RuleGuid,Mode,DistributionStatus,DistributionSyncStatus,FailedLocations'
+            $map[0].PolicyGuid | Should -Be ([guid]$first)
+            $map[0].RuleGuid | Should -Be ([guid]$ruleId)
+            $map[0].FailedLocations | Should -Be 2
+            $map[0].DistributionStatus | Should -Be Pending
+            $map[1].PolicyGuid | Should -Be ([guid]$second)
+            $map[1].RuleGuid | Should -BeNullOrEmpty
+            $map[2].PolicyGuid | Should -BeNullOrEmpty
+            $map[2].RuleGuid | Should -Be ([guid]$extra)
+            Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 2
+            Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 2
+            Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 2 -ParameterFilter {
+                $RequireHttp200 -and $ValidateJsonMemberNames -and $PreserveJsonArray -and $PreserveJsonDateStrings -and $WebSession -and $TenantId -eq 'override'
+            }
+            Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 2 -ParameterFilter {
+                $RequireHttp200 -and $PreserveJsonArray -and $PreserveJsonDateStrings -and $WebSession -and $TenantId -eq 'override'
+            }
+        }
+
+        It 'matches normalized status GUIDs to distinct scopes with the same policy name' {
+            $status.ResultData[0].Guid = "{$($first.ToUpperInvariant())}"
+            $lastScope.value = @(@{ Guid = $extra; Policy = $second })
+            $rules.ResultData[1].Policy = $second
+            $map = @(Get-PurviewDlpPolicyMap)
+            ($map.Relationship -join ',') | Should -Be 'Verified,Verified'
+            ($map.PolicyGuid -join ',') | Should -Be "$first,$second"
+            ($map.RuleGuid -join ',') | Should -Be "$ruleId,$extra"
+        }
+
+        It 'redacts a <_> failure from the message and error history' -ForEach @('status','inventory') {
+            $route = if ($_ -eq 'status') { 'GetDlpCompliancePolicy' } else { 'GetDlpComplianceRule' }
+            Mock Invoke-PurviewRegisteredRoute { throw "private-map-$Name-fixture" } -ModuleName PurviewInternals -ParameterFilter { $Name -eq $route }
+            $expected = if ($_ -eq 'status') { 'Unable to read complete DLP policy status for the map.' }
+                        else { 'Unable to verify the DLP policy map. Check the connection and retry with complete, consistent rule data.' }
+            { Get-PurviewDlpPolicyMap } | Should -Throw $expected
+            ($global:Error | Out-String) | Should -Not -Match "private-map-$route-fixture"
+        }
+
+        It 'rejects duplicate policy GUIDs before any scope reads' {
+            $status.ResultData[1].Guid = $first
+            { Get-PurviewDlpPolicyMap } | Should -Throw 'Unable to read complete DLP policy status for the map.'
+            Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Times 0
+        }
+
+        It 'still reports inventory when policy status is empty' {
+            $status.ResultData = @()
+            (@(Get-PurviewDlpPolicyMap).Relationship -join ',') | Should -Be 'Unresolved,Unresolved'
+            Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Times 0
+        }
+
+        It 'refuses to truncate the policy list before any rule reads' {
+            { Get-PurviewDlpPolicyMap -MaxPolicies 1 } | Should -Throw '*MaxPolicies*'
+            Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Times 0
+            Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 1 -Exactly
+        }
+
+        It 'stops before rule reads if the session changes during policy status' {
+            Mock Invoke-PurviewRegisteredRoute {
+                & (Get-Module PurviewInternals) {
+                    $script:purviewPortalSession.Dispose()
+                    $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                }
+                $status
+            } -ModuleName PurviewInternals
+            { Get-PurviewDlpPolicyMap } | Should -Throw 'Unable to read complete DLP policy status for the map.'
+            Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Times 0
+            Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 1 -Exactly
+        }
+
+        It 'stops after scope <_> if the session changes without a revision change' -ForEach @(1, 2) {
+            $replaceAt = $_
+            $scope = @{ Count = 0 }
+            Mock Invoke-PurviewAdminApiCommand {
+                $scope.Count++
+                if ($scope.Count -eq $replaceAt) {
+                    & (Get-Module PurviewInternals) {
+                        $script:purviewPortalSession.Dispose()
+                        $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                    }
+                }
+                @{ value = @() }
+            } -ModuleName PurviewInternals
+            { Get-PurviewDlpPolicyMap } | Should -Throw 'Unable to verify the DLP policy map*'
+            Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times $replaceAt
+            Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 1
+        }
+
+        It 'emits no partial map on <_>' -ForEach @('duplicate scoped rule','partial scope','missing rule','invalid unresolved name','changed connection','conflicting inventory parent','missing scope key') {
+            switch ($_) {
+                'duplicate scoped rule' { $lastScope.value = @(@{ Guid = $ruleId; Policy = $second }) }
+                'partial scope' { $lastScope.IsTruncated = $true }
+                'missing rule' { $rules.ResultData = @() }
+                'invalid unresolved name' { $rules.ResultData[1].Name = "PRIVATE`n" }
+                'changed connection' {
+                    Mock Invoke-PurviewAdminApiCommand {
+                        & (Get-Module PurviewInternals) { $script:purviewConnectionRevision = [object]::new() }
+                        @{ value = @() }
+                    } -ModuleName PurviewInternals
+                }
+                'conflicting inventory parent' { $rules.ResultData[0].Policy = $second }
+                'missing scope key' {
+                    Mock Get-PurviewDlpRuleMembership { @{ ByPolicy = @{}; Inventory = @{} } } -ModuleName PurviewInternals
+                }
+            }
+            $seen = [Collections.Generic.List[object]]::new()
+            { Get-PurviewDlpPolicyMap | ForEach-Object { $seen.Add($_) } } | Should -Throw 'Unable to verify the DLP policy map*'
+            $seen.Count | Should -Be 0
+        }
+    }
+
     Context 'Scoped DLP rule relationships' {
         BeforeEach {
             $policy = '55555555-5555-5555-5555-555555555555'

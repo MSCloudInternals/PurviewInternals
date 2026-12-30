@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.0] - Unreleased
+
+### Added
+
+- [`Get-PurviewDlpPolicyMap`](docs/usage-reference.md#map-dlp-rules-to-policies) matches scoped rules to policy distribution status and identifies empty scopes and unmatched inventory rules.
+
 ## [0.3.1] - Policy reporting and settings reliability
 
 ### Fixed
