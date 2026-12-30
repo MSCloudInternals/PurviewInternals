@@ -114,7 +114,7 @@ Compare the raw JournalRule callbacks side by side in New (line 70), Set (96), E
 
 ### 5. Admin write verification
 
-Start with `New-PurviewComplianceSearchAction`, the only public command found supplying ReadbackSearchName and ReadbackSearchAction in its change splat. Trace acknowledgement, ID selection, callback dispatch and final evidence together in `Invoke-PurviewComplianceAdminChange`. Move search-specific decisions to the feature.
+`New-PurviewComplianceSearchAction` supplies the getter filters and expected SearchName, Action and ActionType fields. Sparse responses can omit these fields, but populated values must agree on acknowledgement and readback. The command selects named identity matching so a missing textual Identity can be corroborated by Name. An assigned GUID still requires GUID evidence. The shared change helper owns dispatch, retries and comparison.
 
 Preserve the shared single write, bounded readback, redacted errors and uncertain outcomes. Test conflicting search/action pairs, missing IDs and stale readback in `ComplianceCaseAndSearchActionCrud.Tests.ps1` and `AuditRetentionAndComplianceSearch.Tests.ps1`.
 

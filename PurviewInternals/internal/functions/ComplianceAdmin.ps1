@@ -1007,19 +1007,16 @@ function Get-PurviewComplianceFilePlanParentEvidence {
     }
 }
 
-function Test-PurviewComplianceSearchActionEvidence {
-    param(
-        [object]$Record,
-        [string]$SearchName,
-        [string]$Action
-    )
+function Test-PurviewComplianceTextEvidence {
+    param([object]$Record, [hashtable]$ExpectedFields)
 
-    foreach ($field in 'SearchName', 'Action', 'ActionType') {
+    # Sparse responses can omit evidence. Any supplied text must agree.
+    foreach ($field in $ExpectedFields.psbase.Keys) {
         $value = $Record.$field
         if ($null -eq $value -or ($value -is [string] -and [string]::IsNullOrWhiteSpace($value))) {
             continue
         }
-        $expected = if ($field -eq 'SearchName') { $SearchName } else { $Action }
+        $expected = $ExpectedFields[$field]
         if ($value -isnot [string] -or -not [string]::Equals($value, $expected, [StringComparison]::OrdinalIgnoreCase)) {
             return $false
         }
@@ -1812,9 +1809,11 @@ function Invoke-PurviewComplianceAdminChange {
 
         [string]$ExpectedFilePlanParent,
 
-        [string]$ReadbackSearchName,
+        [hashtable]$ReadbackFilter,
 
-        [string]$ReadbackSearchAction
+        [hashtable]$ExpectedTextFields,
+
+        [switch]$MatchNamedIdentity
     )
 
     $expectedPolicyIdentifier = Get-PurviewComplianceIdentifier -Value $ExpectedPolicy
@@ -2032,12 +2031,12 @@ function Invoke-PurviewComplianceAdminChange {
     }
     $filePlanParentIdentifiers = @(Get-PurviewComplianceIdentifier -Value $ExpectedFilePlanParent)
     foreach ($record in $writeRecords) {
-        if ($isCreate -and ($RequireCanonicalName -or $ReadbackSearchAction) -and $null -ne $record.Name -and
+        if ($isCreate -and ($RequireCanonicalName -or $MatchNamedIdentity) -and $null -ne $record.Name -and
             ($record.Name -isnot [string] -or (-not [string]::IsNullOrWhiteSpace($record.Name) -and
                 -not [string]::Equals($record.Name, $ReadbackIdentity, [StringComparison]::OrdinalIgnoreCase)))) {
             throw $readbackFailure
         }
-        if ($ReadbackSearchAction -and -not (Test-PurviewComplianceSearchActionEvidence -Record $record -SearchName $ReadbackSearchName -Action $ReadbackSearchAction)) {
+        if ($ExpectedTextFields -and -not (Test-PurviewComplianceTextEvidence -Record $record -ExpectedFields $ExpectedTextFields)) {
             throw $readbackFailure
         }
         if ($ExpectedFilePlanParent) {
@@ -2052,7 +2051,7 @@ function Invoke-PurviewComplianceAdminChange {
     foreach ($field in $comparisonFields) {
         $identifiers = @(
             foreach ($record in $writeRecords) {
-                if ($field -eq 'Identity' -and -not $ReadbackSearchAction -and -not $ReadbackTransportConfig) {
+                if ($field -eq 'Identity' -and -not $MatchNamedIdentity -and -not $ReadbackTransportConfig) {
                     Get-PurviewComplianceAssignedGuid -Value $record.$field
                 }
                 elseif ($hasPolicyAliases -and $field -eq 'PolicyId') {
@@ -2135,8 +2134,8 @@ function Invoke-PurviewComplianceAdminChange {
         }
 
         try {
-            if ($ReadbackSearchAction) {
-                $readback = & $ReadbackGetter -SearchName $ReadbackSearchName -Action $ReadbackSearchAction -TenantId $TenantId -ErrorAction Stop
+            if ($ReadbackFilter) {
+                $readback = & $ReadbackGetter @ReadbackFilter -TenantId $TenantId -ErrorAction Stop
             }
             elseif ($ReadbackGetter -and $RequirePolicyMatch -and $ExpectedPolicy) {
                 $readback = & $ReadbackGetter -Policy $ExpectedPolicy -TenantId $TenantId -ErrorAction Stop
@@ -2245,14 +2244,12 @@ function Invoke-PurviewComplianceAdminChange {
                         continue
                     }
                 }
-                if ($RequireCanonicalName -and ($record.Name -isnot [string] -or
-                        -not [string]::Equals($record.Name, $ReadbackIdentity, [StringComparison]::OrdinalIgnoreCase))) {
+                if ($ExpectedTextFields -and -not (Test-PurviewComplianceTextEvidence -Record $record -ExpectedFields $ExpectedTextFields)) {
                     continue
                 }
-                if ($ReadbackSearchAction -and (
-                        -not (Test-PurviewComplianceSearchActionEvidence -Record $record -SearchName $ReadbackSearchName -Action $ReadbackSearchAction) -or
-                        ($null -ne $record.Name -and ($record.Name -isnot [string] -or
-                            -not [string]::Equals($record.Name, $ReadbackIdentity, [StringComparison]::OrdinalIgnoreCase))))) {
+                if (($RequireCanonicalName -or ($MatchNamedIdentity -and $null -ne $record.Name)) -and
+                    ($record.Name -isnot [string] -or
+                        -not [string]::Equals($record.Name, $ReadbackIdentity, [StringComparison]::OrdinalIgnoreCase))) {
                     continue
                 }
                 if ($ExpectedFilePlanParent -and
@@ -2289,7 +2286,7 @@ function Invoke-PurviewComplianceAdminChange {
                 # Compare secondary identifiers by field with the input and write response.
                 $matchedIdentifier = $false
                 foreach ($field in $writeIdentifiers.psbase.Keys) {
-                    $actualId = if ($field -eq 'Identity' -and -not $ReadbackSearchAction) {
+                    $actualId = if ($field -eq 'Identity' -and -not $MatchNamedIdentity) {
                         Get-PurviewComplianceAssignedGuid -Value $record.$field
                     }
                     elseif ($hasPolicyAliases -and $field -eq 'PolicyId') {
@@ -2299,7 +2296,7 @@ function Invoke-PurviewComplianceAdminChange {
                         Get-PurviewComplianceIdentifier -Value $record.$field
                     }
                     if (-not $actualId) {
-                        if ($ReadbackSearchAction -and $field -eq 'Identity' -and $record.Name -eq $writeIdentifiers[$field]) {
+                        if ($MatchNamedIdentity -and $field -eq 'Identity' -and $record.Name -eq $writeIdentifiers[$field]) {
                             $matchedIdentifier = $true
                         }
                         continue
@@ -2324,7 +2321,7 @@ function Invoke-PurviewComplianceAdminChange {
                     continue
                 }
 
-                if ($writeIdentifiers.psbase.Count -and (-not $isCreate -or $ReadbackSearchAction)) {
+                if ($writeIdentifiers.psbase.Count -and (-not $isCreate -or $MatchNamedIdentity)) {
                     if ($matchedIdentifier) {
                         $record
                     }
