@@ -518,6 +518,30 @@ function Invoke-PurviewRegisteredRoute {
         $errors[1] | Should -Match 'Unused ownership exception'
     }
 
+    It 'allows Admin read classification and passing the command name as data' {
+        $scripts['internal/functions/Invoke-PurviewAdminApiCommand.ps1'] = Get-ExampleAst @'
+function Invoke-PurviewAdminApiCommand {
+    $isRead = $CmdletName -like 'Get-*'
+    $request = @{ CmdletName = $CmdletName }
+    switch ($StatusCode) { 429 {} }
+}
+'@
+        Find-PurviewOwnershipViolation $scripts | Should -BeNullOrEmpty
+    }
+
+    It 'rejects Admin command selection via <_>' -ForEach @(
+        'if ($CmdletName -eq "Set-PolicyConfig") {}'
+        'if ($CmdletName -in "Get-ComplianceSearch", "Get-ComplianceCase") {}'
+        '$rejected = $CmdletName -in "New-JitConfiguration", "Set-JitConfiguration"'
+        'if ($CmdletName -like "Get-Compliance*") {}'
+        'if ("Get-*" -like $CmdletName) {}'
+        'if (([string]$CmdletName).Equals("Remove-JitConfiguration")) {}'
+        'switch -Wildcard ($CmdletName) { "Get-Compliance*" {} }'
+    ) {
+        $scripts['internal/functions/Invoke-PurviewAdminApiCommand.ps1'] = Get-ExampleAst "function Invoke-PurviewAdminApiCommand { $_ }"
+        Find-PurviewOwnershipViolation $scripts | Should -Match 'selects feature route'
+    }
+
     It 'rejects feature selection inside transport via <_>' -ForEach @(
         'switch ($Name) { { $_.StartsWith("Get") } {} }'
         'switch ([string]$Name) { "GetNewFeature" {} }'
