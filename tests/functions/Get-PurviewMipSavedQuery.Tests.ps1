@@ -25,6 +25,20 @@ Describe 'Get-PurviewMipSavedQuery' {
         }
     }
 
+    It 'rejects a saved-query route without its tenant before dispatch' {
+        Mock Get-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{ surface = 'Proxy'; method = 'GET'; path = '/di/find/MIPSavedQuery' }
+        }
+        { Get-PurviewMipSavedQuery } | Should -Throw '*Unexpected Content Explorer saved-query route*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It 'keeps the native page failure message' {
+        Mock Invoke-WebRequest -ModuleName PurviewInternals { throw 'private-fixture' }
+        $failure = { Get-PurviewMipSavedQuery } | Should -Throw -PassThru
+        $failure.Exception.Message | Should -BeExactly 'Purview page request failed for Get.'
+    }
+
     It 'preserves an opaque ResultData value of <ValueJson> and reads only once' -ForEach @(
         @{ ValueJson = 'null' }
         @{ ValueJson = '[]' }

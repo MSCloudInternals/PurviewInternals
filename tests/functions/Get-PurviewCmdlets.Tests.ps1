@@ -6438,7 +6438,12 @@ Describe 'DataInsights getters' {
     ) {
         BeforeEach {
             Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} }
-            Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { $envelope }
+            if ($Resource -eq 'MipSavedQuery') {
+                Mock Invoke-PurviewPageRequest -ModuleName PurviewInternals { $envelope }
+            }
+            else {
+                Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { $envelope }
+            }
         }
 
         It 'streams <Count> record(s) and preserves the envelope with Raw' -ForEach @(
@@ -6470,8 +6475,15 @@ Describe 'DataInsights getters' {
             $raw = @(& $getter -TenantId $tenant -Raw)
             $raw | Should -HaveCount 1
             [object]::ReferenceEquals($raw[0], $envelope) | Should -BeTrue
-            Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 2 -ParameterFilter {
-                $Name -eq $Route -and $TenantId -eq $tenant
+            if ($Resource -eq 'MipSavedQuery') {
+                Should -Invoke Invoke-PurviewPageRequest -ModuleName PurviewInternals -Exactly -Times 2 -ParameterFilter {
+                    $ContentExplorer -and $PreserveJsonArray -and $Method -ceq 'Get' -and $Path.EndsWith("&tenantId=$tenant")
+                }
+            }
+            else {
+                Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 2 -ParameterFilter {
+                    $Name -eq $Route -and $TenantId -eq $tenant
+                }
             }
         }
 

@@ -674,6 +674,41 @@ function Get-PurviewSurfaceRegistryData {
     return $script:purviewSurfaceRegistryCache
 }
 
+function Expand-PurviewRoutePath {
+    param($Route, [string]$Name, [string]$TenantId, [hashtable]$PlaceholderValues)
+
+    $resolvedPath = [string]$route.path
+    $resolvedPlaceholders = @{}
+    if ($route.PSObject.Properties['defaultPlaceholderValues'] -and $route.defaultPlaceholderValues) {
+        foreach ($property in $route.defaultPlaceholderValues.PSObject.Properties) {
+            $resolvedPlaceholders[$property.Name] = [string]$property.Value
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($TenantId)) {
+        $encodedTenantId = [uri]::EscapeDataString($TenantId)
+        $resolvedPlaceholders['TenantId'] = $TenantId
+        $resolvedPlaceholders['tenantId'] = $TenantId
+        $resolvedPlaceholders['EncodedTenantId'] = $encodedTenantId
+        $resolvedPlaceholders['encodedTenantId'] = $encodedTenantId
+    }
+
+    if ($PlaceholderValues) {
+        foreach ($entry in @($PlaceholderValues.GetEnumerator())) {
+            $resolvedPlaceholders[[string]$entry.Key] = [string]$entry.Value
+        }
+    }
+
+    foreach ($placeholderName in @($resolvedPlaceholders.Keys)) {
+        $resolvedPath = $resolvedPath.Replace("{$placeholderName}", [string]$resolvedPlaceholders[$placeholderName])
+    }
+
+    if ($resolvedPath -match '\{(?:Encoded)?TenantId\}') {
+        throw "Purview route '$Name' requires a tenant ID."
+    }
+
+    return $resolvedPath
+}
+
 function Invoke-PurviewRegisteredRoute {
     [CmdletBinding()]
     [OutputType([object], [object[]])]
@@ -707,9 +742,7 @@ function Invoke-PurviewRegisteredRoute {
 
         [string]$OpaqueJsonProperty,
 
-        [guid]$AuditEventRequestId,
-
-        [switch]$ContentExplorer
+        [guid]$AuditEventRequestId
     )
 
     $disconnectEpoch = $script:purviewDisconnectEpoch
@@ -720,20 +753,13 @@ function Invoke-PurviewRegisteredRoute {
         throw "Purview route '$Name' is not marked stable in the surface registry."
     }
 
-    $resolvedPath = [string]$route.path
-    $resolvedPlaceholders = @{}
-    if ($route.PSObject.Properties['defaultPlaceholderValues'] -and $route.defaultPlaceholderValues) {
-        foreach ($property in $route.defaultPlaceholderValues.PSObject.Properties) {
-            $resolvedPlaceholders[$property.Name] = [string]$property.Value
-        }
-    }
     $resolvedTenantId = $TenantId
     $independentSession = $WebSession -and -not [object]::ReferenceEquals($WebSession, $script:purviewPortalSession)
     if ($WebSession -and $route.surface -eq 'Service') {
         throw 'Purview Service routes do not accept -WebSession.'
     }
     # A tenant embedded in a registered path must agree with the request headers.
-    if ($PlaceholderValues -and $resolvedPath -match '\{(?:Encoded)?TenantId\}') {
+    if ($PlaceholderValues -and $route.path -match '\{(?:Encoded)?TenantId\}') {
         foreach ($key in @('TenantId', 'EncodedTenantId')) {
             if (-not $PlaceholderValues.ContainsKey($key)) { continue }
             $value = [string]$PlaceholderValues[$key]
@@ -752,28 +778,7 @@ function Invoke-PurviewRegisteredRoute {
         }
     }
 
-    if (-not [string]::IsNullOrWhiteSpace($resolvedTenantId)) {
-        $encodedTenantId = [uri]::EscapeDataString($resolvedTenantId)
-        $resolvedPlaceholders['TenantId'] = $resolvedTenantId
-        $resolvedPlaceholders['tenantId'] = $resolvedTenantId
-        $resolvedPlaceholders['EncodedTenantId'] = $encodedTenantId
-        $resolvedPlaceholders['encodedTenantId'] = $encodedTenantId
-    }
-
-    if ($PlaceholderValues) {
-        foreach ($entry in @($PlaceholderValues.GetEnumerator())) {
-            $resolvedPlaceholders[[string]$entry.Key] = [string]$entry.Value
-        }
-    }
-
-    foreach ($placeholderName in @($resolvedPlaceholders.Keys)) {
-        $resolvedPath = $resolvedPath.Replace("{$placeholderName}", [string]$resolvedPlaceholders[$placeholderName])
-    }
-
-    if ($resolvedPath -match '\{(?:Encoded)?TenantId\}') {
-        throw "Purview route '$Name' requires a tenant ID."
-    }
-
+    $resolvedPath = Expand-PurviewRoutePath -Route $route -Name $Name -TenantId $resolvedTenantId -PlaceholderValues $PlaceholderValues
     $invokeParams = @{
         Path        = $resolvedPath
         Method      = [string]$route.method
@@ -809,11 +814,6 @@ function Invoke-PurviewRegisteredRoute {
     }
 
     Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
-    if ($ContentExplorer -and ($route.surface -ne 'Proxy' -or $invokeParams.Method -ne 'GET' -or
-        $invokeParams.ContainsKey('Body') -or $PSBoundParameters.ContainsKey('ExpectedProxyGetUri') -or
-        $PSBoundParameters.ContainsKey('AuditEventRequestId') -or $PSBoundParameters.ContainsKey('OpaqueJsonProperty'))) {
-        throw 'Content Explorer requires a bodyless proxy GET without proxy-only options.'
-    }
     if ($PSBoundParameters.ContainsKey('ExpectedProxyGetUri')) {
         # Validate the selected surface before forwarding headers to any transport.
         Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -ConnectionRevision $initialRevision
@@ -834,39 +834,31 @@ function Invoke-PurviewRegisteredRoute {
                    $invokeParams[$option] = $true
                }
            }
-           if ($ContentExplorer) {
-               # The page carries its tenant in the resolved query and x-tid header.
-               $invokeParams.Remove('TenantId')
-               $invokeParams.Path = "/apiproxy$resolvedPath"
-               $result = Invoke-PurviewPageRequest -ContentExplorer @invokeParams
+           foreach ($option in 'OpaqueJsonProperty', 'AuditEventRequestId') {
+               if ($PSBoundParameters.ContainsKey($option)) {
+                   $invokeParams[$option] = $PSBoundParameters[$option]
+               }
            }
-           else {
-               foreach ($option in 'OpaqueJsonProperty', 'AuditEventRequestId') {
-                   if ($PSBoundParameters.ContainsKey($option)) {
-                       $invokeParams[$option] = $PSBoundParameters[$option]
-                   }
-               }
-               if ($route.PSObject.Properties['tenantQueryParameterName']) {
-                   $invokeParams.TenantQueryParameterName = [string]$route.tenantQueryParameterName
-               }
+           if ($route.PSObject.Properties['tenantQueryParameterName']) {
+               $invokeParams.TenantQueryParameterName = [string]$route.tenantQueryParameterName
+           }
 
-               switch ($Name) {
-                   'GetPurviewClassificationType' {
-                       $invokeParams.PreserveJsonArray = $true
-                       $invokeParams.PreserveJsonDateStrings = $true
-                       $invokeParams.JsonAsHashtable = $true
-                   }
-                   { $_ -in 'GetDlpSetting', 'GetCopilotDataShareSettings' } {
-                       # Settings can contain opaque date strings.
-                       $invokeParams.PreserveJsonDateStrings = $true
-                   }
-                   { $_ -in 'GetAuditEnabled', 'GetPurviewDeviceOnboardingPackage', 'GetPurviewDeviceOffboardingPackage' } {
-                       # Preserve singleton arrays so callers can reject invalid response shapes.
-                       $invokeParams.PreserveJsonArray = $true
-                   }
+           switch ($Name) {
+               'GetPurviewClassificationType' {
+                   $invokeParams.PreserveJsonArray = $true
+                   $invokeParams.PreserveJsonDateStrings = $true
+                   $invokeParams.JsonAsHashtable = $true
                }
-               $result = Invoke-PurviewProxyRequest @invokeParams
+               { $_ -in 'GetDlpSetting', 'GetCopilotDataShareSettings' } {
+                   # Settings can contain opaque date strings.
+                   $invokeParams.PreserveJsonDateStrings = $true
+               }
+               { $_ -in 'GetAuditEnabled', 'GetPurviewDeviceOnboardingPackage', 'GetPurviewDeviceOffboardingPackage' } {
+                   # Preserve singleton arrays so callers can reject invalid response shapes.
+                   $invokeParams.PreserveJsonArray = $true
+               }
            }
+           $result = Invoke-PurviewProxyRequest @invokeParams
 
            if (($PreserveJsonArray -or $invokeParams['PreserveJsonArray']) -and $result -is [array]) {
                return ,$result

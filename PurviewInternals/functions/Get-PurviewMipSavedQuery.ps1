@@ -49,6 +49,14 @@ function Get-PurviewMipSavedQuery {
     }
     $headers = Get-PurviewPageHeader -Page 'ContentExplorer' -TenantId $TenantId
     $values = @{ PageSize = $PageSize; EncodedFilter = [uri]::EscapeDataString($Filter) }
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetMipSavedQueries' -ContentExplorer -TenantId $TenantId -Headers $headers -PlaceholderValues $values -AllowUnstable -PreserveJsonArray
+    $epoch = $script:purviewDisconnectEpoch
+    $route = Get-PurviewRegisteredRoute -Name 'GetMipSavedQueries'
+    if ($route.surface -ne 'Proxy' -or $route.method -ne 'GET' -or $route.PSObject.Properties['body'] -or
+        !$route.path.Contains('{EncodedTenantId}')) {
+        throw 'Unexpected Content Explorer saved-query route.'
+    }
+    $path = Expand-PurviewRoutePath -Route $route -Name 'GetMipSavedQueries' -TenantId $TenantId -PlaceholderValues $values
+    Assert-PurviewConnectionNotDisconnected -Epoch $epoch
+    $response = Invoke-PurviewPageRequest -ContentExplorer -Method Get -Path "/apiproxy$path" -Headers $headers -PreserveJsonArray
     Resolve-PurviewDataInsightsResult -Response $response -Raw:$Raw -ResourceName 'GetMipSavedQueries'
 }

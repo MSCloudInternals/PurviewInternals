@@ -94,7 +94,7 @@ Mutate each independently in the audit event and history suites. Require zero wr
 
 ### 3. Other registered routes
 
-PR #203 moved audit ownership and retained the public history getter so job lookup uses the same paging and redaction contract. The saved-query reader now requests Content Explorer page context explicitly. Its public tests cover the GET, tenant headers, session, response shape and restoration after failure.
+PR #203 moved audit ownership and retained the public history getter so job lookup uses the same paging and redaction contract. The saved-query reader shares registry path expansion with the dispatcher and calls the Content Explorer page adapter directly. Its public tests cover the GET, tenant headers, session, response shape and restoration after failure.
 
 First add public-to-mocked-HTTP coverage. Then replace placement-specific assertions in `Invoke-PurviewRegisteredRoute.Tests.ps1` and `Get-PurviewAuditSearchEvent.Tests.ps1` as each route moves, including the audit pilot.
 
