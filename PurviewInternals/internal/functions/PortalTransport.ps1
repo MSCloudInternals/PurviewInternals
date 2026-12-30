@@ -845,15 +845,9 @@ function Invoke-PurviewRegisteredRoute {
                $invokeParams.TenantQueryParameterName = [string]$route.tenantQueryParameterName
            }
 
-           switch ($Name) {
-               { $_ -in 'GetAuditEnabled', 'GetPurviewDeviceOnboardingPackage', 'GetPurviewDeviceOffboardingPackage' } {
-                   # Preserve singleton arrays so callers can reject invalid response shapes.
-                   $invokeParams.PreserveJsonArray = $true
-               }
-           }
            $result = Invoke-PurviewProxyRequest @invokeParams
 
-           if (($PreserveJsonArray -or $invokeParams['PreserveJsonArray']) -and $result -is [array]) {
+           if ($PreserveJsonArray -and $result -is [array]) {
                return ,$result
            }
            return $result

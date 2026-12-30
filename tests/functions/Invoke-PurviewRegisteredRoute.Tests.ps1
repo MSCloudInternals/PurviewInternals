@@ -60,15 +60,18 @@ Describe 'Invoke-PurviewRegisteredRoute' {
         }
     }
 
-    It 'merges caller switches with <Route> defaults and preserves singleton arrays' -ForEach @(
-        @{ Route = 'GetAuditEnabled' }
+    It 'preserves singleton arrays only when requested for <_>' -ForEach @(
+        'GetAuditEnabled', 'GetPurviewDeviceOnboardingPackage', 'GetPurviewDeviceOffboardingPackage'
     ) {
-        InModuleScope PurviewInternals -Parameters @{ Route = $Route } {
+        InModuleScope PurviewInternals -Parameters @{ Route = $_ } {
             Mock Invoke-PurviewProxyRequest { return ,@('only') }
 
-            $result = Invoke-PurviewRegisteredRoute -Name $Route -RequireHttp200 -ValidateJsonMemberNames -PreserveJsonDateStrings
+            $null = Invoke-PurviewRegisteredRoute -Name $Route -TenantId 'tenant'
+            Should -Invoke Invoke-PurviewProxyRequest -Times 1 -Exactly -ParameterFilter { !$PreserveJsonArray }
 
-            Should -Invoke Invoke-PurviewProxyRequest -Times 1 -Exactly
+            $result = Invoke-PurviewRegisteredRoute -Name $Route -TenantId 'tenant' -PreserveJsonArray `
+                -RequireHttp200 -ValidateJsonMemberNames -PreserveJsonDateStrings
+            Should -Invoke Invoke-PurviewProxyRequest -Times 2 -Exactly
             Should -Invoke Invoke-PurviewProxyRequest -Times 1 -Exactly -ParameterFilter {
                 $RequireHttp200 -and $ValidateJsonMemberNames -and $PreserveJsonDateStrings -and $PreserveJsonArray
             }

@@ -36,12 +36,7 @@ function Get-PurviewOwnershipException {
         'internal/functions/Invoke-PurviewSessionWebRequest.ps1 init $script:' + $variable
     }
 
-    foreach ($route in 'GetAuditEnabled', 'GetPurviewDeviceOnboardingPackage', 'GetPurviewDeviceOffboardingPackage',
-        'GetPurviewCatalogOverview') {
-        $kind = if ($route -eq 'GetPurviewCatalogOverview') { 'comparison' } else { 'case' }
-        $surface = if ($route -eq 'GetPurviewCatalogOverview') { 'Service' } else { 'Proxy' }
-        "$portal Invoke-PurviewRegisteredRoute $surface $kind $route"
-    }
+    "$portal Invoke-PurviewRegisteredRoute Service comparison GetPurviewCatalogOverview"
     foreach ($route in 'GetCachedRoles', 'GetSpaAuthCode', 'GetToken', 'GetToken catch') {
         "$portal Set-PurviewConnectionSettingsCore profile $route"
     }

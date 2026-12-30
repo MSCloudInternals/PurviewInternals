@@ -104,6 +104,8 @@ The classification type reader requests ordered dictionaries, date strings and i
 
 DLP and Copilot settings readers request date strings directly. Typed and raw DLP reads preserve the original timestamp. The Windows path mutation in `Get-PurviewCmdlets.Tests.ps1` checks that `WhenChangedUTC` reaches `ConcurrencyToken` verbatim.
 
+Audit status and both device package reads preserve arrays explicitly so their validators can reject singleton arrays containing an otherwise valid scalar.
+
 ### 4. Thin wrappers and repeated reads
 
 Compare `Get-PurviewSpoPolicyHeader` with direct `Get-PurviewPortalRequestHeader` in its sole caller `Get-PurviewRecordsManagementSetting`. Compare defaults and bound arguments parameter by parameter, including referer, client page, request context, package version and session.
@@ -151,11 +153,10 @@ The four authentication validation profiles in `Set-PurviewConnectionSettingsCor
 
 ## Temporary registered-route decisions
 
-The four remaining entries below are in `PortalTransport.ps1`, inside `Invoke-PurviewRegisteredRoute`. Freeze each named decision until its owning feature can pass the indicated checks. Never expand an exception to the surrounding file.
+The remaining entry below is in `PortalTransport.ps1`, inside `Invoke-PurviewRegisteredRoute`. Freeze each named decision until its owning feature can pass the indicated checks. Never expand an exception to the surrounding file.
 
 | Route | Reason to retain temporarily | Retirement proof |
 | --- | --- | --- |
-| GetAuditEnabled, GetPurviewDeviceOnboardingPackage, GetPurviewDeviceOffboardingPackage | Detect malformed singleton arrays | Reject invalid shapes without flattening |
 | GetPurviewCatalogOverview | Service array enumeration | Preserve zero, one and many elements |
 
 ## Related transport work in steps 3 and 5
