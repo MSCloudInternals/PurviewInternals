@@ -44,6 +44,10 @@ Describe 'Audit retention and compliance search Admin commands' {
         $parameterized = $mutators.Where({ $_.Verb -in 'New', 'Set' })
     }
 
+    BeforeAll {
+        . "$PSScriptRoot/../assets/ErrorHistory.ps1"
+    }
+
     BeforeEach {
         InModuleScope PurviewInternals {
             $script:wave6OriginalConnection = @{
@@ -155,10 +159,7 @@ Describe 'Audit retention and compliance search Admin commands' {
             $previousErrors = $global:Error.ToArray()
             $null = & $Command
             $null = & $Command -Raw
-            $global:Error.Count | Should -Be $previousErrors.Count
-            for ($index = 0; $index -lt $previousErrors.Count; $index++) {
-                [object]::ReferenceEquals($global:Error[$index], $previousErrors[$index]) | Should -BeTrue
-            }
+            Assert-ErrorHistory -Expected $previousErrors
         }
         finally {
             $global:Error.Clear()
@@ -170,20 +171,12 @@ Describe 'Audit retention and compliance search Admin commands' {
         $reply = '[{"Name":"Pilot","value":"[draft]","ResultData":"{pending}"}]'
         $originalErrors = $global:Error.ToArray()
         try {
-            $global:Error.Clear()
-            foreach ($number in 1..256) {
-                Write-Error "entry$number" -ErrorAction SilentlyContinue
-            }
-            $global:Error.Count | Should -Be 256
-            $previousErrors = $global:Error.ToArray()
+            $previousErrors = Initialize-FullErrorHistory
 
             foreach ($raw in $false, $true) {
                 $null = & $Command -Raw:$raw
-                $global:Error.Count | Should -Be 256
+                Assert-ErrorHistory -Expected $previousErrors
                 $global:Error[-1].Exception.Message | Should -BeExactly 'entry1'
-                for ($index = 0; $index -lt $previousErrors.Count; $index++) {
-                    [object]::ReferenceEquals($global:Error[$index], $previousErrors[$index]) | Should -BeTrue
-                }
             }
         }
         finally {

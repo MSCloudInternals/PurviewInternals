@@ -30,6 +30,11 @@ Describe 'Supervisory review policy and rule writes' {
         $extraParameters = $operations.Where({ $_.Verb -ne 'Remove' })
     }
 
+    BeforeAll {
+        . "$PSScriptRoot/../assets/ErrorHistory.ps1"
+        . "$PSScriptRoot/../assets/ComplianceAdminFailure.ps1"
+    }
+
     BeforeEach {
         InModuleScope PurviewInternals {
             $script:supervisoryReviewConnection = @{
@@ -430,9 +435,12 @@ Describe 'Supervisory review policy and rule writes' {
         } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq "Get-$Remote" }
         $updateArgs = if ($Verb -eq 'Set') { @{ Comment = 'Updated' } } else { @{} }
 
-        $failure = { & "Get-Purview$Resource" | & $Command @updateArgs -Confirm:$false } | Should -Throw $Pattern -PassThru
-        ($failure | Out-String) | Should -Not -Match 'private-marker'
-        ($global:Error | Out-String) | Should -Not -Match 'private-marker'
+        Assert-RedactedAdminFailure -ExpectedMessage $Pattern -Like -Marker 'private-marker' -Action {
+            & "Get-Purview$Resource" | & $Command @updateArgs -Confirm:$false
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq "Get-$Remote"
+        }
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter {
             (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq $Backend
@@ -635,17 +643,16 @@ Describe 'Supervisory review policy and rule writes' {
             @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $reply }
         } -ModuleName PurviewInternals
 
-        $failure = { Get-PurviewSupervisoryReviewRule | Remove-PurviewSupervisoryReviewRule -Confirm:$false } |
-            Should -Throw '*could not be decoded*' -PassThru
-        ($failure | Out-String) | Should -Not -Match 'PRIVATE_MARKER'
+        Assert-RedactedAdminFailure -ExpectedMessage '*could not be decoded*' -Like -Marker 'PRIVATE_MARKER' -Action {
+            Get-PurviewSupervisoryReviewRule | Remove-PurviewSupervisoryReviewRule -Confirm:$false
+        }
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter {
             (ConvertFrom-Json $Body).CmdletInput.CmdletName -ne 'Get-SupervisoryReviewRule'
         }
-        $failure = { Set-PurviewSupervisoryReviewRule -Identity Pilot -Comment Updated } |
-            Should -Throw '*could not be decoded*' -PassThru
-        ($failure | Out-String) | Should -Not -Match 'PRIVATE_MARKER'
-        ($global:Error | Out-String) | Should -Not -Match 'PRIVATE_MARKER'
+        Assert-RedactedAdminFailure -ExpectedMessage '*could not be decoded*' -Like -Marker 'PRIVATE_MARKER' -Action {
+            Set-PurviewSupervisoryReviewRule -Identity Pilot -Comment Updated
+        }
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
     }
 
@@ -662,21 +669,13 @@ Describe 'Supervisory review policy and rule writes' {
             @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $reply }
         } -ModuleName PurviewInternals
         try {
-            $global:Error.Clear()
-            foreach ($number in 1..256) {
-                Write-Error "history entry $number" -ErrorAction SilentlyContinue
-            }
-            $previousErrors = $global:Error.ToArray()
-            $previousErrors.Count | Should -Be 256
+            $previousErrors = Initialize-FullErrorHistory
             foreach ($reply in $replies) {
                 $output = @(Get-PurviewSupervisoryReviewRule)
                 $output.Count | Should -Be 1
                 $output[0].value | Should -BeExactly '[draft]'
                 Set-PurviewSupervisoryReviewRule -Identity p1 -Comment Updated
-                $global:Error.Count | Should -Be 256
-                for ($index = 0; $index -lt 256; $index++) {
-                    [object]::ReferenceEquals($global:Error[$index], $previousErrors[$index]) | Should -BeTrue
-                }
+                Assert-ErrorHistory -Expected $previousErrors
             }
         }
         finally {

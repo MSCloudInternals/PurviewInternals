@@ -34,6 +34,10 @@ Describe 'Exchange retention policy and tag CRUD' {
         $extraParameters = $operations.Where({ $_.Verb -ne 'Remove' })
     }
 
+    BeforeAll {
+        . "$PSScriptRoot/../assets/ComplianceAdminFailure.ps1"
+    }
+
     BeforeEach {
         InModuleScope PurviewInternals {
             $script:exchangeRetentionConnection = @{
@@ -426,9 +430,12 @@ Describe 'Exchange retention policy and tag CRUD' {
         } -ModuleName PurviewInternals -ParameterFilter { (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq "Get-$Remote" }
         $updateArgs = if ($Verb -eq 'Set') { $Fields.Clone() } else { @{} }
 
-        $failure = { & "Get-Purview$Resource" | & $Command @updateArgs -Confirm:$false } | Should -Throw $Pattern -PassThru
-        ($failure | Out-String) | Should -Not -Match 'private-marker'
-        ($global:Error | Out-String) | Should -Not -Match 'private-marker'
+        Assert-RedactedAdminFailure -ExpectedMessage $Pattern -Like -Marker 'private-marker' -Action {
+            & "Get-Purview$Resource" | & $Command @updateArgs -Confirm:$false
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq "Get-$Remote"
+        }
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter {
             (ConvertFrom-Json $Body).CmdletInput.CmdletName -eq $Backend
