@@ -247,6 +247,7 @@ Describe 'PurviewInternals architecture guardrails' {
             'AuditSearch.ps1' = @('Find-PurviewAuditSearchJob', 'ConvertFrom-PurviewAuditEventPage')
             'DomainRecords.ps1' = 'Resolve-PurviewPolicyCollection'
             'PortalTransport.ps1' = 'Invoke-PurviewRegisteredRoute'
+            'Invoke-PurviewAdminApiCommand.ps1' = 'Invoke-PurviewAdminApiCommand'
         }.GetEnumerator()) {
             $file = $scripts["internal/functions/$($anchor.Key)"]
             $definitions = $file.EndBlock.Statements.Where({ $_ -is [FunctionDefinitionAst] }).Name
@@ -516,6 +517,30 @@ function Invoke-PurviewRegisteredRoute {
         $errors.Count | Should -Be 2
         $errors[0] | Should -Match 'selects feature route'
         $errors[1] | Should -Match 'Unused ownership exception'
+    }
+
+    It 'allows Admin read classification and passing the command name as data' {
+        $scripts['internal/functions/Invoke-PurviewAdminApiCommand.ps1'] = Get-ExampleAst @'
+function Invoke-PurviewAdminApiCommand {
+    $isRead = $CmdletName -like 'Get-*'
+    $request = @{ CmdletName = $CmdletName }
+    switch ($StatusCode) { 429 {} }
+}
+'@
+        Find-PurviewOwnershipViolation $scripts | Should -BeNullOrEmpty
+    }
+
+    It 'rejects Admin command selection via <_>' -ForEach @(
+        'if ($CmdletName -eq "Set-PolicyConfig") {}'
+        'if ($CmdletName -in "Get-ComplianceSearch", "Get-ComplianceCase") {}'
+        '$rejected = $CmdletName -in "New-JitConfiguration", "Set-JitConfiguration"'
+        'if ($CmdletName -like "Get-Compliance*") {}'
+        'if ("Get-*" -like $CmdletName) {}'
+        'if (([string]$CmdletName).Equals("Remove-JitConfiguration")) {}'
+        'switch -Wildcard ($CmdletName) { "Get-Compliance*" {} }'
+    ) {
+        $scripts['internal/functions/Invoke-PurviewAdminApiCommand.ps1'] = Get-ExampleAst "function Invoke-PurviewAdminApiCommand { $_ }"
+        Find-PurviewOwnershipViolation $scripts | Should -Match 'selects feature route'
     }
 
     It 'rejects feature selection inside transport via <_>' -ForEach @(

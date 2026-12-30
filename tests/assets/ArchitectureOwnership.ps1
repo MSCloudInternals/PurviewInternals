@@ -84,10 +84,10 @@ function Get-DispatchSurface {
 function Get-TransportDecision {
     param([FunctionDefinitionAst]$Definition, [string[]]$RouteNames)
     $body = $Definition
-    $selectors = '$Name', '$Service', '$route.name', '$routeName'
+    $selectors = '$Name', '$Service', '$route.name', '$routeName', '$CmdletName'
     foreach ($branch in $body.FindAll({ $args[0] -is [SwitchStatementAst] }, $true)) {
         $selector = $branch.Condition.Extent.Text
-        if ($selector -notmatch '\$(Name|Service|route|routeName)\b') { continue }
+        if ($selector -notmatch '\$(Name|Service|route|routeName|CmdletName)\b') { continue }
         if ($Definition.Name -ne 'Invoke-PurviewRegisteredRoute' -or $branch.Flags -ne 'None') {
             'transport switch'
             continue
@@ -104,7 +104,7 @@ function Get-TransportDecision {
         foreach ($clause in $branch.Clauses) {
             $key = $clause.Item1
             if ($key -is [StringConstantExpressionAst]) { "$surface case $($key.Value)"; continue }
-            # The two grouped cases use exactly one membership expression.
+            # Recognize the former grouped cases by their single membership expression.
             if ($key -is [ScriptBlockExpressionAst] -and $key.ScriptBlock.EndBlock.Statements.Count -eq 1) {
                 $statement = $key.ScriptBlock.EndBlock.Statements[0]
                 if ($statement -is [PipelineAst]) {
@@ -134,6 +134,10 @@ function Get-TransportDecision {
             $test.Parent.Parent.Parent.Parent.ParameterName -eq 'XsrfHeader') { continue }
         $left = Get-OwnershipExpression $test.Left
         $right = Get-OwnershipExpression $test.Right
+        # Classify reads before normalizing reversed comparisons.
+        if ($Definition.Name -eq 'Invoke-PurviewAdminApiCommand' -and
+            $left.Extent.Text -eq '$CmdletName' -and $test.Operator -eq 'Ilike' -and
+            $right -is [StringConstantExpressionAst] -and $right.Value -eq 'Get-*') { continue }
         if ($right.Extent.Text -in $selectors) { $left, $right = $right, $left }
         if ($left.Extent.Text -notin $selectors) { continue }
         if ($left.Extent.Text -eq '$Name' -and $test.Operator -in 'Ieq', 'Ceq' -and
@@ -304,7 +308,7 @@ function Find-PurviewOwnershipViolation {
                 }
             }
 
-            if ($path -notmatch '^internal/functions/(PortalTransport|Invoke-Purview(Portal|Proxy|Page|Service|SessionWeb)Request)\.ps1$') { continue }
+            if ($path -notmatch '^internal/functions/(PortalTransport|Invoke-PurviewAdminApiCommand|Invoke-Purview(Portal|Proxy|Page|Service|SessionWeb)Request)\.ps1$') { continue }
             foreach ($decision in Get-TransportDecision $definition $RouteNames) {
                 if ($decision -in 'transport switch', 'selector method', 'unreviewed comparison' -or
                     !$remaining.Remove(("$source $decision").ToLowerInvariant())) {
