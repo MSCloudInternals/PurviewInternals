@@ -42,6 +42,8 @@ function Invoke-PurviewProxyRequest {
 
         [switch]$JsonAsHashtable,
 
+        [switch]$PreserveJsonNames,
+
         [switch]$ValidateJsonMemberNames,
 
         [ref]$ParsedJsonContent,
@@ -279,7 +281,7 @@ function Invoke-PurviewProxyRequest {
             }
             $dateKind = if ($PreserveJsonDateStrings) { 'String' } else { 'Default' }
             $result = $content | ConvertFrom-Json -Depth 50 -NoEnumerate:$PreserveJsonArray -DateKind $dateKind -AsHashtable:$JsonAsHashtable -ErrorAction Stop
-            if ($Path -like '*/aedmcc/ediscovery/v1/purviewcases*') {
+            if ($PreserveJsonNames) {
                 Restore-PurviewJsonName -Record $result -Json $content -Depth 50
             }
             if ($OpaqueJsonProperty -and $result.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]) {

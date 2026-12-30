@@ -588,6 +588,8 @@ Describe 'Opaque names in dated responses' {
                     $script:purviewPortalConnection = [pscustomobject]@{ TenantId = 'offline' }
                     $script:purviewPortalHeaders = @{}
                     $name = '2026-01-09T01:02:03Z'
+                    $bare = Invoke-PurviewRegisteredRoute -Name GetEDiscoveryCase
+                    $bare.value[0].displayName | Should -BeOfType [datetime]
                     foreach ($command in 'Search','Case') {
                         $record = if ($command -eq 'Search') { Get-PurviewComplianceSearch -Identity $name }
                                   else { Get-PurviewEDiscoveryCase -Name $name }

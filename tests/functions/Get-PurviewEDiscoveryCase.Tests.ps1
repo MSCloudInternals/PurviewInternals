@@ -42,7 +42,7 @@ Describe 'Get-PurviewEDiscoveryCase inspection' {
         $cases[2].displayName | Should -BeExactly 'Other synthetic case'
         Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 1 -Exactly
         Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter {
-            $Name -eq 'GetEDiscoveryCase' -and $TenantId -eq 'synthetic-tenant' -and
+            $Name -eq 'GetEDiscoveryCase' -and $PreserveJsonNames -and $TenantId -eq 'synthetic-tenant' -and
             $Headers['x-clientpage'] -eq '/settings/application-settings/ediscovery'
         }
     }
@@ -145,7 +145,7 @@ Describe 'Get-PurviewEDiscoveryCase inspection' {
                     }
                     function script:Invoke-PurviewRegisteredRoute {
                         [CmdletBinding()]
-                        param($Name, $TenantId, $Headers)
+                        param($Name, $TenantId, $Headers, [switch]$PreserveJsonNames)
                         $global:caseFixtureReads++
                         if ($Name -ne 'GetEDiscoveryCase') { throw 'Unexpected case fixture route.' }
                         if ($script:caseFixtureGuard -eq 'Disconnect') {
