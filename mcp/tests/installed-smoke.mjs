@@ -1,4 +1,4 @@
-// Stage the checkout layout twice. The production host always resolves the same sibling.
+// Run every client against the same clean production install, each in a fresh process.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -11,7 +11,6 @@ import { operator, stageFixture, cases } from "./fixture.mjs";
 
 const scratch = mkdtempSync(join(realpathSync(tmpdir()), "purview-installed-"));
 const checkout = join(scratch, "checkout");
-const fixture = join(scratch, "fixture");
 const cwd = join(checkout, "mcp");
 const npm = (...args) => execFileSync(process.execPath, [process.env.npm_execpath, ...args], { cwd, stdio: "inherit" });
 
@@ -282,27 +281,32 @@ async function checkAlias() {
 
 try {
     mkdirSync(cwd, { recursive: true });
-    for (const file of ["src", "bridge", "package.json", "package-lock.json", "tsconfig.json"]) {
-        cpSync(new URL("../" + file, import.meta.url), join(cwd, file), { recursive: true });
+    for (const file of ["package.json", "package-lock.json"]) {
+        cpSync(new URL("../" + file, import.meta.url), join(cwd, file));
     }
     stageFixture(checkout);
-    npm("ci", "--ignore-scripts", "--no-audit");
-    npm("run", "build");
+    if (process.argv.includes("--prebuilt")) {
+        // CI has just compiled and tested this exact artifact.
+        cpSync(new URL("../dist", import.meta.url), join(cwd, "dist"), { recursive: true });
+    } else {
+        for (const file of ["src", "tsconfig.json"]) {
+            cpSync(new URL("../" + file, import.meta.url), join(cwd, file), { recursive: true });
+        }
+        npm("ci", "--ignore-scripts", "--no-audit");
+        npm("run", "build");
+    }
     npm("ci", "--omit=dev", "--ignore-scripts", "--no-audit");
     await smoke(checkout, false);
     console.log("Installed stdio passed through the canonical path.");
     checkImportOnly();
     console.log("Installed import added no stdio or shutdown listeners.");
     await checkAlias();
-    stageFixture(fixture);
-    for (const file of ["dist", "node_modules", "package.json"]) {
-        cpSync(join(cwd, file), join(fixture, "mcp", file), { recursive: true });
-    }
-    await smoke(fixture, true);
+    await smoke(checkout, true);
+    mkdirSync(join(cwd, "tests"));
     for (const file of ["live-read.mjs", "fixture.mjs"]) {
-        cpSync(new URL(file, import.meta.url), join(fixture, "mcp/tests", file));
+        cpSync(new URL(file, import.meta.url), join(cwd, "tests", file));
     }
-    const report = execFileSync(process.execPath, [join(fixture, "mcp/tests/live-read.mjs")], {
+    const report = execFileSync(process.execPath, [join(cwd, "tests/live-read.mjs")], {
         cwd: scratch, encoding: "utf8", timeout: 120000,
         env: { ...smokeEnv, PURVIEW_MCP_AUTH: "sso" },
     });

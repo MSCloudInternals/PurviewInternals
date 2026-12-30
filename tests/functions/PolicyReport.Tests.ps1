@@ -1,3 +1,28 @@
+Describe 'Strict policy result codes' {
+    InModuleScope PurviewInternals {
+        # Test each coercion boundary once, without building three reports per spelling.
+        It 'rejects <Kind> as a success code' -ForEach @(
+            @{ Kind = 'case folding'; Code = 'success' }
+            @{ Kind = 'leading whitespace'; Code = ' Success' }
+            @{ Kind = 'trailing newline'; Code = "Success`n" }
+            @{ Kind = 'leading zero'; Code = '0200' }
+            @{ Kind = 'explicit sign'; Code = '+200' }
+            @{ Kind = 'decimal string'; Code = '200.0' }
+            @{ Kind = 'unknown status'; Code = 'PartialContent' }
+            @{ Kind = 'empty string'; Code = '' }
+            @{ Kind = 'explicit null'; Code = $null }
+            @{ Kind = 'boolean'; Code = $true }
+            @{ Kind = 'floating point'; Code = 200.0 }
+            @{ Kind = 'singleton array'; Code = @(200) }
+            @{ Kind = 'other 2xx'; Code = 201 }
+            @{ Kind = 'no-content row'; Code = '204' }
+        ) {
+            { Assert-PurviewPolicyCompletion -Payload @{ ResultCode = $Code } -Invalid 'Rejected code' } |
+                Should -Throw 'Rejected code'
+        }
+    }
+}
+
 Describe 'Aggregate policy reports' {
     BeforeEach {
         $auto = @{ LastPage = $true; RecordCount = 2; TotalResultCount = -1L }
@@ -216,27 +241,16 @@ Describe 'Aggregate policy reports' {
     }
 
     It 'rejects <Field> on the <Target> before even a filtered match escapes' -ForEach @(
-        foreach ($badCode in 'success', 'SUCCESS', ' Success', 'Success ', "Success`n",
-            '0206', '+206', '0204', '+204', '0200', '+200', '200 ', '200.0',
-            'unknown', '', $null, $true, 200.0, @(200), 201, 204, '204') {
-            @{ Target = 'response'; Field = 'ResultCode'; Bad = $badCode }
-            @{ Target = 'row'; Field = 'ResultCode'; Bad = $badCode }
-        }
+        # Keep a wiring check on both paths. The shared validator owns the spelling/type cases.
         foreach ($target in 'response', 'row') {
+            @{ Target = $target; Field = 'ResultCode'; Bad = '200 ' }
+            @{ Target = $target; Field = 'ResultCode'; Bad = 204 }
             @{ Target = $target; Field = 'ResultStatus'; Bad = 'PartialSuccess' }
-            @{ Target = $target; Field = 'ResultStatus'; Bad = 'PartialContent' }
             @{ Target = $target; Field = 'HasMore'; Bad = $true }
             @{ Target = $target; Field = 'IsTruncated'; Bad = 'false' }
             @{ Target = $target; Field = 'ContinuationToken'; Bad = 'next' }
         }
         @{ Target = 'response'; Field = 'ResultCode'; Bad = 206 }
-        @{ Target = 'response'; Field = 'ResultCode'; Bad = '206 ' }
-        @{ Target = 'response'; Field = 'ResultCode'; Bad = 'PartialContent ' }
-        @{ Target = 'response'; Field = 'ResultCode'; Bad = ' Failed ' }
-        @{ Target = 'row'; Field = 'ResultCode'; Bad = '206 ' }
-        @{ Target = 'row'; Field = 'ResultCode'; Bad = 'PartialContent ' }
-        @{ Target = 'row'; Field = 'ResultCode'; Bad = 'Failure ' }
-        @{ Target = 'row'; Field = 'ResultCode'; Bad = ' Error' }
         @{ Target = 'row'; Field = 'ResultCode'; Bad = 500 }
         @{ Target = 'response'; Field = 'LastPage'; Bad = $null }
         @{ Target = 'response'; Field = 'RecordCount'; Bad = 1 }

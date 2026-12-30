@@ -748,6 +748,14 @@ Both runs print the executable, PowerShell version, loaded Pester version, and t
 
 The **Offline PowerShell tests** workflow selects checks from the complete PR merge diff. A newer revision cancels the previous run for that PR. Main requires up-to-date PRs and squash merges, so CI runs on the PR only. Dispatch the workflow manually to run all checks on a particular ref, including the Windows signature tests, browser tests and [MCP matrix](../mcp/README.md#local-setup).
 
+### Choosing a regression test
+
+Start with a bug, an observed response or a specific consequence of a broken contract. A synthetic case is useful when it demonstrates a risk such as reporting a partial inventory as empty or sending a write before validating a later row.
+
+- Test alternate spellings and types at the shared parser. Keep a public command test for each distinct way the parser is called. [Policy reports](../tests/functions/PolicyReport.Tests.ps1) check both the response and a later row that the user's filter would hide.
+- Exercise every write path with a valid first row followed by an invalid one. Assert zero writes. When several pipelines share a parser, run the remaining malformed formats through one representative pipeline. See [Exchange retention](../tests/functions/ExchangeRetentionCrud.Tests.ps1).
+- Before removing a repeated case, temporarily break the behavior in a disposable copy and check that the remaining tests fail for the expected reason. Use `-Path` to run the affected files. The full run records per-test timings in `TestResults/TEST-PurviewInternals.xml`.
+
 ## Maintainer discovery workflow
 
 Regenerate any saved adaptive scope plans that include create or remove requests. Admin command replay accepts only parameterless Get commands. An absolute admin request URL must use the configured portal origin. The mutation option applies only to separately defined flows.

@@ -54,7 +54,7 @@ jobs:
       - run: npm ci --ignore-scripts --prefix mcp
       - run: npm test --prefix mcp
       - run: npm audit --prefix mcp --omit=dev --audit-level=moderate
-      - run: npm run test:installed --prefix mcp
+      - run: npm run test:installed --prefix mcp -- --prebuilt
       - name: Analyze the PowerShell bridge
         shell: pwsh
         run: |

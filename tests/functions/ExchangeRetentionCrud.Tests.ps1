@@ -389,33 +389,37 @@ Describe 'Exchange retention policy and tag CRUD' {
     }
 
     It '<Command> aborts a getter pipeline on <Shape> before any write' -ForEach @(
+        # Every Set/Remove pipeline must stop before writing the valid first row.
         foreach ($operation in $targeted) {
-            $operation + @{ Shape = 'dual envelopes'; Reply = '{"value":[{"Name":"A"}],"ResultData":[{"Name":"B"}]}'; Pattern = '*Ambiguous*' }
             $operation + @{ Shape = 'ambiguous native record'; Reply = '{"value":[{"Name":"A"},{"Keys":"shadow","Identity":"outer","ResultData":[{"Name":"B"}]}]}'; Pattern = '*Ambiguous*' }
-            $operation + @{
-                Shape = 'ambiguous encoded record'; Pattern = '*Ambiguous*'
-                Reply = ConvertTo-Json -InputObject @{ ResultData = '[{"Name":"A"},{"Identity":"outer","value":[{"Name":"B"}]}]' } -Compress
-            }
-            $operation + @{ Shape = 'duplicate HTTP JSON key'; Reply = '{"value":[{"Name":"A"},{"Name":"private-marker","Name":"B"}]}'; Pattern = '*InvokeCommand request failed*' }
-            $operation + @{
-                Shape = 'duplicate encoded JSON key'; Pattern = '*could not be decoded*'
-                Reply = ConvertTo-Json -InputObject @{ value = '[{"Name":"A"},{"Name":"private-marker","Name":"B"}]' } -Compress
-            }
             $operation + @{ Shape = 'identityless member'; Reply = '{"value":[{"Name":"A"},{"Keys":"shadow"}]}'; Pattern = '*without an identity*' }
-            $operation + @{ Shape = 'scalar member'; Reply = '{"value":[{"Name":"A"},42]}'; Pattern = '*must contain individual records*' }
-            $operation + @{ Shape = 'nested native envelope'; Reply = '{"value":[{"Name":"A"},{"ResultData":[{"Name":"B"}]}]}'; Pattern = '*nested envelopes*' }
-            $operation + @{
-                Shape = 'nested encoded envelope'; Pattern = '*nested envelopes*'
-                Reply = ConvertTo-Json -InputObject @{ value = @(@{ Name = 'A' }, @{ ResultData = '[{"Name":"B"}]' }) } -Compress
-            }
-            $operation + @{ Shape = 'nested native array'; Reply = '{"value":[{"Name":"A"},[{"Name":"B"}]]}'; Pattern = '*nested collections*' }
-            $operation + @{
-                Shape = 'nested encoded array'; Pattern = '*nested collections*'
-                Reply = ConvertTo-Json -InputObject @{ ResultData = @(@{ Name = 'A' }, '[{"Name":"B"}]') } -Compress
-            }
-            $operation + @{ Shape = 'identity and null envelope'; Reply = '{"value":[{"Name":"A"},{"Name":"Outer","value":null}]}'; Pattern = '*Ambiguous*' }
-            $operation + @{ Shape = 'nested API error'; Reply = '{"value":[{"Name":"A"},{"ErrorData":{"ErrorMessage":"private-marker"}}]}'; Pattern = '*Purview reported that Get-*failed*' }
         }
+        # Both getters buffer Get-PurviewComplianceAdminRecord with the same identity field.
+        # Exercise the other wire formats once through a full getter-to-setter pipeline.
+        $operation = $targeted.Where({ $_.Command -eq 'Set-PurviewExchangeRetentionPolicy' })[0]
+        $operation + @{ Shape = 'dual envelopes'; Reply = '{"value":[{"Name":"A"}],"ResultData":[{"Name":"B"}]}'; Pattern = '*Ambiguous*' }
+        $operation + @{
+            Shape = 'ambiguous encoded record'; Pattern = '*Ambiguous*'
+            Reply = ConvertTo-Json -InputObject @{ ResultData = '[{"Name":"A"},{"Identity":"outer","value":[{"Name":"B"}]}]' } -Compress
+        }
+        $operation + @{ Shape = 'duplicate HTTP JSON key'; Reply = '{"value":[{"Name":"A"},{"Name":"private-marker","Name":"B"}]}'; Pattern = '*InvokeCommand request failed*' }
+        $operation + @{
+            Shape = 'duplicate encoded JSON key'; Pattern = '*could not be decoded*'
+            Reply = ConvertTo-Json -InputObject @{ value = '[{"Name":"A"},{"Name":"private-marker","Name":"B"}]' } -Compress
+        }
+        $operation + @{ Shape = 'scalar member'; Reply = '{"value":[{"Name":"A"},42]}'; Pattern = '*must contain individual records*' }
+        $operation + @{ Shape = 'nested native envelope'; Reply = '{"value":[{"Name":"A"},{"ResultData":[{"Name":"B"}]}]}'; Pattern = '*nested envelopes*' }
+        $operation + @{
+            Shape = 'nested encoded envelope'; Pattern = '*nested envelopes*'
+            Reply = ConvertTo-Json -InputObject @{ value = @(@{ Name = 'A' }, @{ ResultData = '[{"Name":"B"}]' }) } -Compress
+        }
+        $operation + @{ Shape = 'nested native array'; Reply = '{"value":[{"Name":"A"},[{"Name":"B"}]]}'; Pattern = '*nested collections*' }
+        $operation + @{
+            Shape = 'nested encoded array'; Pattern = '*nested collections*'
+            Reply = ConvertTo-Json -InputObject @{ ResultData = @(@{ Name = 'A' }, '[{"Name":"B"}]') } -Compress
+        }
+        $operation + @{ Shape = 'identity and null envelope'; Reply = '{"value":[{"Name":"A"},{"Name":"Outer","value":null}]}'; Pattern = '*Ambiguous*' }
+        $operation + @{ Shape = 'nested API error'; Reply = '{"value":[{"Name":"A"},{"ErrorData":{"ErrorMessage":"private-marker"}}]}'; Pattern = '*Purview reported that Get-*failed*' }
     ) {
         Mock Invoke-WebRequest {
             @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $Reply }

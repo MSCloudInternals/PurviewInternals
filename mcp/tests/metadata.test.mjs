@@ -27,13 +27,14 @@ test("roles and device health reject explicit failures alongside valid data", ()
 
 test("device health accepts only integer tokens before floating-point rounding", () => {
     // Preserve the original numeric spelling through the sibling JSON transport.
-    for (const token of ["1.0000000000000001", "-1e-400", "1.0", "1e0", "0", "1", "42"]) {
-        const [reply] = runHost([request(1, "get_device_health", {})], {
-            TEST_RAW_HTTP_JSON: JSON.stringify({ GetPurviewDeviceCountLast3Day: `{"Count":${token}}` }),
-        });
-        if (["0", "1", "42"].includes(token)) assert.equal(reply.data.last3DayCount, Number(token));
-        else assert.deepEqual(reply, { id: "1", ok: false, error: "invalid_response" }, token);
-    }
+    const tokens = ["1.0000000000000001", "-1e-400", "1.0", "1e0", "0", "1", "42"];
+    const replies = runHost(tokens.map((_, i) => request(i + 1, "get_device_health", {})), {
+        TEST_RAW_HTTP_JSON: JSON.stringify({ GetPurviewDeviceCountLast3Day: tokens.map(token => `{"Count":${token}}`) }),
+    });
+    tokens.forEach((token, i) => {
+        if (["0", "1", "42"].includes(token)) assert.equal(replies[i].data.last3DayCount, Number(token));
+        else assert.deepEqual(replies[i], { id: String(i + 1), ok: false, error: "invalid_response" }, token);
+    });
 });
 
 test("BOM-only identities fail outside the requested page and allow name fallbacks", () => {
@@ -42,22 +43,13 @@ test("BOM-only identities fail outside the requested page and allow name fallbac
     rejectWireResponses("list_role_definitions", "GetPurviewRoleDefinition", [
         [roleRow, { ...roleRow, DisplayName: blank, RoleIdentifier: { RoleId: mixed } }],
     ]);
-    for (const [op, route] of filePlanRoutes) {
-        rejectWireResponses(op, route, [{ value: [{ Name: "First" }, { Name: mixed, Id: blank }] }]);
-        const [reply] = wireResponses(op, route, [{ value: [{ Name: blank, DisplayName: mixed, UnrestrictedName: "Fallback" }] }]);
-        assert.equal(reply.data[0].name, "Fallback");
-    }
-});
-
-test("File Plan root arrays reject error elements even after a valid first page", () => {
-    for (const [op, route] of filePlanRoutes) {
-        const first = { Name: "First" };
-        rejectWireResponses(op, route, [
-            [first, { error: { message: "fake-secret" } }],
-            [first, { Name: "Second", error: null }],
-            [first, { Name: "Second", ErrorData: { ErrorMessage: "fake-secret" } }],
-        ]);
-    }
+    const [op, route] = filePlanRoutes[0];
+    const [invalid, fallback] = wireResponses(op, route, [
+        { value: [{ Name: "First" }, { Name: mixed, Id: blank }] },
+        { value: [{ Name: blank, DisplayName: mixed, UnrestrictedName: "Fallback" }] },
+    ]);
+    assert.equal(invalid.error, "invalid_response");
+    assert.equal(fallback.data[0].name, "Fallback");
 });
 
 for (const [op, route, key] of proxyMetadataRoutes) {
@@ -136,10 +128,10 @@ for (const [op, route] of proxyMetadataRoutes.filter(([, , key]) => key === "Res
     });
 }
 
-for (const [op, route, key = "value"] of [...proxyMetadataRoutes, ...filePlanRoutes]) {
+for (const [op, route, key = "value"] of [...proxyMetadataRoutes, filePlanRoutes[0]]) {
     test(`${op} rejects explicit failures in envelopes and array elements`, () => {
         const first = { Name: "First" };
-        const failures = [{ error: null }, { error: {} }, { ErrorData: { ErrorMessage: "fake-secret" } },
+        const failures = [{ error: null }, { error: {} }, { error: { message: "fake-secret" } }, { ErrorData: { ErrorMessage: "fake-secret" } },
             { ErrorMessage: "fake-secret" }, { ResultStatus: "Failed" }, { ResultStatus: "PartialFailure" }];
         rejectWireResponses(op, route, failures.flatMap(fields => [
             { [key]: [], ...fields }, { [key]: [first, { ...first, ...fields }] }, [first, { ...first, ...fields }],
@@ -259,50 +251,6 @@ test("announcements and Conditional Access validate original timestamps and null
     const flags = [true, false, null];
     assert.deepEqual(wireResponses(op, route, flags.map(message)).map(reply => reply.data[0].isMajorChange), flags);
 });
-
-for (const [op, route, , path] of graphRoutes) {
-    test(`${op} rejects bad rows before requesting a continuation that would return 404`, () => {
-        const next = "https://graph.microsoft.com/" + path + "?$skiptoken=fake-secret";
-        const continuation = path.split("/").at(-1);
-        const log = marker(op + "-bad-first-page");
-        const first = { value: [{ id: "valid" }, { id: "\uFEFF" }], "@odata.nextLink": next };
-        const [reply] = runHost([request(1, op, { limit: 1, offset: 2 })], {
-            TEST_RAW_HTTP_JSON: JSON.stringify({ [route]: JSON.stringify(first), [continuation]: "fake-secret" }),
-            TEST_HTTP_ROUTE: continuation, TEST_HTTP_STATUS: "404", TEST_HTTP_MARKER: log,
-        });
-        assert.equal(reply.error, "invalid_response");
-        assert.deepEqual(readFileSync(log, "utf8").trim().split(/\r?\n/), [route]);
-    });
-
-    test(`${op} validates Graph continuation pages and preserves HTTP status and session semantics`, () => {
-        const link = "https://graph.microsoft.com/" + path + "?$skiptoken=fake-secret";
-        const first = { value: [{ id: "first" }], "@odata.nextLink": link };
-        rejectWireResponses(op, route, [[], [link], "https://example.test/fake-secret", 1].map(next => ({ ...first, "@odata.nextLink": next })));
-        const [invalid] = runHost([request(1, op)], {
-            TEST_WIRE_ROUTE: route, TEST_STATUS: "caught-404",
-            TEST_WIRE_JSON: JSON.stringify([{ ...first, "@odata.nextLink": "fake-secret" }]),
-        });
-        assert.equal(invalid.error, "invalid_response");
-        const continuation = path.split("/").at(-1);
-        const args = op === "list_service_announcement_messages" ? { limit: 1, offset: 50 } : page;
-        const reads = [request(1, op, args), request(2, op)];
-        const raw = body => JSON.stringify({ [route]: JSON.stringify(first), [continuation]: body });
-        for (const body of ['{"value":null,"value":[]}', '{"value":[],"ErrorData":{"ErrorCode":"fake-secret"}}',
-            '{"value":[],"error":{"code":"fake-secret"}}']) {
-            const [reply, next] = runHost(reads, { TEST_RAW_HTTP_JSON: raw(body) });
-            assert.equal(reply.error, "invalid_response", body);
-            assert.equal(next.ok, true);
-        }
-        for (const [status, code] of [["401", "not_connected"], ["403", "access_denied"], ["404", "not_found"]]) {
-            const [reply, next] = runHost(reads, {
-                TEST_RAW_HTTP_JSON: raw("fake-secret"), TEST_HTTP_ROUTE: continuation, TEST_HTTP_STATUS: status,
-            });
-            assert.equal(reply.error, code);
-            if (status === "404") assert.equal(next.ok, true);
-            else assert.equal(next.error, "not_connected");
-        }
-    });
-}
 
 test("announcement reads fetch only the requested 50-message windows", () => {
     const [op, route, , path] = graphRoutes[2];

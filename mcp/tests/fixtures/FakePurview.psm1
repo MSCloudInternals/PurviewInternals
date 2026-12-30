@@ -88,7 +88,7 @@ function Invoke-FakeRead ($AdminGetter) {
     Write-Marker 'read'
     $script:reads++
     if ($env:TEST_CHANGE -eq 'during-read') { $script:verified = $false }
-    if ($env:TEST_STATUS -and (-not $env:TEST_STATUS_ONCE -or $script:reads -eq 1)) {
+    if ($env:TEST_STATUS -and (-not $env:TEST_STATUS_ALTERNATE -or $script:reads % 2 -eq 1)) {
         if ($AdminGetter -and $env:TEST_STATUS -match '^admin(401|403|404)$') {
             try { throw "Purview admin InvokeCommand request failed for ${AdminGetter}. HTTP $($Matches[1])." }
             catch { throw 'fake-secret' }
