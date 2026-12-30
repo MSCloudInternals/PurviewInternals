@@ -62,7 +62,6 @@ Describe 'Invoke-PurviewRegisteredRoute' {
 
     It 'merges caller switches with <Route> defaults and preserves singleton arrays' -ForEach @(
         @{ Route = 'GetAuditEnabled' }
-        @{ Route = 'GetPurviewClassificationType' }
     ) {
         InModuleScope PurviewInternals -Parameters @{ Route = $Route } {
             Mock Invoke-PurviewProxyRequest { return ,@('only') }
@@ -71,12 +70,25 @@ Describe 'Invoke-PurviewRegisteredRoute' {
 
             Should -Invoke Invoke-PurviewProxyRequest -Times 1 -Exactly
             Should -Invoke Invoke-PurviewProxyRequest -Times 1 -Exactly -ParameterFilter {
-                $RequireHttp200 -and $ValidateJsonMemberNames -and $PreserveJsonDateStrings -and $PreserveJsonArray -and
-                ($Route -ne 'GetPurviewClassificationType' -or $JsonAsHashtable)
+                $RequireHttp200 -and $ValidateJsonMemberNames -and $PreserveJsonDateStrings -and $PreserveJsonArray
             }
             ($result -is [array]) | Should -BeTrue
             $result | Should -HaveCount 1
             $result[0] | Should -Be 'only'
+        }
+    }
+
+    It 'uses only caller-selected decoding for classification types' {
+        InModuleScope PurviewInternals {
+            Mock Invoke-PurviewProxyRequest { return ,@('only') }
+            $null = Invoke-PurviewRegisteredRoute -Name GetPurviewClassificationType -TenantId 'tenant'
+            Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 1 -ParameterFilter {
+                !$JsonAsHashtable -and !$PreserveJsonArray -and !$PreserveJsonDateStrings
+            }
+            $null = Invoke-PurviewRegisteredRoute -Name GetPurviewClassificationType -TenantId 'tenant' -JsonAsHashtable
+            Should -Invoke Invoke-PurviewProxyRequest -Exactly -Times 1 -ParameterFilter {
+                $JsonAsHashtable -and !$PreserveJsonArray -and !$PreserveJsonDateStrings
+            }
         }
     }
 

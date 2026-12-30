@@ -87,9 +87,21 @@ Describe 'Get-PurviewClassificationType through the registered Proxy route' {
         $definitions[0].TagRecords.Count | Should -Be 0
     }
 
-    It 'rejects an unexpected object instead of treating it as a definition' {
-        $wireBody = '{}'
+    It 'rejects <Shape> instead of treating it as a definition' -ForEach @(
+        @{ Shape = 'an unexpected object'; WireBody = '{}' }
+        @{ Shape = 'an empty response'; WireBody = '' }
+        @{ Shape = 'malformed JSON'; WireBody = '[{"Name":' }
+    ) {
         { Get-PurviewClassificationType } | Should -Throw '*Expected an array of classification definitions*'
+    }
+
+    It 'reports a failed request once without returning the response body' {
+        Mock Invoke-WebRequest -ModuleName PurviewInternals {
+            [pscustomobject]@{ StatusCode = 503; Content = 'private-fixture' }
+        }
+        $failure = { Get-PurviewClassificationType } | Should -Throw '*HTTP 503*' -PassThru
+        $failure.ToString() | Should -Not -Match 'private-fixture'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
     }
 
     It 'rejects <Shape> before emitting any definitions' -ForEach @(

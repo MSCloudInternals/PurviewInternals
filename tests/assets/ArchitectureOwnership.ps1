@@ -36,7 +36,7 @@ function Get-PurviewOwnershipException {
         'internal/functions/Invoke-PurviewSessionWebRequest.ps1 init $script:' + $variable
     }
 
-    foreach ($route in 'GetPurviewClassificationType', 'GetDlpSetting', 'GetCopilotDataShareSettings',
+    foreach ($route in 'GetDlpSetting', 'GetCopilotDataShareSettings',
         'GetAuditEnabled', 'GetPurviewDeviceOnboardingPackage', 'GetPurviewDeviceOffboardingPackage',
         'GetPurviewCatalogOverview') {
         $kind = if ($route -eq 'GetPurviewCatalogOverview') { 'comparison' } else { 'case' }

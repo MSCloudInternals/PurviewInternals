@@ -742,7 +742,9 @@ function Invoke-PurviewRegisteredRoute {
 
         [string]$OpaqueJsonProperty,
 
-        [guid]$AuditEventRequestId
+        [guid]$AuditEventRequestId,
+
+        [switch]$JsonAsHashtable
     )
 
     $disconnectEpoch = $script:purviewDisconnectEpoch
@@ -829,7 +831,7 @@ function Invoke-PurviewRegisteredRoute {
            return Invoke-PurviewPortalRequest @invokeParams
        }
        'Proxy' {
-           foreach ($option in 'RequireHttp200', 'ValidateJsonMemberNames', 'PreserveJsonDateStrings', 'PreserveJsonArray') {
+           foreach ($option in 'RequireHttp200', 'ValidateJsonMemberNames', 'PreserveJsonDateStrings', 'PreserveJsonArray', 'JsonAsHashtable') {
                if ($PSBoundParameters[$option]) {
                    $invokeParams[$option] = $true
                }
@@ -844,11 +846,6 @@ function Invoke-PurviewRegisteredRoute {
            }
 
            switch ($Name) {
-               'GetPurviewClassificationType' {
-                   $invokeParams.PreserveJsonArray = $true
-                   $invokeParams.PreserveJsonDateStrings = $true
-                   $invokeParams.JsonAsHashtable = $true
-               }
                { $_ -in 'GetDlpSetting', 'GetCopilotDataShareSettings' } {
                    # Settings can contain opaque date strings.
                    $invokeParams.PreserveJsonDateStrings = $true
