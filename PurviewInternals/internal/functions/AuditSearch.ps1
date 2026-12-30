@@ -16,12 +16,20 @@ function Find-PurviewAuditSearchJob {
         throw [ArgumentException]::new('Supply a nonempty audit search job GUID.')
     }
 
+    if (-not $EventGuard) {
+        $Session = $script:purviewPortalSession
+        $historyGuard = Get-PurviewConnectionRevisionGuard
+    }
     $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $token = ''
     $job = $null
     for ($number = 1; $number -le $MaxPages; $number++) {
         try {
             $page = Get-PurviewAuditSearchResult -TenantId $TenantId -PageSize $PageSize -ContinuationToken $token -RedactFailedJobErrors -ErrorAction Stop -Debug:$false -Verbose:$false
+            if (-not $EventGuard) {
+                Assert-PurviewConnectionNotDisconnected @historyGuard -AfterDispatch
+                if (-not [object]::ReferenceEquals($Session, $script:purviewPortalSession)) { throw 'Audit history session changed.' }
+            }
         }
         catch {
             throw [System.IO.IOException]::new('Could not read audit search history. Check the connection and access, then retry from the first page.')
