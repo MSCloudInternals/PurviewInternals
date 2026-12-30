@@ -30,6 +30,8 @@ function Invoke-PurviewProxyRequest {
 
         [guid]$AuditEventRequestId,
 
+        [string]$ExpectedProxyGetUri,
+
         [switch]$RawResponse,
 
         [switch]$PreserveJsonArray,
@@ -208,6 +210,16 @@ function Invoke-PurviewProxyRequest {
             # A refresh during request preparation must not invalidate the verified read.
             $connectionGuard.ConnectionTenantId = $TenantId
             Assert-PurviewAuditReadConnection -Guard $connectionGuard -Session $resolvedSession
+        }
+        if ($PSBoundParameters.ContainsKey('ExpectedProxyGetUri')) {
+            # Continuations use the isolated single-attempt copy, never another session.
+            $expectedSession = $continuationSession ?? $resolvedSession
+            if (!$usesActiveSession -or ![object]::ReferenceEquals($resolvedSession, $script:purviewPortalSession) -or
+                ![object]::ReferenceEquals($invokeParams.WebSession, $expectedSession) -or
+                $invokeParams.Method -ne 'GET' -or $invokeParams.ContainsKey('Body') -or
+                ![string]::Equals($invokeParams.Uri, $ExpectedProxyGetUri, [StringComparison]::Ordinal)) {
+                throw 'Unexpected prepared proxy read destination or connection.'
+            }
         }
         $dispatchStarted = $true
         $response = Invoke-PurviewSessionWebRequest -Request $invokeParams -ExcludeDefaultHeaders $excludedHeaders

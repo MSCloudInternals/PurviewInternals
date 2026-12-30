@@ -541,6 +541,9 @@ function Invoke-PurviewPortalRequest {
 }
 
 function Get-PurviewRegisteredRoute ($Name) {
+    if ($Name -ceq 'GetAuditLogSearch') {
+        return [pscustomobject]@{ surface = 'Proxy'; method = 'GET'; stable = $true; path = '/adtsch/AuditLogSearch?pageSize={PageSize}' }
+    }
     if ($Name -ceq 'GetAdminAuditLogConfig') {
         return [pscustomobject]@{ surface = 'Portal'; method = 'Get'; stable = $true; path = $Name }
     }
@@ -569,7 +572,7 @@ function Invoke-PurviewProxyRequest {
         [Parameter(Mandatory, ParameterSetName = 'Uri')][string]$Uri,
         $Method, $Headers, $TenantId, $Body, $ContentType, [switch]$RawResponse, [switch]$GraphContinuation,
         [switch]$PreserveJsonArray, [switch]$PreserveJsonDateStrings, [switch]$ValidateJsonMemberNames, $OpaqueJsonProperty, [ref]$ParsedJsonContent,
-        [switch]$RequireHttp200)
+        [switch]$RequireHttp200, [string]$ExpectedProxyGetUri)
     if ($GraphContinuation) {
         $response = Invoke-PurviewSessionWebRequest -Request @{ Uri = $Uri }
         if ($env:TEST_GRAPH_INVALID_NEXT_LINK) {
@@ -580,6 +583,10 @@ function Invoke-PurviewProxyRequest {
         return [pscustomobject]@{ value = @([pscustomobject]@{ id = 'next'; isMemberManagementRestricted = $true }) }
     }
     $route = ($Path -split '\?')[0]
+    if ($route -ceq '/adtsch/AuditLogSearch') {
+        if ($ExpectedProxyGetUri -cne "https://purview.microsoft.com/apiproxy$Path") { throw 'Unexpected history destination' }
+        $route = 'GetAuditLogSearch'
+    }
     if ($route -ceq 'GetDlpSetting' -and -not $RequireHttp200) { throw 'GetDlpSetting must require HTTP 200' }
     if ($route -ceq 'GetPurviewDevice') {
         Invoke-FakeRead
@@ -1045,6 +1052,7 @@ if ($env:TEST_RAW_HTTP_JSON) {
     function Invoke-PurviewSessionWebRequest {
         param($Request, $ExcludeDefaultHeaders)
         $route = ([uri]$Request.Uri).Segments[-1]
+        if ($route -ceq 'AuditLogSearch') { $route = 'GetAuditLogSearch' }
         if ($route -eq 'InvokeCommand') { $route = (ConvertFrom-Json $Request.Body).CmdletInput.CmdletName }
         if ($env:TEST_HTTP_MARKER) { Add-Content -LiteralPath $env:TEST_HTTP_MARKER -Value $route }
         $status = if ($script:rawResponses.Contains($route) -and $env:TEST_HTTP_STATUS -and
