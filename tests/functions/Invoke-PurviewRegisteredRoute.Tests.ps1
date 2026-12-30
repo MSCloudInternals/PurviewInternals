@@ -433,6 +433,19 @@ Describe 'Invoke-PurviewRegisteredRoute' {
         }
     }
 
+    It 'preserves Service arrays only on request' {
+        InModuleScope PurviewInternals {
+            Mock Invoke-PurviewServiceRequest { return ,@('only') }
+            $null = Invoke-PurviewRegisteredRoute -Name GetPurviewCatalogOverview -TenantId 'tenant'
+            Should -Invoke Invoke-PurviewServiceRequest -Exactly -Times 1 -ParameterFilter { !$PreserveJsonArray }
+
+            $result = Invoke-PurviewRegisteredRoute -Name GetPurviewCatalogTypeDefinition -TenantId 'tenant' -PreserveJsonArray
+            Should -Invoke Invoke-PurviewServiceRequest -Exactly -Times 1 -ParameterFilter { $PreserveJsonArray }
+            ($result -is [array]) | Should -BeTrue
+            $result | Should -HaveCount 1
+        }
+    }
+
     It 'dispatches stable catalog service routes through the service surface' {
         InModuleScope PurviewInternals {
             Mock Invoke-PurviewServiceRequest {

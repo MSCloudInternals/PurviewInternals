@@ -860,7 +860,7 @@ function Invoke-PurviewRegisteredRoute {
                }
            }
 
-           if ($Name -eq 'GetPurviewCatalogOverview') {
+           if ($PreserveJsonArray) {
                return ,(Invoke-PurviewServiceRequest @serviceInvokeParams -PreserveJsonArray)
            }
            return Invoke-PurviewServiceRequest @serviceInvokeParams
