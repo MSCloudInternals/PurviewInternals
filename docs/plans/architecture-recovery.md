@@ -1,6 +1,16 @@
 # PowerShell architecture recovery
 
-Baseline [8129f9b](https://github.com/MSCloudInternals/PurviewInternals/tree/8129f9b). The plan commit precedes the checks. The first PR includes both and leaves shipped code unchanged. Begin retiring exceptions only after those checks land. Later rows are proposals for separately reviewed changes. Keep feature development, signing and publication separate.
+Baseline [8129f9b](https://github.com/MSCloudInternals/PurviewInternals/tree/8129f9b). The first PR established the checks without changing shipped code. The record below covers the seven recovery steps. Feature development, signing and publication remain separate.
+
+| Step | Reviewed changes |
+| --- | --- |
+| 1. Ownership checks | [#201](https://github.com/MSCloudInternals/PurviewInternals/pull/201) |
+| 2. Audit dispatch and ownership | [#202](https://github.com/MSCloudInternals/PurviewInternals/pull/202), [#203](https://github.com/MSCloudInternals/PurviewInternals/pull/203) |
+| 3. Reader-selected decoding and headers | [#204](https://github.com/MSCloudInternals/PurviewInternals/pull/204), [#205](https://github.com/MSCloudInternals/PurviewInternals/pull/205), [#206](https://github.com/MSCloudInternals/PurviewInternals/pull/206), [#207](https://github.com/MSCloudInternals/PurviewInternals/pull/207), [#208](https://github.com/MSCloudInternals/PurviewInternals/pull/208), [#209](https://github.com/MSCloudInternals/PurviewInternals/pull/209), [#210](https://github.com/MSCloudInternals/PurviewInternals/pull/210) |
+| 4. Records management headers | [#211](https://github.com/MSCloudInternals/PurviewInternals/pull/211) |
+| 5. Admin readback and write rejection | [#212](https://github.com/MSCloudInternals/PurviewInternals/pull/212), [#213](https://github.com/MSCloudInternals/PurviewInternals/pull/213), [#214](https://github.com/MSCloudInternals/PurviewInternals/pull/214) |
+| 6. DLP confirmation guards | [#215](https://github.com/MSCloudInternals/PurviewInternals/pull/215) |
+| 7. Unused predicate and Admin checks | [#216](https://github.com/MSCloudInternals/PurviewInternals/pull/216), [#217](https://github.com/MSCloudInternals/PurviewInternals/pull/217) |
 
 ## What healthy means
 
@@ -38,11 +48,11 @@ Reject scoped declarations at every depth and explicit file-level named blocks. 
 
 Resolve unqualified calls against unconditional local definitions in the same block or an earlier begin block. A process block can run zero times. Conditional bindings need review because the checker cannot prove which branches execute. Use module-relative paths for ownership. Public commands may never directly invoke the HTTP commands checked here. The scanner recognizes Invoke-WebRequest, Invoke-RestMethod, iwr, irm, curl, wget and Start-BitsTransfer. It also flags runtime alias creation, Invoke-Expression and dynamic dot sourcing.
 
-Treat registered route names (including computed -Name) as data. Check literal ReadbackGetter arguments and hashtable entries separately from remote ReadbackCmdlet values and configuration flags. The two interpolated getter expressions in ComplianceAdmin are pinned to their builders. Step 5 must still validate the resulting targets.
+Treat registered route names (including computed -Name) as data. Check literal ReadbackGetter arguments and hashtable entries separately from remote ReadbackCmdlet values and configuration flags. The two interpolated getter expressions in ComplianceAdmin are pinned to their builders. Step 5 records the seven resolved targets.
 
-The route checks cover PortalTransport and the Portal, Proxy, Page, Service and SessionWeb request files. Inspect comparisons and method calls on `$Name`, `$Service`, `$route.name` and `$routeName`, and switches over these selectors. String casts and parentheses around selectors and getter literals preserve the check. Boolean presence checks are allowed. Treat a literal Name as a profile decision when the table includes Path and StatusCode or the name identifies a registered route. Pin the dispatch surface, caller and decision form. Generic method and HTTP status switches remain valid. Review arbitrary variable aliases, lookup tables, string construction and changes inside a retained branch by hand. The same checks cover `Invoke-PurviewAdminApiCommand.ps1` and the `$CmdletName` selector. Allow `$CmdletName -like 'Get-*'` in the Admin command to distinguish reads from writes. Reject command-specific comparisons, method calls on that selector and switches over it.
+The route checks cover PortalTransport and the Portal, Proxy, Page, Service and SessionWeb request files. Inspect comparisons and method calls on `$Name`, `$Service`, `$route.name` and `$routeName`, and switches over these selectors. String casts and parentheses around selectors and getter literals preserve the check. Boolean presence checks are allowed. Treat a literal Name as a profile decision when the table includes Path and StatusCode or the name identifies a registered route. Pin the dispatch surface, caller and decision form. Generic method and HTTP status switches remain valid. Review arbitrary variable aliases, lookup tables, string construction and changes inside a retained branch by hand. The ownership test pins `Invoke-PurviewAdminApiCommand` to its file so a move cannot silently disable the `$CmdletName` checks. Allow `$CmdletName -like 'Get-*'` in the Admin command to distinguish reads from writes. Reject command-specific comparisons, method calls on that selector and switches over it.
 
-This first gate targets known failure shapes. Review computed targets, type methods, indirect side effects, payload semantics and all changed exceptions manually. Extend fixtures before adopting new invocation conventions. Keep checks independent of Git history and avoid whole-file exemptions. Require a positive control for each restriction.
+The selector check is scoped to transport. Review resource-specific decisions in `ComplianceAdmin.ps1` and `DlpCompliance.ps1` separately, including singleton acknowledgements, assignment principals and target matching. Review computed targets, type methods, indirect side effects, payload semantics and all changed exceptions manually. Extend fixtures before adopting new invocation conventions. Keep checks independent of Git history and avoid whole-file exemptions. Require a positive control for each restriction.
 
 A new helper with one consumer gets design review, never an automatic rejection.
 
@@ -66,7 +76,7 @@ Preserve refresh, session identity and token lifetime until drift tests permit m
 
 
 - Check for unexpected import-time statements and file-level using directives in function scripts. Preserve the page profile assignment in Get-PurviewPageHeader and the frame, private header and weak owner initializers in Invoke-PurviewSessionWebRequest. Revisit those exceptions only with import-order and header isolation tests.
-- In step 5, trace the computed getters built by Get-PurviewAdminResourceChange and Get-PurviewMailFlowChange in ComplianceAdmin.ps1. Exercise every affected noun/resource through the actual callback before renaming a target. Literal getter checks alone cannot establish this.
+- Trace changes to the computed getters built by Get-PurviewAdminResourceChange and Get-PurviewMailFlowChange in ComplianceAdmin.ps1. Exercise every affected noun/resource through the actual callback before renaming a target. Literal getter checks alone cannot establish this.
 - In the connection review, inventory writes to session, identity, token cache, header ownership, epoch and revision state. Test direct assignments, alias mutation and disconnect cleanup before restricting writers. Keep independently owned sessions isolated. Audit release and MCP uses outside the module before any retirement.
 
 ## Migration order and exit evidence
@@ -86,7 +96,7 @@ PR #201 established the ownership checks. PR #202 (`b7db35e`) added the first-pa
 
 Move job resolution and event-page interpretation from `DomainRecords.ps1` into audit ownership. Trace `Get-PurviewAuditSearchJob` and `Get-PurviewAuditSearchEvent` through `Find-PurviewAuditSearchJob` and its public history getter. Preserve pinned reads across binding, paging and refresh. Move selection for `GetAuditRecords` and `GetAuditLogSearch` out of `Invoke-PurviewRegisteredRoute`.
 
-Record baseline and proposed hardening separately. The proxy binds the event URI including the query and rechecks the active session. History checks method, origin and path only with a nonempty continuation token. The first history page lacks that token guard. Route surface selection happens earlier. Characterize first page, continuation, changed registry surface and refresh drift through public commands. If a new refusal is needed, land that behavior change separately before the move.
+At baseline, the proxy checked the event URI including the query and rechecked the active session. History checked method, origin and path only with a nonempty continuation token. The first history page lacked that guard. After #202 the proxy checks the prepared GET, exact URI, absence of a body and expected session for both history paths. Continuations use an isolated session copy. Test both pages, a changed registry surface and refresh drift through public commands.
 
 Keep the independent last-mile checks in `Invoke-PurviewProxyRequest` until a replacement validates method, exact origin/path, request GUID, fixed query, continuation header isolation and session immediately before send. Freeze the expected method, destination, job request ID and session from the independently verified job and contract before dispatch. Compare with the actual outgoing HTTP request, headers and session after preparation. Preserve the redacted IOException on history lookup failure.
 
@@ -110,41 +120,55 @@ Audit status and both device package reads preserve arrays explicitly so their v
 
 The records management reader now calls `Get-PurviewPortalRequestHeader` directly. It passes the same tenant and referer and supplies the wrapper's client page explicitly. The request context default is identical. Omitted package version and session still select the connected version and active session. The public test checks headers on all four requests.
 
-Compare the raw JournalRule callbacks side by side in New (line 70), Set (96), Enable and Disable (75 each). Each calls `Invoke-PurviewAdminApiCommand @Request -CmdletName 'Get-JournalRule' -PreserveJsonArray -ErrorAction Stop`. Compare this with the existing Admin read operation. Share only a pinned raw read if it removes meaningful duplication. The public getter also reads transport configuration. In `JournalRuleCrud.Tests.ps1` check exact request counts, array shape, identity, drift and zero writes under WhatIf.
+New, Set, Enable and Disable each need one unfiltered raw `Get-JournalRule` read. The public getter adds a transport configuration request and the default Admin cmdlet readback would add an identity filter. The callbacks compare identity after reading. Keep the four single-call callbacks until another operation needs this exact contract.
 
 ### 5. Admin write verification
 
-`New-PurviewComplianceSearchAction` supplies the getter filters and expected SearchName, Action and ActionType fields. Sparse responses can omit these fields, but populated values must agree on acknowledgement and readback. The command selects named identity matching so a missing textual Identity can be corroborated by Name. An assigned GUID still requires GUID evidence. The shared change helper owns dispatch, retries and comparison.
+`New-PurviewComplianceSearchAction` supplies the getter filters and expected SearchName, Action and ActionType fields. With `-PassThru`, the public getter filters on SearchName and either Action or ActionType. The shared check permits missing or blank fields on the acknowledgement and returned candidates, but every populated field must agree. The command selects named identity matching so a missing textual Identity can be corroborated by Name. An assigned GUID still requires GUID evidence. The shared change helper owns dispatch, retries and comparison.
 
 Preserve the shared single write, bounded readback, redacted errors and uncertain outcomes. Test conflicting search/action pairs, missing IDs and stale readback in `ComplianceCaseAndSearchActionCrud.Tests.ps1` and `AuditRetentionAndComplianceSearch.Tests.ps1`.
 
-Then review singleton audit and transport configurations, retention locations, file-plan parent checks and mail-flow evidence separately. Keep unrelated modes unchanged in each PR.
+| Mode | Why the existing check stays |
+| --- | --- |
+| Audit configuration | The singleton acknowledgement needs validation even without PassThru. Keep its sparse-field and identity checks. |
+| Transport journaling | The unfiltered singleton read corroborates name and textual identity. A filtered identity lookup would change the request. |
+| Retention changes | Adding or removing locations requires distribution detail and comparison of the requested location changes. Keep that pairing intact. |
+| File-plan subcategory | The parent must agree across acknowledgement and readback. Matching a child name alone is insufficient. |
+| Mail flow and Admin resources | Keep the computed public getters and their resource-specific evidence. The seven `Get-Purview` suffixes are `AcceptedDomain`, `InboundConnector`, `OutboundConnector`, `RemoteDomain`, `EDiscoveryCaseAdmin`, `ManagementRole` and `ManagementRoleAssignment`. Exercise the corresponding callback before changing any noun. |
+
+The Admin and mail-flow callback tests exercise readback through `-PassThru`. See `AdminApiCrudCompletions.Tests.ps1`, `AcceptedDomainCrudAndCoercionSweep.Tests.ps1` and `MailFlowConnectorAndRemoteDomainCrud.Tests.ps1`.
 
 ### 6. DLP and reporting
 
-Compare the six policy/rule New, Set and Remove epoch/revision snapshots with `Get-PurviewComplianceConnectionGuard`. Its active tenant tracking depends on TenantId and TrackActiveTenant. Exercise omitted and explicit tenant, same-tenant session replacement, revision change during confirmation and drift during readback. Preserve exact inventory matching versus normalized report GUIDs, unknown report counts (-1), strict scoped and rule inventory counts (-1 allowed only for TotalResultCount), and zero output on malformed later rows.
+All six DLP policy and rule writers use `Get-PurviewConnectionRevisionGuard` before confirmation. The compliance guard uses the same epoch and revision snapshot and separately decides whether to track the active tenant. A replacement session can have the same tenant. The six writers pin both references with and without a tenant override. The native confirmation test replaces the session under the same tenant during rule removal and requires zero writes.
 
-Before integrating the development policy map, retain shared scoped membership validation and compare the map-only projection with a command-local version. Test one inventory read, one status read, bounded per-policy reads, ambiguous parents and unresolved rows.
+Default DLP policy and rule filters compare identifier text using ordinal, case-insensitive equality. Scoped DLP rule lookups, auto-label policy lookups and policy reports also match equivalent formats of assigned GUIDs. Keep the braced GUID cases in `PurviewDlpCompliancePolicy.Tests.ps1` and `PolicyReport.Tests.ps1` when changing these filters.
+
+Keep the envelope count contracts separate in `DomainRecords.ps1`. Reports accept -1 for an unknown envelope count. Counts on individual report rows must be nonnegative when present. Strict scoped and rule inventories accept -1 only in `TotalResultCount`. Validate all rows before emitting results so malformed later rows produce no partial output.
+
+On the local development branch `feature/040-dlp-policy-map` at `9b4b44b`, the original map and a scratch version with the row converter local to the public command each passed 158 tests. Both kept shared membership validation, one inventory read, one status read and bounded policy reads. They rejected ambiguous parents without partial output and distinguished unmatched rules from empty policies. Prefer the local converter at integration because only the map constructs these rows. The development branch remains separate.
 
 ### 7. Remaining ownership review
 
-Recompute reachability on the implementation base. At the baseline 364 public roots reached 256 private helpers from multiple roots and 14 from one. Two had no literal root. Trace `Invoke-PurviewBrowserContextRequest` and `Test-PurviewPhoneSignInRemoteNgcChallengeSent` through browser, authentication, test, packaging and compatibility paths before deciding their fate.
+At baseline, 364 public commands reached 256 private helpers from multiple roots and 14 from one. Two helpers had no literal public path. The manifest still matches all 364 public commands. The repeat scan found 259 private helpers reached from multiple roots, 13 from one and one without a literal public path. The 109 computed command sites remain a manual review boundary.
 
-Review single-root and multi-mode operations by family. Record explicit retention reasons or retire proven unused code with negative caller fixtures. Preserve intentional protocol boundaries.
+Retain `Invoke-PurviewBrowserContextRequest` for the internal retained-profile capability described in [the usage reference](../usage-reference.md). It owns a browser process and profile lifetime. Profile locking, disconnect and cleanup have direct synthetic coverage. There is no literal public caller or MCP dependency. Revisit with the retained-profile lifecycle. The removed `Test-PurviewPhoneSignInRemoteNgcChallengeSent` predicate had no callers. The challenge can start without `Entropy`, as covered by the RemoteNGC case in `PurviewAuthenticationHardening.Tests.ps1`. Using that predicate to decide when to start would change the flow.
+
+Review shared operations by mode when changing a family. Keep the Admin checks in step 5, including singleton evidence for organization settings and target matching for retention labels addressed without a GUID. Graph pagination keeps the collection-specific version and row checks together. Conditional access uses the beta path. Sites require an ID, while administrative units can fall back to a display name when the ID is null. Recheck these constraints before extending the collection list.
 
 ## Single-root review queue at the baseline
 
-To repeat the screen, parse both function trees recursively, index script-level definitions case-insensitively, then walk literal CommandAst names recursively through both public and private definitions from each public filename with a visited set per root. Include nested script blocks and count a reachable helper once per root. Reconcile the result with manifest exports and inspect local shadowing, aliases and dynamic targets separately.
+To repeat the screen, use PowerShell `Parser.ParseFile` on both function trees recursively so the UTF-8 byte order mark on the phone sign-in script is handled correctly. Index script-level definitions case-insensitively, then walk literal CommandAst names recursively through both public and private definitions from each public filename with a visited set per root. Include nested script blocks and count a reachable helper once per root. Reconcile the result with manifest exports and inspect local shadowing, aliases and dynamic targets separately.
 
 The initial screen left 109 computed command sites for manual interpretation, including repeated calls to local script blocks. Count only function bodies, excluding the import-time page profile script block. The following groups account for all 14 single-root helpers. Names omit the Purview prefix.
 
-| Root | Operations | Decision to test |
+| Root | Operations | Decision |
 | --- | --- | --- |
 | Get-AuditSearchEvent | ConvertFrom-AuditEventPage | Keep the wire parser independently testable under audit ownership. |
-| Get-DlpComplianceRule | Get-ScopedDlpRule, Get-DlpRuleGuid, Assert-DlpRuleParent | Keep membership validation cohesive. Recheck actual reuse when adding policy mapping. |
-| Get-RetentionPolicy | Get-RetentionLocationAssessment, Assert-RetentionDetailIdentity, Get-RetentionPolicyName, Get-RetentionBindingMatch, Resolve-RetentionScope, Test-RetentionLiteral | Keep location semantics together. Compare aliases, exceptions and exact detail identity before simplifying any layer. |
-| Set-EndpointDlpPrinterGroup, Set-RemovableMediaGroup | ConvertTo-PrinterRecord, ConvertTo-RemovableMediaRecord | Compare record shapes and replacement safety. Keep separate where defaults or validation differ. |
-| Get-NodocSpecCandidate | Get-SpecCandidateArtifactPath | Retain until build/Test-PurviewReleaseImport.ps1 also verifies the replacement alongside Get-PurviewSurfaceRegistryPath. |
+| Get-DlpComplianceRule | Get-ScopedDlpRule, Get-DlpRuleGuid, Assert-DlpRuleParent | Keep membership validation cohesive. Policy mapping needs the same parent and rule validation. Scoped membership joins normalize assigned GUIDs and reject conflicting parents. Keep the same checks when integrating the map. |
+| Get-RetentionPolicy | Get-RetentionLocationAssessment, Assert-RetentionDetailIdentity, Get-RetentionPolicyName, Get-RetentionBindingMatch, Resolve-RetentionScope, Test-RetentionLiteral | Keep location semantics together. Alias and exception matching establish scope. Detail reads still require exact identity. |
+| Set-EndpointDlpPrinterGroup, Set-RemovableMediaGroup | ConvertTo-PrinterRecord, ConvertTo-RemovableMediaRecord | Share property bag access. Both accept friendly names. Printers also accept printer flags and default `usbPrinter` based on USB identifiers. Keep replacement checks separate. |
+| Get-NodocSpecCandidate | Get-SpecCandidateArtifactPath | Keep both artifact paths covered by the staged import test. Revisit if packaging changes. |
 | Get-RecordsManagementSetting | Get-SpoPolicyHeader | Removed in step 4 after comparing the four requests. |
 
 The four authentication validation profiles in `Set-PurviewConnectionSettingsCore` record GetCachedRoles, GetSpaAuthCode and GetToken on success and in the optional probe catch. Keep these separate from route decisions. Revisit them with session ownership and verify validation results for success and failure before moving either path.
@@ -153,24 +177,38 @@ The four authentication validation profiles in `Set-PurviewConnectionSettingsCor
 
 All named decisions in `Invoke-PurviewRegisteredRoute` have been retired. The catalog overview reader requests array preservation from the Service adapter. Its HTTP tests cover zero, one and multiple hits and reject a singleton array around the envelope. Keep the dispatcher's route exception list empty.
 
+To check the guard against real regressions, replace only the dispatcher definition in the final syntax tree with each historical version. The guard reported 10 named decisions after #202, then 8, 7, 6, 4, 1 and 0 after #203 through #208. Repeating the check with the Admin command found four command comparisons before #210, three after it, one after #213 and none after #214.
+
 ## Related transport work in steps 3 and 5
 
-- The eDiscovery reader selects name restoration through the proxy. The compliance case, search and search action readers select the same behavior through the Admin API. Retain Restore-PurviewJsonName until timestamp-like identities survive round trips while real dates keep their types. Test nested arrays and raw reads.
+- The eDiscovery reader requests name restoration explicitly. The public REST command retains its historical path match for eDiscovery cases. Passing the same address through `-Uri` keeps standard date decoding. Proxy raw responses bypass decoding. Admin requests validate and decode JSON before returning a raw HTTP response. The compliance case, search and search action readers explicitly request name restoration through the Admin API. Retain `Restore-PurviewJsonName` to preserve timestamp-like identities. A paired check at baseline and after #213 preserved all six identity fields as text and kept creation dates typed in nested `ResultData` arrays with zero, one and two rows. Recheck raw and decoded reads before changing the decoder.
 - JIT writes supply their own rejection error ID. The 26 policy configuration callers share one endpoint write operation that supplies Origin and the policy rejection ID. The three non-default settings pages pass their setting IDs explicitly. In Invoke-PurviewAdminApiCommand.Tests.ps1 verify headers, redacted error IDs, explicit rejection versus uncertain dispatch, successful empty response and one write only.
-- For access tokens, preserve resource and service type keys, session fingerprint, the five-minute expiry margin, defensive copies and the check that the same cache still owns the result at insertion. Test refresh and disconnect during token acquisition.
+- Test refresh and disconnect during token acquisition before changing cache ownership.
+
+### State and exceptions
+
+Portal transport installs the active session, headers, identity and revision. Installing a new connection clears the retained profile and token cache. Refresh updates headers and connection metadata. Identity lookup updates connection metadata. Authentication manages the retained profile and token cache. Disconnect invalidates both epoch and revision and clears the active state. The session request helper owns request frames and header isolation. Recheck direct assignments and mutation through references before restricting writers.
+
+Authentication owns five direct HTTP calls in `AuthCommon.ps1` for Graph identity, isolated requests and tenant discovery. Service and session request handlers own one each. Before moving any of these seven calls, check request destinations, header isolation and error handling for that owner.
+
+Keep the four refresh calls, three connection lookups and Service token lookup in the connection review. Moving them requires equivalent session and tenant drift checks. The token owner must retain the resource and service keys, fingerprint checks, defensive copies, five-minute margin and cache reference check at insertion. Audit owns the ninth call until a shared history read preserves failed-job redaction, cursor isolation and dispatch checks. The four initializers and four validation profiles retain the review triggers above. No registered-route exceptions remain.
+
+## Verification results
+
+For each PR from #201 through #217, the merge tree matched the reviewed commit. The reviewed tree at `3c87d19` merged as `2d835b3`. Both hosted PowerShell suites (7.6.6 and 7.7.0) passed. Locally, PowerShell 7.6.6 on Linux passed 5,355 tests and skipped the eight Windows signature cases. Windows signature verification passed on #216. The subsequent guardrail change left the module, build and MCP trees unchanged. The unsigned consolidated module staged, verified and imported. All 192 MCP tests passed. The installed package passed the synthetic SSO check and completed 100 synthetic operations without signing in. No live tenant, signing or publication was involved.
 
 ## Reproduce the first gate
 
-Use PowerShell 7.6.6 and 7.7.0 with Pester 6.2.0 and PSScriptAnalyzer 1.25.0. From the repo root, compare the head with the current integration base.
+Use PowerShell 7.6.6 and 7.7.0 with Pester 6.2.0 and PSScriptAnalyzer 1.25.0. Run the Git comparisons against the original baseline and the first merged change. Run Pester from the repository root of the revision under test.
 
 ```powershell
-git diff --check origin/main...HEAD
-git diff --exit-code origin/main...HEAD -- PurviewInternals build mcp
+git diff --check 8129f9b 4cd6c3f
+git diff --exit-code 8129f9b 4cd6c3f -- PurviewInternals build mcp
 pwsh -NoProfile -File tests/pester.ps1 -Path tests/general/ArchitectureGuardrails.Tests.ps1 -Output Normal
 pwsh -NoProfile -File tests/pester.ps1 -Output Normal
 ```
 
-Each command must exit successfully. The hosted jobs use the checked-out tree. The two Git comparisons above run in a development clone with the base ref available.
+Each command must exit successfully. The hosted jobs use the checked-out tree. The two Git comparisons require a clone containing both commits.
 
 ## Verification and stop conditions
 
@@ -178,7 +216,7 @@ The implementer records the base, head, focused tests, deliberate failure and ou
 
 The maintainer records the merged PR and remaining exceptions here after each wave. Recheck changed heads. For runtime work compare identical synthetic inputs on base and candidate, including errors and request counts. Run the full suite and stage, verify and import the consolidated module.
 
-The release builder matches the exact development body of `Get-PurviewReleaseMetadataPath` in `PortalTransport.ps1`. Coordinate any move with `build/Stage-PurviewRelease.ps1`. For any moved code used by the MCP fixture, check both the flat copy list in `mcp/tests/fixtures/module-inputs.json` and the loader and stubs in `FakePurview.psm1`. Check basename collisions. In the audit pilot trace DomainRecords consumers and stage the new file if required. The selector in `.github/offline-inputs.py` uses this list and can skip a new function file. Prove selection with a change to that file alone, then run selector tests, MCP tests and installed smoke for affected paths.
+The release builder matches the exact development body of `Get-PurviewReleaseMetadataPath` in `PortalTransport.ps1`. Coordinate any move with `build/Stage-PurviewRelease.ps1`. For any moved code used by the MCP fixture, check both the flat copy list in `mcp/tests/fixtures/module-inputs.json` and the loader and stubs in `FakePurview.psm1`. Check basename collisions. The audit pilot added AuditSearch.ps1 to the fixture. Keep that file in both the copy list and loader. The selector in `.github/offline-inputs.py` uses this list and can skip a new function file. Prove selection with a change to that file alone, then run selector tests, MCP tests and installed smoke for affected paths.
 
 For service-dependent changes, obtain authorization for paired lab checks, verify identity before reads, compare with portal evidence, disconnect and record only sanitized counts, field names and outcomes. Keep unverified behavior open.
 
