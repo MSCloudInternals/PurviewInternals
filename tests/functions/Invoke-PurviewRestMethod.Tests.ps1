@@ -19,6 +19,21 @@ Describe 'Invoke-PurviewRestMethod' {
         Set-PurviewConnectionSettings -SccAuth 'cookie-value' -TenantId '11111111-1111-1111-1111-111111111111' -SkipValidation | Out-Null
     }
 
+    It 'preserves date-shaped case names only on decoded proxy paths' {
+        $content = '{"value":[{"displayName":"2026-01-09T01:02:03Z","createdDateTime":"2026-01-09T01:02:03Z"}]}'
+        Mock Update-PurviewConnectionSettings {} -ModuleName PurviewInternals
+        Mock Invoke-WebRequest -ModuleName PurviewInternals {
+            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $content }
+        }
+        $path = '/aedmcc/ediscovery/v1/purviewcases'
+        $direct = Invoke-PurviewRestMethod -Surface Proxy -Path $path
+        $direct.value[0].displayName | Should -BeExactly '2026-01-09T01:02:03Z'
+        $direct.value[0].createdDateTime | Should -BeOfType [datetime]
+        $byUri = Invoke-PurviewRestMethod -Surface Proxy -Uri "https://purview.microsoft.com/apiproxy$path"
+        $byUri.value[0].displayName | Should -BeOfType [datetime]
+        (Invoke-PurviewRestMethod -Path $path -RawResponse).Content | Should -BeExactly $content
+    }
+
     It 'routes same-origin paths to the portal dispatcher' {
         InModuleScope PurviewInternals {
             Mock Update-PurviewConnectionSettings { $script:purviewPortalConnection }

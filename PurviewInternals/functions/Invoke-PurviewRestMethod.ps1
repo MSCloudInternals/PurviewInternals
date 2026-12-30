@@ -84,5 +84,9 @@ function Invoke-PurviewRestMethod {
         return Invoke-PurviewServiceRequest @requestParams
     }
 
+    # Direct proxy paths historically preserve case names. URI reads use standard decoding.
+    if ($Path -like '*/aedmcc/ediscovery/v1/purviewcases*') {
+        $requestParams.PreserveJsonNames = $true
+    }
     return Invoke-PurviewProxyRequest @requestParams -WebSession $WebSession
 }
