@@ -14,7 +14,7 @@ function Get-PurviewCatalogOverview {
         [string]$TenantId
     )
 
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewCatalogOverview' -TenantId $TenantId -Headers @{
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetPurviewCatalogOverview' -PreserveJsonArray -TenantId $TenantId -Headers @{
         Referer         = 'https://catalog.prod.ext.web.purview.azure.com/'
         'x-ms-useragent' = 'Purview'
     }

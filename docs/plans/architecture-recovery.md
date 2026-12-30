@@ -98,7 +98,7 @@ PR #203 moved audit ownership and retained the public history getter so job look
 
 First add public-to-mocked-HTTP coverage. Then replace placement-specific assertions in `Invoke-PurviewRegisteredRoute.Tests.ps1` and `Get-PurviewAuditSearchEvent.Tests.ps1` as each route moves, including the audit pilot.
 
-Keep generic option-forwarding and independent final dispatch tests. Retire the temporary dispatch decisions below individually. Replay native headers, singleton arrays, empty and malformed bodies, HTTP failures, duplicate JSON names, opaque dates and raw responses. Verify unaffected sibling routes. Exercise Get-PurviewMipSavedQuery, Get-PurviewClassificationType, Get-PurviewCopilotDataShareSetting, Get-PurviewDevicePackage, Get-PurviewCatalogOverview and Get-PurviewAuditSearchHistory test suites plus Get-PurviewCmdlets for settings. Add a placement check for each migrated responsibility before removing its exception.
+Keep generic option-forwarding and independent final dispatch tests. Replay native headers, singleton arrays, empty and malformed bodies, HTTP failures, duplicate JSON names, opaque dates and raw responses. Verify unaffected sibling routes. Exercise Get-PurviewMipSavedQuery, Get-PurviewClassificationType, Get-PurviewCopilotDataShareSetting, Get-PurviewDevicePackage, Get-PurviewCatalogOverview and Get-PurviewAuditSearchHistory test suites plus Get-PurviewCmdlets for settings. Add a placement check for each migrated responsibility before removing its exception.
 
 The classification type reader requests ordered dictionaries, date strings and intact arrays through the existing proxy decoder. Its tests preserve case-distinct nested keys and reject malformed definitions before emitting output.
 
@@ -151,13 +151,9 @@ The initial screen left 109 computed command sites for manual interpretation, in
 
 The four authentication validation profiles in `Set-PurviewConnectionSettingsCore` record GetCachedRoles, GetSpaAuthCode and GetToken on success and in the optional probe catch. Keep these separate from route decisions. Revisit them with session ownership and verify validation results for success and failure before moving either path.
 
-## Temporary registered-route decisions
+## Registered-route decisions
 
-The remaining entry below is in `PortalTransport.ps1`, inside `Invoke-PurviewRegisteredRoute`. Freeze each named decision until its owning feature can pass the indicated checks. Never expand an exception to the surrounding file.
-
-| Route | Reason to retain temporarily | Retirement proof |
-| --- | --- | --- |
-| GetPurviewCatalogOverview | Service array enumeration | Preserve zero, one and many elements |
+All named decisions in `Invoke-PurviewRegisteredRoute` have been retired. The catalog overview reader requests array preservation from the Service adapter. Its HTTP tests cover zero, one and multiple hits and reject a singleton array around the envelope. Keep the dispatcher's route exception list empty.
 
 ## Related transport work in steps 3 and 5
 

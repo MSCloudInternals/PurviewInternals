@@ -36,7 +36,6 @@ function Get-PurviewOwnershipException {
         'internal/functions/Invoke-PurviewSessionWebRequest.ps1 init $script:' + $variable
     }
 
-    "$portal Invoke-PurviewRegisteredRoute Service comparison GetPurviewCatalogOverview"
     foreach ($route in 'GetCachedRoles', 'GetSpaAuthCode', 'GetToken', 'GetToken catch') {
         "$portal Set-PurviewConnectionSettingsCore profile $route"
     }
