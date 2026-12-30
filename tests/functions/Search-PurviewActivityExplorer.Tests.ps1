@@ -43,6 +43,49 @@ Describe 'Bounded Activity Explorer' {
             Should -Invoke Invoke-PurviewPageRequest -Times 2 -Exactly -ParameterFilter { $RequireHttp200 }
         }
 
+        It 'groups activity labels across native and encoded rows without returning event data' {
+            $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":false,"WaterMark":"hidden-cursor","ResultData":[{"Activity":"Archive created","ActivityId":"hidden-activity","Workload":"hidden-workload","RecordIdentity":"hidden-id","User":"hidden-user"},{"Activity":"File copied","RecordIdentity":"b"}]}'))
+            $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":true,"ResultData":["{\"Activity\":\"archive CREATED\",\"RecordIdentity\":\"hidden-id\"}",{"Activity":"   "},{"Activity":null},{"ActivityId":"hidden-activity"}]}'))
+            $summary = Search-PurviewActivityExplorer -ActivitySummary -MaxPages 2
+            $summary.PSObject.TypeNames[0] | Should -BeExactly 'PurviewPortal.ActivitySummary'
+            $summary.PagesRead | Should -Be 2
+            $summary.LimitReached | Should -BeFalse
+            $summary.RecordCount | Should -Be 6
+            $summary.MissingActivityCount | Should -Be 3
+            $summary.DuplicateRecordCount | Should -Be 1
+            $summary.MissingIdentityCount | Should -Be 3
+            $summary.Activities.Activity | Should -BeExactly @('Archive created', 'File copied')
+            $summary.Activities.RecordCount | Should -Be @(2, 1)
+            ($summary | ConvertTo-Json -Depth 6) | Should -Not -Match 'hidden-|WaterMark|Raw|Records|NextPageParameters'
+            $script:requests[1].Body.WaterMark | Should -BeExactly 'hidden-cursor'
+            Should -Invoke Invoke-PurviewPageRequest -Times 2 -Exactly -ParameterFilter { $RequireHttp200 -and $ValidateJsonMemberNames }
+        }
+
+        It 'reports a page limit on an empty activity page and keeps a singleton group as an array' {
+            $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":false,"WaterMark":"more","ResultData":[]}'))
+            $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":true,"ResultData":[{"Activity":"Archive created"}]}'))
+            $limited = Search-PurviewActivityExplorer -ActivitySummary
+            $limited.LimitReached | Should -BeTrue
+            $limited.RecordCount | Should -Be 0
+            ($limited.Activities -is [array]) | Should -BeTrue
+            $limited.Activities.Count | Should -Be 0
+            $last = Search-PurviewActivityExplorer -ActivitySummary -WaterMark 'more'
+            $last.LimitReached | Should -BeFalse
+            ($last.Activities -is [array]) | Should -BeTrue
+            $last.Activities.Count | Should -Be 1
+            $last.Activities[0].Activity | Should -BeExactly 'Archive created'
+        }
+
+        It 'rejects an unsafe activity label on a later page without emitting a partial summary' {
+            $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":false,"WaterMark":"more","ResultData":[{"Activity":"Archive created"}]}'))
+            $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":true,"ResultData":[{"Activity":"alice@example.test"}]}'))
+            $received = [Collections.Generic.List[object]]::new()
+            { Search-PurviewActivityExplorer -ActivitySummary -MaxPages 2 | ForEach-Object { $received.Add($_) } } |
+                Should -Throw 'Activity Explorer could not read a usable page. No report was returned.'
+            $received.Count | Should -Be 0
+            Should -Invoke Invoke-PurviewPageRequest -Times 2 -Exactly
+        }
+
         It 'defaults to one page and distinguishes a limited empty batch from a terminal one' {
             $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":false,"WaterMark":"secret-cursor","ResultData":[]}'))
             $script:pages.Enqueue((ConvertFrom-Json '{"LastPage":true,"ResultData":[]}'))
@@ -56,6 +99,8 @@ Describe 'Bounded Activity Explorer' {
         }
 
         It 'rejects ambiguous output modes before reading' {
+            { Search-PurviewActivityExplorer -ActivitySummary -AsPage } | Should -Throw '*AsPage*'
+            { Search-PurviewActivityExplorer -ActivitySummary -WorkloadSummary } | Should -Throw '*WorkloadSummary*'
             { Search-PurviewActivityExplorer -WorkloadSummary -AsPage } | Should -Throw '*AsPage*'
             Should -Invoke Get-PurviewPortalRequestHeader -Times 0 -Exactly
         }

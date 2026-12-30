@@ -679,6 +679,8 @@ PurviewInternals intentionally uses portal-only authentication. Its audit-histor
 
 ## Activity Explorer workload counts
 
+**Planned for 0.4.0.** This switch is available in the [development checkout](../README.md#from-github). With 0.3.1, use [page mode](#activity-explorer-paging).
+
 Use `Search-PurviewActivityExplorer -WorkloadSummary` to count activity records by workload without printing event details. The portal still sends the records to the module. The summary omits identities, users, paths, raw events and continuation tokens.
 
 ```powershell
@@ -691,7 +693,25 @@ $summary.Workloads | Format-Table Workload, RecordCount
 
 The default is one page. Set `-MaxPages` from 1 to 10. If `LimitReached` is true, more pages were available. Use [page mode](#activity-explorer-paging) separately to resume a search. Each page must return HTTP 200. Duplicate JSON fields, explicit truncation, a conflicting page record count or a failed page stop the summary without emitting partial counts.
 
-Each returned row counts once, including repeated identities. Workload names group case-insensitively and retain their first spelling. A missing, null, empty or space-only workload increments `MissingWorkloadCount` instead of forming a group. Summary mode accepts workload labels made of ASCII letters, digits, spaces, hyphens and underscores. Other values stop the summary. Add that count to the workload totals to recover `RecordCount`. Identity counters follow the same rules as bounded page mode. These figures describe the returned activity records. They cannot establish unique item counts, classification totals or complete tenant coverage.
+Each returned row counts once, including repeated identities. Workload names group case-insensitively and retain their first spelling. A missing, null, empty or space-only workload increments `MissingWorkloadCount` instead of forming a group. Summary mode accepts workload labels made of ASCII letters, digits, spaces, hyphens and underscores. Other values stop the summary. Add `MissingWorkloadCount` to the workload totals to recover `RecordCount`. Identity counters follow the same rules as bounded page mode. These figures describe the returned activity records. They cannot establish unique item counts, classification totals or complete tenant coverage.
+
+## Activity Explorer counts by activity
+
+**Planned for 0.4.0.** Use `Search-PurviewActivityExplorer -ActivitySummary` in the [development checkout](../README.md#from-github) to see which activities occur most often in the returned records.
+
+```powershell
+$end = [datetime]::UtcNow
+$summary = Search-PurviewActivityExplorer -ActivitySummary -StartTime $end.AddDays(-7) -EndTime $end -MaxPages 5
+$summary | Select-Object PagesRead, LimitReached, RecordCount, MissingActivityCount,
+    DuplicateRecordCount, MissingIdentityCount
+$summary.Activities | Format-Table Activity, RecordCount
+```
+
+The command reads one page by default. Use `-MaxPages` from 1 to 10. A true `LimitReached` means more pages were available. The portal sends event records to the module, which returns only counts, activity labels, the UTC window and paging status. Choose one output mode per call (`-ActivitySummary`, `-WorkloadSummary` or `-AsPage`).
+
+Each row counts once, including repeated identities. Groups use the service’s `Activity` label, ignore case and keep the first spelling. A missing, null, empty or space-only label increments `MissingActivityCount` even if the record has an `ActivityId`. Add this count to the group counts to recover `RecordCount`. Labels must contain only ASCII letters, digits, spaces, underscores or hyphens. An invalid label or failed page stops the entire report.
+
+Two searches can return equal totals but different numbers of repeated identities. Check `DuplicateRecordCount` before comparing runs. To compare activities and workloads over exactly the same records, use one [bounded page report](#activity-explorer-paging) and group its `Records` locally. That mode includes individual event details.
 
 ## Activity Explorer paging
 

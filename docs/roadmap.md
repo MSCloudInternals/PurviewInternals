@@ -24,6 +24,8 @@ The [DLP policy status view](usage-reference.md#check-dlp-policy-status) starts 
 
 **0.3.1 · Policy reporting and settings reliability.** The [source changes](../CHANGELOG.md#031---policy-reporting-and-settings-reliability) tighten incomplete response handling, improve GUID matching and protect network share settings during replacement writes. The remaining portal evidence requirements still apply.
 
+**0.4.0 · In development.** Activity Explorer now summarizes records [by activity](usage-reference.md#activity-explorer-counts-by-activity) or [by workload](usage-reference.md#activity-explorer-workload-counts). Both summaries matched independent counts of the [same responses](portal-coverage.md#activity-explorer-paging). Comparison with the portal remains open. DLP alerts and Data Explorer counts still need populated examples before their scope can be confirmed.
+
 **Evidence and remaining work**
 
 - **DLP alerts.** The [Standard list and offline check](portal-coverage.md#dlp-alerts-standard-tab) cover only an empty list. Capture a populated Standard list and one detail response with the same synthetic alert ID. Record filters, paging fields, role, license and any Defender handoff.

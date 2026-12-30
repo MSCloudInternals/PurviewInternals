@@ -5,7 +5,8 @@ function Search-PurviewActivityExplorer {
 
     .DESCRIPTION
     Emits individual activity records by default. Use AsPage to receive one
-    object with Records, HasMorePages, and NextPageParameters.
+    object with Records, HasMorePages, and NextPageParameters. Use ActivitySummary
+    or WorkloadSummary to count records without returning individual events.
 
     .PARAMETER StartTime
     Start of the search window. Defaults to one day before the resolved EndTime.
@@ -32,10 +33,18 @@ function Search-PurviewActivityExplorer {
     Counts returned records by workload, including repeated identities. Returns
     one summary without event details or a continuation token. Reads one page
     by default. Check LimitReached before interpreting totals. Use separately
-    from AsPage.
+    from AsPage and ActivitySummary.
+
+    .PARAMETER ActivitySummary
+    Counts returned records by Activity label, including repeated identities.
+    MissingActivityCount counts rows without a label. Returns one summary
+    without event details or a cursor. The default is one page. Check LimitReached
+    before interpreting counts. Labels may contain ASCII letters, digits, spaces,
+    hyphens and underscores.
+    Use separately from AsPage and WorkloadSummary.
 
     .PARAMETER MaxPages
-    Sets a limit of 1 to 10 pages with AsPage or WorkloadSummary. AsPage retains
+    Sets a limit of 1 to 10 pages with AsPage or either summary. AsPage retains
     all records in order. PagesRead includes empty pages. LimitReached means continuation
     remains at the limit. NextPageParameters resumes one page. DuplicateRecordCount
     counts each repeat of a nonblank RecordIdentity using ordinal comparison
@@ -49,6 +58,10 @@ function Search-PurviewActivityExplorer {
     .EXAMPLE
     $summary = Search-PurviewActivityExplorer -WorkloadSummary -MaxPages 5
     $summary.Workloads | Format-Table Workload, RecordCount
+
+    .EXAMPLE
+    $summary = Search-PurviewActivityExplorer -ActivitySummary -MaxPages 5
+    $summary.Activities | Format-Table Activity, RecordCount
 
     .EXAMPLE
     $page = Search-PurviewActivityExplorer -AsPage
@@ -76,7 +89,9 @@ function Search-PurviewActivityExplorer {
         [ValidateRange(1, 10)]
         [int]$MaxPages = 1,
 
-        [switch]$WorkloadSummary
+        [switch]$WorkloadSummary,
+
+        [switch]$ActivitySummary
     )
 
     function Assert-PurviewActivitySummaryPage {
@@ -114,7 +129,7 @@ function Search-PurviewActivityExplorer {
             [string]$TenantId,
             [string]$WaterMark,
             [hashtable]$ConnectionGuard,
-            [switch]$SummaryOnly
+            [string]$SummaryField
         )
 
         $headers = Get-PurviewPortalRequestHeader -TenantId $TenantId -RefererPath '/datalossprevention/activityexplorer' -ClientPage 'datalosspreventionactivityexplorer@mip'
@@ -147,8 +162,9 @@ function Search-PurviewActivityExplorer {
             PageSize    = $PageSize
             WaterMark   = $WaterMark
         }
+        $summaryOnly = -not [string]::IsNullOrEmpty($SummaryField)
         $bodyJson = ConvertTo-Json -InputObject $body -Depth 10 -Compress
-        $response = Invoke-PurviewPageRequest -Method Post -Path $path -Headers $headers -Body $bodyJson -ContentType 'text/plain' -PreserveJsonArray -PreserveJsonDateStrings -RequireHttp200:$SummaryOnly -ValidateJsonMemberNames:$SummaryOnly
+        $response = Invoke-PurviewPageRequest -Method Post -Path $path -Headers $headers -Body $bodyJson -ContentType 'text/plain' -PreserveJsonArray -PreserveJsonDateStrings -RequireHttp200:$summaryOnly -ValidateJsonMemberNames:$summaryOnly
 
         if (Test-PurviewComplianceAdminError -Response $response) {
             throw 'Activity Explorer search is unavailable.'
@@ -159,7 +175,7 @@ function Search-PurviewActivityExplorer {
             throw 'Activity Explorer did not return a usable page with LastPage and ResultData.'
         }
 
-        if ($SummaryOnly) { Assert-PurviewActivitySummaryPage -Response $response }
+        if ($summaryOnly) { Assert-PurviewActivitySummaryPage -Response $response }
 
         if (-not $response.LastPage -and ($response.WaterMark -isnot [string] -or [string]::IsNullOrWhiteSpace($response.WaterMark))) {
             throw 'Activity Explorer indicated another page but did not return a usable WaterMark.'
@@ -190,12 +206,12 @@ function Search-PurviewActivityExplorer {
                 $record = $($record)
             }
 
-            if ($SummaryOnly) {
-                $workload = $record.Workload
-                if ($null -ne $workload -and ($workload -isnot [string] -or $workload -cnotmatch '\A[A-Za-z0-9 _-]*\z')) {
-                    throw 'Invalid Activity Explorer workload.'
+            if ($summaryOnly) {
+                $label = $record.$SummaryField
+                if ($null -ne $label -and ($label -isnot [string] -or $label -cnotmatch '\A[A-Za-z0-9 _-]*\z')) {
+                    throw 'Invalid Activity Explorer summary label.'
                 }
-                [pscustomobject]@{ RecordIdentity = $identity; Workload = $workload }
+                [pscustomobject]@{ RecordIdentity = $identity; Label = $label }
                 continue
             }
 
@@ -240,12 +256,13 @@ function Search-PurviewActivityExplorer {
         }
     }
 
-    if ($WorkloadSummary -and $AsPage) {
-        throw 'Use -WorkloadSummary separately from -AsPage.'
+    $summaryField = if ($ActivitySummary) { 'Activity' } elseif ($WorkloadSummary) { 'Workload' }
+    if (($WorkloadSummary -and $ActivitySummary) -or ($AsPage -and $summaryField)) {
+        throw 'Use only one of -AsPage, -WorkloadSummary or -ActivitySummary.'
     }
-    $bounded = $PSBoundParameters.ContainsKey('MaxPages') -or $WorkloadSummary
-    if ($bounded -and -not $AsPage -and -not $WorkloadSummary) {
-        throw 'MaxPages requires -AsPage or -WorkloadSummary.'
+    $bounded = $PSBoundParameters.ContainsKey('MaxPages') -or $summaryField
+    if ($bounded -and -not $AsPage -and -not $summaryField) {
+        throw 'MaxPages requires -AsPage, -WorkloadSummary or -ActivitySummary.'
     }
 
     $resolvedEndTime = if ($PSBoundParameters.ContainsKey('EndTime')) {
@@ -284,7 +301,7 @@ function Search-PurviewActivityExplorer {
     $cursors = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $null = $cursors.Add($WaterMark)
     $identities = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    if ($WorkloadSummary) {
+    if ($summaryField) {
         $counts = [Collections.Generic.Dictionary[string,int]]::new([StringComparer]::OrdinalIgnoreCase)
         $unassigned = $total = 0
     }
@@ -293,7 +310,7 @@ function Search-PurviewActivityExplorer {
     do {
         Assert-PurviewConnectionNotDisconnected @guard
         try {
-            $page = Get-PurviewActivityExplorerPage @query -ConnectionGuard $guard -SummaryOnly:$WorkloadSummary
+            $page = Get-PurviewActivityExplorerPage @query -ConnectionGuard $guard -SummaryField $summaryField
         }
         catch {
             Remove-PurviewRequestErrorRecord -Record $_
@@ -303,12 +320,12 @@ function Search-PurviewActivityExplorer {
         Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
         $pagesRead++
         foreach ($record in $page.Records) {
-            if ($WorkloadSummary) {
+            if ($summaryField) {
                 $total++
-                if ([string]::IsNullOrWhiteSpace($record.Workload)) { $unassigned++ }
+                if ([string]::IsNullOrWhiteSpace($record.Label)) { $unassigned++ }
                 else {
-                    $null = $counts.TryAdd($record.Workload, 0)
-                    $counts[$record.Workload]++
+                    $null = $counts.TryAdd($record.Label, 0)
+                    $counts[$record.Label]++
                 }
             }
             else { $records.Add($record) }
@@ -328,21 +345,23 @@ function Search-PurviewActivityExplorer {
         }
     } while ($pagesRead -lt $MaxPages)
 
-    if ($WorkloadSummary) {
+    if ($summaryField) {
         $groups = @(foreach ($pair in $counts.GetEnumerator() | Sort-Object -Property @{ Expression = 'Value'; Descending = $true }, Key) {
-            [pscustomobject]@{ Workload = $pair.Key; RecordCount = $pair.Value }
+            [pscustomobject]@{ $summaryField = $pair.Key; RecordCount = $pair.Value }
         })
+        $groupProperty = if ($ActivitySummary) { 'Activities' } else { 'Workloads' }
+        $missingProperty = "Missing$($summaryField)Count"
         return [pscustomobject]@{
-            PSTypeName           = 'PurviewPortal.ActivityWorkloadSummary'
+            PSTypeName           = if ($ActivitySummary) { 'PurviewPortal.ActivitySummary' } else { 'PurviewPortal.ActivityWorkloadSummary' }
             StartTime            = $resolvedStartTime
             EndTime              = $resolvedEndTime
             PagesRead            = $pagesRead
             LimitReached         = $page.HasMorePages
             RecordCount          = $total
-            MissingWorkloadCount = $unassigned
+            $missingProperty     = $unassigned
             DuplicateRecordCount = $duplicates
             MissingIdentityCount = $missing
-            Workloads            = $groups
+            $groupProperty       = $groups
         }
     }
 
