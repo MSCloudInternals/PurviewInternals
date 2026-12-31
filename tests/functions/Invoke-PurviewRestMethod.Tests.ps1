@@ -51,8 +51,15 @@ Describe 'Invoke-PurviewRestMethod' {
             $result.RoleGroupNames[0] | Should -BeExactly $name
         }
 
+        It 'counts only populated group records in sparse role mappings' {
+            $http.Json = '[{"roleIdentifier":{"roleId":"r1"}},{"roleIdentifier":{"roleId":"r2"},"roleGroups":null},{"roleIdentifier":{"roleId":"r3"},"roleGroups":[null,{"roleId":"g1"}]}]'
+            $rows = @(Get-PurviewEDiscoveryRoleMapping)
+            $rows.RoleGroupCount | Should -Be @(0, 0, 1)
+            $rows[2].RoleGroupIds | Should -Be @('g1')
+        }
+
         It 'rejects <_> before filtering without partial output' -ForEach @(
-            'partial', 'duplicate', 'envelope', 'null row', 'missing groups', 'null groups',
+            'partial', 'duplicate', 'envelope', 'null row', 'missing role ID', 'null role ID',
             'scalar groups', 'bad group', 'bad role', 'array identity', 'blank display name'
         ) {
             $failure = 'Invalid eDiscovery role mapping response.'
@@ -61,8 +68,8 @@ Describe 'Invoke-PurviewRestMethod' {
                 'duplicate' { $http.Json = $http.Json.Replace('"g1"', '"private-mapping","roleId":"g1"'); $failure = 'Purview apiproxy returned an invalid JSON response.' }
                 'envelope' { $http.Json = '{"value":[]}' }
                 'null row' { $http.Json = "[$role,null]"; $failure = "Invalid Purview response. Expected objects in 'role mappings'." }
-                'missing groups' { $http.Json = $http.Json.Replace('"roleGroups":[{', '"unknown":[{') }
-                'null groups' { $http.Json = $http.Json.Replace('[]', 'null') }
+                'missing role ID' { $http.Json = $http.Json.Replace('"roleId":"r2"', '"unknown":"r2"') }
+                'null role ID' { $http.Json = $http.Json.Replace('"r2"', 'null') }
                 'scalar groups' { $http.Json = $http.Json.Replace('[]', '{"name":"Team","roleId":"g1"}') }
                 'bad group' { $http.Json = $http.Json.Replace('"g1"', 'null') }
                 'bad role' { $http.Json = $http.Json.Replace('"Hold"', 'false') }

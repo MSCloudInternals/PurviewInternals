@@ -25,17 +25,19 @@ function Get-PurviewEDiscoveryRoleMapping {
     Assert-PurviewObjectCollection -Records $response -Field 'role mappings'
 
     $output = foreach ($mapping in $response) {
-        $roleGroups = $mapping.roleGroups
-        if ($roleGroups -isnot [array] -or $mapping.displayName -isnot [string] -or
-            [string]::IsNullOrWhiteSpace($mapping.displayName) -or $mapping.roleIdentifier.roleType -isnot [string] -or
-            [string]::IsNullOrWhiteSpace($mapping.roleIdentifier.roleType)) {
-            throw $failure
-        }
-        $identifiers = (, $mapping.roleIdentifier) + $roleGroups
+        if ($null -ne $mapping.roleGroups -and $mapping.roleGroups -isnot [array]) { throw $failure }
+        # Sparse mappings can omit the group list or include null placeholders.
+        $roleGroups = @($mapping.roleGroups | Where-Object { $null -ne $_ })
+        $identifiers = (,$mapping.roleIdentifier) + $roleGroups
         Assert-PurviewObjectCollection -Records $identifiers -Field 'role identifiers'
         foreach ($identifier in $identifiers) {
-            if ($identifier.name -isnot [string] -or [string]::IsNullOrWhiteSpace($identifier.name) -or
-                $identifier.roleId -isnot [string] -or [string]::IsNullOrWhiteSpace($identifier.roleId)) {
+            if ($identifier.roleId -isnot [string] -or [string]::IsNullOrWhiteSpace($identifier.roleId) -or
+                ($null -ne $identifier.name -and ($identifier.name -isnot [string] -or [string]::IsNullOrWhiteSpace($identifier.name)))) {
+                throw $failure
+            }
+        }
+        foreach ($label in $mapping.displayName, $mapping.roleIdentifier.roleType) {
+            if ($null -ne $label -and ($label -isnot [string] -or [string]::IsNullOrWhiteSpace($label))) {
                 throw $failure
             }
         }
