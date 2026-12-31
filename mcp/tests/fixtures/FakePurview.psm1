@@ -991,10 +991,11 @@ function Get-PurviewDataSecurityOverview {
     }
 }
 
-function Resolve-PurviewSessionTenantId { $env:PURVIEW_MCP_TENANT_ID }
+if ($env:TEST_OVERVIEWS_JSON -or $env:TEST_RAW_HTTP_JSON) {
+    function Resolve-PurviewSessionTenantId { $env:PURVIEW_MCP_TENANT_ID }
+}
 
 if ($env:TEST_OVERVIEWS_JSON -or $env:TEST_SCORING_JSON) {
-    . (Join-Path $PSScriptRoot 'ComplianceAdmin.ps1')
     . (Join-Path $PSScriptRoot 'Get-PurviewDataSecurityOverview.ps1')
     . (Join-Path $PSScriptRoot 'Get-PurviewInsiderRiskPolicyScoringDefault.ps1')
     function Resolve-PurviewInsiderRiskTenantId ($RequestedTenantId) { return $env:PURVIEW_MCP_TENANT_ID }

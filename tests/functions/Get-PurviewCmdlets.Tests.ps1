@@ -648,9 +648,11 @@ Describe 'initial Purview cmdlets' {
         @{ Change = 'revision'; Read = 1 }
         @{ Change = 'tenant'; Read = 2 }
         @{ Change = 'revision'; Read = 3 }
+        @{ Change = 'disconnect epoch'; Read = 3 }
     ) {
         InModuleScope PurviewInternals -Parameters @{ Change = $Change; Read = $Read } {
             param($Change, $Read)
+            $savedEpoch = $script:purviewDisconnectEpoch
             $savedRevision = $script:purviewConnectionRevision
             $state = @{ Count = 0; Tenant = 'initial' }
             Mock Resolve-PurviewSessionTenantId { $state.Tenant }
@@ -659,18 +661,28 @@ Describe 'initial Purview cmdlets' {
                 $state.Count++
                 if ($state.Count -eq $Read) {
                     if ($Change -eq 'tenant') { $state.Tenant = 'changed' }
+                    elseif ($Change -eq 'disconnect epoch') { $script:purviewDisconnectEpoch = [object]::new() }
                     else { $script:purviewConnectionRevision = [object]::new() }
                 }
                 [pscustomobject]@{ Clouds = @(); Records = @(); SnapshotTimeStamps = @() }
             }
             try {
                 $seen = [Collections.Generic.List[object]]::new()
-                { Get-PurviewDataSecurityOverview | ForEach-Object { $seen.Add($_) } } |
-                    Should -Throw -ErrorId 'PurviewPortalConnectionChanged*'
+                $expected = if ($Change -eq 'disconnect epoch') { 'PurviewPortalDisconnected*' } else { 'PurviewPortalConnectionChanged*' }
+                $options = if ($Change -eq 'tenant') { @{ TenantId = 'override' } } else { @{} }
+                { Get-PurviewDataSecurityOverview @options | ForEach-Object { $seen.Add($_) } } |
+                    Should -Throw -ErrorId $expected
                 $seen.Count | Should -Be 0
                 $state.Count | Should -Be $Read
+                if ($Change -eq 'tenant') {
+                    Should -Invoke Invoke-PurviewRegisteredRoute -Exactly -Times $Read -ParameterFilter { $TenantId -eq 'override' }
+                    Should -Invoke Get-PurviewPageHeader -Exactly -Times $Read -ParameterFilter { $TenantId -eq 'override' }
+                }
             }
-            finally { $script:purviewConnectionRevision = $savedRevision }
+            finally {
+                $script:purviewDisconnectEpoch = $savedEpoch
+                $script:purviewConnectionRevision = $savedRevision
+            }
         }
     }
 
