@@ -66,6 +66,14 @@ On 2026-12-31, one of nine lab policies returned by `Get-PurviewDlpCompliancePol
 
 These separate reads do not establish a status transition. The expired simulation’s zero counters cannot establish that a scan completed or that no items matched. We blocked the subsequent `PurviewActivityData` request and did not inspect individual matches. Populated simulation results remain unverified.
 
+### Explicit DLP SharePoint exclusion
+
+On 2026-12-31 at `147a1da`, we created one disabled DLP policy without rules in the lab. It included `All` SharePoint sites and excluded the lab root site. The Admin detail response contained one exception with workload `SharePoint`. Its name matched the root URL after ignoring case and trailing slashes.
+
+A separate [site lookup](usage-reference.md#check-a-sharepoint-site-against-one-dlp-policy) returned `SharePointScope = Excluded`. The policy GUID, `DistributionStatus` and `DistributionSyncStatus` matched the Admin detail response. This verifies exception precedence for that configuration. Neither status describes enforcement at the site.
+
+The first two Admin reads after removal still showed the test policy. Two later Admin reads and the status inventory each returned nine policies, the original count, with the fixture absent. The final Admin and status inventories contained the same policy GUIDs.
+
 ### Retention policy location and status
 
 On 2026-12-31, the retention policies page at `/datalifecyclemanagement/retention` showed **Enabled (Success)** and **Exchange mailboxes** for one lab policy. A separate Admin detail read with `DistributionDetail` returned one `All` Exchange binding, no Exchange exceptions and no adaptive scopes. The [location lookup](usage-reference.md#sensitivity-labels-and-retention) returned `IncludedByAll` for the lab mailbox address with and without `-IncludePolicyStatus`.
