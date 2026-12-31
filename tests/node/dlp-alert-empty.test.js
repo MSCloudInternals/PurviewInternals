@@ -84,3 +84,61 @@ test('only the two ordered, calendar-valid UTC millisecond timestamps may vary',
   }
   assert.equal(matchesEmptyObservation(JSON.stringify(fixture).replace('eq true', 'eq false')), false);
 });
+
+function filteredObservation(clause) {
+  const observation = structuredClone(fixture);
+  observation.query.Filter = observation.query.Filter.replace('ExcludeSimulationAlerts', clause + ' and ExcludeSimulationAlerts');
+  return JSON.stringify(observation);
+}
+
+test('matches only the selected Standard filter and preserves the unfiltered default', () => {
+  for (const [selection, clause] of [
+    ['High', 'AlertSeverity any 2'],
+    ['Medium', 'AlertSeverity any 1'],
+    ['Low', 'AlertSeverity any 0'],
+    ['Active', 'AlertStatus any 1'],
+    ['Investigating', 'AlertStatus any 2'],
+    ['Resolved', 'AlertStatus any 3'],
+    ['Dismissed', 'AlertStatus any 4'],
+    ['High,Low+Active,Resolved', 'AlertSeverity any 2,0 and AlertStatus any 1,3'],
+    ['Medium+Dismissed', 'AlertSeverity any 1 and AlertStatus any 4']
+  ]) {
+    const json = filteredObservation(clause).replace('2026-11-28', '2026-11-30');
+    assert.equal(matchesEmptyObservation(json, selection), true, selection);
+    assert.equal(matchesEmptyObservation(json), false);
+    assert.equal(matchesEmptyObservation(JSON.stringify(fixture), selection), false);
+    assert.equal(matchesEmptyObservation(json, selection === 'High' ? 'Medium' : 'High'), false);
+    assert.equal(matchesEmptyObservation(json.replace('"LastPage":true', '"LastPage":false'), selection), false);
+    assert.equal(matchesEmptyObservation(json.replace('"ErrorType":', '"ErrorType":"failure","ErrorType":'), selection), false);
+  }
+});
+
+test('rejects reordered, repeated, misplaced and unobserved clauses', () => {
+  const selection = 'High,Low+Active,Resolved';
+  const clause = 'AlertSeverity any 2,0 and AlertStatus any 1,3';
+  const json = filteredObservation(clause);
+  for (const changed of [
+    json.replace('2,0', '0,2'), json.replace('1,3', '1,1,3'),
+    json.replace(clause, 'AlertStatus any 1,3 and AlertSeverity any 2,0'),
+    json.replace(clause + ' and ', '').replace('StartDate', clause + ' and StartDate'),
+    json.replace('eq true', 'eq false')
+  ]) {
+    assert.equal(matchesEmptyObservation(changed, selection), false);
+  }
+  assert.equal(matchesEmptyObservation(filteredObservation('AlertSeverity any 2 and AlertStatus any 1'), 'High+Active'), false);
+});
+
+test('CLI requires one exact selection for a filtered capture and rejects extra arguments', () => {
+  const cli = require.resolve('../../build/check-dlp-alert-empty');
+  for (const [args, input, status] of [
+    [['High'], filteredObservation('AlertSeverity any 2'), 0],
+    [['High', 'Active'], filteredObservation('AlertSeverity any 2'), 1],
+    [['synthetic-canary'], JSON.stringify(fixture), 1]
+  ]) {
+    const result = spawnSync(process.execPath, [cli, ...args], { input, encoding: 'utf8', timeout: 5000 });
+    assert.ifError(result.error);
+    assert.equal(result.status, status);
+    assert.doesNotMatch(result.stdout, /synthetic-canary/);
+    assert.equal(result.stderr, '');
+  }
+});

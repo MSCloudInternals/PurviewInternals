@@ -2,7 +2,20 @@ const { readFileSync } = require('node:fs');
 const { isDeepStrictEqual } = require('node:util');
 const expected = require('../tests/node/fixtures/dlp-alert-empty.json');
 
-function matchesEmptyObservation(json) {
+// Only selections observed on the Standard tab, in the order sent by the portal.
+const clauses = new Map([
+  ['High', 'AlertSeverity any 2'],
+  ['Medium', 'AlertSeverity any 1'],
+  ['Low', 'AlertSeverity any 0'],
+  ['Active', 'AlertStatus any 1'],
+  ['Investigating', 'AlertStatus any 2'],
+  ['Resolved', 'AlertStatus any 3'],
+  ['Dismissed', 'AlertStatus any 4'],
+  ['High,Low+Active,Resolved', 'AlertSeverity any 2,0 and AlertStatus any 1,3'],
+  ['Medium+Dismissed', 'AlertSeverity any 1 and AlertStatus any 4']
+]);
+
+function matchesEmptyObservation(json, selection) {
   try {
     const observation = JSON.parse(json);
     const filter = observation?.query?.Filter;
@@ -14,6 +27,11 @@ function matchesEmptyObservation(json) {
 
     const reference = structuredClone(expected);
     reference.query.Filter = reference.query.Filter.replace(timestamp, () => dates.shift());
+    if (selection !== undefined) {
+      const clause = clauses.get(selection);
+      if (!clause) return false;
+      reference.query.Filter = reference.query.Filter.replace('ExcludeSimulationAlerts', clause + ' and ExcludeSimulationAlerts');
+    }
     if (!isDeepStrictEqual(observation, reference)) return false;
 
     // After parsed deep equality confirms every expected key is present,
@@ -29,7 +47,7 @@ function matchesEmptyObservation(json) {
 if (require.main === module) {
   let matches = false;
   try {
-    matches = matchesEmptyObservation(readFileSync(0, 'utf8'));
+    matches = process.argv.length <= 3 && matchesEmptyObservation(readFileSync(0, 'utf8'), process.argv[2]);
   } catch {
     // Do not echo input or parser diagnostics.
   }
