@@ -118,6 +118,7 @@ Describe 'Wave 13A Compliance Manager and governance cmdlets' {
     BeforeEach {
         $fixture = @{
             Response = '[]'
+            StatusCode = 200
             Reads = 0
             Connection = [pscustomobject]@{ TenantId = 'offline-tenant' }
             SessionServiceTypes = [System.Collections.Generic.List[string]]::new()
@@ -138,7 +139,7 @@ Describe 'Wave 13A Compliance Manager and governance cmdlets' {
         Mock Start-Sleep {} -ModuleName PurviewInternals
         Mock Invoke-WebRequest {
             $fixture.SessionServiceTypes.Add($WebSession.Headers['x-servicetype'])
-            @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $fixture.Response }
+            @{ StatusCode = $fixture.StatusCode; Headers = @{ 'Content-Type' = 'application/json' }; Content = $fixture.Response }
         } -ModuleName PurviewInternals
     }
 
@@ -149,6 +150,93 @@ Describe 'Wave 13A Compliance Manager and governance cmdlets' {
             $script:purviewPortalConnection = $script:wave13Connection.Connection
             $script:purviewPortalHeaders = $script:wave13Connection.Headers
             Remove-Variable wave13Connection -Scope Script
+        }
+    }
+
+    Context 'Improvement action work list' {
+        BeforeEach {
+            $actions = @(1..3 | ForEach-Object {
+                @{
+                    id = "10000000-0000-0000-0000-00000000000$_"
+                    title = "Action $_"
+                    serviceName = 'Office'
+                    actionStatus = 'Open'
+                    AssignedTo = [guid]::Empty.ToString()
+                    evidenceLinks = @('PRIVATE')
+                }
+            })
+            $actions[0].actionStatus = 'Closed'
+        }
+
+        It 'limits the projection after filtering and counts every match in one response' {
+            $fixture.Response = ConvertTo-Json -InputObject $actions
+            $list = Get-PurviewComplianceManagerImprovementAction -ActionStatus open -WorkListSize 1 -PageSize 1
+            $list.ResponseCount | Should -Be 3
+            $list.MatchedCount | Should -Be 2
+            $list.OmittedCount | Should -Be 1
+            $list.Records.GetType().IsArray | Should -BeTrue
+            $list.Records.Count | Should -Be 1
+            $list.Records[0].Id | Should -BeExactly $actions[1].id
+            $list.Records[0].Title | Should -BeExactly 'Action 2'
+            $list.Records[0].AssignedTo | Should -BeNullOrEmpty
+            $list.Records[0].PSObject.Properties.Name | Should -Be @('Id','Title','ServiceName','ActionStatus','AssignedTo')
+            $list | ConvertTo-Json -Depth 6 | Should -Not -Match 'PRIVATE'
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly
+        }
+
+        It 'treats equivalent zero assignment GUIDs and absent assignments as null' {
+            $actions[0].AssignedTo = [guid]::Empty.ToString('B')
+            $actions[1].AssignedTo = [guid]::Empty.ToString('N')
+            $actions[2].Remove('AssignedTo')
+            $fixture.Response = ConvertTo-Json -InputObject $actions
+            $list = Get-PurviewComplianceManagerImprovementAction -WorkListSize 3
+            $list.Records.Count | Should -Be 3
+            foreach ($row in $list.Records) {
+                $row.AssignedTo | Should -BeNullOrEmpty
+            }
+        }
+
+        It 'normalizes assigned IDs and preserves a singleton array' {
+            $actions[0].AssignedTo = "{$($actions[1].id)}"
+            $fixture.Response = ConvertTo-Json -InputObject @($actions[0])
+            $list = Get-PurviewComplianceManagerImprovementAction -WorkListSize 1000
+            $list.Records[0].AssignedTo | Should -BeExactly $actions[1].id
+            $list.OmittedCount | Should -Be 0
+        }
+
+        It 'returns an empty work list for an empty response' {
+            $list = Get-PurviewComplianceManagerImprovementAction -WorkListSize 1
+            $list.ResponseCount | Should -Be 0
+            $list.Records.GetType().IsArray | Should -BeTrue
+            $list.Records.Count | Should -Be 0
+        }
+
+        It 'rejects invalid bounds and raw combinations before dispatch' {
+            { Get-PurviewComplianceManagerImprovementAction -WorkListSize 0 } | Should -Throw
+            { Get-PurviewComplianceManagerImprovementAction -WorkListSize 1001 } | Should -Throw
+            { Get-PurviewComplianceManagerImprovementAction -WorkListSize 1 -Raw } | Should -Throw
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 0 -Exactly
+        }
+
+        It 'rejects <problem> even outside the selection without emitting a partial list' -ForEach @(
+            'duplicate', 'missing ID', 'bad owner', 'bad status', 'empty title', 'bad service', 'singleton object', 'partial HTTP'
+        ).ForEach({ @{ problem = $_ } }) {
+            switch ($problem) {
+                'duplicate' { $actions[2].id = "{$($actions[0].id)}" }
+                'missing ID' { $actions[2].Remove('id') }
+                'bad owner' { $actions[2].AssignedTo = 'PRIVATE' }
+                'bad status' { $actions[2].actionStatus = @('Open') }
+                'empty title' { $actions[2].title = ' ' }
+                'bad service' { $actions[2].serviceName = 1 }
+                'singleton object' { $actions = $actions[0] }
+                'partial HTTP' { $fixture.StatusCode = 206 }
+            }
+            $fixture.Response = ConvertTo-Json -InputObject $actions
+            $rows = [Collections.Generic.List[object]]::new()
+            { Get-PurviewComplianceManagerImprovementAction -WorkListSize 1 -ActionStatus Closed |
+                ForEach-Object { $rows.Add($_) } } | Should -Throw
+            $rows.Count | Should -Be 0
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly
         }
     }
 

@@ -7,6 +7,15 @@ function Get-PurviewComplianceManagerImprovementAction {
     Requests a page size from the service. The response can contain more rows.
     Local filters apply to the entire response.
 
+    .PARAMETER WorkListSize
+    Returns one work list with up to 1,000 matching actions in response order.
+    ResponseCount, MatchedCount and OmittedCount describe this response only.
+
+    .EXAMPLE
+    Get-PurviewComplianceManagerImprovementAction -ActionStatus FailedHighRisk -WorkListSize 10
+
+    Returns up to ten matching actions and counts any additional matches.
+
     .EXAMPLE
     Get-PurviewComplianceManagerImprovementAction -PageSize 25
 
@@ -26,7 +35,10 @@ function Get-PurviewComplianceManagerImprovementAction {
 
         [string]$TenantId,
 
-        [switch]$Raw
+        [switch]$Raw,
+
+        [ValidateRange(1, 1000)]
+        [int]$WorkListSize
     )
 
     $filters = @('Title', 'ServiceName', 'ActionStatus').Where({ $PSBoundParameters.ContainsKey($_) })
@@ -34,20 +46,79 @@ function Get-PurviewComplianceManagerImprovementAction {
         throw '-Raw cannot be combined with -Title or -ServiceName or -ActionStatus.'
     }
 
-    $response = Invoke-PurviewProxyRequest -Method POST -Path '/apiproxy/cpm/v1.0/ImprovementActions/List' -Body @{ pageSize = $PageSize } -TenantId $TenantId -PreserveJsonArray -ValidateJsonMemberNames -PreserveJsonDateStrings
+    $workList = $PSBoundParameters.ContainsKey('WorkListSize')
+    $options = @{}
+    if ($workList) {
+        if ($Raw) { throw '-Raw cannot be combined with -WorkListSize.' }
+        $options.RequireHttp200 = $true
+    }
+
+    $response = Invoke-PurviewProxyRequest -Method POST -Path '/apiproxy/cpm/v1.0/ImprovementActions/List' -Body @{ pageSize = $PageSize } -TenantId $TenantId -PreserveJsonArray -ValidateJsonMemberNames -PreserveJsonDateStrings @options
+    if ($workList -and $response -isnot [array]) {
+        throw 'Expected an array of Compliance Manager improvement actions.'
+    }
     $recordProperties = @('Id', 'Title', 'ServiceId', 'ServiceName', 'Score', 'MaxScore', 'ActionStatus', 'AssignedTo')
     $records = @(Resolve-PurviewRecordCollection -Response $response -RecordProperties $recordProperties -PreserveJsonDateStrings)
     if ($Raw) {
         return ,$response
     }
 
+    if ($workList) {
+        $ids = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $items = [Collections.Generic.List[object]]::new()
+        $matchedCount = 0
+    }
+
     :recordLoop foreach ($record in $records) {
+        if ($workList) {
+            $id = Get-PurviewComplianceAssignedGuid -Value $record.Id
+            if (-not $id -or -not $ids.Add($id)) {
+                throw 'Invalid or duplicate Compliance Manager action identifier.'
+            }
+            $owner = $null
+            if ($null -ne $record.AssignedTo) {
+                $assignment = [guid]::Empty
+                if ($record.AssignedTo -isnot [string] -or $record.AssignedTo -match '\p{Cc}' -or
+                    -not [guid]::TryParse($record.AssignedTo, [ref]$assignment)) {
+                    throw 'Invalid Compliance Manager assignment identifier.'
+                }
+                if ($assignment -ne [guid]::Empty) { $owner = $assignment.ToString() }
+            }
+            foreach ($field in 'Title', 'ServiceName', 'ActionStatus') {
+                if ($record.$field -isnot [string] -or [string]::IsNullOrWhiteSpace($record.$field)) {
+                    throw 'Invalid Compliance Manager action field.'
+                }
+            }
+        }
         foreach ($filter in $filters) {
             $value = $record.$filter
             if ($value -isnot [string] -or -not [string]::Equals($value, $PSBoundParameters[$filter], [StringComparison]::OrdinalIgnoreCase)) {
                 continue recordLoop
             }
         }
-        $record
+        if (-not $workList) {
+            $record
+            continue
+        }
+        $matchedCount++
+        if ($items.Count -lt $WorkListSize) {
+            $items.Add([pscustomobject]@{
+                Id = $id
+                Title = $record.Title
+                ServiceName = $record.ServiceName
+                ActionStatus = $record.ActionStatus
+                AssignedTo = $owner
+            })
+        }
+    }
+
+    if ($workList) {
+        [pscustomobject]@{
+            PSTypeName = 'PurviewPortal.ComplianceManagerActionWorkList'
+            ResponseCount = $records.Count
+            MatchedCount = $matchedCount
+            OmittedCount = $matchedCount - $items.Count
+            Records = $items.ToArray()
+        }
     }
 }

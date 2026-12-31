@@ -41,6 +41,22 @@ On 2026-12-31, requests for 1 and 25 improvement actions each returned the same 
 
 All 499 actions had integer scores between zero and their respective maximum scores. In a separate request with the default size, the 499 rows contained six distinct `actionStatus` values and one shared nonblank `AssignedTo` string. The string alone did not establish who owned the actions. The first action and its first assessment detail did not expose a separate test status field.
 
+### Improvement action work list
+
+In 0.4.0 development, use `-WorkListSize` (1–1000) to cap the local projection after filtering. It cannot be combined with `-Raw`.
+
+```powershell
+$list = Get-PurviewComplianceManagerImprovementAction -ActionStatus FailedHighRisk -WorkListSize 10
+$list | Select-Object ResponseCount, MatchedCount, OmittedCount
+$list.Records
+```
+
+`ResponseCount` counts actions in this single response. `MatchedCount` counts all local matches. `OmittedCount` counts matches beyond the limit. Zero omitted matches says nothing about actions outside the response or the caller's visibility.
+
+`Records` is an array in service order with only `Id`, `Title`, `ServiceName`, `ActionStatus` and `AssignedTo`. GUIDs are normalized. Missing, null and all-zero assignment IDs become null. A populated assignment ID is not resolved to a person. The work list requires HTTP 200 and an array with unique nonzero action GUIDs, nonblank text fields and valid assignment IDs where present. Invalid rows fail the entire read, even outside the selection.
+
+In the lab, all 499 actions in the native response had the zero assignment GUID. The 30 visible rows showed “Not assigned”. A separate module read found no top-level last-update field in any of the 499 rows. The work list reports the service action status without inferring a test date or deadline.
+
 ## Purview Ucc Admin API
 
 These commands POST to `/apiproxy/admin/Beta/{tenantId}/InvokeCommand` with `x-servicetype: Ucc` and `x-clientpkgversion`. The request body contains `CmdletInput.CmdletName` and includes `CmdletInput.Parameters` for writes. Read filters run locally.
