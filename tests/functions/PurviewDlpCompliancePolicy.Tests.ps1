@@ -156,6 +156,129 @@ Describe 'DLP compliance policy and rule commands' {
         }
     }
 
+    Context 'DLP distribution detail' {
+        BeforeEach {
+            $policy = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+            $detail = @{
+                Guid = $policy; ExchangeObjectId = $policy; Name = 'Pilot'; IsSimulationPolicy = $true
+                SimulationStatus = 'Expired'; MatchedItemsCount = 0; TotalItemsCount = 0
+                DistributionStatus = 'Success'; DistributionSyncStatus = 'Success'
+                LastStatusUpdateTime = '2026-12-29T01:02:03.4500000+02:00'
+                RuleMatchBlob = 'private-detail'; DistributionResults = @(); ErrorMetadata = $null
+            }
+            $wire = @{ value = @($detail); '@adminapi.warnings' = @() }
+            $http = @{ Code = 200 }
+            Mock Invoke-WebRequest {
+                $content = ConvertTo-Json -InputObject $wire -Depth 8 -Compress
+                if ($http.Duplicate) { $content = $content.Replace('"MatchedItemsCount":0', '"MatchedItemsCount":3,"MatchedItemsCount":0') }
+                @{ StatusCode = $http.Code; Headers = @{ 'Content-Type' = 'application/json' }; Content = $content }
+            } -ModuleName PurviewInternals
+        }
+
+        It 'reads the exact policy once and returns diagnostics without match data' {
+            $result = @(Get-PurviewDlpCompliancePolicy -AdminDetail -Identity "{$policy}" -TenantId override)
+            $result | Should -HaveCount 1
+            $row = $result[0]
+            $row.PSObject.TypeNames[0] | Should -BeExactly PurviewPortal.DlpCompliancePolicyDiagnostics
+            $row.Guid | Should -BeExactly $policy
+            $row.SimulationStatus | Should -BeExactly Expired
+            $row.MatchedItemsCount | Should -Be 0
+            $row.LastStatusUpdateTime | Should -BeExactly $detail.LastStatusUpdateTime
+            $row.DistributionResultsAvailability | Should -BeExactly Empty
+            $row.ErrorMetadataAvailability | Should -BeExactly Null
+            $row.PSObject.Properties.Name | Should -Not -Contain RuleMatchBlob
+            ($row | ConvertTo-Json) | Should -Not -Match 'private-detail'
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+                $inputData = (ConvertFrom-Json -InputObject $Body -AsHashtable).CmdletInput
+                $Method -eq 'Post' -and $Uri -like '*/admin/Beta/override/InvokeCommand' -and
+                    $inputData.CmdletName -ceq 'Get-DlpCompliancePolicy' -and $inputData.Parameters.Count -eq 2 -and
+                    $inputData.Parameters.Identity -ceq $policy -and $inputData.Parameters.DistributionDetail -is [bool] -and
+                    $inputData.Parameters.DistributionDetail
+            }
+        }
+
+        It 'preserves null simulation counters for a regular policy' {
+            $detail.IsSimulationPolicy = $false
+            $detail.SimulationStatus = $detail.MatchedItemsCount = $detail.TotalItemsCount = $null
+            $row = Get-PurviewDlpCompliancePolicy -AdminDetail -Identity $policy
+            $row.IsSimulationPolicy | Should -BeFalse
+            $row.PSObject.Properties.Name | Should -Contain MatchedItemsCount
+            $null -eq $row.MatchedItemsCount | Should -BeTrue
+        }
+
+        It 'rejects <Case> before dispatch' -ForEach @(
+            @{ Case = 'missing ID'; Options = @{} }
+            @{ Case = 'name'; Options = @{ Identity = 'Pilot' } }
+            @{ Case = 'empty GUID'; Options = @{ Identity = [guid]::Empty } }
+            @{ Case = 'raw'; Options = @{ Raw = $true } }
+            @{ Case = 'summary'; Options = @{ Summary = $true } }
+            @{ Case = 'diagnostics'; Options = @{ WithDiagnostics = $true } }
+            @{ Case = 'status'; Options = @{ Status = $true } }
+        ) {
+            if ($Case -in 'raw', 'summary', 'diagnostics', 'status') { $Options.Identity = $policy }
+            { Get-PurviewDlpCompliancePolicy -AdminDetail @Options } | Should -Throw '-AdminDetail requires*'
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 0 -Exactly
+        }
+
+        It 'rejects <_> without fallback or partial output' -ForEach @(
+            'wrong GUID', 'conflicting Exchange ID', 'duplicate rows', 'empty rows', 'wrong envelope',
+            'warning', 'OData warning', 'pending page', 'count mismatch', 'negative count', 'missing flag', 'missing status',
+            'duplicate member', 'HTTP 206', 'service error'
+        ) {
+            switch ($_) {
+                'wrong GUID' { $detail.Guid = $detail.ExchangeObjectId = [guid]::NewGuid().ToString() }
+                'conflicting Exchange ID' { $detail.ExchangeObjectId = [guid]::NewGuid().ToString() }
+                'duplicate rows' { $wire.value += $detail }
+                'empty rows' { $wire.value = @() }
+                'wrong envelope' { $wire = @{ ResultData = @($detail) } }
+                'warning' { $wire['@adminapi.warnings'] = @('private-detail') }
+                'OData warning' { $wire['@odata.warnings'] = @('private-detail') }
+                'pending page' { $wire['@odata.nextLink'] = 'private-detail' }
+                'count mismatch' { $wire.RecordCount = -1 }
+                'negative count' { $detail.MatchedItemsCount = -1 }
+                'missing flag' { $detail.Remove('IsSimulationPolicy') }
+                'missing status' { $detail.Remove('DistributionStatus') }
+                'duplicate member' { $http.Duplicate = $true }
+                'HTTP 206' { $http.Code = 206 }
+                'service error' { $wire.ErrorMessage = 'private-detail' }
+            }
+            $rows = [Collections.Generic.List[object]]::new()
+            { Get-PurviewDlpCompliancePolicy -AdminDetail -Identity $policy -ErrorAction Ignore |
+                ForEach-Object { $rows.Add($_) } } | Should -Throw 'Unable to verify DLP policy distribution detail.*'
+            $rows.Count | Should -Be 0
+            ($global:Error | Out-String) | Should -Not -Match 'private-detail'
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly
+        }
+
+        It 'rejects an unsafe tenant segment <_> without dispatch' -ForEach @(
+            'a/b', 'a\b', 'a?b', 'a#b', '..', 'a%2fb', "a`nb"
+        ) {
+            $target = $_
+            { Get-PurviewDlpCompliancePolicy -AdminDetail -Identity $policy -TenantId $target } |
+                Should -Throw 'Unable to verify*'
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 0 -Exactly
+        }
+
+        It 'still binds the short Debug option to the common parameter' {
+            $result = Get-PurviewDlpCompliancePolicy -D -Identity $policy 5>$null
+            $result.Name | Should -BeExactly Pilot
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter {
+                $Method -eq 'Get' -and $Uri -like '*/di/find/DlpCompliancePolicy*'
+            }
+        }
+
+        It 'discards detail after a session replacement without revision change' {
+            Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals {
+                $script:purviewPortalSession.Dispose()
+                $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                $wire
+            }
+            { Get-PurviewDlpCompliancePolicy -AdminDetail -Identity $policy } | Should -Throw 'Unable to verify*'
+            Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Times 1 -Exactly
+        }
+    }
+
     Context 'DLP policy map' {
         BeforeEach {
             $first = 'abcdefab-1111-1111-1111-111111111111'
