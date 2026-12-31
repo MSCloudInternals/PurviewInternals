@@ -178,6 +178,12 @@ A terminal page establishes only that continuation ended. It cannot establish un
 
 ## Audit, investigations and insider risk
 
+### Audit job state and zero results
+
+On 2026-12-31, we submitted one uniquely named lab search in the portal. During the first check, the matching history row reported `Active`, a zero `totalItemCount` and a non-null `completedTimeUtc`. `Get-PurviewAuditSearchJob` returned `Active` and `Get-PurviewAuditSearchEvent` rejected the read at its completion check.
+
+On the next check, the search had status `Succeeded` and still reported zero items. The event read succeeded with zero rows. Offline tests also verify that `Pending`, `Failed` and `Expired` stop the read before an event request. We did not observe those three statuses in this run.
+
 ### Audit CSV comparison
 
 On 2026-12-31, the portal and module used the same lab account and tenant for a completed search from 2026-12-26 00:00 UTC to 2026-12-28 00:00 UTC. The portal showed two results. The history row’s `exportStatus` was initially null even though the search had succeeded. After export, the module reported `Completed` while the open portal view still showed progress. Reopening the results exposed **Download file**.
