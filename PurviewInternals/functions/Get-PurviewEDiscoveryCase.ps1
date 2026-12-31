@@ -6,7 +6,8 @@ function Get-PurviewEDiscoveryCase {
     .DESCRIPTION
     Reads the existing eDiscovery case list once. Filters apply locally to
     the returned records. The command preserves the case fields and order.
-    A failed request or malformed case list stops the command.
+    A failed request, malformed list, continuation link or inconsistent
+    OData count stops the command before filtering. No next link is followed.
 
     .PARAMETER Name
     Matches the display name using a PowerShell wildcard pattern.
@@ -67,6 +68,10 @@ function Get-PurviewEDiscoveryCase {
         $collectionProperty = $body.PSObject.Properties['value']
         if ($collectionProperty) {
             $cases = $collectionProperty.Value
+            $next = $body.'@odata.nextLink'
+            $total = $body.PSObject.Properties['@odata.count']
+            $invalidResponse = ($null -ne $next -and ($next -isnot [string] -or -not [string]::IsNullOrEmpty($next))) -or
+                ($total -and (($total.Value -isnot [int] -and $total.Value -isnot [long]) -or $total.Value -ne $cases.Count))
         }
         $invalidResponse = $invalidResponse -or $failedStatus -or $null -ne $body.error -or $cases -isnot [array]
     }

@@ -111,6 +111,12 @@ Describe 'Get-PurviewEDiscoveryCase inspection' {
     }
 
     It 'distinguishes <Shape> under Ignore without a caller try block' -ForEach @(
+        @{ Shape = 'a terminal OData list'; Json = '{"@odata.count":0,"@odata.nextLink":null,"value":[]}'; Outcome = 'Empty' }
+        @{ Shape = 'a continued OData list'; Json = '{"@odata.nextLink":"synthetic-case-response-canary","value":[{"id":"a"}]}'; Outcome = 'PurviewEDiscoveryCaseUnavailable' }
+        @{ Shape = 'a malformed continuation'; Json = '{"@odata.nextLink":[],"value":[]}'; Outcome = 'PurviewEDiscoveryCaseUnavailable' }
+        @{ Shape = 'a missing case'; Json = '{"@odata.count":2,"value":[{"id":"a"}]}'; Outcome = 'PurviewEDiscoveryCaseUnavailable' }
+        @{ Shape = 'an understated count'; Json = '{"@odata.count":0,"value":[{"id":"a"}]}'; Outcome = 'PurviewEDiscoveryCaseUnavailable' }
+        @{ Shape = 'a boolean count'; Json = '{"@odata.count":false,"value":[]}'; Outcome = 'PurviewEDiscoveryCaseUnavailable' }
         @{ Shape = 'an empty OData list'; Json = '{"value":[]}'; Outcome = 'Empty' }
         @{ Shape = 'an unrolled empty JSON list'; Json = '[]'; Outcome = 'Empty' }
         @{ Shape = 'an explicit OData error'; Json = '{"error":{"message":"synthetic-case-response-canary"},"value":[]}'; Outcome = 'PurviewEDiscoveryCaseUnavailable' }
