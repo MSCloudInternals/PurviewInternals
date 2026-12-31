@@ -11,6 +11,10 @@ function Get-PurviewComplianceManagerImprovementAction {
     Returns one work list with up to 1,000 matching actions in response order.
     ResponseCount, MatchedCount and OmittedCount describe this response only.
 
+    .PARAMETER ForAssessment
+    Limit the work list to actions linked to this nonzero assessment GUID.
+    Requires WorkListSize. The comparison runs locally against AssessmentDetails.
+
     .EXAMPLE
     Get-PurviewComplianceManagerImprovementAction -ActionStatus FailedHighRisk -WorkListSize 10
 
@@ -38,7 +42,9 @@ function Get-PurviewComplianceManagerImprovementAction {
         [switch]$Raw,
 
         [ValidateRange(1, 1000)]
-        [int]$WorkListSize
+        [int]$WorkListSize,
+
+        [guid]$ForAssessment
     )
 
     $filters = @('Title', 'ServiceName', 'ActionStatus').Where({ $PSBoundParameters.ContainsKey($_) })
@@ -47,6 +53,10 @@ function Get-PurviewComplianceManagerImprovementAction {
     }
 
     $workList = $PSBoundParameters.ContainsKey('WorkListSize')
+    $byAssessment = $PSBoundParameters.ContainsKey('ForAssessment')
+    if ($byAssessment -and (-not $workList -or $ForAssessment -eq [guid]::Empty)) {
+        throw '-ForAssessment requires a nonzero GUID and -WorkListSize.'
+    }
     $options = @{}
     if ($workList) {
         if ($Raw) { throw '-Raw cannot be combined with -WorkListSize.' }
@@ -89,6 +99,18 @@ function Get-PurviewComplianceManagerImprovementAction {
                     throw 'Invalid Compliance Manager action field.'
                 }
             }
+        }
+        if ($byAssessment) {
+            $links = $record.AssessmentDetails
+            $invalid = 'Invalid Compliance Manager assessment links.'
+            if ($links -isnot [array]) { throw $invalid }
+            $assessments = [Collections.Generic.HashSet[guid]]::new()
+            foreach ($link in $links) {
+                if ($link.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) { throw $invalid }
+                $assessmentId = Get-PurviewComplianceAssignedGuid -Value $link.AssessmentId
+                if (-not $assessmentId -or -not $assessments.Add($assessmentId)) { throw $invalid }
+            }
+            if (-not $assessments.Contains($ForAssessment)) { continue recordLoop }
         }
         foreach ($filter in $filters) {
             $value = $record.$filter

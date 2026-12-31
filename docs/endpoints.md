@@ -29,7 +29,7 @@ Each getter sends one POST to `https://purview.microsoft.com` with the JSON body
 | Cmdlet | Path | Page size default and range | Local filters |
 | --- | --- | --- | --- |
 | `Get-PurviewComplianceManagerAssessment` | `/apiproxy/cpm/v1.0/Assessments/List` | 100, 1–500 | `Name`, `RegulationName`, `GroupName` |
-| `Get-PurviewComplianceManagerImprovementAction` | `/apiproxy/cpm/v1.0/ImprovementActions/List` | 500, 1–1000 | `Title`, `ServiceName`, `ActionStatus` |
+| `Get-PurviewComplianceManagerImprovementAction` | `/apiproxy/cpm/v1.0/ImprovementActions/List` | 500, 1–1000 | `Title`, `ServiceName`, `ActionStatus`, `ForAssessment` (work list only) |
 
 The service returned HTTP 200 and a JSON array from each endpoint during route verification. Assessment records included `name`, `groupName`, `groupId`, `productId`, `productName`, `regulationId`, `regulationName`, and `templateId`. Improvement action records included `id`, `title`, `serviceId`, `serviceName`, `score`, `maxScore`, `actionStatus`, and `AssignedTo`.
 
@@ -56,6 +56,22 @@ $list.Records
 `Records` is an array in service order with only `Id`, `Title`, `ServiceName`, `ActionStatus` and `AssignedTo`. GUIDs are normalized. Missing, null and all-zero assignment IDs become null. A populated assignment ID is not resolved to a person. The work list requires HTTP 200 and an array with unique nonzero action GUIDs, nonblank text fields and valid assignment IDs where present. Invalid rows fail the entire read, even outside the selection.
 
 In the lab, all 499 actions in the native response had the zero assignment GUID. The 30 visible rows showed “Not assigned”. A separate module read found no top-level last-update field in any of the 499 rows. The work list reports the service action status without inferring a test date or deadline.
+
+### Filter improvement actions by assessment
+
+In 0.4.0 development, select one assessment by its `Id`. Check that the name identifies exactly one assessment before requesting actions.
+
+```powershell
+$selected = @(Get-PurviewComplianceManagerAssessment -Name 'Pilot' -ErrorAction Stop)
+if ($selected.Count -ne 1) { throw 'Choose one assessment.' }
+$list = Get-PurviewComplianceManagerImprovementAction -ForAssessment $selected[0].Id -WorkListSize 10 -ErrorAction Stop
+$list | Select-Object ResponseCount, MatchedCount, OmittedCount
+$list.Records
+```
+
+`-ForAssessment` requires a nonzero GUID and `-WorkListSize`. The action command makes one request and checks each action’s `AssessmentDetails` locally before applying the display limit. You can combine it with title, service and status filters. An empty array matches nothing. A missing or malformed array, an invalid assessment GUID or a duplicate GUID within one action stops the entire work list. A zero match count cannot establish that an assessment exists or that the caller has access to it.
+
+In a lab response, 499 actions had 656 links to three visible assessments. Of those actions, 150 belonged to more than one assessment. Each filtered list matched the action IDs from a separate response (445, 170 and 41 matches). A ten-row limit on the 41 matches returned ten and reported 31 omitted. Summing the three match counts would count some actions more than once.
 
 ## Purview Ucc Admin API
 
