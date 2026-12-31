@@ -644,6 +644,36 @@ Describe 'initial Purview cmdlets' {
         }
     }
 
+    It 'withholds the overview when <Change> changes on read <Read>' -ForEach @(
+        @{ Change = 'revision'; Read = 1 }
+        @{ Change = 'tenant'; Read = 2 }
+        @{ Change = 'revision'; Read = 3 }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ Change = $Change; Read = $Read } {
+            param($Change, $Read)
+            $savedRevision = $script:purviewConnectionRevision
+            $state = @{ Count = 0; Tenant = 'initial' }
+            Mock Resolve-PurviewSessionTenantId { $state.Tenant }
+            Mock Get-PurviewPageHeader { @{} }
+            Mock Invoke-PurviewRegisteredRoute {
+                $state.Count++
+                if ($state.Count -eq $Read) {
+                    if ($Change -eq 'tenant') { $state.Tenant = 'changed' }
+                    else { $script:purviewConnectionRevision = [object]::new() }
+                }
+                [pscustomobject]@{ Clouds = @(); Records = @(); SnapshotTimeStamps = @() }
+            }
+            try {
+                $seen = [Collections.Generic.List[object]]::new()
+                { Get-PurviewDataSecurityOverview | ForEach-Object { $seen.Add($_) } } |
+                    Should -Throw -ErrorId 'PurviewPortalConnectionChanged*'
+                $seen.Count | Should -Be 0
+                $state.Count | Should -Be $Read
+            }
+            finally { $script:purviewConnectionRevision = $savedRevision }
+        }
+    }
+
     It 'returns a combined data security overview object' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewPageHeader { @{ 'x-xsrf-token' = 'token' } } -ParameterFilter { $Page -eq 'Home' }

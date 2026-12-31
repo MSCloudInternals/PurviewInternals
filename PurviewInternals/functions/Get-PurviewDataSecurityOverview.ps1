@@ -14,9 +14,13 @@ function Get-PurviewDataSecurityOverview {
         [string]$TenantId
     )
 
+    $guard = Get-PurviewComplianceConnectionGuard -TrackActiveTenant
     $overallProtectionStatus = Invoke-PurviewRegisteredRoute -Name 'GetOverallProtectionStatus' -TenantId $TenantId -Headers (Get-PurviewPageHeader -Page 'Home' -TenantId $TenantId -IncludeAcceptedStatusCode)
+    Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
     $scanStatus = Invoke-PurviewRegisteredRoute -Name 'GetHomeScanStatusAggregate' -TenantId $TenantId -Headers (Get-PurviewPageHeader -Page 'Home' -TenantId $TenantId -Accept 'application/json;odata.metadata=none')
+    Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
     $sensitiveInformationTypeWorkloads = Invoke-PurviewRegisteredRoute -Name 'GetHomeSensitiveInformationTypeWorkloadAggregate' -TenantId $TenantId -Headers (Get-PurviewPageHeader -Page 'Home' -TenantId $TenantId -Accept 'application/json;odata.metadata=none')
+    Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
 
     $clouds = @($overallProtectionStatus.Clouds)
     $scanStatusRecords = @($scanStatus.Records)
