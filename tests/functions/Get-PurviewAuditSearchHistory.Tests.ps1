@@ -172,6 +172,7 @@ Describe 'Purview audit search history paging' {
         Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
             [pscustomobject]@{
                 pageResult = $TerminalRecords
+                currentPageResultCount = 0
                 pageNumber = 0
                 totalPages = 0
                 totalCount = 0
@@ -189,6 +190,11 @@ Describe 'Purview audit search history paging' {
         $second.HasMorePages | Should -BeFalse
         $second.ContinuationToken | Should -BeNullOrEmpty
         $second.Records | Should -HaveCount $TerminalRecords.Count
+        $second.CurrentPageResultCount | Should -Be 0
+        $summary = $second | Get-PurviewAuditSearchSummary
+        $summary.RecordCount | Should -Be $TerminalRecords.Count
+        $summary.CurrentPageResultCount | Should -Be 0
+        $summary.TotalCount | Should -Be 0
         if ($TerminalRecords.Count) {
             $second.Records[0].jobId | Should -BeExactly 'job-2'
         }
