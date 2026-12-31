@@ -4,6 +4,7 @@
 
 ### Added
 
+- `Get-PurviewAutoSensitivityLabelPolicy -AdminDetail` requests [test mode results](docs/usage-reference.md#auto-sensitivity-labeling) for one policy GUID when inventory leaves the test status unknown.
 - `Get-PurviewDlpPolicyMap -CompareRuleState` shows [scoped and inventory rule states](docs/usage-reference.md#compare-dlp-rule-state) side by side without extra reads.
 - `Get-PurviewDlpCompliancePolicy -AdminDetail -SharePointSite` checks [configured site scope](docs/usage-reference.md#check-a-sharepoint-site-against-one-dlp-policy) without extra requests.
 - `Get-PurviewComplianceManagerImprovementAction -WorkListSize` returns a [bounded work list](docs/endpoints.md#improvement-action-work-list) with counts before and after filtering.

@@ -116,18 +116,9 @@ function Get-PurviewDlpCompliancePolicy {
                 -Parameters @{ Identity = $policyGuid; DistributionDetail = $true } `
                 -RequireHttp200 -PreserveJsonArray -PreserveJsonDateStrings
             Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
-            foreach ($field in '@adminapi.warnings', '@odata.warnings') {
-                $warnings = $response.$field
-                if ($null -ne $warnings -and ($warnings -isnot [array] -or $warnings.Length)) {
-                    throw 'Unexpected policy detail warnings.'
-                }
-            }
             $report = Get-PurviewPolicyReport -Response $response -ResourceName GetDlpCompliancePolicy `
-                -View DlpDiagnostics -Detail
-            $exchangeId = $response.value[0].ExchangeObjectId
-            if ($report.Guid -ne $policyGuid -or
-                ($null -ne $exchangeId -and (Get-PurviewComplianceAssignedGuid -Value $exchangeId) -ne $policyGuid) -or
-                $report.IsSimulationPolicy -isnot [bool] -or [string]::IsNullOrWhiteSpace($report.DistributionStatus) -or
+                -View DlpDiagnostics -DetailGuid $policyGuid
+            if ($report.IsSimulationPolicy -isnot [bool] -or [string]::IsNullOrWhiteSpace($report.DistributionStatus) -or
                 [string]::IsNullOrWhiteSpace($report.DistributionSyncStatus)) {
                 throw 'Incomplete or mismatched policy detail.'
             }

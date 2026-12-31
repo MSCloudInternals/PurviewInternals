@@ -352,6 +352,18 @@ Each `PurviewPortal.AutoSensitivityLabelPolicyStatus` identifies the policy by `
 
 Use `-Identity` alone for matching inventory records. In 0.3.1, both inventory and status lookups accept GUIDs with or without braces. Neither `-Status` nor `-Identity` can be combined with `-Raw`. See [aggregate report validation](#aggregate-report-validation) for both policy views.
 
+In 0.4.0 development, use `-AdminDetail` to check one policy when inventory leaves the test status unknown. Choose an assigned policy GUID from the inventory.
+
+```powershell
+$policy = Get-PurviewAutoSensitivityLabelPolicy -Status -Identity 'Pilot'
+if (@($policy).Count -eq 1) {
+    Get-PurviewAutoSensitivityLabelPolicy -AdminDetail -Identity $policy.Guid |
+        Select-Object Name, TestModeStatus, TestModeVerdict, ItemsMatchedDuringTestMode, LastSimulationCompletionDate
+}
+```
+
+The command makes one Admin request with [IncludeTestModeResults](https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/get-autosensitivitylabelpolicy#-includetestmoderesults) and returns the same aggregate fields as `-Status`. It omits individual matches and does not request distribution details. Use it separately from `-Raw` and `-Status`. An explicit null test status means unknown. A missing test status, a warning, an incomplete response or a conflicting policy ID stops the read. In the [lab comparison](portal-coverage.md#auto-label-test-mode), both an expired test and a completed test reported zero matches.
+
 Create a policy with `-Name` and `-ApplySensitivityLabel`. Use `-Mode` with `TestWithoutNotifications`, `TestWithNotifications`, `Enable`, or `Disable`. Policy creation accepts Exchange, SharePoint, and OneDrive locations. Use the corresponding `Add` and `Remove` location parameters to change the policy scope.
 
 A rule requires `-Name` and `-Policy` at creation. Supply `-ContentContainsSensitiveInformation` as JSON text or a structured object or array. The rule getter streams records and supports exact case-insensitive filtering by `-Identity` and `-Policy`. Call it with `-Raw` alone to retrieve the response envelope or top-level JSON array.

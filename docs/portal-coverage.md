@@ -34,6 +34,10 @@ Populated errors, distribution results and simulation outcomes remain unverified
 
 In paired 0.3.1 lab reads, braced GUIDs selected the same policies as plain GUIDs for DLP status, DLP diagnostics and both auto-label policy views. The default DLP policy inventory lookup matched only the plain GUID. Network share inventory was empty during these checks. Tests for malformed entries and blocked writes used offline fixtures.
 
+### Auto-label test mode
+
+On 2026-12-31, both lab policies returned null `TestModeStatus` and `TestModeVerdict` in inventory. For the same policy GUIDs, [`-AdminDetail`](usage-reference.md#auto-sensitivity-labeling) returned `Expired` for one and `Completed` for the other. Both reported zero `ItemsMatchedDuringTestMode`. The 13 projected status fields for each policy matched a separate Admin read with `IncludeTestModeResults` enabled. These separate reads do not show a state transition. We did not inspect individual items or verify enforcement.
+
 ### Expired DLP simulation
 
 On 2026-12-31, one of nine lab policies returned by `Get-PurviewDlpCompliancePolicy -WithDiagnostics` had `IsSimulationPolicy` set to true. Selecting **View simulation** for that policy in Purview sent an Admin `Get-DlpCompliancePolicy` request with the policy GUID as `Identity` and `DistributionDetail` set to true. A separate read through the module’s internal Admin helper at `419d4c2` returned the same GUID and detail values below.

@@ -387,6 +387,105 @@ Describe 'Policy report JSON transport' {
         }
     }
 
+    Context 'Auto-label test mode detail' {
+        BeforeEach {
+            InModuleScope PurviewInternals {
+                $script:purviewPortalSession.Cookies.Add([Net.Cookie]::new('XSRF-TOKEN', 'fake%3Atoken', '/', 'purview.microsoft.com'))
+            }
+            $id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+            $record = @{
+                Name = 'Pilot'; Guid = $id; ExchangeObjectId = $id; Enabled = $false
+                TestModeStatus = 'Expired'; TestModeVerdict = $null; ItemsMatchedDuringTestMode = 0
+                LastSimulationCompletionDate = $dateText; SimulationRuleMatchBlob = 'private-auto-blob'
+            }
+            $wire = @{ value = @($record); '@adminapi.warnings' = @() }
+            $http = @{ Status = 200 }
+            Mock Invoke-WebRequest -ModuleName PurviewInternals {
+                $json = ConvertTo-Json -InputObject $wire -Compress -Depth 6
+                if ($http.Duplicate) { $json = $json.Replace('"Expired"', '"Completed","TestModeStatus":"Expired"') }
+                @{ StatusCode = $http.Status; Headers = @{ 'Content-Type' = 'application/json' }; Content = $json }
+            }
+        }
+
+        It 'requests one Admin test result by GUID and projects only status fields' {
+            $rows = @(Get-PurviewAutoSensitivityLabelPolicy -AdminDetail -Identity "{$id}" -TenantId override)
+            $rows.Count | Should -Be 1
+            $row = $rows[0]
+            $row.PSTypeNames[0] | Should -BeExactly 'PurviewPortal.AutoSensitivityLabelPolicyStatus'
+            $row.TestModeStatus | Should -BeExactly Expired
+            $row.Enabled | Should -BeFalse
+            $row.ItemsMatchedDuringTestMode | Should -Be 0
+            $row.PSObject.Properties.Name | Should -Contain TestModeVerdict
+            $row.TestModeVerdict | Should -BeNullOrEmpty
+            $row.LastSimulationCompletionDate | Should -BeExactly $dateText
+            ($row | ConvertTo-Json) | Should -Not -Match 'private-auto|SimulationRuleMatchBlob'
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+                $call = (ConvertFrom-Json -InputObject $Body -AsHashtable).CmdletInput
+                $Method -eq 'Post' -and $Uri -like '*/admin/Beta/override/InvokeCommand' -and
+                    $call.CmdletName -ceq 'Get-AutoSensitivityLabelPolicy' -and $call.Parameters.Count -eq 2 -and
+                    $call.Parameters.Identity -ceq $id -and $call.Parameters.IncludeTestModeResults -is [bool] -and
+                    $call.Parameters.IncludeTestModeResults
+            }
+        }
+
+        It 'keeps an explicit unknown status distinct from a missing property' {
+            $record.TestModeStatus = $null
+            $row = Get-PurviewAutoSensitivityLabelPolicy -AdminDetail -Identity $id -TenantId fixture
+            $row.PSObject.Properties.Name | Should -Contain TestModeStatus
+            $row.TestModeStatus | Should -BeNullOrEmpty
+        }
+
+        It 'rejects <case> before dispatch' -ForEach @(
+            @{ Case = 'name'; Options = @{ Identity = 'Pilot' } }
+            @{ Case = 'missing identity'; Options = @{} }
+            @{ Case = 'empty GUID'; Options = @{ Identity = [guid]::Empty } }
+            @{ Case = 'raw'; Options = @{ Identity = [guid]::NewGuid(); Raw = $true } }
+            @{ Case = 'inventory status'; Options = @{ Identity = [guid]::NewGuid(); Status = $true } }
+            @{ Case = 'invalid tenant'; Options = @{ Identity = [guid]::NewGuid(); TenantId = 'a/b' } }
+        ) {
+            { Get-PurviewAutoSensitivityLabelPolicy -AdminDetail @Options } | Should -Throw '*auto-label*'
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 0 -Exactly
+        }
+
+        It 'fails without partial output on <_>' -ForEach @(
+            'partial HTTP', 'duplicate', 'warning', 'odata warning', 'two rows', 'continued',
+            'wrong policy', 'conflicting id', 'negative count', 'missing status', 'session change'
+        ) {
+            $kind = $_
+            switch ($kind) {
+                'partial HTTP' { $http.Status = 206 }
+                'duplicate' { $http.Duplicate = $true }
+                'warning' { $wire['@adminapi.warnings'] = @('private-auto-blob') }
+                'odata warning' { $wire['@odata.warnings'] = 'private-auto-blob' }
+                'two rows' { $wire.value += $record }
+                'continued' { $wire.LastPage = $false }
+                'wrong policy' { $record.Guid = $record.ExchangeObjectId = [guid]::NewGuid().ToString() }
+                'conflicting id' { $record.ExchangeObjectId = [guid]::NewGuid().ToString() }
+                'negative count' { $record.ItemsMatchedDuringTestMode = -1 }
+                'missing status' { $record.Remove('TestModeStatus') }
+                'session change' {
+                    Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals {
+                        $script:purviewPortalSession.Dispose()
+                        $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                        $wire
+                    }
+                }
+            }
+            $seen = [Collections.Generic.List[object]]::new()
+            { Get-PurviewAutoSensitivityLabelPolicy -AdminDetail -Identity $id -TenantId fixture | ForEach-Object { $seen.Add($_) } } |
+                Should -Throw 'Unable to verify auto-label policy test status*'
+            $seen.Count | Should -Be 0
+            ($global:Error | Out-String) | Should -Not -Match 'private-auto-blob'
+            if ($kind -eq 'session change') {
+                Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Times 1 -Exactly
+            }
+            else {
+                Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly
+            }
+        }
+    }
+
     It 'rejects HTTP 206 before emitting report rows while preserving default reads' {
         Mock Invoke-WebRequest -ModuleName PurviewInternals {
             @{
