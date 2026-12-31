@@ -27,7 +27,7 @@ function Invoke-PurviewServiceRequest {
         [switch]$RawResponse
     )
 
-    $disconnectEpoch = $script:purviewDisconnectEpoch
+    $guard = Get-PurviewConnectionRevisionGuard
     $requestUri = if ($PSCmdlet.ParameterSetName -eq 'Uri') {
         $Uri
     }
@@ -58,8 +58,9 @@ function Invoke-PurviewServiceRequest {
         $null
     }
 
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+    Assert-PurviewConnectionNotDisconnected @guard
     $accessToken = Get-PurviewAccessToken -Resource $Resource -ServiceType $ServiceType
+    Assert-PurviewConnectionNotDisconnected @guard
     if ($null -eq $accessToken -or [string]::IsNullOrWhiteSpace([string]$accessToken.AccessToken)) {
         throw 'Purview did not return an access token for the service request.'
     }
@@ -94,12 +95,13 @@ function Invoke-PurviewServiceRequest {
 
     Set-PurviewWebRequestBody -Request $invokeParams -Options $PSBoundParameters
 
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch
+    Assert-PurviewConnectionNotDisconnected @guard
     try {
         $response = Invoke-WebRequest @invokeParams
     }
     catch {
-        Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+        Remove-PurviewRequestErrorRecord -Record $_
+        Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
         $statusCode = if ($_.Exception.PSObject.Properties['Response'] -and
             $null -ne $_.Exception.Response -and $_.Exception.Response.PSObject.Properties['StatusCode']) {
             $_.Exception.Response.StatusCode
@@ -112,7 +114,7 @@ function Invoke-PurviewServiceRequest {
         throw $message
     }
 
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+    Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
     if ([int]$response.StatusCode -ge 300 -and [int]$response.StatusCode -lt 400) {
         throw 'Purview service request rejected a redirect.'
     }
@@ -122,7 +124,7 @@ function Invoke-PurviewServiceRequest {
 
     $content = $response.Content
     $contentType = [string]$response.Headers['Content-Type']
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+    Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
     if (Test-PurviewUnexpectedHtmlResponse -Content $content) {
         throw "Purview service request returned HTML instead of the expected payload for $Method."
     }
@@ -133,11 +135,12 @@ function Invoke-PurviewServiceRequest {
             $result = $content | ConvertFrom-Json -Depth 50 -NoEnumerate:$PreserveJsonArray
         }
         catch {
+            Remove-PurviewRequestErrorRecord -Record $_
             $result = $content
         }
     }
 
-    Assert-PurviewConnectionNotDisconnected -Epoch $disconnectEpoch -AfterDispatch
+    Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
     if ($PreserveJsonArray -and $result -is [array]) {
         return ,$result
     }
