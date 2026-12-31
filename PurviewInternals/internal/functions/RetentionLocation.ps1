@@ -141,7 +141,7 @@ function Get-PurviewRetentionLocationAssessment {
     $request.RequireHttp200 = $true
 
     try {
-        $response = Invoke-PurviewRegisteredRoute -Name 'GetRetentionPolicy' -TenantId $TenantId -PreserveJsonArray -RequireHttp200
+        $response = Invoke-PurviewRegisteredRoute -Name 'GetRetentionPolicy' -TenantId $TenantId -PreserveJsonArray -RequireHttp200 -ValidateJsonMemberNames
         Assert-PurviewConnectionNotDisconnected @guard
         $policies = @(Resolve-PurviewPolicyCollection -Response $response -ResourceName 'RetentionPolicy' `
                 -ResultCodeMode Retention -InvalidMessage 'Invalid or incomplete retention policy collection.')
