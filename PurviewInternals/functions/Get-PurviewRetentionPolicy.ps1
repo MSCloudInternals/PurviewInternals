@@ -11,6 +11,10 @@ function Get-PurviewRetentionPolicy {
     .PARAMETER Workload
     Select Exchange, SharePoint or OneDrive for location lookup. Requires Location and excludes Raw.
 
+    .PARAMETER IncludePolicyStatus
+    Adds Enabled, DistributionStatus and DistributionSyncStatus from the same policy detail
+    read to each location assessment. Missing values stay null. These are policy-wide states.
+
     .PARAMETER Raw
     Returns the original service response for inspection, including errors or ambiguous policy IDs.
     The default listing validates all targets before emitting the first policy.
@@ -25,6 +29,11 @@ function Get-PurviewRetentionPolicy {
 
     Checks configured mailbox scope. Exclusions take precedence over explicit and All bindings.
     Unknown means incomplete or unresolved evidence. Adaptive scope is unsupported.
+
+    .EXAMPLE
+    Get-PurviewRetentionPolicy -Location 'alex@example.com' -Workload Exchange -IncludePolicyStatus
+
+    Shows configured scope alongside policy status. Neither proves enforcement for the mailbox.
     #>
     [CmdletBinding(DefaultParameterSetName = 'List')]
     [OutputType([object])]
@@ -40,7 +49,10 @@ function Get-PurviewRetentionPolicy {
 
         [Parameter(Mandatory, ParameterSetName = 'Location')]
         [ValidateSet('Exchange', 'SharePoint', 'OneDrive')]
-        [string]$Workload
+        [string]$Workload,
+
+        [Parameter(ParameterSetName = 'Location')]
+        [switch]$IncludePolicyStatus
     )
 
     if ($PSCmdlet.ParameterSetName -eq 'Location') {
@@ -48,7 +60,8 @@ function Get-PurviewRetentionPolicy {
             -not (Test-PurviewRetentionLiteral -Location $Location -Workload $Workload))) {
             throw 'Specify an Exchange mailbox address, a SharePoint or OneDrive HTTPS site URL, or a nonzero GUID.'
         }
-        Get-PurviewRetentionLocationAssessment -Location $Location -Workload $Workload -TenantId $TenantId
+        Get-PurviewRetentionLocationAssessment -Location $Location -Workload $Workload -TenantId $TenantId `
+            -IncludePolicyStatus:$IncludePolicyStatus
         return
     }
 
