@@ -51,7 +51,7 @@ function Get-PurviewAuditSearchResult {
 
     $response = Invoke-PurviewRegisteredRoute -Name 'GetAuditLogSearch' -Headers $headers -TenantId $TenantId `
         -ExpectedProxyGetUri "https://purview.microsoft.com/apiproxy/adtsch/AuditLogSearch?pageSize=$PageSize" `
-        -PlaceholderValues @{ PageSize = $PageSize } -PreserveJsonArray -OpaqueJsonProperty 'continuationToken' -ErrorAction Stop
+        -PlaceholderValues @{ PageSize = $PageSize } -RequireHttp200 -ValidateJsonMemberNames -PreserveJsonArray -OpaqueJsonProperty 'continuationToken' -ErrorAction Stop
     $page = $null
     $hasMorePages = $false
     if ($response -is [System.Management.Automation.PSCustomObject]) {
