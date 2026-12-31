@@ -19,7 +19,7 @@ This is a source and documentation review. It includes features that may be hidd
 | [Network Data Security](https://learn.microsoft.com/en-us/purview/dlp-network-data-security-learn) | Shared DLP policy and rule structures | **Verify** network-specific locations, browser and connected-app coverage. **Gap.** Dedicated integration health, policy evaluation and network activity reports. Keep external setup with the owning service. |
 | [Sensitivity labels](https://learn.microsoft.com/en-us/purview/whats-new) | Label, publishing policy, auto-label policy and rule commands, [aggregate status](#aggregate-policy-inventory), tenant and SharePoint settings | **Gap.** Simulation results, policy insights, distribution failures and per-location publishing status. **Verify** encryption, container settings, defaults and label dependencies before edits. |
 | [Classifiers](https://learn.microsoft.com/en-us/purview/data-classification-overview) | SITs, rule packages, dictionaries, EDM schemas, trainable classifiers, OCR and classification types | **Gap.** Classifier test and training status, EDM upload and indexing health, fingerprint management and usage references. **Verify** schema reads across tenants. |
-| [Data Explorer](https://learn.microsoft.com/en-us/purview/data-classification-data-explorer) and [Content Explorer](https://learn.microsoft.com/en-us/purview/data-classification-content-explorer) | `Get-PurviewDataSecurityOverview` uses separate Home aggregates. `Get-PurviewMipSavedQuery` reads saved queries. | **Gap.** The [empty Data Explorer responses](#data-explorer-aggregates) leave classification counts unverified. Other gaps include location hierarchy, bounded item metadata and saved-query execution. Treat list and content privileges separately. |
+| [Data Explorer](https://learn.microsoft.com/en-us/purview/data-classification-data-explorer) and [Content Explorer](https://learn.microsoft.com/en-us/purview/data-classification-content-explorer) | `Get-PurviewDataSecurityOverview` uses separate Home aggregates. `Get-PurviewMipSavedQuery` reads saved queries. | **Gap.** The [Data Explorer comparison](#data-explorer-aggregates) verified selected counts in the portal. The module has no classification count reader yet. Other gaps include location hierarchy, bounded item metadata and saved-query execution. Treat list and content privileges separately. |
 | [Activity Explorer](https://learn.microsoft.com/en-us/purview/data-classification-activity-explorer) | [Activity Explorer paging](#activity-explorer-paging) confirmed continuation and a terminal page. In 0.2.0, [bounded reports](usage-reference.md#activity-explorer-paging) distinguish a page limit from the end of continuation and count repeated and missing identities. | Workload totals matched one portal window. Verify activity labels and additional filter combinations. |
 | [Information barriers](https://learn.microsoft.com/en-us/purview/whats-new) | Segments, policies, policy applications and analytics settings | **Gap.** Compliance report status, scoped results, failed applications and impacted resources. Keep report generation separate from retrieval. |
 
@@ -62,6 +62,8 @@ For an offline comparison, use the [sanitized fixture](../tests/node/fixtures/dl
 
 A read-only recheck on 2026-12-29 covering the preceding 30 days again returned HTTP 200, a body code of 204, null result data, a terminal page and both counts at -1.
 
+On 2026-12-31, the Standard list request returned HTTP 403 for a disposable account before its temporary List Viewer assignment. The page still showed an error after assignment. The second HTTP status was unconfirmed. Treat access failures separately from a successful empty list.
+
 Minimum permissions and license are unknown. A populated window is needed to establish row fields, stable IDs, severity and status filters, continuation, detail navigation and any Defender handoff. The empty response alone cannot establish access or completeness.
 
 ### Data Explorer aggregates
@@ -81,9 +83,22 @@ Every request returned HTTP 200 with exactly three fields. `AggregateType` match
 }
 ```
 
-**Sensitivity labels** and **Sensitive info types** both showed “No data available”. No file was opened. These observations establish neither a measured zero nor a reporting timestamp. Populated record fields, workload and location grouping, and list-only access remain unverified.
+**Sensitivity labels** and **Sensitive info types** both showed “No data available”. No file was opened. These observations establish neither a measured zero nor a reporting timestamp.
 
 A read-only recheck on 2026-12-29 again returned empty records and timestamps for all four types. The separate Home overview returned seven sensitive information workload rows and one snapshot. Those rows cannot validate Data Explorer classification counts.
+
+On 2026-12-31 a disposable account initially received four HTTP 200 responses with empty records and timestamps. After verifying its sole temporary role group assignment, **Content Explorer List Viewer**, we repeated the check. Two visits returned the same numbers of records and snapshots. The session began before the latest grant, so this comparison does not establish propagation time or minimum permissions.
+
+| Classification | Records | Snapshots | Displayed item counts on the second visit |
+| --- | ---: | ---: | --- |
+| Sensitive info types | 49 | 1 | 587, 86, 55, 54, 50 |
+| Sensitivity labels | 2 | 1 | 12, 1 |
+| Trainable classifiers | 11 | 1 | 120, 105, 20, 20, 20 |
+| Retention labels | 0 | 0 | Unavailable |
+
+The displayed counts matched the highest `Count` values in the same responses. This compares numbers only. Each of the 62 records had an `Id`, a null `Name` and a nonnegative integer `Count` equal to the sum of its `WorkloadCount` values. Each populated response supplied a `SnapshotTimeStamps` entry with `CloudName` and `Timestamp`. Timestamps differed across types. We did not verify a displayed reporting time, individual classification names, workload keys or location totals.
+
+No items were opened. We verified zero group members and assignments after removal, removed both temporary authentication methods and confirmed the account was absent from active users.
 
 ### Activity Explorer paging
 
