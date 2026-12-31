@@ -34,6 +34,20 @@ Populated errors, distribution results and simulation outcomes remain unverified
 
 In paired 0.3.1 lab reads, braced GUIDs selected the same policies as plain GUIDs for DLP status, DLP diagnostics and both auto-label policy views. The default DLP policy inventory lookup matched only the plain GUID. Network share inventory was empty during these checks. Tests for malformed entries and blocked writes used offline fixtures.
 
+### Expired DLP simulation
+
+On 2026-12-31, one of nine lab policies returned by `Get-PurviewDlpCompliancePolicy -WithDiagnostics` had `IsSimulationPolicy` set to true. Selecting **View simulation** for that policy in Purview sent an Admin `Get-DlpCompliancePolicy` request with the policy GUID as `Identity` and `DistributionDetail` set to true. A separate read through the module’s internal Admin helper at `419d4c2` returned the same GUID and detail values below.
+
+| Field | Diagnostics inventory | Admin detail |
+| --- | --- | --- |
+| `SimulationStatus` | null | `Expired` |
+| `MatchedItemsCount` | null | 0 |
+| `TotalItemsCount` | null | 0 |
+| `DistributionStatus` | `Pending` | `Success` |
+| `DistributionSyncStatus` | `Success` | `Success` |
+
+These separate reads do not establish a status transition. The expired simulation’s zero counters cannot establish that a scan completed or that no items matched. We blocked the subsequent `PurviewActivityData` request and did not inspect individual matches. Populated simulation results remain unverified.
+
 ### Retention policy location and status
 
 On 2026-12-31, the retention policies page at `/datalifecyclemanagement/retention` showed **Enabled (Success)** and **Exchange mailboxes** for one lab policy. A separate Admin detail read with `DistributionDetail` returned one `All` Exchange binding, no Exchange exceptions and no adaptive scopes. The [location lookup](usage-reference.md#sensitivity-labels-and-retention) returned `IncludedByAll` for the lab mailbox address with and without `-IncludePolicyStatus`.
