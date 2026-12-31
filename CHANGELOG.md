@@ -4,6 +4,7 @@
 
 ### Added
 
+- `Get-PurviewComplianceCase -ForRoleGroup` lists [Standard cases associated with a role group](docs/purview-read-endpoints.md#cases-for-a-role-group).
 - `Get-PurviewComplianceManagerImprovementAction -ForAssessment` filters a [bounded work list](docs/endpoints.md#filter-improvement-actions-by-assessment) by assessment GUID without an extra request.
 - `Get-PurviewAutoSensitivityLabelPolicy -AdminDetail -SharePointSite` checks [configured SharePoint scope](docs/usage-reference.md#auto-sensitivity-labeling) locally using the same policy detail read.
 - `Get-PurviewAutoSensitivityLabelPolicy -AdminDetail` requests [test and distribution status](docs/usage-reference.md#auto-sensitivity-labeling) for one policy GUID when inventory leaves the test status unknown.

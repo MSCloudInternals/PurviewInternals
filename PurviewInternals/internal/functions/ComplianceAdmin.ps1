@@ -1101,7 +1101,9 @@ function Invoke-PurviewComplianceAdminRead {
 
         [switch]$AllowScalarResultData,
 
-        [switch]$AllowNestedResultData
+        [switch]$AllowNestedResultData,
+
+        [hashtable]$ScopedParameters
     )
 
     $activeFilters = @($FilterProperties.Keys | Where-Object { $BoundParameters.ContainsKey($_) })
@@ -1118,11 +1120,20 @@ function Invoke-PurviewComplianceAdminRead {
     $request = New-PurviewUccAdminRequest -RefererPath $RefererPath -ClientPage $ClientPage -TenantId $TenantId `
         -UseExchangeAdmin:$ExcludeServiceTypeHeader -IncludeExchangePackageVersion
     if ($PreserveJsonNames) { $request.PreserveJsonNames = $true }
+    if ($ScopedParameters) {
+        $request.Parameters = $ScopedParameters
+        $request.RequireHttp200 = $true
+    }
     $response = Invoke-PurviewAdminApiCommand @request -CmdletName $CmdletName -PreserveJsonArray
     if (Test-PurviewComplianceAdminError -Response $response) {
         throw "Purview reported that $CmdletName failed."
     }
-    if ($ValidateRecordCollection) {
+    if ($ScopedParameters) {
+        Assert-PurviewCollectionEnvelope -Response $response -Field 'value'
+        $records = @(Resolve-PurviewPolicyCollection -Response $response -ResourceName $CmdletName -StrictCounts -RejectWarnings `
+                -InvalidMessage 'Invalid or incomplete scoped Admin collection.')
+    }
+    elseif ($ValidateRecordCollection) {
         if (-not $RecordProperties) {
             $RecordProperties = @(
                 $FilterProperties.Values | ForEach-Object { $_ }

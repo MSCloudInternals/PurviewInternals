@@ -27,6 +27,21 @@ Get-PurviewComplianceSearchAction -SearchName 'Investigation A mail'
 Get-PurviewComplianceCase -Status 'Active'
 ```
 
+### Cases for a role group
+
+In 0.4.0 development, use a known Purview role group name to check its Standard case assignments.
+
+```powershell
+Get-PurviewComplianceCase -ForRoleGroup 'Case Review' -Status Active |
+    Select-Object Identity, Name, Status
+```
+
+The command sends the group name as [`Get-ComplianceCase -RoleGroup`](https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/get-compliancecase?view=exchange-ps#-rolegroup) in one Admin request. It applies `-Identity` and `-Status` locally after validating the returned collection. A continuation or inconsistent count stops the read. Omit `-Raw` when specifying a group.
+
+In a lab comparison, both case inventories showed two empty cases with matching IDs. The group filter returned zero cases before assignment. After we added a memberless custom Review group to one case in **Case settings → Permissions**, the filter returned only that case with the matching ID. Filtering for the other case returned no rows.
+
+An empty result describes this operator's query. It cannot establish tenant-wide absence. A group assignment alone cannot identify individual members or establish effective access. Premium cases and restricted operators remain unverified.
+
 ### Related write commands
 
 | Cmdlet | Admin command |

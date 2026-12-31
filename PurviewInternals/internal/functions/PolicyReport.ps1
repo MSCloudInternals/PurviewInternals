@@ -58,16 +58,8 @@ function Get-PurviewPolicyReport {
         $dates = @('LastSimulationCompletionDate')
     }
 
-    if ($detail) {
-        foreach ($field in '@adminapi.warnings', '@odata.warnings') {
-            $warnings = $Response.$field
-            if ($null -ne $warnings -and ($warnings -isnot [array] -or $warnings.Length)) {
-                throw 'Unexpected policy detail warnings.'
-            }
-        }
-    }
     $records = @(Resolve-PurviewPolicyCollection -Response $Response -ResourceName $ResourceName `
-        -ResultCodeMode StrictReport -OpaqueRowFields $opaqueRowFields -Detail:$detail -StrictCounts:$detail)
+        -ResultCodeMode StrictReport -OpaqueRowFields $opaqueRowFields -Detail:$detail -StrictCounts:$detail -RejectWarnings:$detail)
     $seen = [Collections.Generic.HashSet[string]]::new()
     $fields = $states + $flags + $counts + $dates
     # Buffer projections so a malformed nonmatching row invalidates the entire report.
