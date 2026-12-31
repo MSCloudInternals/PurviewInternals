@@ -456,7 +456,8 @@ function Assert-PurviewDlpRuleParent {
 }
 
 function Get-PurviewDlpRuleMembership {
-    param([guid[]]$PolicyGuids, [string]$Tenant, $Session, [hashtable]$Guard, [switch]$IncludeRuleImmutableId)
+    param([guid[]]$PolicyGuids, [string]$Tenant, $Session, [hashtable]$Guard,
+        [switch]$IncludeRuleImmutableId, [switch]$WithAlertPolicyId)
 
     $readOptions = @{
         WebSession              = $session
@@ -468,6 +469,10 @@ function Get-PurviewDlpRuleMembership {
     if ($IncludeRuleImmutableId) {
         $immutableIds = @{}
         $seenIds = [Collections.Generic.HashSet[guid]]::new()
+    }
+    if ($WithAlertPolicyId) {
+        $alertPolicyIds = @{}
+        $seenAlerts = [Collections.Generic.HashSet[guid]]::new()
     }
     $byPolicy = @{}
     foreach ($policyGuid in $PolicyGuids) {
@@ -488,6 +493,22 @@ function Get-PurviewDlpRuleMembership {
                 $immutable = Get-PurviewComplianceAssignedGuid -Value $rule.ImmutableId
                 if (-not $immutable -or -not $seenIds.Add($immutable)) { throw 'Missing or ambiguous immutable rule ID.' }
                 $immutableIds[$key] = [guid]$immutable
+            }
+            if ($WithAlertPolicyId) {
+                # Use the native spelling. An absent field cannot establish an empty dependency list.
+                $links = $rule.ExternalScenarioDependancies
+                if ($links -isnot [array] -or $links.Length -gt 1) { throw 'Invalid alert policy dependencies.' }
+                if ($links.Length) {
+                    $link = $links[0]
+                    if (($link -isnot [Collections.IDictionary] -and $link.PSObject.BaseObject -isnot [Management.Automation.PSCustomObject]) -or
+                        $link._key -isnot [string] -or
+                        -not [string]::Equals($link._key, 'ProtectionAlertId', [StringComparison]::Ordinal)) {
+                        throw 'Unexpected alert policy dependency.'
+                    }
+                    $alertId = Get-PurviewComplianceAssignedGuid -Value $link._value
+                    if (-not $alertId -or -not $seenAlerts.Add($alertId)) { throw 'Invalid or ambiguous alert policy ID.' }
+                    $alertPolicyIds[$key] = [guid]$alertId
+                }
             }
             $key
         })
@@ -529,6 +550,7 @@ function Get-PurviewDlpRuleMembership {
     if (-not [object]::ReferenceEquals($session, $script:purviewPortalSession)) { throw 'Session changed.' }
     $membership = @{ Inventory = $index; ByPolicy = $byPolicy; Owners = $owners }
     if ($IncludeRuleImmutableId) { $membership.ImmutableIds = $immutableIds }
+    if ($WithAlertPolicyId) { $membership.AlertPolicyIds = $alertPolicyIds }
     return $membership
 }
 

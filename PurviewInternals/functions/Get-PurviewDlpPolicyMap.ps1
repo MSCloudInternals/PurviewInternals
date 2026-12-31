@@ -11,6 +11,9 @@ function Get-PurviewDlpPolicyMap {
     .PARAMETER IncludeRuleImmutableId
     Adds RuleImmutableId from the scoped rule to verified rows for comparison
     with alert policy DlpRuleId. Other rows have a null value. No extra reads.
+    .PARAMETER WithAlertPolicyId
+    Adds AlertPolicyId from the scoped rule's configured ProtectionAlertId dependency.
+    An empty dependency array or an unverified rule yields null. No extra reads.
     .PARAMETER TenantId
     Selects the tenant for all reads in the current session.
     .EXAMPLE
@@ -24,11 +27,12 @@ function Get-PurviewDlpPolicyMap {
         [ValidateRange(1, 100)]
         [int]$MaxPolicies = 25,
         [string]$TenantId,
-        [switch]$IncludeRuleImmutableId
+        [switch]$IncludeRuleImmutableId,
+        [switch]$WithAlertPolicyId
     )
 
     function ConvertTo-PurviewDlpPolicyMapEntry {
-        param($Policy, $Rule, $ImmutableId)
+        param($Policy, $Rule, $ImmutableId, $AlertId)
 
         if ($null -ne $Rule) { Assert-PurviewDlpRuleName -Rule $Rule }
         $entry = [ordered]@{
@@ -44,6 +48,7 @@ function Get-PurviewDlpPolicyMap {
             FailedLocations        = $Policy.FailedLocations
         }
         if ($IncludeRuleImmutableId) { $entry.RuleImmutableId = $ImmutableId }
+        if ($WithAlertPolicyId) { $entry.AlertPolicyId = $AlertId }
         [pscustomobject]$entry
     }
 
@@ -72,7 +77,7 @@ function Get-PurviewDlpPolicyMap {
     try {
         $ids = @($policies | ForEach-Object { $_.Guid })
         $membership = Get-PurviewDlpRuleMembership -PolicyGuids $ids -Tenant $tenant -Session $session -Guard $guard `
-            -IncludeRuleImmutableId:$IncludeRuleImmutableId
+            -IncludeRuleImmutableId:$IncludeRuleImmutableId -WithAlertPolicyId:$WithAlertPolicyId
         $rows = @(
             foreach ($policy in $policies) {
                 $keys = $membership.ByPolicy[$policy.Guid]
@@ -80,7 +85,8 @@ function Get-PurviewDlpPolicyMap {
                 if ($keys.Count -eq 0) { ConvertTo-PurviewDlpPolicyMapEntry -Policy $policy }
                 foreach ($key in $keys) {
                     $immutable = if ($IncludeRuleImmutableId) { $membership.ImmutableIds[$key] }
-                    ConvertTo-PurviewDlpPolicyMapEntry -Policy $policy -Rule $membership.Inventory[$key] -ImmutableId $immutable
+                    $alertId = if ($WithAlertPolicyId) { $membership.AlertPolicyIds[$key] }
+                    ConvertTo-PurviewDlpPolicyMapEntry -Policy $policy -Rule $membership.Inventory[$key] -ImmutableId $immutable -AlertId $alertId
                 }
             }
             foreach ($key in $membership.Inventory.psbase.Keys) {

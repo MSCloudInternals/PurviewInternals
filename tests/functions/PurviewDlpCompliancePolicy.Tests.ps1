@@ -307,6 +307,70 @@ Describe 'DLP compliance policy and rule commands' {
             } -ModuleName PurviewInternals
         }
 
+        It 'projects a scoped alert policy GUID only when requested without additional reads' {
+            $firstRule.ImmutableId = $immutable
+            $firstRule.ExternalScenarioDependancies = @([pscustomobject]@{ _key = 'ProtectionAlertId'; _value = "{$($extra.ToUpperInvariant())}"; '_value@odata.type' = 'PRIVATE' })
+            $map = @(Get-PurviewDlpPolicyMap -WithAlertPolicyId -IncludeRuleImmutableId)
+            $map.Count | Should -Be 3
+            $map[0].AlertPolicyId | Should -BeOfType ([guid])
+            $map[0].AlertPolicyId | Should -Be ([guid]$extra)
+            $map[0].RuleImmutableId | Should -Be ([guid]$immutable)
+            foreach ($row in $map[1..2]) {
+                $row.PSObject.Properties.Name | Should -Contain AlertPolicyId
+                $null -eq $row.AlertPolicyId | Should -BeTrue
+            }
+            ($map | ConvertTo-Json) | Should -Not -Match 'PRIVATE|ExternalScenarioDependancies'
+            Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 2 -Exactly
+            Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Times 2 -Exactly
+        }
+
+        It 'returns null for an empty scoped alert policy dependency array' {
+            $firstRule.ExternalScenarioDependancies = @()
+            $map = @(Get-PurviewDlpPolicyMap -WithAlertPolicyId)
+            $map[0].PSObject.Properties.Name | Should -Contain AlertPolicyId
+            $null -eq $map[0].AlertPolicyId | Should -BeTrue
+            $map[0].PSObject.Properties.Name | Should -Not -Contain RuleImmutableId
+        }
+
+        It 'keeps a scoped alert policy ID local to its own rule' {
+            $firstRule.ExternalScenarioDependancies = @(@{ _key = 'ProtectionAlertId'; _value = $immutable })
+            $lastScope.value = @(@{ Guid = $extra; Policy = $second; ExternalScenarioDependancies = @() })
+            $map = @(Get-PurviewDlpPolicyMap -WithAlertPolicyId)
+            $map.Count | Should -Be 2
+            $map[0].AlertPolicyId | Should -Be ([guid]$immutable)
+            $null -eq $map[1].AlertPolicyId | Should -BeTrue
+        }
+
+        It 'rejects <_> scoped alert policy evidence atomically and keeps default output unchanged' -ForEach @(
+            'missing','null','scalar','nested','wrong key','array key','missing target','invalid','zero','multiple','duplicate across rules'
+        ) {
+            $firstRule.ExternalScenarioDependancies = @(@{ _key = 'ProtectionAlertId'; _value = $immutable })
+            $link = @{ _key = 'ProtectionAlertId'; _value = $ruleId }
+            $late = @{ Guid = $extra; Policy = $second; ExternalScenarioDependancies = @($link) }
+            $lastScope.value = @($late)
+            switch ($_) {
+                'missing' { $late.Remove('ExternalScenarioDependancies') }
+                'null' { $late.ExternalScenarioDependancies = $null }
+                'scalar' { $late.ExternalScenarioDependancies = $link }
+                'nested' { $late.ExternalScenarioDependancies = ,@($link) }
+                'wrong key' { $link._key = "Protection$([char]0xad)AlertId" }
+                'array key' { $link._key = @('ProtectionAlertId') }
+                'missing target' { $link.Remove('_value') }
+                'invalid' { $link._value = 'private-alert-id' }
+                'zero' { $link._value = [guid]::Empty.ToString() }
+                'multiple' { $late.ExternalScenarioDependancies = @($link, $link) }
+                'duplicate across rules' { $link._value = "{$($immutable.ToUpperInvariant())}" }
+            }
+            $rows = [Collections.Generic.List[object]]::new()
+            { Get-PurviewDlpPolicyMap -WithAlertPolicyId | ForEach-Object { $rows.Add($_) } } |
+                Should -Throw 'Unable to verify the DLP policy map.*'
+            $rows.Count | Should -Be 0
+            ($global:Error | Out-String) | Should -Not -Match 'private-alert-id'
+            $default = @(Get-PurviewDlpPolicyMap)
+            $default.Count | Should -Be 2
+            $default[0].PSObject.Properties.Name | Should -Not -Contain AlertPolicyId
+        }
+
         It 'adds the scoped immutable rule ID only for verified matches without extra reads' {
             $firstRule.ImmutableId = "{$($immutable.ToUpperInvariant())}"
             $rules.ResultData[0].ImmutableId = [guid]::Empty.ToString()
