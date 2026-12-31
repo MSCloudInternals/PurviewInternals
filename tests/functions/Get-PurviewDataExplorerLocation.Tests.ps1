@@ -97,6 +97,16 @@ Describe 'Get-PurviewDataExplorerLocation' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 3
     }
 
+    It 'rejects a private extra snapshot field without disclosing a partial result' {
+        $payload.Aggregate = $payload.Aggregate.Replace('"SnapshotTimeStamps":[]', '"SnapshotTimeStamps":[{"CloudName":"M365","Timestamp":"2026-12-31T09:12:00Z","Detail":"private-snapshot"}]')
+        $rows = [Collections.Generic.List[object]]::new()
+        { Get-PurviewDataExplorerLocation @params -IncludeAggregateSnapshots | ForEach-Object { $rows.Add($_) } } |
+            Should -Throw 'Unable to verify Data Explorer SharePoint locations.*'
+        $rows.Count | Should -Be 0
+        ($global:Error | Out-String) | Should -Not -Match 'private-snapshot'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+    }
+
     It 'stops before resolving locations for an invalid aggregate timestamp' {
         $payload.Aggregate = $payload.Aggregate.Replace('"SnapshotTimeStamps":[]', '"SnapshotTimeStamps":[{"CloudName":"M365","Timestamp":"bad"}]')
         { Get-PurviewDataExplorerLocation @params -IncludeAggregateSnapshots } | Should -Throw 'Unable to verify Data Explorer SharePoint locations.*'
