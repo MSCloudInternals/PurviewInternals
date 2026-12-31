@@ -442,8 +442,8 @@ foreach ($alertPolicy in Get-PurviewAlertPolicy) {
         [pscustomobject]@{
             AlertPolicy = $alertPolicy.Name
             DlpRuleId   = $alertPolicy.DlpRuleId
-            RuleGuid    = $match.RuleGuid
-            PolicyGuid  = $match.PolicyGuid
+            RuleGuid    = if ($null -ne $match) { $match.RuleGuid }
+            PolicyGuid  = if ($null -ne $match) { $match.PolicyGuid }
         }
     }
 }
