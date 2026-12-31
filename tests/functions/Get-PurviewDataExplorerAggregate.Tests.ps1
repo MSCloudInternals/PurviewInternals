@@ -92,6 +92,48 @@ Describe 'Get-PurviewDataExplorerAggregate' {
         $result.SnapshotTimestamps | Should -HaveCount 0
     }
 
+    It 'returns only recognized workload counts from the same response' {
+        $json = '{"AggregateType":"Sensitivity","Records":[{"Id":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","Count":96,"WorkloadCount":{"M365;EXO":10,"M365;Copilot":3,"M365;ODB":33,"M365;SPO":16,"M365;Teams":34},"Workloads":{"private":1}}],"SnapshotTimeStamps":[' + $validSnapshot + ']}'
+        $result = Get-PurviewDataExplorerAggregate -ClassificationType Sensitivity -IncludeWorkloadCounts
+        $result.Records[0].WorkloadCounts.Workload -join ',' | Should -BeExactly 'Exchange,Copilot,OneDrive,SharePoint,Teams'
+        $result.Records[0].WorkloadCounts.Count | Should -Be 5
+        ($result.Records[0].WorkloadCounts | ForEach-Object { $_.Count }) -join ',' | Should -BeExactly '10,3,33,16,34'
+        $result | ConvertTo-Json -Depth 6 | Should -Not -Match 'private|M365;|Raw'
+        $result.SnapshotTimestamps[0].Timestamp | Should -BeExactly '2026-12-31T12:34:56.1234567Z'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+    }
+
+    It 'preserves empty and singleton maps and exact large integers' {
+        $json = '{"AggregateType":"Sensitivity","Records":[{"Id":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","Count":0,"WorkloadCount":{}},{"Id":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb","Count":9223372036854775808,"WorkloadCount":{"M365;EXO":9223372036854775808}}],"SnapshotTimeStamps":[]}'
+        $result = Get-PurviewDataExplorerAggregate -ClassificationType Sensitivity -IncludeWorkloadCounts
+        $result.Records[0].WorkloadCounts -is [array] | Should -BeTrue
+        $result.Records[0].WorkloadCounts | Should -HaveCount 0
+        $result.Records[1].WorkloadCounts -is [array] | Should -BeTrue
+        $result.Records[1].WorkloadCounts | Should -HaveCount 1
+        [string]$result.Records[1].WorkloadCounts[0].Count | Should -BeExactly '9223372036854775808'
+    }
+
+    It 'rejects a later <Case> without partial results' -ForEach @(
+        @{ Case = 'missing map'; Extra = '' }
+        @{ Case = 'null map'; Extra = ',"WorkloadCount":null' }
+        @{ Case = 'array'; Extra = ',"WorkloadCount":[]' }
+        @{ Case = 'unknown key'; Extra = ',"WorkloadCount":{"fixture-private":1}' }
+        @{ Case = 'wrong case'; Extra = ',"WorkloadCount":{"M365;exo":1}' }
+        @{ Case = 'disguised key'; Extra = ',"WorkloadCount":{"M365;E\u00adXO":1}' }
+        @{ Case = 'mismatch'; Extra = ',"WorkloadCount":{"M365;EXO":2}' }
+        @{ Case = 'negative'; Extra = ',"WorkloadCount":{"M365;EXO":-1,"M365;SPO":2}' }
+        @{ Case = 'Boolean'; Extra = ',"WorkloadCount":{"M365;EXO":true}' }
+        @{ Case = 'decimal'; Extra = ',"WorkloadCount":{"M365;EXO":1.0}' }
+        @{ Case = 'text'; Extra = ',"WorkloadCount":{"M365;EXO":"1"}' }
+    ) {
+        $json = '{"AggregateType":"Sensitivity","Records":[{"Id":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","Count":0,"WorkloadCount":{}},{"Id":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb","Count":1' + $Extra + '}],"SnapshotTimeStamps":[]}'
+        $outputs = [Collections.Generic.List[object]]::new()
+        { Get-PurviewDataExplorerAggregate -ClassificationType Sensitivity -IncludeWorkloadCounts | ForEach-Object { $outputs.Add($_) } } |
+            Should -Throw -ExpectedMessage 'Unable to read a complete Data Explorer classification aggregate.*'
+        $outputs | Should -HaveCount 0
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+    }
+
     It 'rejects <Case> without emitting an aggregate' -ForEach @(
         @{ Case = 'an array envelope'; Json = '[{"AggregateType":"Sensitivity","Records":[],"SnapshotTimeStamps":[]}]' }
         @{ Case = 'a null envelope'; Json = 'null' }
