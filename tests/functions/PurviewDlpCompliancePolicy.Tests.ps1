@@ -333,6 +333,16 @@ Describe 'DLP compliance policy and rule commands' {
             ($map.RuleImmutableId -join ',') | Should -Be "$immutable,$other"
         }
 
+        It 'rejects an immutable rule ID claimed by an unresolved inventory rule' {
+            $firstRule.ImmutableId = $immutable
+            $rules.ResultData[1].ImmutableId = "{$($immutable.ToUpperInvariant())}"
+            $rows = [Collections.Generic.List[object]]::new()
+            { Get-PurviewDlpPolicyMap -IncludeRuleImmutableId | ForEach-Object { $rows.Add($_) } } |
+                Should -Throw 'Unable to verify the DLP policy map.*'
+            $rows.Count | Should -Be 0
+            @(Get-PurviewDlpPolicyMap) | Should -HaveCount 3
+        }
+
         It 'rejects <_> immutable rule IDs before emitting any map rows' -ForEach @('missing','zero','malformed','duplicate','conflicting') {
             $firstRule.ImmutableId = $immutable
             $other = @{ Guid = $extra; Policy = $second }

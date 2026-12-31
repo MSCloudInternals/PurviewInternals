@@ -506,20 +506,25 @@ function Get-PurviewDlpRuleMembership {
         $key = Get-PurviewDlpRuleGuid -Record $rule
         if ($index.Contains($key)) { throw 'Ambiguous inventory rule.' }
         $index[$key] = $rule
+        if (-not $IncludeRuleImmutableId) { continue }
+
+        # Lite inventory can return an unassigned GUID even for a populated scope.
+        $value = $rule.ImmutableId
+        if ($null -eq $value -or [guid]::Empty.Equals($value) -or
+            ($value -is [string] -and [string]::Equals($value, [guid]::Empty.ToString(), [StringComparison]::Ordinal))) { continue }
+        $immutable = Get-PurviewComplianceAssignedGuid -Value $value
+        if (-not $immutable) { throw 'Invalid inventory immutable rule ID.' }
+        if ($owners.ContainsKey($key)) {
+            if ($immutableIds[$key] -ne [guid]$immutable) { throw 'Conflicting immutable rule ID.' }
+        }
+        elseif (-not $seenIds.Add($immutable)) {
+            throw 'Ambiguous inventory immutable rule ID.'
+        }
     }
 
     foreach ($key in $owners.Keys) {
         if (-not $index.Contains($key)) { throw 'Missing inventory rule.' }
         Assert-PurviewDlpRuleParent -Record $index[$key] -PolicyGuid $owners[$key]
-        if ($IncludeRuleImmutableId) {
-            # Lite inventory can return an unassigned GUID even for a populated scope.
-            $value = $index[$key].ImmutableId
-            if ($null -eq $value -or [guid]::Empty.Equals($value) -or
-                ($value -is [string] -and [string]::Equals($value, [guid]::Empty.ToString(), [StringComparison]::Ordinal))) { continue }
-            if ((Get-PurviewComplianceAssignedGuid -Value $value) -ne $immutableIds[$key].ToString()) {
-                throw 'Conflicting immutable rule ID.'
-            }
-        }
     }
     if (-not [object]::ReferenceEquals($session, $script:purviewPortalSession)) { throw 'Session changed.' }
     $membership = @{ Inventory = $index; ByPolicy = $byPolicy; Owners = $owners }

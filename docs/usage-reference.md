@@ -432,7 +432,7 @@ Each `PurviewPortal.DlpPolicyMapEntry` includes `Relationship`, `PolicyName`, `P
 | NoRulesReturned | The policy scope returned an empty list. Rule fields are null. |
 | Unresolved | The inventory rule had no scoped match. Policy fields are null. The rule may still have a parent. |
 
-Use `-IncludeRuleImmutableId` to compare the [configured alert policy references](portal-coverage.md#dlp-rule-and-alert-policy-identifiers) with the scoped rules. It adds a GUID called `RuleImmutableId` to verified rows and a null value to the other rows. This uses the existing scoped responses. A missing, invalid or duplicate scoped immutable ID or a conflicting assigned inventory value stops the whole map. The inventory can omit this field or return an unassigned zero GUID.
+Use `-IncludeRuleImmutableId` to compare the [configured alert policy references](portal-coverage.md#dlp-rule-and-alert-policy-identifiers) with the scoped rules. It adds a GUID called `RuleImmutableId` to verified rows and a null value to the other rows. This uses the existing scoped responses. Each scoped rule must supply a valid, unique immutable ID. Invalid or conflicting inventory IDs stop the whole map, including a duplicate claimed by an unresolved rule. The inventory can omit this field or return an unassigned zero GUID.
 
 ```powershell
 $map = @(Get-PurviewDlpPolicyMap -IncludeRuleImmutableId)
