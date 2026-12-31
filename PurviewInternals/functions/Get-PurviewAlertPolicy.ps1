@@ -31,7 +31,11 @@ function Get-PurviewAlertPolicy {
         Assert-PurviewPolicyCompletion -Payload $response -Invalid $invalid -RecordCount $policies.Count -Envelope -StrictCounts
         if ($response.ResultCode -eq 204 -and $policies.Count) { throw $invalid }
     }
+    $identityFields = Get-PurviewComplianceStableIdentityField -ResourceIdProperty 'Policy'
     foreach ($policy in $policies) {
+        if (-not (Get-PurviewComplianceEnvelopeInfo -Record $policy -StableIdentityField $identityFields).HasIdentity) {
+            throw $invalid
+        }
         Assert-PurviewPolicyCompletion -Payload $policy -Invalid $invalid -RecordCount 1 -StrictCounts
     }
 

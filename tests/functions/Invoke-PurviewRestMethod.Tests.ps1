@@ -62,6 +62,28 @@ Describe 'Invoke-PurviewRestMethod' {
             }
         }
 
+        It 'rejects <_> instead of manufacturing a blank policy' -ForEach @(
+            'scalar ResultData', 'scalar value', 'metadata alone'
+        ) {
+            $wire.RecordCount = 1
+            $wire.Remove('ResultData')
+            switch ($_) {
+                'scalar ResultData' { $wire.ResultData = 'private-alert-page' }
+                'scalar value' { $wire.value = 42 }
+            }
+            $seen = [Collections.Generic.List[object]]::new()
+            { Get-PurviewAlertPolicy -EnabledOnly | ForEach-Object { $seen.Add($_) } } | Should -Throw 'Invalid or incomplete alert policy collection.'
+            $seen.Count | Should -Be 0
+        }
+
+        It 'accepts a singleton identified by Policy and omits null placeholders' {
+            $wire.ResultData = @{ Policy = 'Pilot' }
+            $wire.RecordCount = 1
+            (Get-PurviewAlertPolicy -Name Pilot).Policy | Should -BeExactly Pilot
+            $wire.ResultData = @($null, $wire.ResultData, $null)
+            (Get-PurviewAlertPolicy -Name Pilot).Policy | Should -BeExactly Pilot
+        }
+
         It 'checks the supplied count before applying local filters' {
             (Get-PurviewAlertPolicy -EnabledOnly).Name | Should -BeExactly Pilot
             $wire.ResultData = $null
