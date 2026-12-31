@@ -318,3 +318,13 @@ At `c791f86`, both `Get-PurviewComplianceCase` and `Get-PurviewEDiscoveryCase` r
 After creating one empty disposable case, the Admin lookup matched its exact name and active status. The eDiscovery list contained one case with the same name. A new MCP session returned one schema-valid item with that name, active status, a nonempty ID and `limitReached=false`. The test checked ID presence only. After removal, both PowerShell inventories returned zero cases on two successive checks.
 
 A separate `Get-ComplianceCaseMember` request through the portal Admin API for an absent case returned HTTP 403. That response establishes neither the reason for denial nor the membership of an existing case. Per-case membership and restricted visibility remain open.
+
+### Case permissions comparison
+
+In two separate lab runs (`b27d566` and `ff97b91`), the verified operator created one empty case from an empty baseline. In each run the Admin and eDiscovery inventories matched the exact case name. Admin `Identity` matched the portal `id` ignoring case. After removal both inventories returned zero cases on two successive checks.
+
+- At `b27d566`, the portal Admin API returned HTTP 403 for `Get-ComplianceCaseMember -Case <name>` while the case was active.
+- At `ff97b91`, **Case settings → Permissions** showed the operator under Users and no rows under Role groups. The portal used `GET /api/compliancecasemember/get?caseId=<id>` with the portal `id`. Three responses each contained a single-element array whose email matched the operator. The row in the first response reported `RecipientType=MailUser` and `RecipientTypeDetails=UserMailbox`.
+- A separate PowerShell probe using `Invoke-PurviewPageRequest` with the portal case ID, referer path `/ediscovery` and client page `ediscovery@scc` returned a forbidden error. The cause remains unknown.
+
+These observations cover one visible user. They do not establish how role groups appear, whether the response is complete or what a restricted operator can see.
