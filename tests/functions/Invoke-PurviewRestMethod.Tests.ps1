@@ -19,6 +19,58 @@ Describe 'Invoke-PurviewRestMethod' {
         Set-PurviewConnectionSettings -SccAuth 'cookie-value' -TenantId '11111111-1111-1111-1111-111111111111' -SkipValidation | Out-Null
     }
 
+    Context 'Alert policy inventory integrity' {
+        BeforeEach {
+            Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} }
+            Mock Test-PurviewConnectionRefreshRequired -ModuleName PurviewInternals { $false }
+            $http = @{ Code = 200 }
+            $wire = @{
+                ResultCode = 'Success'; LastPage = $true; RecordCount = 2; TotalResultCount = -1
+                ResultData = @(@{ Name = 'Pilot'; Disabled = $false }, @{ Name = 'Other'; Disabled = $true })
+            }
+            Mock Invoke-WebRequest -ModuleName PurviewInternals {
+                $json = ConvertTo-Json -InputObject $wire -Compress -Depth 6
+                if ($http.Private) { $json = $json.Insert(1, '"private-alert-page":1,"private-alert-page":2,') }
+                if ($http.Duplicate) { $json = $json.Replace('"LastPage":true', '"LastPage":false,"LastPage":true') }
+                @{ StatusCode = $http.Code; Headers = @{ 'Content-Type' = 'application/json' }; Content = $json }
+            }
+        }
+
+        It 'rejects <_> before filtering and emits no partial policy list' -ForEach @(
+            'HTTP partial', 'duplicate flag', 'private duplicate', 'continuation', 'last page false', 'record count',
+            'populated 204', 'body partial', 'excluded row continuation', 'excluded row null flag'
+        ) {
+            $failure = 'Invalid or incomplete alert policy collection.'
+            switch ($_) {
+                'HTTP partial' { $http.Code = 206; $failure = 'Purview apiproxy request failed for GET. HTTP 206.' }
+                'private duplicate' { $http.Private = $true; $failure = 'Purview apiproxy returned an invalid JSON response.' }
+                'duplicate flag' { $http.Duplicate = $true; $failure = 'Purview apiproxy returned an invalid JSON response.' }
+                'continuation' { $wire.ContinuationToken = 'private-alert-page' }
+                'last page false' { $wire.LastPage = $false }
+                'record count' { $wire.RecordCount = 1 }
+                'populated 204' { $wire.ResultCode = 204 }
+                'body partial' { $wire.ResultCode = 206 }
+                'excluded row continuation' { $wire.ResultData[1].HasMore = $true }
+                'excluded row null flag' { $wire.ResultData[1].LastPage = $null }
+            }
+            $seen = [Collections.Generic.List[object]]::new()
+            { Get-PurviewAlertPolicy -Name Pilot -EnabledOnly | ForEach-Object { $seen.Add($_) } } | Should -Throw $failure
+            $seen.Count | Should -Be 0
+            ($global:Error | Out-String) | Should -Not -Match 'private-alert-page'
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter {
+                $Uri -like '*/di/find/ProtectionAlert?*'
+            }
+        }
+
+        It 'checks the supplied count before applying local filters' {
+            (Get-PurviewAlertPolicy -EnabledOnly).Name | Should -BeExactly Pilot
+            $wire.ResultData = $null
+            $wire.ResultCode = 204
+            $wire.RecordCount = 0
+            @(Get-PurviewAlertPolicy).Count | Should -Be 0
+        }
+    }
+
     It 'rejects duplicate retention <Field> before accepting an empty location inventory' -ForEach @(
         @{ Field = 'page flags'; Json = '{"LastPage":false,"LastPage":true,"ResultData":[]}' }
         @{ Field = 'private names'; Json = '{"priv-ret-244":1,"priv-ret-244":2,"ResultData":[]}' }

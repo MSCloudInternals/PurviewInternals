@@ -72,6 +72,8 @@ Joining `DlpRuleId` directly to the scoped rule's `Guid` would miss this associa
 
 A separate lab check across nine policy scopes found 13 rules with distinct assigned `ImmutableId` values. All 13 matched inventory by rule GUID. The inventory returned the zero GUID for every `ImmutableId`. Of 59 alert policies, six reported a `DlpRuleId`. Five matched a scoped immutable ID and none matched a rule GUID. The sixth reference remains unresolved. The [policy map](usage-reference.md#map-dlp-rules-to-policies) can include the scoped IDs without extra reads.
 
+A follow-up read returned 59 alert policies with `LastPage = true`, `RecordCount = 59` and `TotalResultCount = -1`. The reader returned the same 59 IDs and names, and `-EnabledOnly` matched the 58 IDs with `Disabled = false`. All six scoped `ProtectionAlertId` references matched visible alert policies. Five pointed back to the expected scoped immutable ID. The sixth alert policy predated the current rule. Its `DlpRuleId` did not match any visible rule GUID or scoped immutable ID. The reason remains unknown.
+
 ### DLP policy sync status
 
 The [status view](usage-reference.md#check-dlp-policy-status) uses the existing DataInsights policy detail read. Across eight existing policies, `DistributionSyncStatus` was `Success` and the portal showed **Sync completed**. A new policy returned `Pending` for that field and showed **Sync in progress**. The nine-row response reported `LastPage = true`, `RecordCount = 9` and `TotalResultCount = -1` (unknown). All nine reported `DistributionStatus` as `Pending` and null `SimulationStatus`. All three location counts were zero on the existing policies. These observations do not verify deployment, enforcement, failure details or simulation results.
