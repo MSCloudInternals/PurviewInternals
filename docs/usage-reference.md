@@ -726,6 +726,17 @@ Pass one classification type in its native casing. The supported values are `Sen
 
 The command preserves empty and singleton arrays. An empty records array means the service returned no rows for this request. A measured zero requires an explicit record with `Count` equal to zero. An empty snapshot array leaves the reporting time unknown. Invalid responses fail the whole read.
 
+Use `-IncludeWorkloadCounts` for a breakdown within each classification.
+
+```powershell
+$aggregate = Get-PurviewDataExplorerAggregate -ClassificationType SensitiveInformationType -IncludeWorkloadCounts
+foreach ($row in $aggregate.Records) {
+    $row.WorkloadCounts | Select-Object @{Name='ClassificationId'; Expression={$row.ClassificationId}}, Workload, Count
+}
+```
+
+Each record gains a `WorkloadCounts` array with one entry per reported workload. Missing workloads have no entry. The switch rejects an absent or malformed map, an unknown workload key or a sum that differs from the classification count. The default view ignores the map. Keep the snapshots with the result when comparing counts.
+
 The command issues one aggregate request and reads only classification counts and associated snapshot metadata. The [portal comparison](portal-coverage.md#data-explorer-aggregates) covered selected counts for three types. Populated retention results and the portal's displayed reporting time still need verification.
 
 ## Activity Explorer workload counts

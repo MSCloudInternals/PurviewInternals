@@ -13,6 +13,10 @@ function Get-PurviewDataExplorerAggregate {
     The native type to request: Sensitivity, SensitiveInformationType,
     TrainableClassifier or Retention.
 
+    .PARAMETER IncludeWorkloadCounts
+    Adds WorkloadCounts to each record from the same response. Unknown workloads,
+    invalid counts or totals that disagree with Count fail the entire read.
+
     .EXAMPLE
     Get-PurviewDataExplorerAggregate -ClassificationType Sensitivity
     #>
@@ -23,7 +27,9 @@ function Get-PurviewDataExplorerAggregate {
         [ValidateSet('Sensitivity', 'SensitiveInformationType', 'TrainableClassifier', 'Retention', IgnoreCase = $false)]
         [ValidatePattern('\A[A-Za-z]+\z', Options = [System.Text.RegularExpressions.RegexOptions]::None,
             ErrorMessage = 'Specify a Data Explorer classification type using its native spelling.')]
-        [string]$ClassificationType
+        [string]$ClassificationType,
+
+        [switch]$IncludeWorkloadCounts
     )
 
     $ErrorActionPreference = 'Stop'
@@ -61,6 +67,14 @@ function Get-PurviewDataExplorerAggregate {
             throw 'Invalid Data Explorer aggregate envelope.'
         }
 
+        if ($IncludeWorkloadCounts) {
+            $workloads = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+            $workloads['M365;EXO'] = 'Exchange'
+            $workloads['M365;ODB'] = 'OneDrive'
+            $workloads['M365;SPO'] = 'SharePoint'
+            $workloads['M365;Teams'] = 'Teams'
+            $workloads['M365;Copilot'] = 'Copilot'
+        }
         $seenIds = [Collections.Generic.HashSet[guid]]::new()
         $records = @(foreach ($row in $response.Records) {
             $names = @($row.PSObject.Properties.Name)
@@ -73,7 +87,26 @@ function Get-PurviewDataExplorerAggregate {
                 $row.Count -lt 0 -or -not $seenIds.Add($id)) {
                 throw 'Invalid or duplicate Data Explorer classification record.'
             }
-            [pscustomobject]@{ ClassificationId = $row.Id; Count = $row.Count }
+            $record = [ordered]@{ ClassificationId = $row.Id; Count = $row.Count }
+            if ($IncludeWorkloadCounts) {
+                if ([array]::IndexOf($names, 'WorkloadCount') -lt 0 -or
+                    $row.WorkloadCount.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) {
+                    throw 'Invalid Data Explorer workload map.'
+                }
+
+                $sum = [bigint]0
+                $record.WorkloadCounts = @(foreach ($entry in $row.WorkloadCount.PSObject.Properties) {
+                    $count = $entry.Value
+                    if (-not $workloads.ContainsKey($entry.Name) -or
+                        ($count -isnot [int] -and $count -isnot [long] -and $count -isnot [bigint]) -or $count -lt 0) {
+                        throw 'Invalid Data Explorer workload count.'
+                    }
+                    $sum += $count
+                    [pscustomobject]@{ Workload = $workloads[$entry.Name]; Count = $count }
+                })
+                if ($sum -ne $row.Count) { throw 'Inconsistent Data Explorer workload total.' }
+            }
+            [pscustomobject]$record
         })
 
         $seenSnapshots = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
