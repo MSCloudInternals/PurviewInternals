@@ -62,6 +62,12 @@ Describe 'Aggregate policy reports' {
         } -ModuleName PurviewInternals
     }
 
+    It 'preserves the auto-label status abbreviation' {
+        $rows = @(Get-PurviewAutoSensitivityLabelPolicy -S)
+        $rows.Count | Should -Be 2
+        $rows[0].PSTypeNames[0] | Should -BeExactly 'PurviewPortal.AutoSensitivityLabelPolicyStatus'
+    }
+
     It 'keeps independent reported values and uses only one inventory per report' {
         $labels = @(Get-PurviewAutoSensitivityLabelPolicy -Status -TenantId example)
         $labels.Count | Should -Be 2
@@ -413,6 +419,7 @@ Describe 'Policy report JSON transport' {
             $rows.Count | Should -Be 1
             $row = $rows[0]
             $row.PSTypeNames[0] | Should -BeExactly 'PurviewPortal.AutoSensitivityLabelPolicyStatus'
+            $row.PSObject.Properties.Name | Should -Not -Contain SharePointScope
             $row.TestModeStatus | Should -BeExactly Expired
             $row.DistributionStatus | Should -BeExactly Error
             $row.PSObject.Properties.Name | Should -Not -Contain DistributionResults
@@ -436,6 +443,46 @@ Describe 'Policy report JSON transport' {
         It 'keeps inventory error scanning strict for distribution results' {
             Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { $wire }
             { Get-PurviewAutoSensitivityLabelPolicy -Status } | Should -Throw '*could not be decoded*'
+        }
+
+        It 'resolves <case> locally with one detail read' -ForEach @(
+            @{ Case = 'all sites'; Expected = 'IncludedByAll' }
+            @{ Case = 'no sites'; Expected = 'NotIncluded' }
+            @{ Case = 'explicit exception'; Expected = 'Excluded' }
+            @{ Case = 'adaptive'; Expected = 'Unsupported' }
+            @{ Case = 'missing exceptions'; Expected = 'Unknown' }
+            @{ Case = 'wrong workload'; Expected = 'Unknown' }
+        ) {
+            $site = 'https://example.test/sites/private-site'
+            $record.SharePointLocation = @(@{ Workload = 'SharePoint'; Name = 'All' })
+            $record.SharePointLocationException = @()
+            $record.SharePointAdaptiveScopes = @()
+            switch ($Case) {
+                'no sites' { $record.SharePointLocation = @() }
+                'explicit exception' {
+                    $record.SharePointLocationException = @(@{ Workload = 'SharePoint'; Name = "$site/" })
+                    $record.Remove('SharePointLocation')
+                }
+                'adaptive' { $record.SharePointAdaptiveScopes = @('private-site') }
+                'missing exceptions' { $record.Remove('SharePointLocationException') }
+                'wrong workload' { $record.SharePointLocation[0].Workload = 'Exchange' }
+            }
+            $row = Get-PurviewAutoSensitivityLabelPolicy -AdminDetail -Identity $id -TenantId fixture -SharePointSite $site
+            $row.SharePointScope | Should -BeExactly $Expected
+            $row.DistributionStatus | Should -BeExactly Error
+            ($row | ConvertTo-Json) | Should -Not -Match 'private-site'
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+                $Body -notmatch 'private-site' -and $Uri -notmatch 'private-site' -and
+                    ($Headers | ConvertTo-Json) -notmatch 'private-site'
+            }
+        }
+
+        It 'rejects invalid site options before dispatch' {
+            { Get-PurviewAutoSensitivityLabelPolicy -SharePointSite https://example.test } | Should -Throw '*-SharePointSite requires*'
+            { Get-PurviewAutoSensitivityLabelPolicy -AdminDetail -Identity $id -SharePointSite 'https://example.test/*' } |
+                Should -Throw '*-SharePointSite requires*'
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 0 -Exactly
         }
 
         It 'keeps an explicit unknown status distinct from a missing property' {

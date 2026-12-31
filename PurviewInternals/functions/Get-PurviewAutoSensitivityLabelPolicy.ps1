@@ -11,6 +11,10 @@ function Get-PurviewAutoSensitivityLabelPolicy {
     Requests test and distribution status for one policy GUID. Cannot be combined
     with Status or Raw. Returns aggregate status without individual matches.
 
+    .PARAMETER SharePointSite
+    Compares a literal HTTPS site URL locally against the policy's configured
+    SharePoint scope. Requires AdminDetail. Does not check enforcement.
+
     .PARAMETER Identity
     Filters by exact policy name or identifier. Cannot be combined with Raw.
 
@@ -36,13 +40,22 @@ function Get-PurviewAutoSensitivityLabelPolicy {
 
         [switch]$Raw,
 
+        [Alias('S')]
         [switch]$Status,
 
         [ValidateNotNullOrEmpty()]
         [string]$Identity,
 
-        [switch]$AdminDetail
+        [switch]$AdminDetail,
+
+        [ValidateNotNullOrWhiteSpace()]
+        [string]$SharePointSite
     )
+
+    if ($SharePointSite -and (-not $AdminDetail -or
+        -not (Test-PurviewRetentionLiteral -Location $SharePointSite -Workload SharePoint))) {
+        throw '-SharePointSite requires -AdminDetail and a literal HTTPS site URL.'
+    }
 
     if ($AdminDetail) {
         $policyGuid = Get-PurviewComplianceAssignedGuid -Value $Identity
@@ -71,6 +84,10 @@ function Get-PurviewAutoSensitivityLabelPolicy {
                 'TestModeStatus' -notin $report.PSObject.Properties.Name -or
                 -not [object]::ReferenceEquals($session, $script:purviewPortalSession)) {
                 throw 'Missing policy status or changed session.'
+            }
+            if ($SharePointSite) {
+                $scope = Resolve-PurviewPolicySharePointScope -Record $response.value[0] -Site $SharePointSite
+                $report | Add-Member -NotePropertyName SharePointScope -NotePropertyValue $scope
             }
             Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
         }

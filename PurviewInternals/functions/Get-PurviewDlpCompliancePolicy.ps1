@@ -69,26 +69,6 @@ function Get-PurviewDlpCompliancePolicy {
         [string]$SharePointSite
     )
 
-    function Resolve-PurviewDlpSharePointScope {
-        param($Record, [string]$Site)
-
-        # DLP uses workload-specific adaptive scopes and stores the site URL in Name.
-        $scope = @{ AdaptiveScopeLocation = $Record.SharePointAdaptiveScopes }
-        # Leave an invalid collection absent so a valid explicit exception still wins.
-        :collection foreach ($field in 'SharePointLocationException', 'SharePointLocation') {
-            if ($Record.$field -isnot [array]) { continue }
-            $names = [Collections.Generic.List[string]]::new()
-            foreach ($binding in $Record.$field) {
-                if ($binding.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject] -or
-                    $binding.Workload -isnot [string] -or -not $binding.Workload.Equals('SharePoint') -or
-                    $binding.Name -isnot [string]) { continue collection }
-                $names.Add($binding.Name)
-            }
-            $scope[$field] = $names.ToArray()
-        }
-        Resolve-PurviewRetentionScope -Record $scope -Location $Site -Workload SharePoint
-    }
-
     if ($SharePointSite -and (-not $AdminDetail -or
         -not (Test-PurviewRetentionLiteral -Location $SharePointSite -Workload SharePoint))) {
         throw '-SharePointSite requires -AdminDetail and a literal HTTPS site URL.'
@@ -123,7 +103,7 @@ function Get-PurviewDlpCompliancePolicy {
                 throw 'Incomplete or mismatched policy detail.'
             }
             if ($SharePointSite) {
-                $scope = Resolve-PurviewDlpSharePointScope -Record $response.value[0] -Site $SharePointSite
+                $scope = Resolve-PurviewPolicySharePointScope -Record $response.value[0] -Site $SharePointSite
                 $report | Add-Member -NotePropertyName SharePointScope -NotePropertyValue $scope
             }
             Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
