@@ -937,6 +937,34 @@ Describe 'DLP compliance policy and rule commands' {
         Should -Invoke Start-Sleep -ModuleName PurviewInternals -Times 1 -Exactly
     }
 
+    It 'sends the Exchange sender restriction with the disabled policy in one request' {
+        $options = @{
+            Name = 'Exchange pilot'
+            Mode = 'Disable'
+            ExchangeLocation = 'All'
+            AdditionalParameters = @{ ExchangeSenderMemberOf = @('pilot@example.test') }
+        }
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{}; Content = '{"value":[]}' }
+        } -ModuleName PurviewInternals
+
+        New-PurviewDlpCompliancePolicy @options -WhatIf
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 0 -Exactly
+        New-PurviewDlpCompliancePolicy @options -Confirm:$false
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter {
+            $command = (ConvertFrom-Json -InputObject $Body).CmdletInput
+            $command.CmdletName -ceq 'New-DlpCompliancePolicy' -and
+                $command.Parameters.Mode -ceq 'Disable' -and
+                $command.Parameters.ExchangeLocation -is [array] -and
+                $command.Parameters.ExchangeLocation.Count -eq 1 -and
+                $command.Parameters.ExchangeLocation[0] -ceq 'All' -and
+                $command.Parameters.ExchangeSenderMemberOf -is [array] -and
+                $command.Parameters.ExchangeSenderMemberOf.Count -eq 1 -and
+                $command.Parameters.ExchangeSenderMemberOf[0] -ceq 'pilot@example.test'
+        }
+    }
+
     It '<Verb> policy/rule <Kind> sends the Admin API command and bound parameters' -ForEach $operations {
         $arguments = $Options.Clone()
         $expectedParameters = $Expected.Clone()
