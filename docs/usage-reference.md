@@ -296,7 +296,7 @@ In 0.3.1, each result has the PowerShell type name `PurviewPortal.RetentionPolic
 | `Unknown` | A required collection is missing or the lookup cannot resolve a binding. |
 | `Unsupported` | The policy uses adaptive scope. The lookup cannot evaluate membership. |
 
-For the policy's reported state alongside each assessment, add `-IncludePolicyStatus` to the location lookup.
+In the 0.4.0 development build, add `-IncludePolicyStatus` to the location lookup to see the policy's reported state alongside each assessment.
 
 ```powershell
 Get-PurviewRetentionPolicy -Location 'alex@example.com' -Workload Exchange -IncludePolicyStatus |
