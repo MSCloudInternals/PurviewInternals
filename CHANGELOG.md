@@ -22,6 +22,7 @@
 
 ### Fixed
 
+- `Get-PurviewEDiscoveryRoleMapping` rejects partial HTTP responses, duplicate JSON members and malformed role or group identities before filtering.
 - `Get-PurviewAlertPolicy` rejects partial responses, duplicate JSON fields and inconsistent completion metadata before applying local filters.
 - Audit history requires HTTP 200 and rejects duplicate JSON fields before a partial page or conflicting job status can affect job and event lookups.
 - `Get-PurviewAlertPolicy` reads a top-level `DlpRuleId` from scenario JSON even with whitespace or escaped property names. Malformed or ambiguous scenarios leave the reference null.

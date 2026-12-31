@@ -17,10 +17,29 @@ function Get-PurviewEDiscoveryRoleMapping {
     )
 
     $headers = Get-PurviewPortalRequestHeader -TenantId $TenantId -RefererPath '/settings/application-settings/ediscovery' -ClientPage '/settings/application-settings/ediscovery'
-    $response = @(Invoke-PurviewRegisteredRoute -Name 'GetEDiscoveryRoleMapping' -Headers $headers -TenantId $TenantId)
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetEDiscoveryRoleMapping' -Headers $headers -TenantId $TenantId `
+        -RequireHttp200 -ValidateJsonMemberNames -PreserveJsonArray
+
+    $failure = 'Invalid eDiscovery role mapping response.'
+    if ($response -isnot [array]) { throw $failure }
+    Assert-PurviewObjectCollection -Records $response -Field 'role mappings'
 
     $output = foreach ($mapping in $response) {
-        $roleGroups = @($mapping.roleGroups)
+        $roleGroups = $mapping.roleGroups
+        if ($roleGroups -isnot [array] -or $mapping.displayName -isnot [string] -or
+            [string]::IsNullOrWhiteSpace($mapping.displayName) -or $mapping.roleIdentifier.roleType -isnot [string] -or
+            [string]::IsNullOrWhiteSpace($mapping.roleIdentifier.roleType)) {
+            throw $failure
+        }
+        $identifiers = (, $mapping.roleIdentifier) + $roleGroups
+        Assert-PurviewObjectCollection -Records $identifiers -Field 'role identifiers'
+        foreach ($identifier in $identifiers) {
+            if ($identifier.name -isnot [string] -or [string]::IsNullOrWhiteSpace($identifier.name) -or
+                $identifier.roleId -isnot [string] -or [string]::IsNullOrWhiteSpace($identifier.roleId)) {
+                throw $failure
+            }
+        }
+
         [pscustomobject][ordered]@{
             DisplayName    = $mapping.displayName
             RoleType       = $mapping.roleIdentifier.roleType

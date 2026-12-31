@@ -5665,7 +5665,7 @@ Describe 'initial Purview cmdlets' {
         InModuleScope PurviewInternals {
             Mock Get-PurviewPortalRequestHeader { @{ 'x-xsrf-token' = 'token' } }
             Mock Invoke-PurviewRegisteredRoute {
-                @(
+                ,@(
                     [pscustomobject]@{
                         displayName    = 'Case Management'
                         roleIdentifier = [pscustomobject]@{
