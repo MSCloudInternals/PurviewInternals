@@ -56,8 +56,16 @@ function Get-PurviewDataExplorerLocation {
         if ($source.Count -ne 1 -or $source[0].Count -le 0) { throw 'No populated SharePoint source.' }
 
         # Resolve the native name from the same tenant, never from caller-supplied query text.
-        $definitions = Get-PurviewClassificationType
+        # Use the registered default GetTypesV2 filter with strict lookup semantics.
+        $home = Get-PurviewPageHeader -Page Home -TenantId $guard.ConnectionTenantId
         & $checkConnection
+        $definitions = Invoke-PurviewRegisteredRoute -Name GetPurviewClassificationType -Headers $home `
+            -PreserveJsonArray -PreserveJsonDateStrings -JsonAsHashtable -RequireHttp200 -ValidateJsonMemberNames
+        & $checkConnection
+        if ($definitions -isnot [array]) { throw 'Invalid classification definitions.' }
+        foreach ($definition in $definitions) {
+            if ($definition -isnot [Collections.IDictionary]) { throw 'Invalid classification definition.' }
+        }
         $types = @($definitions | Where-Object {
             $_['Type'] -is [string] -and [string]::Equals($_['Type'], $ClassificationType, [StringComparison]::Ordinal)
         })

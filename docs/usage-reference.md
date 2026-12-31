@@ -754,7 +754,7 @@ if ($label) {
 }
 ```
 
-The location command reads fresh workload totals, resolves the classification name with `Get-PurviewClassificationType` and requests the SharePoint root once. It returns one object with `ClassificationType`, `ClassificationId`, `Workload`, `Count` and a `Locations` array. It never opens a site or file. Missing access or counts, ambiguous matches, file rows, continuation and inconsistent totals fail the read. Counts can change between requests. The [two lab comparisons](portal-coverage.md#data-explorer-sharepoint-locations) did not establish a shared reporting time.
+The location command reads fresh workload totals, resolves the classification name through the registered `GetTypesV2` route and requests the SharePoint root once. It returns one object with `ClassificationType`, `ClassificationId`, `Workload`, `Count` and a `Locations` array. It never opens a site or file. Missing access or counts, ambiguous matches, file rows, continuation and inconsistent totals fail the read. Counts can change between requests. The [two lab comparisons](portal-coverage.md#data-explorer-sharepoint-locations) did not establish a shared reporting time.
 
 ## Activity Explorer workload counts
 

@@ -37,7 +37,10 @@ Describe 'Get-PurviewDataExplorerLocation' {
         Mock Invoke-WebRequest -ModuleName PurviewInternals {
             $code = 200
             if ($Uri -like '*GetTypeAggregatesV2*') { $bodyText = $payload.Aggregate }
-            elseif ($Uri -like '*GetTypesV2*') { $bodyText = $payload.Types }
+            elseif ($Uri -like '*GetTypesV2*') {
+                $bodyText = $payload.Types
+                if ($payload.PartialTypes) { $code = 206 }
+            }
             elseif ($Uri -like '*GetTypePathAggregatesItems*') {
                 $bodyText = $payload.Root
                 $code = $payload.Status
@@ -131,5 +134,17 @@ Describe 'Get-PurviewDataExplorerLocation' {
         $payload.Drift = $Route
         { Get-PurviewDataExplorerLocation @params } | Should -Throw 'Unable to verify*'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times $Calls
+    }
+
+    It 'rejects <Reason> before requesting locations' -ForEach @(
+        @{ Reason = 'partial definitions' }
+        @{ Reason = 'duplicate tag name' }
+    ) {
+        if ($Reason -eq 'partial definitions') { $payload.PartialTypes = $true }
+        else { $payload.Types = $payload.Types.Replace('"Name":', '"Name":"private-marker","Name":') }
+        $rows = [Collections.Generic.List[object]]::new()
+        { Get-PurviewDataExplorerLocation @params | ForEach-Object { $rows.Add($_) } } | Should -Throw 'Unable to verify*'
+        $rows.Count | Should -Be 0
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 2
     }
 }
