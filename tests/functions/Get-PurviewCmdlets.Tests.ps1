@@ -389,13 +389,32 @@ Describe 'initial Purview cmdlets' {
         Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
             [pscustomobject]@{ ResultData = @([pscustomobject]@{ Name = 'Example'; ExternalScenarioData = $scenario }) }
         }
-        $result = @(Get-PurviewAlertPolicy)
+        $result = @(Get-PurviewAlertPolicy -ErrorVariable scenarioErrors)
+        $scenarioErrors | Should -BeNullOrEmpty
         $result.Count | Should -Be 1
         $result[0].Raw.ExternalScenarioData | Should -BeExactly $scenario
         if ($Valid) { $result[0].DlpRuleId | Should -BeExactly $id }
         else { $null -eq $result[0].DlpRuleId | Should -BeTrue }
         ($global:Error | Out-String) | Should -Not -Match 'priv-alert'
         Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 1 -Exactly
+    }
+
+    It 'preserves full error history for malformed alert policy scenario data' {
+        . "$PSScriptRoot/../assets/ErrorHistory.ps1"
+        Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} }
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{ ResultData = @([pscustomobject]@{ Name = 'Example'; ExternalScenarioData = '{"priv-alert":1,"priv-alert":2}' }) }
+        }
+        $originalErrors = $global:Error.ToArray()
+        try {
+            $previousErrors = Initialize-FullErrorHistory
+            $null = Get-PurviewAlertPolicy
+            Assert-ErrorHistory -Expected $previousErrors
+        }
+        finally {
+            $global:Error.Clear()
+            $global:Error.AddRange($originalErrors)
+        }
     }
 
     It 'returns compliance alert policies through the registry-backed route' {
