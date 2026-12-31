@@ -4,6 +4,7 @@
 
 ### Added
 
+- `Get-PurviewComplianceManagerImprovementAction -ForAssessment` filters a [bounded work list](docs/endpoints.md#filter-improvement-actions-by-assessment) by assessment GUID without an extra request.
 - `Get-PurviewAutoSensitivityLabelPolicy -AdminDetail -SharePointSite` checks [configured SharePoint scope](docs/usage-reference.md#auto-sensitivity-labeling) locally using the same policy detail read.
 - `Get-PurviewAutoSensitivityLabelPolicy -AdminDetail` requests [test and distribution status](docs/usage-reference.md#auto-sensitivity-labeling) for one policy GUID when inventory leaves the test status unknown.
 - `Get-PurviewDlpPolicyMap -CompareRuleState` shows [scoped and inventory rule states](docs/usage-reference.md#compare-dlp-rule-state) side by side without extra reads.
@@ -20,6 +21,7 @@
 
 ### Fixed
 
+- `Get-PurviewAlertPolicy` rejects partial responses, duplicate JSON fields and inconsistent completion metadata before applying local filters.
 - Audit history requires HTTP 200 and rejects duplicate JSON fields before a partial page or conflicting job status can affect job and event lookups.
 - `Get-PurviewAlertPolicy` reads a top-level `DlpRuleId` from scenario JSON even with whitespace or escaped property names. Malformed or ambiguous scenarios leave the reference null.
 - Retention location lookups, DLP policy reports and auto-label status reports reject duplicate JSON fields before decoding, so conflicting page flags or counts cannot silently overwrite earlier values.

@@ -139,6 +139,10 @@ Describe 'Wave 13A Compliance Manager and governance cmdlets' {
         Mock Start-Sleep {} -ModuleName PurviewInternals
         Mock Invoke-WebRequest {
             $fixture.SessionServiceTypes.Add($WebSession.Headers['x-servicetype'])
+            if ($fixture.CaptureHeaders) {
+                # The transport restores the session and clears temporary headers after dispatch.
+                $fixture.DispatchedHeaders = ConvertTo-Json -InputObject @($Headers, $WebSession.Headers) -Compress
+            }
             @{ StatusCode = $fixture.StatusCode; Headers = @{ 'Content-Type' = 'application/json' }; Content = $fixture.Response }
         } -ModuleName PurviewInternals
     }
@@ -166,6 +170,74 @@ Describe 'Wave 13A Compliance Manager and governance cmdlets' {
                 }
             })
             $actions[0].actionStatus = 'Closed'
+        }
+
+        It 'filters by assessment and status before the cap without dispatching the assessment ID' {
+            $fixture.CaptureHeaders = $true
+            $target = [guid]::NewGuid()
+            $other = [guid]::NewGuid()
+            $actions[0].AssessmentDetails = @(@{ AssessmentId = $target.ToString() })
+            $actions[1].AssessmentDetails = @(@{ AssessmentId = $other.ToString() }, @{ AssessmentId = $target.ToString('B'); Notes = 'PRIVATE' })
+            $actions[2].AssessmentDetails = @(@{ AssessmentId = $target.ToString('N') })
+            $fixture.Response = ConvertTo-Json -InputObject $actions -Depth 6
+            $list = Get-PurviewComplianceManagerImprovementAction -ForAssessment $target -WorkListSize 1 -ActionStatus Open
+            $list.ResponseCount | Should -Be 3
+            $list.MatchedCount | Should -Be 2
+            $list.OmittedCount | Should -Be 1
+            $list.Records[0].Id | Should -BeExactly $actions[1].id
+            $privateIds = "$target|$other|$($target.ToString('N'))|$($other.ToString('N'))"
+            $list | ConvertTo-Json -Depth 6 | Should -Not -Match "Assessment|PRIVATE|$privateIds"
+            $fixture.DispatchedHeaders | Should -Not -BeNullOrEmpty
+            $fixture.DispatchedHeaders | Should -Not -Match $privateIds
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter {
+                "$Uri $Body" -notmatch $privateIds -and
+                    ($Body | ConvertFrom-Json).PSObject.Properties.Name -eq 'pageSize' -and
+                    @((ConvertFrom-Json $Body).PSObject.Properties).Count -eq 1
+            }
+            $one = Get-PurviewComplianceManagerImprovementAction -ForAssessment $other -WorkListSize 3
+            $one.MatchedCount | Should -Be 1
+            $one.Records[0].Id | Should -BeExactly $actions[1].id
+        }
+
+        It 'returns no matches for an unlinked assessment and accepts empty link arrays' {
+            foreach ($action in $actions) { $action.AssessmentDetails = @() }
+            $fixture.Response = ConvertTo-Json -InputObject $actions -Depth 6
+            $list = Get-PurviewComplianceManagerImprovementAction -ForAssessment ([guid]::NewGuid()) -WorkListSize 1
+            $list.ResponseCount | Should -Be 3
+            $list.MatchedCount | Should -Be 0
+            $list.OmittedCount | Should -Be 0
+            $list.Records.Count | Should -Be 0
+        }
+
+        It 'rejects invalid assessment arguments before dispatch' {
+            { Get-PurviewComplianceManagerImprovementAction -ForAssessment ([guid]::NewGuid()) } | Should -Throw '*WorkListSize*'
+            { Get-PurviewComplianceManagerImprovementAction -WorkListSize 1 -ForAssessment ([guid]::Empty) } | Should -Throw '*nonzero*'
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 0 -Exactly
+        }
+
+        It 'rejects <problem> in a filtered-out action only when checking assessment links' -ForEach @(
+            'missing links', 'scalar link', 'null link', 'nested link', 'array ID', 'zero ID', 'invalid ID', 'duplicate ID'
+        ).ForEach({ @{ problem = $_ } }) {
+            $id = [guid]::NewGuid()
+            foreach ($action in $actions) { $action.AssessmentDetails = @(@{ AssessmentId = $id.ToString() }) }
+            $last = $actions[2]
+            switch ($problem) {
+                'missing links' { $last.Remove('AssessmentDetails') }
+                'scalar link' { $last.AssessmentDetails = $last.AssessmentDetails[0] }
+                'null link' { $last.AssessmentDetails = @($null) }
+                'nested link' { $last.AssessmentDetails = ,$last.AssessmentDetails }
+                'array ID' { $last.AssessmentDetails[0].AssessmentId = @($id.ToString()) }
+                'zero ID' { $last.AssessmentDetails[0].AssessmentId = [guid]::Empty.ToString() }
+                'invalid ID' { $last.AssessmentDetails[0].AssessmentId = 'PRIVATE' }
+                'duplicate ID' { $last.AssessmentDetails += @{ AssessmentId = $id.ToString('B') } }
+            }
+            $fixture.Response = ConvertTo-Json -InputObject $actions -Depth 6
+            $seen = [Collections.Generic.List[object]]::new()
+            { Get-PurviewComplianceManagerImprovementAction -ForAssessment $id -WorkListSize 1 -ActionStatus Closed |
+                ForEach-Object { $seen.Add($_) } } | Should -Throw 'Invalid Compliance Manager assessment links.'
+            $seen.Count | Should -Be 0
+            (Get-PurviewComplianceManagerImprovementAction -WorkListSize 1).ResponseCount | Should -Be 3
         }
 
         It 'limits the projection after filtering and counts every match in one response' {
