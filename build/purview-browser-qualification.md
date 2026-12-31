@@ -327,4 +327,12 @@ In two separate lab runs (`b27d566` and `ff97b91`), the verified operator create
 - At `ff97b91`, **Case settings → Permissions** showed the operator under Users and no rows under Role groups. The portal used `GET /api/compliancecasemember/get?caseId=<id>` with the portal `id`. Three responses each contained a single-element array whose email matched the operator. The row in the first response reported `RecipientType=MailUser` and `RecipientTypeDetails=UserMailbox`.
 - A separate PowerShell probe using `Invoke-PurviewPageRequest` with the portal case ID, referer path `/ediscovery` and client page `ediscovery@scc` returned a forbidden error. The cause remains unknown.
 
-These observations cover one visible user. They do not establish how role groups appear, whether the response is complete or what a restricted operator can see.
+The user comparison covers one visible user. Response completeness and restricted visibility remain open.
+
+### Role mappings and case assignments
+
+At `f0c6401`, `Get-PurviewEDiscoveryRoleMapping` returned four mappings, each with one link to the same built-in group. All four role IDs resolved individually against 134 role definitions. The linked group matched by ID and name among 88 groups, and its role list contained each mapped ID and name.
+
+Searching all 88 groups for those role IDs returned 15, 13, 3 and 3 groups respectively in mapping order. A mapping therefore cannot serve as a complete inventory of groups containing that role. Neither read establishes individual access.
+
+The [two-case comparison](../docs/purview-read-endpoints.md#cases-for-a-role-group) tested a different relationship. Adding a memberless Review group to one case in the portal changed the group-filtered Standard case count from zero to one. After both cases were removed, the count returned to zero. Both case inventories were empty and the temporary group was removed. The permissions inventory returned to 88 groups.
