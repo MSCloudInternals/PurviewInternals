@@ -21,8 +21,23 @@ function Get-PurviewAlertPolicy {
     )
 
     $headers = Get-PurviewPageHeader -Page 'ComplianceAlerts' -TenantId $TenantId
-    $response = Invoke-PurviewRegisteredRoute -Name 'GetProtectionAlert' -Headers $headers -TenantId $TenantId
-    $policies = @(Resolve-PurviewDataInsightsResult -Response $response -ResourceName 'AlertPolicy')
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetProtectionAlert' -Headers $headers -TenantId $TenantId `
+        -RequireHttp200 -ValidateJsonMemberNames -PreserveJsonArray
+    $policies = @(Resolve-PurviewDataInsightsResult -Response $response -ResourceName 'AlertPolicy' -ValidateRecordEnvelope)
+
+    # Preserve the alert reader's null omission while checking completion before local filters.
+    $invalid = 'Invalid or incomplete alert policy collection.'
+    if ($null -ne $response -and $response -isnot [array]) {
+        Assert-PurviewPolicyCompletion -Payload $response -Invalid $invalid -RecordCount $policies.Count -Envelope -StrictCounts
+        if ($response.ResultCode -eq 204 -and $policies.Count) { throw $invalid }
+    }
+    $identityFields = Get-PurviewComplianceStableIdentityField -ResourceIdProperty 'Policy'
+    foreach ($policy in $policies) {
+        if (-not (Get-PurviewComplianceEnvelopeInfo -Record $policy -StableIdentityField $identityFields).HasIdentity) {
+            throw $invalid
+        }
+        Assert-PurviewPolicyCompletion -Payload $policy -Invalid $invalid -RecordCount 1 -StrictCounts
+    }
 
     if (-not [string]::IsNullOrWhiteSpace($Name)) {
         $policies = @($policies | Where-Object { $_.Name -like $Name -or $_.Policy -like $Name })
