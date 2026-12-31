@@ -61,7 +61,8 @@ function Get-PurviewDlpCompliancePolicy {
     $routeName = if ($Summary) { 'GetDlpCompliancePolicySummary' } else { 'GetDlpCompliancePolicy' }
     try {
         $response = Invoke-PurviewRegisteredRoute -Name $routeName -TenantId $TenantId -PreserveJsonArray `
-            -PreserveJsonDateStrings:$WithDiagnostics -RequireHttp200:($Status -or $WithDiagnostics)
+            -PreserveJsonDateStrings:$WithDiagnostics -RequireHttp200:($Status -or $WithDiagnostics) `
+            -ValidateJsonMemberNames:($Status -or $WithDiagnostics)
     }
     catch {
         if ($Status -or $WithDiagnostics) { throw 'Unable to retrieve DLP policy status.' }
