@@ -14,6 +14,9 @@ function Get-PurviewDlpPolicyMap {
     .PARAMETER WithAlertPolicyId
     Adds AlertPolicyId from the scoped rule's configured ProtectionAlertId dependency.
     An empty dependency array or an unverified rule yields null. No extra reads.
+    .PARAMETER CompareRuleState
+    Adds ScopedDisabled and InventoryDisabled from the two existing reads. Missing
+    values remain null. Neither value confirms enforcement.
     .PARAMETER TenantId
     Selects the tenant for all reads in the current session.
     .EXAMPLE
@@ -28,11 +31,12 @@ function Get-PurviewDlpPolicyMap {
         [int]$MaxPolicies = 25,
         [string]$TenantId,
         [switch]$IncludeRuleImmutableId,
-        [switch]$WithAlertPolicyId
+        [switch]$WithAlertPolicyId,
+        [switch]$CompareRuleState
     )
 
     function ConvertTo-PurviewDlpPolicyMapEntry {
-        param($Policy, $Rule, $ImmutableId, $AlertId)
+        param($Policy, $Rule, $ImmutableId, $AlertId, $ScopedDisabled)
 
         if ($null -ne $Rule) { Assert-PurviewDlpRuleName -Rule $Rule }
         $entry = [ordered]@{
@@ -49,6 +53,15 @@ function Get-PurviewDlpPolicyMap {
         }
         if ($IncludeRuleImmutableId) { $entry.RuleImmutableId = $ImmutableId }
         if ($WithAlertPolicyId) { $entry.AlertPolicyId = $AlertId }
+        if ($CompareRuleState) {
+            $inventoryDisabled = $Rule.Disabled
+            if (($null -ne $ScopedDisabled -and $ScopedDisabled -isnot [bool]) -or
+                ($null -ne $inventoryDisabled -and $inventoryDisabled -isnot [bool])) {
+                throw 'Invalid DLP rule state.'
+            }
+            $entry.ScopedDisabled = $ScopedDisabled
+            $entry.InventoryDisabled = $inventoryDisabled
+        }
         [pscustomobject]$entry
     }
 
@@ -77,7 +90,7 @@ function Get-PurviewDlpPolicyMap {
     try {
         $ids = @($policies | ForEach-Object { $_.Guid })
         $membership = Get-PurviewDlpRuleMembership -PolicyGuids $ids -Tenant $tenant -Session $session -Guard $guard `
-            -IncludeRuleImmutableId:$IncludeRuleImmutableId -WithAlertPolicyId:$WithAlertPolicyId
+            -IncludeRuleImmutableId:$IncludeRuleImmutableId -WithAlertPolicyId:$WithAlertPolicyId -CompareRuleState:$CompareRuleState
         $rows = @(
             foreach ($policy in $policies) {
                 $keys = $membership.ByPolicy[$policy.Guid]
@@ -86,7 +99,10 @@ function Get-PurviewDlpPolicyMap {
                 foreach ($key in $keys) {
                     $immutable = if ($IncludeRuleImmutableId) { $membership.ImmutableIds[$key] }
                     $alertId = if ($WithAlertPolicyId) { $membership.AlertPolicyIds[$key] }
-                    ConvertTo-PurviewDlpPolicyMapEntry -Policy $policy -Rule $membership.Inventory[$key] -ImmutableId $immutable -AlertId $alertId
+                    $disabled = $null
+                    if ($CompareRuleState) { $disabled = $membership.ScopedDisabled[$key] }
+                    ConvertTo-PurviewDlpPolicyMapEntry -Policy $policy -Rule $membership.Inventory[$key] `
+                        -ImmutableId $immutable -AlertId $alertId -ScopedDisabled $disabled
                 }
             }
             foreach ($key in $membership.Inventory.psbase.Keys) {
