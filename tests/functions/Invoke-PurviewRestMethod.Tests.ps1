@@ -19,6 +19,31 @@ Describe 'Invoke-PurviewRestMethod' {
         Set-PurviewConnectionSettings -SccAuth 'cookie-value' -TenantId '11111111-1111-1111-1111-111111111111' -SkipValidation | Out-Null
     }
 
+    It 'rejects duplicate <Field> before returning <View> policy results' -ForEach @(
+        @{ View = 'DLP status'; Field = 'LastPage'; Policy = 'DlpCompliancePolicy'; Options = @{ Status = $true } }
+        @{ View = 'DLP diagnostics'; Field = 'FailedLocations'; Policy = 'DlpCompliancePolicy'; Options = @{ WithDiagnostics = $true } }
+        @{ View = 'auto-label status'; Field = 'ItemsMatchedDuringTestMode'; Policy = 'AutoSensitivityLabelPolicy'; Options = @{ Status = $true } }
+    ) {
+        $row = '{"Name":"private-policy-marker","Guid":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"'
+        $json = if ($Field -eq 'LastPage') {
+            '{"LastPage":false,"LastPage":true,"ResultData":[' + $row + '}]}'
+        }
+        else {
+            '{"ResultData":[' + $row + ',"' + $Field + '":3,"' + $Field + '":0}]}'
+        }
+        Mock Test-PurviewConnectionRefreshRequired -ModuleName PurviewInternals { $false }
+        Mock Invoke-WebRequest -ModuleName PurviewInternals {
+            [pscustomobject]@{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $json }
+        }
+        $rows = [Collections.Generic.List[object]]::new()
+        { & "Get-Purview$Policy" @Options | ForEach-Object { $rows.Add($_) } } | Should -Throw 'Unable to retrieve * policy status.'
+        $rows.Count | Should -Be 0
+        ($global:Error | Out-String) | Should -Not -Match 'private-policy-marker'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter {
+            ([uri]$Uri).AbsolutePath -eq "/apiproxy/di/find/$Policy"
+        }
+    }
+
     It 'rejects <Shape> before projecting eDiscovery cases' -ForEach @(
         @{ Shape = 'HTTP partial content'; Code = 206; FixtureJson = '{"value":[{"id":"synthetic"}]}' }
         @{ Shape = 'duplicate continuation metadata'; Code = 200; FixtureJson = '{"@odata.nextLink":"private-case-link","@odata.nextLink":null,"value":[]}' }
