@@ -112,6 +112,17 @@ In a follow-up with temporary List Viewer access, the portal grouped items by da
 
 The distinct counts identify `M365;EXO` as Exchange, `M365;ODB` as OneDrive, `M365;SPO` as SharePoint, `M365;Teams` as Teams and `M365;Copilot` as Copilot in these responses. Separate module reads matched 49 of 49 sensitive info type IDs to `Get-PurviewDlpSensitiveInformationType` by `Id`. Both sensitivity label IDs matched `Get-PurviewSensitivityLabel` by `Guid` and `ImmutableId`, with no matches by `Id`. This workload comparison did not establish the portal reporting time, location-level grouping or populated retention labels.
 
+### Data Explorer snapshot comparison
+
+On 2026-12-31 we compared two native Data Explorer responses with `Get-PurviewDataExplorerAggregate -IncludeWorkloadCounts` at `a30dca8`. The lab operator had temporary Content Explorer List Viewer access. We supplied the original HTTP 200 response text from each portal `GetTypeAggregatesV2` POST to the reader through a local HTTP mock. This kept the classification filter and reporting snapshot fixed for each comparison.
+
+| Type | Snapshot returned by the portal (UTC) | ID and count pairs matched | Counts on buttons checked by name |
+| --- | --- | ---: | --- |
+| Sensitivity | `2026-12-31T08:26:26.4297490Z` | 2 of 2 | 12, 1 |
+| SensitiveInformationType | `2026-12-31T08:26:28.2892189Z` | 49 of 49 | 587, 86, 55, 54, 50 |
+
+The reader preserved each cloud name and timestamp string. Separate live PowerShell requests returned the same leading counts with different timestamps. We could not verify a time displayed in the grid. Keep the snapshot with its classification type when comparing results. Neither a shared timestamp across types nor the age of the underlying data follows from matching counts.
+
 ### Data Explorer SharePoint locations
 
 On 2026-12-31, with temporary Content Explorer List Viewer access, we compared the portal's classification buttons against the type definitions and aggregates loaded by that page. For the displayed rows, both the name and count matched for five sensitive info types, two sensitivity labels and five trainable classifiers. The portal's `GetTypesV2` response mapped every populated aggregate ID to one `TagRecords` entry within its type. Separate reads with `Get-PurviewClassificationType` matched all 49 sensitive info types, two labels and 11 classifiers by ID. No retention label had a populated aggregate.
