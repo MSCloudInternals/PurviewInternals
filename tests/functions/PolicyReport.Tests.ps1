@@ -489,7 +489,7 @@ Describe 'Policy report JSON transport' {
             { Get-PurviewAutoSensitivityLabelPolicy -AdminDetail -Identity $id -TenantId fixture | ForEach-Object { $seen.Add($_) } } |
                 Should -Throw 'Unable to verify auto-label policy test status*'
             $seen.Count | Should -Be 0
-            ($global:Error | Out-String) | Should -Not -Match 'private-auto-blob'
+            ($global:Error | Out-String) | Should -Not -Match 'private-auto'
             if ($kind -eq 'session change') {
                 Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Times 1 -Exactly
             }
