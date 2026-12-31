@@ -356,11 +356,16 @@ Describe 'DLP compliance policy and rule commands' {
 
         It 'discards detail after a session replacement without revision change' {
             Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals {
-                $script:purviewPortalSession.Dispose()
-                $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                & (Get-Module PurviewInternals) {
+                    $script:purviewPortalSession.Dispose()
+                    $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                }
                 $wire
             }
             { Get-PurviewDlpCompliancePolicy -AdminDetail -Identity $policy } | Should -Throw 'Unable to verify*'
+            InModuleScope PurviewInternals {
+                $script:purviewPortalSession.Cookies.Count | Should -Be 0
+            }
             Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Times 1 -Exactly
         }
     }

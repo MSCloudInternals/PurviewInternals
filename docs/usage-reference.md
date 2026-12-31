@@ -364,6 +364,15 @@ if (@($policy).Count -eq 1) {
 
 The command makes one Admin request with [IncludeTestModeResults](https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/get-autosensitivitylabelpolicy#-includetestmoderesults) and `DistributionDetail` enabled. It returns the same aggregate fields as `-Status`. It omits individual matches and treats the policy’s raw `DistributionResults` as opaque. A reported `DistributionStatus` of `Error` describes the policy and can appear in a successful read. Use it separately from `-Raw` and `-Status`. An explicit null test status means unknown. A missing test status field, a missing or blank distribution status, an envelope warning, an incomplete response or a conflicting policy ID stops the read. In the [lab comparison](portal-coverage.md#auto-label-test-mode), both an expired test and a completed test reported zero matches.
 
+To check one site in 0.4.0 development, supply its literal HTTPS URL with the policy GUID. The comparison uses the bindings already in the response. It neither sends the supplied URL nor opens the site.
+
+```powershell
+Get-PurviewAutoSensitivityLabelPolicy -AdminDetail -Identity $policy.Guid -SharePointSite 'https://contoso.sharepoint.com/sites/pilot' |
+    Select-Object Name, SharePointScope, TestModeStatus, DistributionStatus
+```
+
+`SharePointScope` follows the [same matching rules as DLP](#check-a-sharepoint-site-against-one-dlp-policy). An explicit exception wins. Missing binding evidence can yield `Unknown`, and adaptive scope can yield `Unsupported`. Distribution status describes the policy as a whole. An included site and a policy error together cannot establish a failure at that site.
+
 Create a policy with `-Name` and `-ApplySensitivityLabel`. Use `-Mode` with `TestWithoutNotifications`, `TestWithNotifications`, `Enable`, or `Disable`. Policy creation accepts Exchange, SharePoint, and OneDrive locations. Use the corresponding `Add` and `Remove` location parameters to change the policy scope.
 
 A rule requires `-Name` and `-Policy` at creation. Supply `-ContentContainsSensitiveInformation` as JSON text or a structured object or array. The rule getter streams records and supports exact case-insensitive filtering by `-Identity` and `-Policy`. Call it with `-Raw` alone to retrieve the response envelope or top-level JSON array.
