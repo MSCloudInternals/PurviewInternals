@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- `Get-PurviewDlpAlertInsight` rejects incomplete or multiple reports, malformed policies and rules, and alert counts that cannot be summed safely before applying local filters.
 - `Get-PurviewEDiscoveryCase` now requires HTTP 200 and unique JSON field names. It rejects lists with a continuation link or an invalid or mismatched `@odata.count` before returning any cases.
 
 ## [0.3.1] - Policy reporting and settings reliability
