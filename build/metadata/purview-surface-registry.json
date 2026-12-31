@@ -3279,6 +3279,16 @@
       "evidence": "portal-live-capture"
     },
     {
+      "name": "GetDataExplorerTypeAggregates",
+      "surface": "Proxy",
+      "family": "purviewplatform",
+      "method": "POST",
+      "path": "/purviewplatform/api/v1/insight/GetTypeAggregatesV2",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-empty-and-populated"
+    },
+    {
       "name": "GetDlpAlertAgentPolicyInsight",
       "surface": "Proxy",
       "family": "di",
