@@ -70,6 +70,8 @@ A separate lab check across nine policy scopes found 13 rules with distinct assi
 
 The [status view](usage-reference.md#check-dlp-policy-status) uses the existing DataInsights policy detail read. Across eight existing policies, `DistributionSyncStatus` was `Success` and the portal showed **Sync completed**. A new policy returned `Pending` for that field and showed **Sync in progress**. The nine-row response reported `LastPage = true`, `RecordCount = 9` and `TotalResultCount = -1` (unknown). All nine reported `DistributionStatus` as `Pending` and null `SimulationStatus`. All three location counts were zero on the existing policies. These observations do not verify deployment, enforcement, failure details or simulation results.
 
+On 2026-12-31, a [comparison by policy GUID](usage-reference.md#compare-dlp-distribution-reports) at `6c631d9` found the same difference for all nine distinct policies. The `-Status` inventory returned `DistributionStatus = Pending`, while each subsequent `-AdminDetail` read returned `DistributionStatus = Success`. Both sources reported `DistributionSyncStatus = Success` for every policy. These sequential reads do not show when distribution changed or whether the controls took effect.
+
 ### DLP Alerts Standard tab
 
 On 2026-12-28 the native Purview page `/datalossprevention/alertspage` showed **“No alerts to show”** on the Standard tab. Repeated `GET /apiproxy/di/find/Alert` requests with `pagesize=200` returned HTTP 200. The JSON body had `ResultCode: 204`, `ResultData: null`, `LastPage: true`, both counts at `-1` and empty error strings. The counts do not establish a numeric total.

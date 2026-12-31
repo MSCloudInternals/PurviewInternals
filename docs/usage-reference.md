@@ -507,6 +507,31 @@ The switch takes an assigned policy GUID and issues one Admin request. Use it se
 
 Keep the two observations separate. For [one expired simulation](portal-coverage.md#expired-dlp-simulation), inventory returned null item counts and detail returned zeros. Neither establishes a completed scan, effective enforcement or absence of matches.
 
+### Compare DLP distribution reports
+
+If inventory shows `Pending` after the portal reports **Sync completed**, compare the distribution and sync fields independently. In 0.4.0 development, this example reads inventory once, requests Admin detail once per policy and shows only differences. It stops before any detail reads if inventory exceeds ten policies. For a larger inventory, add `-Identity` to the first command to select one policy locally.
+
+```powershell
+$inventory = @(Get-PurviewDlpCompliancePolicy -Status -ErrorAction Stop)
+if ($inventory.Count -gt 10) { throw "Select fewer policies before requesting detail." }
+
+$comparison = @(
+    foreach ($policy in $inventory) {
+        $detail = Get-PurviewDlpCompliancePolicy -AdminDetail -Identity $policy.Guid -ErrorAction Stop
+        [pscustomobject]@{
+            PolicyGuid = $policy.Guid
+            InventoryDistribution = $policy.DistributionStatus
+            AdminDistribution = $detail.DistributionStatus
+            InventorySync = $policy.DistributionSyncStatus
+            AdminSync = $detail.DistributionSyncStatus
+        }
+    }
+)
+$comparison | Where-Object { $_.InventoryDistribution -ne $_.AdminDistribution -or $_.InventorySync -ne $_.AdminSync }
+```
+
+Run the comparison in one stable session. Discard it if the connection or policy configuration changes between requests. An empty result can mean the selected inventory was empty. A difference between [inventory and Admin detail](portal-coverage.md#dlp-policy-sync-status) does not establish a transition or prove enforcement at a particular location.
+
 ### Aggregate report validation
 
 Auto-label `-Status`, DLP `-Status` and DLP `-WithDiagnostics` each read the inventory once. All three require HTTP 200 and validate every row before output, including rows outside the filter. An empty inventory can still return `ResultCode = 204` in the JSON body. `-Identity` matches the fields listed under DLP status, including `ExchangeObjectId`. Duplicate or unassigned GUIDs, missing names, malformed counters, service errors, partial responses (206 or `PartialContent`) and inconsistent counts stop the report. As with retention location lookups, envelopes and rows may omit `ResultStatus` or supply exactly `Success`. If present, `LastPage` must be Boolean true and `HasMore`, `HasMorePages` and `IsTruncated` must be Boolean false. Both `RecordCount` and `TotalResultCount` accept integer `-1` for unknown.
