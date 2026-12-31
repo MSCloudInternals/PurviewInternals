@@ -33,6 +33,14 @@ Each getter sends one POST to `https://purview.microsoft.com` with the JSON body
 
 The service returned HTTP 200 and a JSON array from each endpoint during route verification. Assessment records included `name`, `groupName`, `groupId`, `productId`, `productName`, `regulationId`, `regulationName`, and `templateId`. Improvement action records included `id`, `title`, `serviceId`, `serviceName`, `score`, `maxScore`, `actionStatus`, and `AssignedTo`.
 
+### Compliance Manager page size
+
+`-PageSize` sets the requested size. It does not cap the rows returned by either command. The commands apply local filters to the entire response. To limit displayed results, pipe the filtered output to `Select-Object -First 25`. This leaves the size of the network response unchanged.
+
+On 2026-12-31, requests for 1 and 25 improvement actions each returned the same set of 499 distinct IDs in the lab. Requests for 1 and 25 assessments each returned three rows. These observations do not establish tenant-wide completeness.
+
+All 499 actions had integer scores between zero and their respective maximum scores. In a separate request with the default size, the 499 rows contained six distinct `actionStatus` values and one shared nonblank `AssignedTo` string. The string alone did not establish who owned the actions. The first action and its first assessment detail did not expose a separate test status field.
+
 ## Purview Ucc Admin API
 
 These commands POST to `/apiproxy/admin/Beta/{tenantId}/InvokeCommand` with `x-servicetype: Ucc` and `x-clientpkgversion`. The request body contains `CmdletInput.CmdletName` and includes `CmdletInput.Parameters` for writes. Read filters run locally.
