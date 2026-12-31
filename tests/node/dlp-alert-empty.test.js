@@ -113,6 +113,12 @@ test('matches only the selected Standard filter and preserves the unfiltered def
   }
 });
 
+test('matches a literal combined Standard filter with independent dates and spacing', () => {
+  const observation = structuredClone(fixture);
+  observation.query.Filter = " AlertSource eq 'Office 365 Security & Compliance' and AlertCategory any 1 and StartDate eq 2026-12-01T09:00:00.000Z and EndDate eq 2026-12-31T09:00:00.000Z and AlertSeverity any 2,0 and AlertStatus any 1,3 and ExcludeSimulationAlerts eq true ";
+  assert.equal(matchesEmptyObservation(JSON.stringify(observation), 'High,Low+Active,Resolved'), true);
+});
+
 test('rejects reordered, repeated, misplaced and unobserved clauses', () => {
   const selection = 'High,Low+Active,Resolved';
   const clause = 'AlertSeverity any 2,0 and AlertStatus any 1,3';
