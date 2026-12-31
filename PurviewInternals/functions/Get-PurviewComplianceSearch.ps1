@@ -75,6 +75,9 @@ function Get-PurviewComplianceSearch {
             $PSBoundParameters.ContainsKey('Case') -or $PSBoundParameters.ContainsKey('ForCase')) {
             throw 'Specify one assigned job GUID without -Identity, -Case, -ForCase or -Raw.'
         }
+        if ($PSBoundParameters.ContainsKey('TenantId') -and [string]::IsNullOrWhiteSpace($TenantId)) {
+            throw 'Specify a nonblank tenant ID or omit -TenantId.'
+        }
         $previousError = if ($global:Error.Count) { $global:Error[0] }
         try {
             $session = $script:purviewPortalSession
@@ -92,8 +95,7 @@ function Get-PurviewComplianceSearch {
             $caseId = Get-PurviewComplianceAssignedGuid -Value $row.CaseId
             if (-not $caseId -or (Get-PurviewComplianceAssignedGuid -Value $row.JobRunId) -ne $job -or
                 (Get-PurviewComplianceAssignedGuid -Value $row.Identity) -ne $job -or
-                $row.Status -isnot [string] -or [string]::IsNullOrWhiteSpace($row.Status) -or
-                $row.Status -match '[\p{Cc}\p{Zl}\p{Zp}]' -or
+                $row.Status -isnot [string] -or $row.Status -cnotmatch '\A[A-Za-z][A-Za-z0-9_]{0,63}\z' -or
                 ($null -ne $row.Items -and (($row.Items -isnot [int] -and $row.Items -isnot [long]) -or $row.Items -lt 0))) {
                 throw 'Invalid search job.'
             }

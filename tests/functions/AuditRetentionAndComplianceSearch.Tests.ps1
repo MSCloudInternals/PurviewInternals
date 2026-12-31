@@ -147,8 +147,15 @@ Describe 'Audit retention and compliance search Admin commands' {
             Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
         }
 
+        It 'rejects explicitly blank job tenants without falling back to the active connection' {
+            foreach ($blank in '', '   ') {
+                { Get-PurviewComplianceSearch -JobRunId $job -TenantId $blank } | Should -Throw
+            }
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+        }
+
         It 'rejects <_> without returning job or private fields' -ForEach @(
-            'missing','fallback list','wrong job','wrong identity','zero case','missing case','blank state','array state',
+            'missing','fallback list','wrong job','wrong identity','zero case','missing case','blank state','array state','diagnostic','oversize',
             'negative','fraction','string','array count','duplicate count','warning','continued','partial','service error','session replacement'
         ) {
             switch ($_) {
@@ -159,6 +166,8 @@ Describe 'Audit retention and compliance search Admin commands' {
                 'zero case' { $row.CaseId = [guid]::Empty }
                 'missing case' { $row.Remove('CaseId') }
                 'blank state' { $row.Status = ' ' }
+                'diagnostic' { $row.Status = 'Failed: private-search@example.test' }
+                'oversize' { $row.Status = 'A' * 65 }
                 'array state' { $row.Status = @('Starting') }
                 'negative' { $row.Items = -1 }
                 'fraction' { $row.Items = 1.2 }
