@@ -88,6 +88,53 @@ Describe 'Audit retention and compliance search Admin commands' {
         }
     }
 
+    It 'scopes the search request to a Standard case and filters identity locally' {
+        $reply = '{"value":[{"Name":"Other","Identity":"a","CaseId":"c"},{"Name":"Pilot","Identity":"b","CaseId":"c","Status":"NotStarted"}]}'
+        $found = @(Get-PurviewComplianceSearch -ForCase 'Case A' -Identity pilot -TenantId override)
+        $found.Count | Should -Be 1
+        $found[0].Identity | Should -BeExactly 'b'
+        $found[0].Status | Should -BeExactly 'NotStarted'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $sent = (ConvertFrom-Json -InputObject $Body -AsHashtable).CmdletInput
+            $sent.CmdletName -ceq 'Get-ComplianceSearch' -and $sent.Parameters.Count -eq 1 -and
+                $sent.Parameters.Case -ceq 'Case A' -and $Headers['x-tid'] -ceq 'override' -and
+                $Headers['x-clientpage'] -ceq 'ediscovery@scc'
+        }
+    }
+
+    It 'keeps Case local and handles empty and singleton server results' {
+        @(Get-PurviewComplianceSearch -ForCase Pilot).Count | Should -Be 0
+        $reply = '{"value":[{"Name":"2026-01-01T12:00:00Z","Identity":"a","CaseId":"c"}]}'
+        (Get-PurviewComplianceSearch -ForCase Pilot).Name | Should -BeExactly '2026-01-01T12:00:00Z'
+        (Get-PurviewComplianceSearch -Case c).Identity | Should -Be 'a'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            -not (ConvertFrom-Json -InputObject $Body -AsHashtable).CmdletInput.Contains('Parameters')
+        }
+    }
+
+    It 'rejects unsupported search scopes before dispatch' {
+        { Get-PurviewComplianceSearch -ForCase ' ' } | Should -Throw
+        { Get-PurviewComplianceSearch -ForCase Pilot -Raw } | Should -Throw '*-Raw*'
+        { Get-PurviewComplianceSearch -ForCase Pilot -Case Other } | Should -Throw '*-Case*'
+        { Get-PurviewComplianceSearch -ForCase Pilot -TenantId 'bad/tenant' } | Should -Throw '*tenant*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+    }
+
+    It 'rejects incomplete or ambiguous case search results before filtering <_>' -ForEach @(
+        '{"value":[],"@adminapi.warnings":["private"]}'
+        '{"value":[],"@odata.nextLink":"private"}'
+        '{"value":[],"SearchId":"private"}'
+        '{"value":[],"@odata.count":1}'
+        '{"value":[{"Name":"Pilot","Identity":"a"},{"Status":"NotStarted"}]}'
+    ) {
+        $reply = $_
+        $seen = [Collections.Generic.List[object]]::new()
+        { Get-PurviewComplianceSearch -ForCase Review -Identity Pilot | ForEach-Object { $seen.Add($_) } } | Should -Throw
+        $seen.Count | Should -Be 0
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+    }
+
     It 'sends only the group to Get-ComplianceCase and applies the existing filters locally' {
         $reply = '{"value":[{"Name":"Other","Identity":"a","Status":"Active"},{"Name":"Pilot","Identity":"b","Status":"Active"},{"Name":"Pilot","Identity":"c","Status":"Closed"}]}'
         $cases = @(Get-PurviewComplianceCase -ForRoleGroup 'Case Review' -Status active -Identity pilot -TenantId override)
