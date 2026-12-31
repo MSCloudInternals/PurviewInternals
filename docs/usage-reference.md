@@ -461,6 +461,23 @@ The command reads policy status once, checks each policy scope, then reads rule 
 
 The reads occur sequentially. The command stops before output if a response is incomplete, the connection changes, or a scoped rule has conflicting parents or no inventory match. Retry after policy edits settle. Distribution status describes the policy at read time and cannot prove enforcement or explain a historical alert on its own.
 
+### Compare DLP rule state
+
+In 0.4.0 development, add `-CompareRuleState` to compare the Boolean `Disabled` fields from the scoped Admin read and the lightweight inventory. The map uses its existing requests. This example selects disagreements where both values were supplied.
+
+```powershell
+Get-PurviewDlpPolicyMap -CompareRuleState |
+    Where-Object {
+        $null -ne $_.ScopedDisabled -and $null -ne $_.InventoryDisabled -and
+        $_.ScopedDisabled -ne $_.InventoryDisabled
+    } |
+    Select-Object PolicyGuid, RuleGuid, Mode, ScopedDisabled, InventoryDisabled
+```
+
+Missing or null flags remain null. An unresolved inventory row can supply only `InventoryDisabled`. An empty policy scope has neither flag. A non-Boolean value stops the requested comparison before any output. `Verified` still describes the rule’s parent relationship.
+
+In one lab check, both the scoped Admin read and a separate lookup by rule name reported `Disabled = true`. Inventory reported `false` for the same GUID. The parent policy was disabled. These sequential reads establish neither the reason for the difference nor effective enforcement.
+
 ### Check DLP policy status
 
 ```powershell

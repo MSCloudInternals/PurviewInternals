@@ -457,7 +457,7 @@ function Assert-PurviewDlpRuleParent {
 
 function Get-PurviewDlpRuleMembership {
     param([guid[]]$PolicyGuids, [string]$Tenant, $Session, [hashtable]$Guard,
-        [switch]$IncludeRuleImmutableId, [switch]$WithAlertPolicyId)
+        [switch]$IncludeRuleImmutableId, [switch]$WithAlertPolicyId, [switch]$CompareRuleState)
 
     $readOptions = @{
         WebSession              = $session
@@ -474,6 +474,7 @@ function Get-PurviewDlpRuleMembership {
         $alertPolicyIds = @{}
         $seenAlerts = [Collections.Generic.HashSet[guid]]::new()
     }
+    if ($CompareRuleState) { $scopedDisabled = @{} }
     $byPolicy = @{}
     foreach ($policyGuid in $PolicyGuids) {
         $request = Get-PurviewDlpAdminRequest -TenantId $tenant
@@ -489,6 +490,7 @@ function Get-PurviewDlpRuleMembership {
             $key = Get-PurviewDlpRuleGuid -Record $rule
             if ($owners.ContainsKey($key)) { throw 'Duplicate scoped rule.' }
             $owners[$key] = $policyGuid
+            if ($CompareRuleState) { $scopedDisabled[$key] = $rule.Disabled }
             if ($IncludeRuleImmutableId) {
                 $immutable = Get-PurviewComplianceAssignedGuid -Value $rule.ImmutableId
                 if (-not $immutable -or -not $seenIds.Add($immutable)) { throw 'Missing or ambiguous immutable rule ID.' }
@@ -551,6 +553,7 @@ function Get-PurviewDlpRuleMembership {
     $membership = @{ Inventory = $index; ByPolicy = $byPolicy; Owners = $owners }
     if ($IncludeRuleImmutableId) { $membership.ImmutableIds = $immutableIds }
     if ($WithAlertPolicyId) { $membership.AlertPolicyIds = $alertPolicyIds }
+    if ($CompareRuleState) { $membership.ScopedDisabled = $scopedDisabled }
     return $membership
 }
 

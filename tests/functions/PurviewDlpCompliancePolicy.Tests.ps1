@@ -393,6 +393,66 @@ Describe 'DLP compliance policy and rule commands' {
             } -ModuleName PurviewInternals
         }
 
+        It 'keeps conflicting scoped and inventory states separate without extra reads' {
+            $firstRule.Disabled = $true
+            $rules.ResultData[0].Disabled = $false
+            $rules.ResultData[1].Disabled = $true
+            $map = @(Get-PurviewDlpPolicyMap -CompareRuleState)
+            $map.Count | Should -Be 3
+            $map[0].Relationship | Should -BeExactly Verified
+            $map[0].ScopedDisabled | Should -BeOfType ([bool])
+            $map[0].ScopedDisabled | Should -BeTrue
+            $map[0].InventoryDisabled | Should -BeOfType ([bool])
+            $map[0].InventoryDisabled | Should -BeFalse
+            $map[1].Relationship | Should -BeExactly NoRulesReturned
+            $map[1].PSObject.Properties.Name | Should -Contain ScopedDisabled
+            $map[1].PSObject.Properties.Name | Should -Contain InventoryDisabled
+            $null -eq $map[1].ScopedDisabled | Should -BeTrue
+            $null -eq $map[1].InventoryDisabled | Should -BeTrue
+            $map[2].Relationship | Should -BeExactly Unresolved
+            $null -eq $map[2].ScopedDisabled | Should -BeTrue
+            $map[2].InventoryDisabled | Should -BeTrue
+            Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 2 -Exactly
+            Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Times 2 -Exactly
+        }
+
+        It 'preserves missing and null states alongside optional identifiers' {
+            $firstRule.Disabled = $false
+            $firstRule.ImmutableId = $immutable
+            $firstRule.ExternalScenarioDependancies = @()
+            $rules.ResultData[0].Disabled = $null
+            $map = @(Get-PurviewDlpPolicyMap -CompareRuleState -WithAlertPolicyId -IncludeRuleImmutableId)
+            $map[0].RuleImmutableId | Should -Be ([guid]$immutable)
+            $map[0].ScopedDisabled | Should -BeOfType ([bool])
+            $map[0].ScopedDisabled | Should -BeFalse
+            $null -eq $map[0].InventoryDisabled | Should -BeTrue
+            $null -eq $map[2].InventoryDisabled | Should -BeTrue
+            $firstRule.Remove('Disabled')
+            $map = @(Get-PurviewDlpPolicyMap -CompareRuleState)
+            $null -eq $map[0].ScopedDisabled | Should -BeTrue
+        }
+
+        It 'rejects non-Boolean <source> state atomically only when requested' -ForEach @(
+            @{ Source = 'scope' }
+            @{ Source = 'inventory' }
+            @{ Source = 'unresolved' }
+        ) {
+            switch ($Source) {
+                'scope' { $firstRule.Disabled = 'false' }
+                'scope array' { $firstRule.Disabled = @($false) }
+                'inventory' { $rules.ResultData[0].Disabled = 0 }
+                'unresolved' { $rules.ResultData[1].Disabled = @($true) }
+            }
+            $emitted = [Collections.Generic.List[object]]::new()
+            { Get-PurviewDlpPolicyMap -CompareRuleState | ForEach-Object { $emitted.Add($_) } } |
+                Should -Throw 'Unable to verify the DLP policy map*'
+            $emitted.Count | Should -Be 0
+            $defaultMap = @(Get-PurviewDlpPolicyMap)
+            $defaultMap.Count | Should -Be 3
+            $defaultMap[0].PSObject.Properties.Name | Should -Not -Contain ScopedDisabled
+            $defaultMap[0].PSObject.Properties.Name | Should -Not -Contain InventoryDisabled
+        }
+
         It 'projects a scoped alert policy GUID only when requested without additional reads' {
             $firstRule.ImmutableId = $immutable
             $firstRule.ExternalScenarioDependancies = @([pscustomobject]@{ _key = 'ProtectionAlertId'; _value = "{$($extra.ToUpperInvariant())}"; '_value@odata.type' = 'PRIVATE' })
