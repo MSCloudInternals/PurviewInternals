@@ -135,6 +135,7 @@ function Invoke-PurviewServiceRequest {
             $result = $content | ConvertFrom-Json -Depth 50 -NoEnumerate:$PreserveJsonArray
         }
         catch {
+            Remove-PurviewRequestErrorRecord -Record $_
             $result = $content
         }
     }

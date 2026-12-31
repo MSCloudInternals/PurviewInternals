@@ -89,6 +89,32 @@ Describe 'Service connection replacement' {
             Mock Invoke-WebRequest { throw 'Unexpected dispatch.' }
         }
 
+        It 'rejects replacement while decoding a service response' {
+            $original = $script:purviewConnectionRevision
+            try {
+                Mock Invoke-WebRequest {
+                    [pscustomobject]@{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{}' }
+                }
+                Mock ConvertFrom-Json {
+                    $script:purviewConnectionRevision = [object]::new()
+                    [pscustomobject]@{}
+                }
+                { Invoke-PurviewServiceRequest -Path account } |
+                    Should -Throw -ErrorId 'PurviewPortalConnectionChanged*' -ExpectedMessage '*already attempted*'
+                Should -Invoke Invoke-WebRequest -Exactly -Times 1
+            }
+            finally { $script:purviewConnectionRevision = $original }
+        }
+
+        It 'preserves the text fallback without retaining the parser error' {
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = 'unparsed' }
+            }
+            Mock ConvertFrom-Json { throw 'private-parser-fixture' }
+            Invoke-PurviewServiceRequest -Path account | Should -BeExactly 'unparsed'
+            ($global:Error | ForEach-Object { $_.Exception.Message }) -match 'private-parser-fixture' | Should -BeNullOrEmpty
+        }
+
         It 'does not dispatch after a replacement during token acquisition' {
             $original = $script:purviewConnectionRevision
             try {
