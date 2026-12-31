@@ -12,6 +12,15 @@ function Get-PurviewDlpCompliancePolicy {
 
     Checks distribution and simulation status for one policy.
 
+    .PARAMETER SharePointSite
+    With AdminDetail, compare a literal HTTPS site URL with configured SharePoint
+    bindings locally. Adds SharePointScope without resolving the site or testing enforcement.
+
+    .EXAMPLE
+    Get-PurviewDlpCompliancePolicy -Identity $policy.Guid -AdminDetail -SharePointSite 'https://contoso.sharepoint.com/sites/pilot'
+
+    Checks configured scope for one policy, including exceptions, in the same detail read.
+
     .PARAMETER WithDiagnostics
     Reports aggregate status, simulation flags, item counts, update time and availability
     of distribution results and error metadata. Omits payload contents. Cannot be combined
@@ -54,8 +63,36 @@ function Get-PurviewDlpCompliancePolicy {
 
         [switch]$WithDiagnostics,
 
-        [switch]$AdminDetail
+        [switch]$AdminDetail,
+
+        [ValidateNotNullOrWhiteSpace()]
+        [string]$SharePointSite
     )
+
+    function Resolve-PurviewDlpSharePointScope {
+        param($Record, [string]$Site)
+
+        # DLP uses workload-specific adaptive scopes and stores the site URL in Name.
+        $scope = @{ AdaptiveScopeLocation = $Record.SharePointAdaptiveScopes }
+        # Leave an invalid collection absent so a valid explicit exception still wins.
+        :collection foreach ($field in 'SharePointLocationException', 'SharePointLocation') {
+            if ($Record.$field -isnot [array]) { continue }
+            $names = [Collections.Generic.List[string]]::new()
+            foreach ($binding in $Record.$field) {
+                if ($binding.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject] -or
+                    $binding.Workload -isnot [string] -or -not $binding.Workload.Equals('SharePoint') -or
+                    $binding.Name -isnot [string]) { continue collection }
+                $names.Add($binding.Name)
+            }
+            $scope[$field] = $names.ToArray()
+        }
+        Resolve-PurviewRetentionScope -Record $scope -Location $Site -Workload SharePoint
+    }
+
+    if ($SharePointSite -and (-not $AdminDetail -or
+        -not (Test-PurviewRetentionLiteral -Location $SharePointSite -Workload SharePoint))) {
+        throw '-SharePointSite requires -AdminDetail and a literal HTTPS site URL.'
+    }
 
     if ($AdminDetail) {
         $policyGuid = Get-PurviewComplianceAssignedGuid -Value $Identity
@@ -93,6 +130,10 @@ function Get-PurviewDlpCompliancePolicy {
                 $report.IsSimulationPolicy -isnot [bool] -or [string]::IsNullOrWhiteSpace($report.DistributionStatus) -or
                 [string]::IsNullOrWhiteSpace($report.DistributionSyncStatus)) {
                 throw 'Incomplete or mismatched policy detail.'
+            }
+            if ($SharePointSite) {
+                $scope = Resolve-PurviewDlpSharePointScope -Record $response.value[0] -Site $SharePointSite
+                $report | Add-Member -NotePropertyName SharePointScope -NotePropertyValue $scope
             }
             Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
             if (-not [object]::ReferenceEquals($session, $script:purviewPortalSession)) { throw 'Session changed.' }
