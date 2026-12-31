@@ -560,6 +560,35 @@ Lab comparisons covered all-site inclusion, explicit inclusion and a nonmatching
 
 Check the policy mode separately. A disabled policy can still include a site in its configuration. The distribution fields describe the policy as a whole. This lookup cannot determine whether a file matched a rule, resolve alternate URLs or establish site-level enforcement.
 
+### Compare SharePoint policy scope
+
+In 0.4.0 development, use one literal site URL to compare DLP, auto-labeling and retention. Run the example in one connected session. It buffers the rows until all reads succeed. The retention reader calls its scope field `Assessment`, so the example gives it the same heading as the other two readers.
+
+```powershell
+$site = 'https://contoso.sharepoint.com/sites/pilot'
+$dlp = @(Get-PurviewDlpCompliancePolicy -Status -ErrorAction Stop)
+$auto = @(Get-PurviewAutoSensitivityLabelPolicy -Status -ErrorAction Stop)
+if ($dlp.Count + $auto.Count -gt 12) { throw 'Select fewer policies with -Identity.' }
+
+$reports = @(
+    foreach ($policy in $dlp) {
+        Get-PurviewDlpCompliancePolicy -AdminDetail -Identity $policy.Guid -SharePointSite $site -ErrorAction Stop |
+            Select-Object @{Name='Family'; Expression={'DLP'}}, Name, SharePointScope, DistributionStatus
+    }
+    foreach ($policy in $auto) {
+        Get-PurviewAutoSensitivityLabelPolicy -AdminDetail -Identity $policy.Guid -SharePointSite $site -ErrorAction Stop |
+            Select-Object @{Name='Family'; Expression={'Auto-label'}}, Name, SharePointScope, DistributionStatus
+    }
+    Get-PurviewRetentionPolicy -Location $site -Workload SharePoint -IncludePolicyStatus -ErrorAction Stop |
+        Select-Object @{Name='Family'; Expression={'Retention'}}, Name, @{Name='SharePointScope'; Expression={$_.Assessment}}, DistributionStatus
+)
+$reports
+```
+
+The example limits DLP and auto-labeling to 12 detail reads combined. To narrow either inventory, supply `-Identity` on its `-Status` call. Retention separately reads inventory and one detail per policy, up to 100 policies. The three inventories are sequential observations. Rerun the whole example if you change connections.
+
+Check `SharePointScope` and `DistributionStatus` independently. In the [lab comparison](portal-coverage.md#sharepoint-policy-scope-comparison), two policies included the site through `All`. One reported a distribution error. The report cannot locate that error or establish enforcement. Check the individual policy’s mode or enabled flag and simulation results before drawing conclusions.
+
 ### Compare DLP distribution reports
 
 If inventory shows `Pending` after the portal reports **Sync completed**, compare the distribution and sync fields independently. In 0.4.0 development, this example reads inventory once, requests Admin detail once per policy and shows only differences. It stops before any detail reads if inventory exceeds ten policies. For a larger inventory, add `-Identity` to the first command to select one policy locally.
