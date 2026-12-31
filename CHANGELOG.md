@@ -4,6 +4,7 @@
 
 ### Added
 
+- `Get-PurviewDlpCompliancePolicy -DistributionDetail` reads [distribution and simulation diagnostics](docs/usage-reference.md#read-one-dlp-policy-by-guid) for one policy GUID.
 - `Get-PurviewDataExplorerLocation` returns [SharePoint site counts](docs/usage-reference.md#data-explorer-sharepoint-locations) for one populated sensitivity label or sensitive information type.
 
 - `Get-PurviewRetentionPolicy -Location` can include [policy status](docs/usage-reference.md#sensitivity-labels-and-retention) with `-IncludePolicyStatus` without extra requests.

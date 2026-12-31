@@ -21,7 +21,8 @@ function Get-PurviewPolicyReport {
         [Parameter(Mandatory)]
         [ValidateSet('DlpStatus', 'DlpDiagnostics', 'AutoLabelStatus')]
         [string]$View,
-        [string]$Identity
+        [string]$Identity,
+        [switch]$Detail
     )
 
     $dlpStatus = $View -eq 'DlpStatus'
@@ -55,7 +56,7 @@ function Get-PurviewPolicyReport {
     }
 
     $records = @(Resolve-PurviewPolicyCollection -Response $Response -ResourceName $ResourceName `
-        -ResultCodeMode StrictReport -OpaqueRowFields $opaqueRowFields)
+        -ResultCodeMode StrictReport -OpaqueRowFields $opaqueRowFields -Detail:$Detail -StrictCounts:$Detail)
     $seen = [Collections.Generic.HashSet[string]]::new()
     $fields = $states + $flags + $counts + $dates
     # Buffer projections so a malformed nonmatching row invalidates the entire report.

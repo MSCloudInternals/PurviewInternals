@@ -466,6 +466,22 @@ Use `-WithDiagnostics` separately from `-Status`, `-Summary` and `-Raw`. Each `P
 
 `DistributionResultsAvailability` and `ErrorMetadataAvailability` distinguish `Absent` (missing property), `Null`, `Empty` (empty string, collection or object) and `Present` (other supplied value). Both `-Status` and `-WithDiagnostics` treat `DistributionResults` and `ErrorMetadata` directly on a policy row as opaque. Only `-WithDiagnostics` reports availability. An error message inside either payload does not invalidate the report. The report omits both payloads. Service errors on the envelope or elsewhere in a row, including nested errors, still stop the report. Populated results and errors remain unverified against the live service. Availability alone cannot establish a failure or success.
 
+### Read one DLP policy by GUID
+
+In the 0.4.0 development checkout, use `-DistributionDetail` to check a specific inventory row against the Admin service. The example makes a separate detail request only when the name selects one policy.
+
+```powershell
+$policies = @(Get-PurviewDlpCompliancePolicy -WithDiagnostics -Identity 'Devices Pilot')
+if ($policies.Count -eq 1) {
+    Get-PurviewDlpCompliancePolicy -DistributionDetail -Identity $policies[0].Guid |
+        Select-Object Name, DistributionStatus, DistributionSyncStatus, SimulationStatus, MatchedItemsCount, TotalItemsCount
+}
+```
+
+The switch takes an assigned policy GUID and issues one Admin request. Use it separately from `-WithDiagnostics`, `-Status`, `-Summary` and `-Raw`. It returns the same diagnostics fields as `-WithDiagnostics` and omits match data. A warning, incomplete response, conflicting identifier or missing distribution state stops the read without falling back to inventory.
+
+Keep the two observations separate. For [one expired simulation](portal-coverage.md#expired-dlp-simulation), inventory returned null item counts and detail returned zeros. Neither establishes a completed scan, effective enforcement or absence of matches.
+
 ### Aggregate report validation
 
 Auto-label `-Status`, DLP `-Status` and DLP `-WithDiagnostics` each read the inventory once. All three require HTTP 200 and validate every row before output, including rows outside the filter. An empty inventory can still return `ResultCode = 204` in the JSON body. `-Identity` matches the fields listed under DLP status, including `ExchangeObjectId`. Duplicate or unassigned GUIDs, missing names, malformed counters, service errors, partial responses (206 or `PartialContent`) and inconsistent counts stop the report. As with retention location lookups, envelopes and rows may omit `ResultStatus` or supply exactly `Success`. If present, `LastPage` must be Boolean true and `HasMore`, `HasMorePages` and `IsTruncated` must be Boolean false. Both `RecordCount` and `TotalResultCount` accept integer `-1` for unknown.
