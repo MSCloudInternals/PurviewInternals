@@ -3,12 +3,12 @@ function Get-PurviewDlpCompliancePolicy {
     .SYNOPSIS
     Gets DLP compliance policies from Purview.
 
-    .PARAMETER DistributionDetail
+    .PARAMETER AdminDetail
     Reads Admin diagnostics for one policy GUID supplied through Identity. Use this
     separately from the inventory views. Does not return matches or raw results.
 
     .EXAMPLE
-    Get-PurviewDlpCompliancePolicy -Identity $policy.Guid -DistributionDetail
+    Get-PurviewDlpCompliancePolicy -Identity $policy.Guid -AdminDetail
 
     Checks distribution and simulation status for one policy.
 
@@ -54,13 +54,13 @@ function Get-PurviewDlpCompliancePolicy {
 
         [switch]$WithDiagnostics,
 
-        [switch]$DistributionDetail
+        [switch]$AdminDetail
     )
 
-    if ($DistributionDetail) {
+    if ($AdminDetail) {
         $policyGuid = Get-PurviewComplianceAssignedGuid -Value $Identity
         if (-not $policyGuid -or $Status -or $WithDiagnostics -or $Summary -or $Raw) {
-            throw '-DistributionDetail requires -Identity with one assigned policy GUID and cannot be combined with other views.'
+            throw '-AdminDetail requires -Identity with one assigned policy GUID and cannot be combined with other views.'
         }
 
         $ErrorActionPreference = 'Stop'
@@ -69,7 +69,9 @@ function Get-PurviewDlpCompliancePolicy {
             $session = $script:purviewPortalSession
             $guard = Get-PurviewComplianceConnectionGuard -TrackActiveTenant
             $tenant = Resolve-PurviewSessionTenantId -WebSession $session -TenantId $TenantId
-            if (-not $session -or [string]::IsNullOrWhiteSpace($tenant)) { throw 'Missing session or tenant.' }
+            if (-not $session -or $tenant -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9.-]*\z') {
+                throw 'Missing session or invalid tenant.'
+            }
 
             $request = Get-PurviewDlpAdminRequest -TenantId $tenant
             Assert-PurviewConnectionNotDisconnected @guard
@@ -77,9 +79,11 @@ function Get-PurviewDlpCompliancePolicy {
                 -Parameters @{ Identity = $policyGuid; DistributionDetail = $true } `
                 -RequireHttp200 -PreserveJsonArray -PreserveJsonDateStrings
             Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
-            if ($null -ne $response.'@adminapi.warnings' -and
-                ($response.'@adminapi.warnings' -isnot [array] -or $response.'@adminapi.warnings'.Length)) {
-                throw 'Unexpected policy detail warnings.'
+            foreach ($field in '@adminapi.warnings', '@odata.warnings') {
+                $warnings = $response.$field
+                if ($null -ne $warnings -and ($warnings -isnot [array] -or $warnings.Length)) {
+                    throw 'Unexpected policy detail warnings.'
+                }
             }
             $report = Get-PurviewPolicyReport -Response $response -ResourceName GetDlpCompliancePolicy `
                 -View DlpDiagnostics -Detail

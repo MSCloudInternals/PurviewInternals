@@ -468,12 +468,12 @@ Use `-WithDiagnostics` separately from `-Status`, `-Summary` and `-Raw`. Each `P
 
 ### Read one DLP policy by GUID
 
-In the 0.4.0 development checkout, use `-DistributionDetail` to check a specific inventory row against the Admin service. The example makes a separate detail request only when the name selects one policy.
+In the 0.4.0 development checkout, use `-AdminDetail` to check a specific inventory row against the Admin service. The example makes a separate detail request only when the name selects one policy.
 
 ```powershell
 $policies = @(Get-PurviewDlpCompliancePolicy -WithDiagnostics -Identity 'Devices Pilot')
 if ($policies.Count -eq 1) {
-    Get-PurviewDlpCompliancePolicy -DistributionDetail -Identity $policies[0].Guid |
+    Get-PurviewDlpCompliancePolicy -AdminDetail -Identity $policies[0].Guid |
         Select-Object Name, DistributionStatus, DistributionSyncStatus, SimulationStatus, MatchedItemsCount, TotalItemsCount
 }
 ```

@@ -176,7 +176,7 @@ Describe 'DLP compliance policy and rule commands' {
         }
 
         It 'reads the exact policy once and returns diagnostics without match data' {
-            $result = @(Get-PurviewDlpCompliancePolicy -DistributionDetail -Identity "{$policy}" -TenantId override)
+            $result = @(Get-PurviewDlpCompliancePolicy -AdminDetail -Identity "{$policy}" -TenantId override)
             $result | Should -HaveCount 1
             $row = $result[0]
             $row.PSObject.TypeNames[0] | Should -BeExactly PurviewPortal.DlpCompliancePolicyDiagnostics
@@ -201,7 +201,7 @@ Describe 'DLP compliance policy and rule commands' {
         It 'preserves null simulation counters for a regular policy' {
             $detail.IsSimulationPolicy = $false
             $detail.SimulationStatus = $detail.MatchedItemsCount = $detail.TotalItemsCount = $null
-            $row = Get-PurviewDlpCompliancePolicy -DistributionDetail -Identity $policy
+            $row = Get-PurviewDlpCompliancePolicy -AdminDetail -Identity $policy
             $row.IsSimulationPolicy | Should -BeFalse
             $row.PSObject.Properties.Name | Should -Contain MatchedItemsCount
             $null -eq $row.MatchedItemsCount | Should -BeTrue
@@ -217,13 +217,13 @@ Describe 'DLP compliance policy and rule commands' {
             @{ Case = 'status'; Options = @{ Status = $true } }
         ) {
             if ($Case -in 'raw', 'summary', 'diagnostics', 'status') { $Options.Identity = $policy }
-            { Get-PurviewDlpCompliancePolicy -DistributionDetail @Options } | Should -Throw '-DistributionDetail requires*'
+            { Get-PurviewDlpCompliancePolicy -AdminDetail @Options } | Should -Throw '-AdminDetail requires*'
             Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 0 -Exactly
         }
 
         It 'rejects <_> without fallback or partial output' -ForEach @(
             'wrong GUID', 'conflicting Exchange ID', 'duplicate rows', 'empty rows', 'wrong envelope',
-            'warning', 'pending page', 'count mismatch', 'negative count', 'missing flag', 'missing status',
+            'warning', 'OData warning', 'pending page', 'count mismatch', 'negative count', 'missing flag', 'missing status',
             'duplicate member', 'HTTP 206', 'service error'
         ) {
             switch ($_) {
@@ -233,6 +233,7 @@ Describe 'DLP compliance policy and rule commands' {
                 'empty rows' { $wire.value = @() }
                 'wrong envelope' { $wire = @{ ResultData = @($detail) } }
                 'warning' { $wire['@adminapi.warnings'] = @('private-detail') }
+                'OData warning' { $wire['@odata.warnings'] = @('private-detail') }
                 'pending page' { $wire['@odata.nextLink'] = 'private-detail' }
                 'count mismatch' { $wire.RecordCount = -1 }
                 'negative count' { $detail.MatchedItemsCount = -1 }
@@ -243,11 +244,28 @@ Describe 'DLP compliance policy and rule commands' {
                 'service error' { $wire.ErrorMessage = 'private-detail' }
             }
             $rows = [Collections.Generic.List[object]]::new()
-            { Get-PurviewDlpCompliancePolicy -DistributionDetail -Identity $policy -ErrorAction Ignore |
+            { Get-PurviewDlpCompliancePolicy -AdminDetail -Identity $policy -ErrorAction Ignore |
                 ForEach-Object { $rows.Add($_) } } | Should -Throw 'Unable to verify DLP policy distribution detail.*'
             $rows.Count | Should -Be 0
             ($global:Error | Out-String) | Should -Not -Match 'private-detail'
             Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly
+        }
+
+        It 'rejects an unsafe tenant segment <_> without dispatch' -ForEach @(
+            'a/b', 'a\b', 'a?b', 'a#b', '..', 'a%2fb', "a`nb"
+        ) {
+            $target = $_
+            { Get-PurviewDlpCompliancePolicy -AdminDetail -Identity $policy -TenantId $target } |
+                Should -Throw 'Unable to verify*'
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 0 -Exactly
+        }
+
+        It 'still binds the short Debug option to the common parameter' {
+            $result = Get-PurviewDlpCompliancePolicy -D -Identity $policy 5>$null
+            $result.Name | Should -BeExactly Pilot
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter {
+                $Method -eq 'Get' -and $Uri -like '*/di/find/DlpCompliancePolicy*'
+            }
         }
 
         It 'discards detail after a session replacement without revision change' {
@@ -256,7 +274,7 @@ Describe 'DLP compliance policy and rule commands' {
                 $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
                 $wire
             }
-            { Get-PurviewDlpCompliancePolicy -DistributionDetail -Identity $policy } | Should -Throw 'Unable to verify*'
+            { Get-PurviewDlpCompliancePolicy -AdminDetail -Identity $policy } | Should -Throw 'Unable to verify*'
             Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Times 1 -Exactly
         }
     }
