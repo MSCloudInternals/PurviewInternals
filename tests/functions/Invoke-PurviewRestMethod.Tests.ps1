@@ -29,7 +29,9 @@ Describe 'Invoke-PurviewRestMethod' {
             @{ StatusCode = $Code; Headers = @{ 'Content-Type' = 'application/json' }; Content = $FixtureJson }
         }
         { Get-PurviewEDiscoveryCase } | Should -Throw -ErrorId 'PurviewEDiscoveryCaseUnavailable*'
-        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter {
+            ([uri]$Uri).AbsolutePath -eq "/apiproxy/aedmcc/ediscovery/v1/purviewcases"
+        }
     }
 
     It 'preserves date-shaped case names only on decoded proxy paths' {
