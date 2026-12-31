@@ -26,12 +26,14 @@ The [DLP policy status view](usage-reference.md#check-dlp-policy-status) starts 
 
 **0.4.0 · In development.** The [DLP policy map](usage-reference.md#map-dlp-rules-to-policies) traces rules to policies and shows distribution status.
 
+Activity Explorer now summarizes records [by activity](usage-reference.md#activity-explorer-counts-by-activity) or [by workload](usage-reference.md#activity-explorer-workload-counts). Both summaries matched independent counts of the [same responses](portal-coverage.md#activity-explorer-paging). The workload totals also matched the portal for one verified window. DLP alerts and Data Explorer counts still need populated examples before their scope can be confirmed.
+
 **Evidence and remaining work**
 
 - **DLP alerts.** The [Standard list and offline check](portal-coverage.md#dlp-alerts-standard-tab) cover only an empty list. Capture a populated Standard list and one detail response with the same synthetic alert ID. Record filters, paging fields, role, license and any Defender handoff.
 - **Audit events.** After the reader preserved interior spaces in continuation tokens, [portal comparison](portal-coverage.md#audit-investigations-and-insider-risk) matched all 1,838 distinct record IDs across 13 pages. Reconciliation with a CSV export and verification of export status remain open.
 - **Data Explorer.** [All four classification types](portal-coverage.md#data-explorer-aggregates) returned empty results. Defer implementation until populated results can be verified. Identify count fields, snapshot timestamps and any workload or location grouping in populated records.
-- **Activity Explorer.** [Paging checks](portal-coverage.md#activity-explorer-paging) showed that a short page can have a continuation. One run contained a repeated ID. Offline tests for [bounded reports](usage-reference.md#activity-explorer-paging) cover short pages, truncation and repeated identities. Compare workload totals with the portal for identical UTC bounds and filters. A terminal page alone cannot establish source completeness.
+- **Activity Explorer.** [Paging checks](portal-coverage.md#activity-explorer-paging) showed that a short page can have a continuation. One run contained a repeated ID. Offline tests for [bounded reports](usage-reference.md#activity-explorer-paging) cover short pages, truncation and repeated identities. For the same UTC bounds and all activities, the portal and module each counted 36 endpoint rows and 4 Copilot rows. A terminal page alone cannot establish source completeness.
 
 ## Subsequent milestones
 

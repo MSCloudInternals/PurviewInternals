@@ -32,7 +32,9 @@ Install-PSResource -Name PurviewInternals -Repository PSGallery -Scope CurrentUs
 Import-Module PurviewInternals
 ```
 
-The unsigned [0.3.1 source checkout](#from-github) includes [stricter DLP status checks and safeguards for network share settings](CHANGELOG.md#031---policy-reporting-and-settings-reliability). It keeps the same 364 commands as 0.3.0.
+[0.3.1](CHANGELOG.md#031---policy-reporting-and-settings-reliability) improves DLP status checks and protects network share settings during updates. It keeps all 364 commands from 0.3.0.
+
+The [development checkout](#from-github) adds Activity Explorer counts [by activity](docs/usage-reference.md#activity-explorer-counts-by-activity) and [by workload](docs/usage-reference.md#activity-explorer-workload-counts) for 0.4.0. Use `Get-Command Search-PurviewActivityExplorer -Syntax` to see which switches your installed version supports.
 
 ### From GitHub
 
