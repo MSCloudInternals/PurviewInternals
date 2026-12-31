@@ -714,6 +714,8 @@ PurviewInternals intentionally uses portal-only authentication. Its audit-histor
 
 ## Data Explorer classification counts
 
+Available in the 0.4.0 [development checkout](../README.md#from-github).
+
 ```powershell
 $aggregate = Get-PurviewDataExplorerAggregate -ClassificationType Sensitivity
 $aggregate.Records
