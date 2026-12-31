@@ -180,10 +180,14 @@ Describe 'Wave 13A Compliance Manager and governance cmdlets' {
             $list.MatchedCount | Should -Be 2
             $list.OmittedCount | Should -Be 1
             $list.Records[0].Id | Should -BeExactly $actions[1].id
-            $list | ConvertTo-Json -Depth 6 | Should -Not -Match 'Assessment|PRIVATE'
+            $privateIds = "$target|$other|$($target.ToString('N'))|$($other.ToString('N'))"
+            $list | ConvertTo-Json -Depth 6 | Should -Not -Match "Assessment|PRIVATE|$privateIds"
             Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly
             Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter {
-                $Uri -notlike "*$target*" -and ($Body | ConvertFrom-Json).PSObject.Properties.Name -eq 'pageSize' -and
+                "$Uri $Body" -notmatch $privateIds -and
+                    ($Headers | ConvertTo-Json -Compress) -notmatch $privateIds -and
+                    ($WebSession.Headers | ConvertTo-Json -Compress) -notmatch $privateIds -and
+                    ($Body | ConvertFrom-Json).PSObject.Properties.Name -eq 'pageSize' -and
                     @((ConvertFrom-Json $Body).PSObject.Properties).Count -eq 1
             }
             $one = Get-PurviewComplianceManagerImprovementAction -ForAssessment $other -WorkListSize 3
