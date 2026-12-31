@@ -57,9 +57,9 @@ function Get-PurviewDataExplorerLocation {
 
         # Resolve the native name from the same tenant, never from caller-supplied query text.
         # Use the registered default GetTypesV2 filter with strict lookup semantics.
-        $home = Get-PurviewPageHeader -Page Home -TenantId $guard.ConnectionTenantId
+        $homeHeaders = Get-PurviewPageHeader -Page Home -TenantId $guard.ConnectionTenantId
         & $checkConnection
-        $definitions = Invoke-PurviewRegisteredRoute -Name GetPurviewClassificationType -Headers $home `
+        $definitions = Invoke-PurviewRegisteredRoute -Name GetPurviewClassificationType -Headers $homeHeaders `
             -PreserveJsonArray -PreserveJsonDateStrings -JsonAsHashtable -RequireHttp200 -ValidateJsonMemberNames
         & $checkConnection
         if ($definitions -isnot [array]) { throw 'Invalid classification definitions.' }
