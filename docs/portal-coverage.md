@@ -50,7 +50,7 @@ At `784d1a2`, the [site comparison](usage-reference.md#compare-sharepoint-policy
 | Auto-labeling | One policy with `All`, one with none | 1 `IncludedByAll`, 1 `NotIncluded` | `Error` for the included policy, `Success` for the other |
 | Retention | No bindings on the one policy | 1 `NotIncluded` | `Success` |
 
-None of the ten `NotIncluded` rows represented an explicit exception. The included auto-label policy reported an expired test. The reads did not open the site or establish effective protection. Populated exceptions, adaptive membership and site-specific distribution failures remain unverified in this comparison.
+None of the ten `NotIncluded` rows represented an explicit exception. The included auto-label policy reported an expired test. In a separate Admin check, its `DistributionResults` array held one nonempty string mentioning Exchange. The other auto-label policy returned an empty array. The text alone does not identify the affected workload or site. The reads did not open the site or establish effective protection. Populated exceptions, adaptive membership and site-specific distribution failures remain unverified in this comparison.
 
 ### Expired DLP simulation
 
