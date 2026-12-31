@@ -16,6 +16,65 @@ Describe 'Retention location lookup' {
         Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals { @{ value = @($policy) } }
     }
 
+    It 'reports the detail status independently of an exclusion without extra requests' {
+        $inventory.ResultData[0].Enabled = $true
+        $policy.ExchangeLocationException = @($lookup.Location)
+        $policy | Add-Member -NotePropertyMembers @{
+            Enabled = $false
+            DistributionStatus = 'Success'
+            DistributionSyncStatus = 'Unknown'
+        }
+        $row = Get-PurviewRetentionPolicy @lookup -IncludePolicyStatus
+        $row.PSObject.Properties.Name | Should -Be @('Name','PolicyIdentity','Workload','Location','Assessment',
+            'Enabled','DistributionStatus','DistributionSyncStatus')
+        $row.Assessment | Should -Be Excluded
+        $row.Enabled | Should -BeFalse
+        $row.DistributionStatus | Should -BeExactly 'Success'
+        $row.DistributionSyncStatus | Should -BeExactly 'Unknown'
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Exactly -Times 1
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 1
+    }
+
+    It 'keeps each status with its own validated policy and preserves future state names' {
+        $inventory.ResultData += @{ Name = 'Second'; PolicyId = 'two' }
+        $policy | Add-Member -NotePropertyMembers @{ Enabled = $true; DistributionStatus = 'Success' }
+        Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals {
+            @{ value = @(@{ Name = 'Second'; PolicyId = 'two'; Enabled = $false; DistributionStatus = 'NewState' }) }
+        } -ParameterFilter { $Parameters.Identity -eq 'two' }
+        $rows = @(Get-PurviewRetentionPolicy @lookup -IncludePolicyStatus)
+        $rows.Name | Should -Be @('Pilot', 'Second')
+        $rows.Enabled | Should -Be @($true, $false)
+        $rows.DistributionStatus | Should -Be @('Success', 'NewState')
+        $rows[1].Assessment | Should -Be Unknown
+        Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 2
+    }
+
+    It 'leaves unavailable status fields null even with an All binding' {
+        $policy | Add-Member -NotePropertyName Enabled -NotePropertyValue $null
+        $row = Get-PurviewRetentionPolicy @lookup -IncludePolicyStatus
+        $row.Assessment | Should -Be IncludedByAll
+        foreach ($field in 'Enabled','DistributionStatus','DistributionSyncStatus') {
+            $row.PSObject.Properties.Name | Should -Contain $field
+            $row.$field | Should -BeNullOrEmpty
+        }
+    }
+
+    It 'withholds earlier assessments when a later <Field> is malformed' -ForEach @(
+        @{ Field = 'Enabled'; Value = 'false' }
+        @{ Field = 'DistributionStatus'; Value = @('Success') }
+        @{ Field = 'DistributionSyncStatus'; Value = "Pending`nPRIVATE" }
+        @{ Field = 'DistributionSyncStatus'; Value = ' ' }
+    ) {
+        $inventory.ResultData += @{ Name = 'Second'; PolicyId = 'two' }
+        $second = @{ Name = 'Second'; PolicyId = 'two' }
+        $second[$Field] = $Value
+        Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals { @{ value = @($second) } } -ParameterFilter { $Parameters.Identity -eq 'two' }
+        $seen = [Collections.Generic.List[object]]::new()
+        { Get-PurviewRetentionPolicy @lookup -IncludePolicyStatus | ForEach-Object { $seen.Add($_) } } |
+            Should -Throw "Invalid retention policy status field '$Field'."
+        $seen.Count | Should -Be 0
+    }
+
     It 'keeps service-specific retention codes outside the aggregate report allowlist' {
         $inventory.ResultStatus = 'Success'
         $inventory.ResultData[0].ResultStatus = 'Success'
@@ -248,6 +307,7 @@ Describe 'Retention location lookup' {
         (Get-PurviewRetentionPolicy).Name | Should -Be Pilot
         (Get-PurviewRetentionPolicy -Raw).ResultData.Name | Should -Be Pilot
         { Get-PurviewRetentionPolicy @lookup -Raw } | Should -Throw
+        { Get-PurviewRetentionPolicy -Raw -IncludePolicyStatus } | Should -Throw
         Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Exactly -Times 0
     }
 

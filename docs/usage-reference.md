@@ -296,6 +296,15 @@ In 0.3.1, each result has the PowerShell type name `PurviewPortal.RetentionPolic
 | `Unknown` | A required collection is missing or the lookup cannot resolve a binding. |
 | `Unsupported` | The policy uses adaptive scope. The lookup cannot evaluate membership. |
 
+For the policy's reported state alongside each assessment, add `-IncludePolicyStatus` to the location lookup.
+
+```powershell
+Get-PurviewRetentionPolicy -Location 'alex@example.com' -Workload Exchange -IncludePolicyStatus |
+    Select-Object Name, Assessment, Enabled, DistributionStatus, DistributionSyncStatus
+```
+
+The three extra fields come from the same detail read. Missing or null values stay null. A supplied `Enabled` must be a Boolean and each supplied status must be nonblank text without control characters or line separators. An invalid value stops the entire lookup before it emits any rows. The fields describe the policy as a whole. A mailbox can be excluded even when distribution succeeds. [One Exchange comparison](portal-coverage.md#retention-policy-location-and-status) showed separate distribution and sync states.
+
 Matching compares strings, `Name` and `ImmutableIdentity` case-insensitively. For SharePoint and OneDrive inclusions and exceptions, trailing slashes and the default HTTPS port `443` do not affect matching. Other ports remain distinct. The returned `Location` preserves your original input. The lookup does not expand groups, resolve aliases or evaluate policy activation, rules or effective enforcement.
 
 | Resource | List | Create | Update | Remove |

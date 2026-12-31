@@ -34,6 +34,12 @@ Populated errors, distribution results and simulation outcomes remain unverified
 
 In paired 0.3.1 lab reads, braced GUIDs selected the same policies as plain GUIDs for DLP status, DLP diagnostics and both auto-label policy views. The default DLP policy inventory lookup matched only the plain GUID. Network share inventory was empty during these checks. Tests for malformed entries and blocked writes used offline fixtures.
 
+### Retention policy location and status
+
+On 2026-12-31, the retention policies page at `/datalifecyclemanagement/retention` showed **Enabled (Success)** and **Exchange mailboxes** for one lab policy. A separate Admin detail read with `DistributionDetail` returned one `All` Exchange binding, no Exchange exceptions and no adaptive scopes. The [location lookup](usage-reference.md#sensitivity-labels-and-retention) returned `IncludedByAll` for the lab mailbox address with and without `-IncludePolicyStatus`.
+
+The additional fields matched the Admin response. `Enabled` was true, `DistributionStatus` was `Success` and `DistributionSyncStatus` was `Unknown`. The portal comparison covers the workload and displayed policy status. Effective retention on an individual mailbox remains unverified.
+
 ### DLP rule membership
 
 [Scoped rule lookup](usage-reference.md#verify-rules-for-one-dlp-policy) uses the existing DLP Admin API context and rule inventory. In a lab with nine policies, all 13 inventory rules had blank parent names and zero policy GUIDs. Two selections of one synthetic policy each returned one rule with the selected parent GUID, matching rule and Exchange object GUIDs, and no continuation. Multi-page results remain unverified and the command rejects continuation signals. This lookup establishes configured membership only.
@@ -137,7 +143,7 @@ The CSV and `Get-PurviewAuditSearchEvent` each returned two rows with two distin
 
 | Portal task | 0.3.1 source coverage | Remaining work |
 | --- | --- | --- |
-| [Retention and policy lookup](https://learn.microsoft.com/en-us/purview/retention) | Policies, rules, labels, label policies, adaptive scopes, app policies and rules. The [location lookup](usage-reference.md#sensitivity-labels-and-retention) checks configured Exchange, SharePoint and OneDrive bindings across up to 100 policies. | **Gap.** Effective policy application by location, distribution detail, resolved scope membership and label publication status. Distinguish configured scope from observed application. |
+| [Retention and policy lookup](https://learn.microsoft.com/en-us/purview/retention) | Policies, rules, labels, label policies, adaptive scopes, app policies and rules. The [location lookup](usage-reference.md#sensitivity-labels-and-retention) checks configured Exchange, SharePoint and OneDrive bindings across up to 100 policies. | [Policy status](#retention-policy-location-and-status) verified for one Exchange example. **Gap.** Effective policy application by location, distribution failures, resolved scope membership and label publication status. Distinguish configured scope from observed application. |
 | [Records and disposition](https://learn.microsoft.com/en-us/purview/disposition) | Settings, file plan property commands, retention events, disposition statistics | **Gap.** Event types and processing results, pending reviews by stage, reviewers, due dates, decision history and proof of disposition. Defer approval and destruction. |
 | [Priority cleanup](https://learn.microsoft.com/en-us/purview/data-lifecycle-management) | Retention and compliance search actions | **Gap.** Policy inventory, simulations, approval chain and job state. A search purge is a different operation. Keep irreversible execution outside the initial scope. |
 | [Archive, import and legacy controls](https://learn.microsoft.com/en-us/purview/data-lifecycle-management) | Exchange retention tags and policies, journaling, transport rules and connectors | **Verify** portal ownership of archive status, inactive mailboxes and PST import jobs. Leave Exchange-only administration with its native tools. |

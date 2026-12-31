@@ -123,7 +123,7 @@ function Assert-PurviewRetentionDetailIdentity {
 }
 
 function Get-PurviewRetentionLocationAssessment {
-    param([string]$Location, [string]$Workload, [string]$TenantId)
+    param([string]$Location, [string]$Workload, [string]$TenantId, [switch]$IncludePolicyStatus)
 
     $ErrorActionPreference = 'Stop'
     $guard = Get-PurviewComplianceConnectionGuard -TenantId $TenantId -TrackActiveTenant
@@ -164,7 +164,7 @@ function Get-PurviewRetentionLocationAssessment {
         $details = @($details)
         $null = Resolve-PurviewCompliancePipelineIdentity -InputObject @{ value = $details } @validate
         $results = for ($i = 0; $i -lt $policies.Count; $i++) {
-            [pscustomobject]@{
+            $row = [ordered]@{
                 PSTypeName = 'PurviewPortal.RetentionPolicyLocationAssessment'
                 Name = Get-PurviewRetentionPolicyName -Record $policies[$i]
                 PolicyIdentity = $targets[$i].Identity
@@ -172,6 +172,21 @@ function Get-PurviewRetentionLocationAssessment {
                 Location = $Location
                 Assessment = Resolve-PurviewRetentionScope -Record $details[$i] -Workload $Workload -Location $Location
             }
+            if ($IncludePolicyStatus) {
+                foreach ($field in 'Enabled', 'DistributionStatus', 'DistributionSyncStatus') {
+                    $value = $details[$i].$field
+                    if ($null -ne $value) {
+                        $valid = if ($field -eq 'Enabled') { $value -is [bool] }
+                        else {
+                            $value -is [string] -and -not [string]::IsNullOrWhiteSpace($value) -and
+                                $value -notmatch '[\p{Cc}\p{Zl}\p{Zp}]'
+                        }
+                        if (-not $valid) { throw "Invalid retention policy status field '$field'." }
+                    }
+                    $row[$field] = $value
+                }
+            }
+            [pscustomobject]$row
         }
     }
     finally {
