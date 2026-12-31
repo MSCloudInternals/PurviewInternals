@@ -60,6 +60,7 @@ Describe 'Invoke-PurviewServiceRequest' {
 
             $failure = { Invoke-PurviewServiceRequest -Path '/account' } | Should -Throw '*Purview service request failed*' -PassThru
             $failure.Exception.Message | Should -Not -Match 'synthetic-service-token'
+            ($global:Error | ForEach-Object { $_.Exception.Message }) -match 'synthetic-service-token' | Should -BeNullOrEmpty
         }
     }
 
@@ -76,6 +77,55 @@ Describe 'Invoke-PurviewServiceRequest' {
 
             $failure = { Invoke-PurviewServiceRequest -Path '/account' } | Should -Throw '*HTTP 403*' -PassThru
             $failure.Exception.Message | Should -Not -Match 'synthetic-service-token'
+            ($global:Error | ForEach-Object { $_.Exception.Message }) -match 'synthetic-service-token' | Should -BeNullOrEmpty
+        }
+    }
+}
+
+Describe 'Service connection replacement' {
+    InModuleScope PurviewInternals {
+        BeforeEach {
+            Mock Get-PurviewAccessToken { [pscustomobject]@{ AccessToken = 'synthetic' } }
+            Mock Invoke-WebRequest { throw 'Unexpected dispatch.' }
+        }
+
+        It 'does not dispatch after a replacement during token acquisition' {
+            $original = $script:purviewConnectionRevision
+            try {
+                Mock Get-PurviewAccessToken {
+                    $script:purviewConnectionRevision = [object]::new()
+                    [pscustomobject]@{ AccessToken = 'synthetic' }
+                }
+                { Get-PurviewCatalogOverview } | Should -Throw -ErrorId 'PurviewPortalConnectionChanged*' -ExpectedMessage '*Review the change*'
+                Should -Invoke Invoke-WebRequest -Exactly -Times 0
+            }
+            finally { $script:purviewConnectionRevision = $original }
+        }
+
+        It 'rejects a replacement during <Mode> without retrying' -ForEach @(
+            @{ Mode = 'catalog' }
+            @{ Mode = 'raw' }
+            @{ Mode = 'failure' }
+        ) {
+            $original = $script:purviewConnectionRevision
+            try {
+                Mock Invoke-WebRequest {
+                    $script:purviewConnectionRevision = [object]::new()
+                    if ($Mode -eq 'failure') { throw 'private-service-drift' }
+                    [pscustomobject]@{
+                        StatusCode = 200
+                        Headers = @{ 'Content-Type' = 'application/json' }
+                        Content = '{"value":[],"@search.count":0,"@search.count.approximate":false}'
+                    }
+                }
+                {
+                    if ($Mode -eq 'raw') { Invoke-PurviewServiceRequest -Path account -RawResponse }
+                    else { Get-PurviewCatalogOverview }
+                } | Should -Throw -ErrorId 'PurviewPortalConnectionChanged*' -ExpectedMessage '*already attempted*'
+                Should -Invoke Invoke-WebRequest -Exactly -Times 1
+                ($global:Error | Out-String) | Should -Not -Match 'private-service-drift'
+            }
+            finally { $script:purviewConnectionRevision = $original }
         }
     }
 }
