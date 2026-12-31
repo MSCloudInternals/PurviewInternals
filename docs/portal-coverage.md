@@ -40,6 +40,18 @@ On 2026-12-31, both lab policies returned null `TestModeStatus` and `TestModeVer
 
 We also compared the lab root site with both policies’ SharePoint bindings. Each policy returned empty exception and adaptive scope arrays. The policy reporting `Error` had one `All` binding and returned `IncludedByAll`. The policy reporting `Success` had an empty inclusion array and returned `NotIncluded`. All 13 status fields still matched separate Admin reads. Populated auto-label exceptions and adaptive scopes have only been tested with fixtures. These results do not identify the location of a distribution failure.
 
+### SharePoint policy scope comparison
+
+At `784d1a2`, the [site comparison](usage-reference.md#compare-sharepoint-policy-scope) used the same lab root URL for all three policy families. Separate Admin detail reads found empty SharePoint exception and applicable adaptive scope arrays for all 12 policies.
+
+| Family | Static SharePoint bindings | Configured scope for this site | Policy distribution |
+| --- | --- | --- | --- |
+| DLP | One policy with `All`, two with one other binding each, six with none | 1 `IncludedByAll`, 8 `NotIncluded` | All 9 reported `Success` |
+| Auto-labeling | One policy with `All`, one with none | 1 `IncludedByAll`, 1 `NotIncluded` | `Error` for the included policy, `Success` for the other |
+| Retention | No bindings on the one policy | 1 `NotIncluded` | `Success` |
+
+None of the ten `NotIncluded` rows represented an explicit exception. The included auto-label policy reported an expired test. In a separate Admin check, its `DistributionResults` array held one nonempty string mentioning Exchange. The other auto-label policy returned an empty array. The text alone does not identify the affected workload or site. The reads did not open the site or establish effective protection. Populated exceptions, adaptive membership and site-specific distribution failures remain unverified in this comparison.
+
 ### Expired DLP simulation
 
 On 2026-12-31, one of nine lab policies returned by `Get-PurviewDlpCompliancePolicy -WithDiagnostics` had `IsSimulationPolicy` set to true. Selecting **View simulation** for that policy in Purview sent an Admin `Get-DlpCompliancePolicy` request with the policy GUID as `Identity` and `DistributionDetail` set to true. A separate read through the module’s internal Admin helper at `419d4c2` returned the same GUID and detail values below.
