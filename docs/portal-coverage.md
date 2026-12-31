@@ -80,7 +80,21 @@ A read-only recheck on 2026-12-29 covering the preceding 30 days again returned 
 
 On 2026-12-31, the Standard list request returned HTTP 403 for a disposable account before its temporary List Viewer assignment. The page still showed an error after assignment. The second HTTP status was unconfirmed. Treat access failures separately from a successful empty list.
 
-Minimum permissions and license are unknown. A populated window is needed to establish row fields, stable IDs, severity and status filters, continuation, detail navigation and any Defender handoff. The empty response alone cannot establish access or completeness.
+On 2026-12-31, the **Standard** tab sent the following clauses when we selected one value at a time in the lab. The requests used `pagesize=200` and placed the clauses after the UTC date bounds and before `ExcludeSimulationAlerts eq true`.
+
+| Filter | Portal selection | Request clause |
+| --- | --- | --- |
+| Alert severity | High | `AlertSeverity any 2` |
+| Alert severity | Medium | `AlertSeverity any 1` |
+| Alert severity | Low | `AlertSeverity any 0` |
+| Alert status | Active | `AlertStatus any 1` |
+| Alert status | Investigating | `AlertStatus any 2` |
+| Alert status | Resolved | `AlertStatus any 3` |
+| Alert status | Dismissed | `AlertStatus any 4` |
+
+Selecting High and Low with Active and Resolved sent `AlertSeverity any 2,0 and AlertStatus any 1,3`. Switching to Medium and Dismissed sent `AlertSeverity any 1 and AlertStatus any 4`. The portal returned HTTP 200 with a terminal page, body code 204, null result data and both counts at `-1` for each observed filter. Separate requests through the module’s internal proxy helper returned the same empty result for both combinations. The offline checker above covers only the original request without severity or status clauses.
+
+These observations establish how the portal sends the filters. A populated window is still needed to verify which rows match, stable IDs, continuation, detail navigation and any Defender handoff. Minimum permissions and license remain unknown. The empty response alone cannot establish access or completeness.
 
 ### Data Explorer aggregates
 
