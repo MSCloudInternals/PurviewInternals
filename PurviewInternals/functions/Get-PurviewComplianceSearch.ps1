@@ -13,6 +13,11 @@ function Get-PurviewComplianceSearch {
     Requests searches for a Standard case by name from Purview. Identity
     still filters locally. Cannot be combined with Case or Raw.
 
+    .PARAMETER JobRunId
+    Returns only JobRunId, CaseId, Status and Items for one case search
+    by its assigned job GUID. Use alone or with TenantId. An item count
+    of zero does not establish that the job has finished.
+
     .PARAMETER Raw
     Returns the Admin API payload with its original envelope and array shape. Raw cannot be combined with filters.
 
@@ -20,10 +25,16 @@ function Get-PurviewComplianceSearch {
     Get-PurviewComplianceSearch -Identity 'Invoice review'
 
     Looks up the Compliance search by its identity.
+
     .EXAMPLE
     Get-PurviewComplianceSearch -ForCase 'Investigation A'
 
     Requests searches associated with one Standard case.
+
+    .EXAMPLE
+    Get-PurviewComplianceSearch -JobRunId $search.JobRunId
+
+    Checks the current state of one case search without returning query or location details.
     #>
     [CmdletBinding()]
     [OutputType([object])]
@@ -38,7 +49,10 @@ function Get-PurviewComplianceSearch {
         [switch]$Raw,
 
         [ValidateNotNullOrWhiteSpace()]
-        [string]$ForCase
+        [string]$ForCase,
+
+        [ValidateNotNullOrWhiteSpace()]
+        [string]$JobRunId
     )
 
     $read = @{
@@ -53,6 +67,49 @@ function Get-PurviewComplianceSearch {
         FilterProperties = [ordered]@{
             Identity = 'Identity', 'Name', 'DisplayName', 'UnrestrictedName', 'Guid', 'ImmutableId', 'ImmutableIdentity', 'ExchangeObjectId', 'Id', 'SearchId'
             Case     = 'Case', 'CaseId', 'CaseName'
+        }
+    }
+    if ($PSBoundParameters.ContainsKey('JobRunId')) {
+        $job = Get-PurviewComplianceAssignedGuid -Value $JobRunId
+        if (-not $job -or $Raw -or $PSBoundParameters.ContainsKey('Identity') -or
+            $PSBoundParameters.ContainsKey('Case') -or $PSBoundParameters.ContainsKey('ForCase')) {
+            throw 'Specify one assigned job GUID without -Identity, -Case, -ForCase or -Raw.'
+        }
+        $previousError = if ($global:Error.Count) { $global:Error[0] }
+        try {
+            $session = $script:purviewPortalSession
+            $guard = Get-PurviewComplianceConnectionGuard -TrackActiveTenant
+            $tenant = Resolve-PurviewSessionTenantId -WebSession $session -TenantId $TenantId
+            if (-not $session -or $tenant -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9.-]*\z') { throw 'Invalid connection.' }
+            $read.TenantId = $tenant
+            $read.ScopedParameters = @{ Identity = $job }
+            $read.ResourceIdentityProperties = 'SearchId', 'JobRunId', 'CaseId'
+            Assert-PurviewConnectionNotDisconnected @guard
+            # An unresolved server identity can return an unfiltered inventory.
+            $rows = @(Invoke-PurviewComplianceAdminRead @read)
+            if ($rows.Count -ne 1) { throw 'Expected one search.' }
+            $row = $rows[0]
+            $caseId = Get-PurviewComplianceAssignedGuid -Value $row.CaseId
+            if (-not $caseId -or (Get-PurviewComplianceAssignedGuid -Value $row.JobRunId) -ne $job -or
+                (Get-PurviewComplianceAssignedGuid -Value $row.Identity) -ne $job -or
+                $row.Status -isnot [string] -or [string]::IsNullOrWhiteSpace($row.Status) -or
+                $row.Status -match '[\p{Cc}\p{Zl}\p{Zp}]' -or
+                ($null -ne $row.Items -and (($row.Items -isnot [int] -and $row.Items -isnot [long]) -or $row.Items -lt 0))) {
+                throw 'Invalid search job.'
+            }
+            Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
+            if (-not [object]::ReferenceEquals($session, $script:purviewPortalSession)) { throw 'Session changed.' }
+        }
+        catch {
+            Clear-PurviewAuthErrorHistory -Previous $previousError
+            throw 'Unable to verify compliance search job status.'
+        }
+        return [pscustomobject][ordered]@{
+            PSTypeName = 'PurviewPortal.ComplianceSearchJobStatus'
+            JobRunId   = $job
+            CaseId     = $caseId
+            Status     = $row.Status
+            Items      = $row.Items
         }
     }
     if ($PSBoundParameters.ContainsKey('ForCase')) {
