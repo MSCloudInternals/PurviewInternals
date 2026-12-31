@@ -26,6 +26,14 @@ Describe 'Invoke-PurviewRestMethod' {
             @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $content }
         }
         $path = '/aedmcc/ediscovery/v1/purviewcases'
+        InModuleScope PurviewInternals -Parameters @{ CasePath = $path } {
+            param($CasePath)
+            $default = Invoke-PurviewProxyRequest -Path $CasePath
+            $default.value[0].displayName | Should -BeOfType [datetime]
+            $selected = Invoke-PurviewProxyRequest -Path '/synthetic' -PreserveJsonNames
+            $selected.value[0].displayName | Should -BeExactly '2026-01-09T01:02:03Z'
+        }
+
         $direct = Invoke-PurviewRestMethod -Surface Proxy -Path $path
         $direct.value[0].displayName | Should -BeExactly '2026-01-09T01:02:03Z'
         $direct.value[0].createdDateTime | Should -BeOfType [datetime]
