@@ -4,6 +4,8 @@
 
 ### Added
 
+- `Get-PurviewDataExplorerLocation` returns [SharePoint site counts](docs/usage-reference.md#data-explorer-sharepoint-locations) for one populated sensitivity label or sensitive information type.
+
 - `Get-PurviewRetentionPolicy -Location` can include [policy status](docs/usage-reference.md#sensitivity-labels-and-retention) with `-IncludePolicyStatus` without extra requests.
 - `Search-PurviewActivityExplorer` can group returned records [by activity](docs/usage-reference.md#activity-explorer-counts-by-activity) with `-ActivitySummary` or [by workload](docs/usage-reference.md#activity-explorer-workload-counts) with `-WorkloadSummary`. Both summaries omit individual events. Check `LimitReached` and `DuplicateRecordCount` before interpreting the totals.
 - [`Get-PurviewDlpPolicyMap`](docs/usage-reference.md#map-dlp-rules-to-policies) matches scoped rules to policy distribution status and identifies empty scopes and unmatched inventory rules.

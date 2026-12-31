@@ -114,6 +114,7 @@
         'Get-PurviewConditionalAccessPolicy',
         'Get-PurviewCustomTag',
         'Get-PurviewDataExplorerAggregate',
+        'Get-PurviewDataExplorerLocation',
         'Get-PurviewDataSecurityOverview',
         'Get-PurviewDataConnector',
         'Get-PurviewDataConnectorStatus',

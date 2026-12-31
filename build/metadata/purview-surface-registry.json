@@ -3279,6 +3279,16 @@
       "evidence": "portal-live-capture"
     },
     {
+      "name": "GetDataExplorerSharePointLocations",
+      "surface": "Proxy",
+      "family": "purviewplatform",
+      "method": "GET",
+      "path": "/purviewplatform/api/v1/insight/GetTypePathAggregatesItems?type={Type}&id={Id}&name={Name}&source=SPO&group=M365&pagingContext=&searchString=&filter=",
+      "confidence": "high",
+      "stable": true,
+      "evidence": "portal-live-capture"
+    },
+    {
       "name": "GetDataExplorerTypeAggregates",
       "surface": "Proxy",
       "family": "purviewplatform",
