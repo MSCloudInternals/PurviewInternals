@@ -372,10 +372,19 @@ function Resolve-PurviewPolicyCollection {
         [ValidateSet('StrictReport', 'Retention')][string]$ResultCodeMode = 'StrictReport',
         [switch]$StrictCounts,
         [switch]$Detail,
-        [string[]]$OpaqueRowFields
+        [string[]]$OpaqueRowFields,
+        [switch]$RejectWarnings
     )
 
     if ($null -eq $Response) { throw $InvalidMessage }
+    if ($RejectWarnings) {
+        foreach ($field in '@adminapi.warnings', '@odata.warnings') {
+            $warnings = $Response.$field
+            if ($null -ne $warnings -and ($warnings -isnot [array] -or $warnings.Length)) {
+                throw $InvalidMessage
+            }
+        }
+    }
     $records = @(Resolve-PurviewDataInsightsResult -Response $Response -ResourceName $ResourceName `
         -ValidateRecordEnvelope -OpaqueRowFields $OpaqueRowFields)
     if ($Detail) {

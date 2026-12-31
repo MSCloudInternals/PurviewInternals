@@ -1101,7 +1101,9 @@ function Invoke-PurviewComplianceAdminRead {
 
         [switch]$AllowScalarResultData,
 
-        [switch]$AllowNestedResultData
+        [switch]$AllowNestedResultData,
+
+        [hashtable]$ScopedParameters
     )
 
     $activeFilters = @($FilterProperties.Keys | Where-Object { $BoundParameters.ContainsKey($_) })
@@ -1118,11 +1120,24 @@ function Invoke-PurviewComplianceAdminRead {
     $request = New-PurviewUccAdminRequest -RefererPath $RefererPath -ClientPage $ClientPage -TenantId $TenantId `
         -UseExchangeAdmin:$ExcludeServiceTypeHeader -IncludeExchangePackageVersion
     if ($PreserveJsonNames) { $request.PreserveJsonNames = $true }
+    if ($ScopedParameters) {
+        $request.Parameters = $ScopedParameters
+        $request.RequireHttp200 = $true
+    }
     $response = Invoke-PurviewAdminApiCommand @request -CmdletName $CmdletName -PreserveJsonArray
     if (Test-PurviewComplianceAdminError -Response $response) {
         throw "Purview reported that $CmdletName failed."
     }
-    if ($ValidateRecordCollection) {
+    if ($ScopedParameters) {
+        Assert-PurviewCollectionEnvelope -Response $response -Field 'value'
+        $stableFields = Get-PurviewComplianceStableIdentityField -ResourceIdProperty $ResourceIdentityProperties
+        if ((Get-PurviewComplianceEnvelopeInfo -Record $response -StableIdentityField $stableFields).HasIdentity) {
+            throw 'Ambiguous compliance response. A record also contains a response envelope.'
+        }
+        $records = @(Resolve-PurviewPolicyCollection -Response $response -ResourceName $CmdletName -StrictCounts -RejectWarnings `
+                -InvalidMessage 'Invalid or incomplete scoped Admin collection.')
+    }
+    elseif ($ValidateRecordCollection) {
         if (-not $RecordProperties) {
             $RecordProperties = @(
                 $FilterProperties.Values | ForEach-Object { $_ }
@@ -1176,7 +1191,9 @@ function Invoke-PurviewComplianceAdminRead {
     $explicitGuid = if ('Identity' -in $activeFilters) {
         Get-PurviewComplianceAssignedGuid -Value $BoundParameters['Identity']
     }
-    $requireUniqueTarget = $explicitGuid -or ($ValidateRecordIdentity -and ('Identity' -in $activeFilters -or 'Name' -in $activeFilters))
+    # Scoping a list validates each record but does not make a display name unique.
+    $requireUniqueTarget = $explicitGuid -or ($ValidateRecordIdentity -and -not $ScopedParameters -and
+        ('Identity' -in $activeFilters -or 'Name' -in $activeFilters))
     $assignedFilterFields = @(
         if ($explicitGuid) {
             $displayFields = Get-PurviewComplianceRecordDisplayField

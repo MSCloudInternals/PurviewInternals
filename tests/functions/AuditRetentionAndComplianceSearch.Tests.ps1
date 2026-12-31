@@ -88,6 +88,63 @@ Describe 'Audit retention and compliance search Admin commands' {
         }
     }
 
+    It 'sends only the group to Get-ComplianceCase and applies the existing filters locally' {
+        $reply = '{"value":[{"Name":"Other","Identity":"a","Status":"Active"},{"Name":"Pilot","Identity":"b","Status":"Active"},{"Name":"Pilot","Identity":"c","Status":"Closed"}]}'
+        $cases = @(Get-PurviewComplianceCase -ForRoleGroup 'Case Review' -Status active -Identity pilot -TenantId override)
+        $cases.Count | Should -Be 1
+        $cases[0].Identity | Should -BeExactly 'b'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+            $sent = (ConvertFrom-Json -InputObject $Body -AsHashtable).CmdletInput
+            $sent.CmdletName -ceq 'Get-ComplianceCase' -and $sent.Parameters.Count -eq 1 -and
+                $sent.Parameters.RoleGroup -ceq 'Case Review' -and $Headers['x-tid'] -ceq 'override' -and
+                $Headers['x-clientpage'] -ceq 'ediscovery@scc' -and $Headers['x-servicetype'] -ceq 'Ucc'
+        }
+    }
+
+    It 'preserves every matching case name with and without group scoping' {
+        $reply = '{"value":[{"Name":"Pilot","Identity":"b"},{"Name":"Pilot","Identity":"c"}]}'
+        foreach ($options in @{}, @{ ForRoleGroup = 'Review' }) {
+            @(Get-PurviewComplianceCase @options -Identity pilot).Identity | Should -Be @('b', 'c')
+        }
+    }
+
+    It 'keeps the Raw abbreviation and distinguishes empty group results from a singleton' {
+        (Get-PurviewComplianceCase -R).value.Count | Should -Be 0
+        @(Get-PurviewComplianceCase -ForRoleGroup Review).Count | Should -Be 0
+        $reply = '{"value":[{"Name":"2026-01-01T12:00:00Z","Identity":"a","Status":"Active"}]}'
+        (Get-PurviewComplianceCase -ForRoleGroup Review).Name | Should -BeExactly '2026-01-01T12:00:00Z'
+    }
+
+    It 'rejects invalid case group combinations before dispatch' {
+        { Get-PurviewComplianceCase -ForRoleGroup '   ' } | Should -Throw
+        { Get-PurviewComplianceCase -ForRoleGroup Review -Raw } | Should -Throw '*-Raw*'
+        { Get-PurviewComplianceCase -ForRoleGroup Review -TenantId 'bad/path' } | Should -Throw
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 0
+    }
+
+    It 'rejects <Issue> before returning a filtered case' -ForEach @(
+        @{ Issue = 'case identity on envelope'; Json = '{"CaseId":"a","value":[]}' }
+        @{ Issue = 'Admin warning'; Json = '{"value":[],"@adminapi.warnings":["private"]}' }
+        @{ Issue = 'OData warning'; Json = '{"value":[],"@odata.warnings":["private"]}' }
+        @{ Issue = 'continued page'; Json = '{"value":[{"Name":"Pilot","Identity":"a"}],"@odata.nextLink":"private-next"}' }
+        @{ Issue = 'count mismatch'; Json = '{"value":[{"Name":"Pilot","Identity":"a"}],"@odata.count":2}' }
+        @{ Issue = 'null collection'; Json = '{"value":null}' }
+        @{ Issue = 'late malformed row'; Json = '{"value":[{"Name":"Pilot","Identity":"a"},{"Status":"Closed"}]}' }
+        @{ Issue = 'HTTP partial content'; Json = '{"value":[{"Name":"Pilot","Identity":"a"}]}' }
+    ) {
+        $code = if ($Issue -eq 'HTTP partial content') { 206 } else { 200 }
+        Mock Invoke-WebRequest {
+            @{ StatusCode = $code; Headers = @{ 'Content-Type' = 'application/json' }; Content = $Json }
+        } -ModuleName PurviewInternals
+        $rows = [Collections.Generic.List[object]]::new()
+        {
+            Get-PurviewComplianceCase -ForRoleGroup Review -Identity Pilot | ForEach-Object { $rows.Add($_) }
+        } | Should -Throw
+        $rows.Count | Should -Be 0
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+    }
+
     It '<Command> sends a Ucc list request with the explicit tenant and returns decoded records' -ForEach $getters {
         $reply = '{"ResultData":[null,{"Name":"Pilot"},null]}'
         @(& $Command -TenantId 'override').Name | Should -Be 'Pilot'
