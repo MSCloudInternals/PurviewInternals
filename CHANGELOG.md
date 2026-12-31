@@ -4,6 +4,8 @@
 
 ### Added
 
+- `Get-PurviewComplianceManagerImprovementAction -WorkListSize` returns a [bounded work list](docs/endpoints.md#improvement-action-work-list) with counts before and after filtering.
+
 - `Get-PurviewDlpCompliancePolicy -AdminDetail` reads [distribution and simulation diagnostics](docs/usage-reference.md#read-one-dlp-policy-by-guid) for one policy GUID.
 - `Get-PurviewDataExplorerLocation` returns [SharePoint site counts](docs/usage-reference.md#data-explorer-sharepoint-locations) for one populated sensitivity label, sensitive information type or trainable classifier. Use `-IncludeAggregateSnapshots` to retain the classification aggregate timestamps without another read.
 

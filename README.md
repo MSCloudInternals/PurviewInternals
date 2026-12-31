@@ -186,7 +186,7 @@ The local Purview MCP server exposes curated read-only tools for bounded reads. 
 | Cmdlet | Purpose |
 | --- | --- |
 | `Get-PurviewComplianceManagerAssessment` | List one page of Compliance Manager assessments with optional name, regulation, and group filters. |
-| `Get-PurviewComplianceManagerImprovementAction` | List one page of improvement actions with optional title, service, and status filters. |
+| `Get-PurviewComplianceManagerImprovementAction` | Filter improvement actions by title, service and status. Use [`-WorkListSize`](docs/endpoints.md#improvement-action-work-list) for a bounded list and omitted count. |
 | `Get-PurviewCaseHoldRule`, `New-PurviewCaseHoldRule`, `Set-PurviewCaseHoldRule`, `Remove-PurviewCaseHoldRule` | List and manage eDiscovery case hold rules. |
 | `Get-PurviewDeviceTenantPolicy`, `New-PurviewDeviceTenantPolicy`, `Set-PurviewDeviceTenantPolicy`, `Remove-PurviewDeviceTenantPolicy` | List and manage device tenant policies. |
 | `Get-PurviewDeviceConfigurationPolicy`, `New-PurviewDeviceConfigurationPolicy`, `Set-PurviewDeviceConfigurationPolicy`, `Remove-PurviewDeviceConfigurationPolicy` | List and manage device configuration policies. |
