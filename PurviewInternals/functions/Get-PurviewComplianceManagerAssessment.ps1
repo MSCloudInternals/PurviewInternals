@@ -3,6 +3,10 @@ function Get-PurviewComplianceManagerAssessment {
     .SYNOPSIS
     Gets Compliance Manager assessments from Purview.
 
+    .PARAMETER PageSize
+    Requests a page size from the service. The response can contain more rows.
+    Local filters apply to the entire response.
+
     .EXAMPLE
     Get-PurviewComplianceManagerAssessment -Name 'Annual controls review'
 

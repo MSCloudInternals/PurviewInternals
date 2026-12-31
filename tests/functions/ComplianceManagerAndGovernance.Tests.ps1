@@ -170,6 +170,20 @@ Describe 'Wave 13A Compliance Manager and governance cmdlets' {
         }
     }
 
+    It '<Command> filters all returned rows when the service exceeds the requested size' -ForEach $proxyGetters {
+        $fixture.Response = $Json
+        $records = @(& $Command -PageSize 1)
+        $records.Count | Should -Be 3
+        $filter = if ($Collection -eq 'Assessments') { @{ GroupName = 'Other' } } else { @{ ActionStatus = 'Closed' } }
+        $matchesFound = @(& $Command -PageSize 1 @filter)
+        $matchesFound.Count | Should -Be 1
+        $field = @($filter.Keys)[0]
+        $matchesFound[0].$field | Should -BeExactly $filter[$field]
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly -ParameterFilter {
+            ($Body | ConvertFrom-Json).pageSize -eq 1
+        }
+    }
+
     It '<Command> rejects Raw with filters and invalid page sizes before dispatch' -ForEach $proxyGetters {
         foreach ($filter in $Filters.Keys) {
             $argument = @{ $filter = '' }

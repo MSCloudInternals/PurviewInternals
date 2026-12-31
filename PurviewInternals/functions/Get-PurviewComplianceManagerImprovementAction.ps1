@@ -3,10 +3,14 @@ function Get-PurviewComplianceManagerImprovementAction {
     .SYNOPSIS
     Gets Compliance Manager improvement actions from Purview.
 
+    .PARAMETER PageSize
+    Requests a page size from the service. The response can contain more rows.
+    Local filters apply to the entire response.
+
     .EXAMPLE
     Get-PurviewComplianceManagerImprovementAction -PageSize 25
 
-    Requests a window of 25 improvement actions before local filtering.
+    Requests a page size of 25 and returns all improvement actions in the response.
     #>
     [CmdletBinding()]
     [OutputType([object])]
