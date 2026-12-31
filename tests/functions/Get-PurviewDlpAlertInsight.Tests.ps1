@@ -87,6 +87,48 @@ Describe 'Get-PurviewDlpAlertInsight report counts' {
         $empty.Policies | Should -HaveCount 0
     }
 
+    It 'accepts a terminal singleton report with an unknown service total' {
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            ConvertFrom-Json '{"ResultCode":200,"LastPage":true,"RecordCount":1,"TotalResultCount":-1,"ResultData":{"Policies":[{"AlertsGenerated":9007199254740991,"Rules":[]}]}}'
+        } -ParameterFilter { $Name -eq 'GetDlpAlertAgentPolicyInsight' }
+        $report = Get-PurviewDlpAlertInsight
+        $report.PolicyCount | Should -Be 1
+        $report.TotalAlertsGenerated | Should -Be 9007199254740991L
+    }
+
+    It 'rejects <Problem> before local filtering or output' -ForEach @(
+        @{ Problem = 'multiple reports'; Json = '{"ResultData":[{},{}]}' }
+        @{ Problem = 'a null report'; Json = '{"ResultData":[null]}' }
+        @{ Problem = 'a continued report'; Json = '{"ResultData":[{"LastPage":false,"Policies":[]}]}' }
+        @{ Problem = 'a partial report'; Json = '{"ResultData":[{"ResultCode":206}]}' }
+        @{ Problem = 'a populated no-content envelope'; Json = '{"ResultCode":204,"ResultData":[{}]}' }
+        @{ Problem = 'a negative record count'; Json = '{"RecordCount":-1,"ResultData":[{}]}' }
+        @{ Problem = 'a negative report count'; Json = '{"ResultData":[{"TotalCount":-1}]}' }
+        @{ Problem = 'a continued list'; Json = '{"LastPage":false,"ResultData":[{}]}' }
+        @{ Problem = 'a mismatched count'; Json = '{"RecordCount":2,"ResultData":[{}]}' }
+        @{ Problem = 'a malformed policy list'; Json = '{"ResultData":{"Policies":{}}}' }
+        @{ Problem = 'a null policy'; Json = '{"ResultData":{"Policies":[null]}}' }
+        @{ Problem = 'a missing count'; BadPolicy = '{}' }
+        @{ Problem = 'an unsafe combined total'; BadPolicy = '{"AlertsGenerated":9007199254740988}' }
+        @{ Problem = 'a negative count'; BadPolicy = '{"AlertsGenerated":-2}' }
+        @{ Problem = 'a Boolean count'; BadPolicy = '{"AlertsGenerated":true}' }
+        @{ Problem = 'a fractional count'; BadPolicy = '{"AlertsGenerated":1.5}' }
+        @{ Problem = 'a text count'; BadPolicy = '{"AlertsGenerated":"private-fixture"}' }
+        @{ Problem = 'a scalar rule list'; BadPolicy = '{"AlertsGenerated":1,"Rules":"private-fixture"}' }
+        @{ Problem = 'a malformed rule'; BadPolicy = '{"AlertsGenerated":1,"Rules":[false]}' }
+    ) {
+        if ($BadPolicy) {
+            $Json = '{"ResultData":[{"Policies":[{"PolicyName":"Keep","AlertsGenerated":5},' + $BadPolicy + ']}]}'
+        }
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            ConvertFrom-Json $Json
+        } -ParameterFilter { $Name -eq 'GetDlpAlertAgentPolicyInsight' }
+        $items = [Collections.Generic.List[object]]::new()
+        { Get-PurviewDlpAlertInsight -PolicyName Keep -ErrorAction Ignore | ForEach-Object { $items.Add($_) } } |
+            Should -Throw -ErrorId 'PurviewDlpAlertInsightUnavailable*' -ExpectedMessage 'Purview did not return a usable DLP alert insight report.*'
+        $items.Count | Should -Be 0
+    }
+
     It 'distinguishes <Scenario> with Ignore and no caller try block' -ForEach @(
         @{ Scenario = 'a service error message'; Mode = 'ServiceError'; EmptyReport = $false }
         @{ Scenario = 'a numeric failure status with blank ErrorData'; Mode = 'NumericStatus'; EmptyReport = $false }
@@ -118,8 +160,9 @@ Describe 'Get-PurviewDlpAlertInsight report counts' {
 
                     function script:Invoke-PurviewRegisteredRoute {
                         [CmdletBinding()]
-                        param($Name, $TenantId, $Headers)
+                        param($Name, $TenantId, $Headers, [switch]$RequireHttp200, [switch]$ValidateJsonMemberNames)
                         if ($Name -ne 'GetDlpAlertAgentPolicyInsight') { throw 'Unexpected fixture route.' }
+                        if (-not $RequireHttp200 -or -not $ValidateJsonMemberNames) { throw "Expected strict proxy checks." }
                         $response = [pscustomobject]@{ ResultData = @() }
                         switch ($script:alertInsightFixtureMode) {
                             'ServiceError' {

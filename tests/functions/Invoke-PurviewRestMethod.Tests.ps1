@@ -34,6 +34,21 @@ Describe 'Invoke-PurviewRestMethod' {
         }
     }
 
+    It 'rejects <Shape> before counting DLP alerts' -ForEach @(
+        @{ Shape = 'HTTP partial content'; Code = 206; FixtureJson = '{"ResultData":[{"Policies":[]}]}' }
+        @{ Shape = 'duplicate continuation metadata'; Code = 200; FixtureJson = '{"LastPage":false,"LastPage":true,"ResultData":[]}' }
+    ) {
+        Mock Test-PurviewConnectionRefreshRequired -ModuleName PurviewInternals { $false }
+        Mock Get-PurviewPortalRequestHeader -ModuleName PurviewInternals { @{} }
+        Mock Invoke-WebRequest -ModuleName PurviewInternals {
+            @{ StatusCode = $Code; Headers = @{ 'Content-Type' = 'application/json' }; Content = $FixtureJson }
+        }
+        { Get-PurviewDlpAlertInsight } | Should -Throw -ErrorId 'PurviewDlpAlertInsightUnavailable*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter {
+            ([uri]$Uri).AbsolutePath -eq "/apiproxy/di/find/DlpAlertAgentPolicyInsights"
+        }
+    }
+
     It 'preserves date-shaped case names only on decoded proxy paths' {
         $content = '{"value":[{"displayName":"2026-01-09T01:02:03Z","createdDateTime":"2026-01-09T01:02:03Z"}]}'
         Mock Update-PurviewConnectionSettings {} -ModuleName PurviewInternals
