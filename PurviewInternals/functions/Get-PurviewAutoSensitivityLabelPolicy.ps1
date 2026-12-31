@@ -8,7 +8,7 @@ function Get-PurviewAutoSensitivityLabelPolicy {
     combined with Raw. Zero counts do not establish completion or absence of matches.
 
     .PARAMETER AdminDetail
-    Requests test mode results for one assigned policy GUID. Cannot be combined
+    Requests test and distribution status for one policy GUID. Cannot be combined
     with Status or Raw. Returns aggregate status without individual matches.
 
     .PARAMETER Identity
@@ -62,14 +62,15 @@ function Get-PurviewAutoSensitivityLabelPolicy {
                 -RefererPath '/informationprotection/autosensitivitylabeling' -ClientPage 'autosensitivitylabeling@mip'
             Assert-PurviewConnectionNotDisconnected @guard
             $response = Invoke-PurviewAdminApiCommand @request -CmdletName 'Get-AutoSensitivityLabelPolicy' -WebSession $session `
-                -Parameters @{ Identity = $policyGuid; IncludeTestModeResults = $true } `
+                -Parameters @{ Identity = $policyGuid; IncludeTestModeResults = $true; DistributionDetail = $true } `
                 -RequireHttp200 -PreserveJsonArray -PreserveJsonDateStrings
             Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
             $report = Get-PurviewPolicyReport -Response $response -ResourceName GetAutoSensitivityLabelPolicy `
                 -View AutoLabelStatus -DetailGuid $policyGuid
-            if ('TestModeStatus' -notin $report.PSObject.Properties.Name -or
+            if ([string]::IsNullOrWhiteSpace($report.DistributionStatus) -or
+                'TestModeStatus' -notin $report.PSObject.Properties.Name -or
                 -not [object]::ReferenceEquals($session, $script:purviewPortalSession)) {
-                throw 'Missing test status or changed session.'
+                throw 'Missing policy status or changed session.'
             }
             Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
         }

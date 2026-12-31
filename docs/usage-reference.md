@@ -358,11 +358,11 @@ In 0.4.0 development, use `-AdminDetail` to check one policy when inventory leav
 $policy = Get-PurviewAutoSensitivityLabelPolicy -Status -Identity 'Pilot'
 if (@($policy).Count -eq 1) {
     Get-PurviewAutoSensitivityLabelPolicy -AdminDetail -Identity $policy.Guid |
-        Select-Object Name, TestModeStatus, TestModeVerdict, ItemsMatchedDuringTestMode, LastSimulationCompletionDate
+        Select-Object Name, TestModeStatus, TestModeVerdict, ItemsMatchedDuringTestMode, DistributionStatus
 }
 ```
 
-The command makes one Admin request with [IncludeTestModeResults](https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/get-autosensitivitylabelpolicy#-includetestmoderesults) and returns the same aggregate fields as `-Status`. It omits individual matches and does not request distribution details. Use it separately from `-Raw` and `-Status`. An explicit null test status means unknown. A missing test status, a warning, an incomplete response or a conflicting policy ID stops the read. In the [lab comparison](portal-coverage.md#auto-label-test-mode), both an expired test and a completed test reported zero matches.
+The command makes one Admin request with [IncludeTestModeResults](https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/get-autosensitivitylabelpolicy#-includetestmoderesults) and `DistributionDetail` enabled. It returns the same aggregate fields as `-Status`. It omits individual matches and treats the policy’s raw `DistributionResults` as opaque. A reported `DistributionStatus` of `Error` describes the policy and can appear in a successful read. Use it separately from `-Raw` and `-Status`. An explicit null test status means unknown. A missing test status field, a missing or blank distribution status, an envelope warning, an incomplete response or a conflicting policy ID stops the read. In the [lab comparison](portal-coverage.md#auto-label-test-mode), both an expired test and a completed test reported zero matches.
 
 Create a policy with `-Name` and `-ApplySensitivityLabel`. Use `-Mode` with `TestWithoutNotifications`, `TestWithNotifications`, `Enable`, or `Disable`. Policy creation accepts Exchange, SharePoint, and OneDrive locations. Use the corresponding `Add` and `Remove` location parameters to change the policy scope.
 

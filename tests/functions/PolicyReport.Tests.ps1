@@ -395,6 +395,7 @@ Describe 'Policy report JSON transport' {
             $id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
             $record = @{
                 Name = 'Pilot'; Guid = $id; ExchangeObjectId = $id; Enabled = $false
+                DistributionStatus = 'Error'; DistributionResults = @('{private-auto-distribution: detail}')
                 TestModeStatus = 'Expired'; TestModeVerdict = $null; ItemsMatchedDuringTestMode = 0
                 LastSimulationCompletionDate = $dateText; SimulationRuleMatchBlob = 'private-auto-blob'
             }
@@ -413,6 +414,8 @@ Describe 'Policy report JSON transport' {
             $row = $rows[0]
             $row.PSTypeNames[0] | Should -BeExactly 'PurviewPortal.AutoSensitivityLabelPolicyStatus'
             $row.TestModeStatus | Should -BeExactly Expired
+            $row.DistributionStatus | Should -BeExactly Error
+            $row.PSObject.Properties.Name | Should -Not -Contain DistributionResults
             $row.Enabled | Should -BeFalse
             $row.ItemsMatchedDuringTestMode | Should -Be 0
             $row.PSObject.Properties.Name | Should -Contain TestModeVerdict
@@ -423,10 +426,16 @@ Describe 'Policy report JSON transport' {
             Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
                 $call = (ConvertFrom-Json -InputObject $Body -AsHashtable).CmdletInput
                 $Method -eq 'Post' -and $Uri -like '*/admin/Beta/override/InvokeCommand' -and
-                    $call.CmdletName -ceq 'Get-AutoSensitivityLabelPolicy' -and $call.Parameters.Count -eq 2 -and
+                    $call.CmdletName -ceq 'Get-AutoSensitivityLabelPolicy' -and $call.Parameters.Count -eq 3 -and
                     $call.Parameters.Identity -ceq $id -and $call.Parameters.IncludeTestModeResults -is [bool] -and
-                    $call.Parameters.IncludeTestModeResults
+                    $call.Parameters.IncludeTestModeResults -and $call.Parameters.DistributionDetail -is [bool] -and
+                    $call.Parameters.DistributionDetail
             }
+        }
+
+        It 'keeps inventory error scanning strict for distribution results' {
+            Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals { $wire }
+            { Get-PurviewAutoSensitivityLabelPolicy -Status } | Should -Throw '*could not be decoded*'
         }
 
         It 'keeps an explicit unknown status distinct from a missing property' {
@@ -450,7 +459,8 @@ Describe 'Policy report JSON transport' {
 
         It 'fails without partial output on <_>' -ForEach @(
             'partial HTTP', 'duplicate', 'warning', 'odata warning', 'two rows', 'continued',
-            'wrong policy', 'conflicting id', 'negative count', 'missing status', 'session change'
+            'wrong policy', 'conflicting id', 'negative count', 'missing status', 'missing distribution',
+            'nested error', 'envelope error', 'session change'
         ) {
             $kind = $_
             switch ($kind) {
@@ -463,6 +473,9 @@ Describe 'Policy report JSON transport' {
                 'wrong policy' { $record.Guid = $record.ExchangeObjectId = [guid]::NewGuid().ToString() }
                 'conflicting id' { $record.ExchangeObjectId = [guid]::NewGuid().ToString() }
                 'negative count' { $record.ItemsMatchedDuringTestMode = -1 }
+                'nested error' { $record.Other = @{ ErrorMessage = 'private-auto-blob' } }
+                'envelope error' { $wire.DistributionResults = @(@{ ErrorMessage = 'private-auto-blob' }) }
+                'missing distribution' { $record.Remove('DistributionStatus') }
                 'missing status' { $record.Remove('TestModeStatus') }
                 'session change' {
                     Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals {

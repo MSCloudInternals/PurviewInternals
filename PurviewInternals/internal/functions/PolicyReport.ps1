@@ -25,6 +25,7 @@ function Get-PurviewPolicyReport {
         [string]$DetailGuid
     )
 
+    $detail = $PSBoundParameters.ContainsKey('DetailGuid')
     $dlpStatus = $View -eq 'DlpStatus'
     $states = @('Mode', 'DistributionStatus', 'DistributionSyncStatus')
     $flags = @()
@@ -48,6 +49,8 @@ function Get-PurviewPolicyReport {
     }
     else {
         $typeName = 'PurviewPortal.AutoSensitivityLabelPolicyStatus'
+        # Admin distribution diagnostics can contain non-JSON strings resembling envelopes.
+        if ($detail) { $opaqueRowFields = @('DistributionResults') }
         $states += 'TestModeStatus', 'TestModeVerdict', 'LastSimulationPolicyVersion'
         $flags = @('Enabled')
         $counts = 'ItemsMatchedDuringTestMode', 'PendingItemsCount', 'CompletedItemsCount',
@@ -55,7 +58,6 @@ function Get-PurviewPolicyReport {
         $dates = @('LastSimulationCompletionDate')
     }
 
-    $detail = $PSBoundParameters.ContainsKey('DetailGuid')
     if ($detail) {
         foreach ($field in '@adminapi.warnings', '@odata.warnings') {
             $warnings = $Response.$field
