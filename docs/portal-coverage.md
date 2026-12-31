@@ -64,6 +64,8 @@ In one isolated SharePoint lab policy on 2026-12-31, the full Admin rule's `Prot
 
 Joining `DlpRuleId` directly to the scoped rule's `Guid` would miss this association. This comparison covers configured policies and rules only. The identifiers available on individual alerts remain unverified.
 
+A separate lab check across nine policy scopes found 13 rules with distinct assigned `ImmutableId` values. All 13 matched inventory by rule GUID. The inventory returned the zero GUID for every `ImmutableId`. Of 59 alert policies, six reported a `DlpRuleId`. Five matched a scoped immutable ID and none matched a rule GUID. The sixth reference remains unresolved. The [policy map](usage-reference.md#map-dlp-rules-to-policies) can include the scoped IDs without extra reads.
+
 ### DLP policy sync status
 
 The [status view](usage-reference.md#check-dlp-policy-status) uses the existing DataInsights policy detail read. Across eight existing policies, `DistributionSyncStatus` was `Success` and the portal showed **Sync completed**. A new policy returned `Pending` for that field and showed **Sync in progress**. The nine-row response reported `LastPage = true`, `RecordCount = 9` and `TotalResultCount = -1` (unknown). All nine reported `DistributionStatus` as `Pending` and null `SimulationStatus`. All three location counts were zero on the existing policies. These observations do not verify deployment, enforcement, failure details or simulation results.

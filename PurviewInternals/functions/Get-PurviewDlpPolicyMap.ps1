@@ -8,6 +8,9 @@ function Get-PurviewDlpPolicyMap {
     without a scoped match. Distribution state cannot establish enforcement.
     .PARAMETER MaxPolicies
     Stops before requesting rules if more policies are returned. Defaults to 25.
+    .PARAMETER IncludeRuleImmutableId
+    Adds RuleImmutableId from the scoped rule to verified rows for comparison
+    with alert policy DlpRuleId. Other rows have a null value. No extra reads.
     .PARAMETER TenantId
     Selects the tenant for all reads in the current session.
     .EXAMPLE
@@ -20,14 +23,15 @@ function Get-PurviewDlpPolicyMap {
     param(
         [ValidateRange(1, 100)]
         [int]$MaxPolicies = 25,
-        [string]$TenantId
+        [string]$TenantId,
+        [switch]$IncludeRuleImmutableId
     )
 
     function ConvertTo-PurviewDlpPolicyMapEntry {
-        param($Policy, $Rule)
+        param($Policy, $Rule, $ImmutableId)
 
         if ($null -ne $Rule) { Assert-PurviewDlpRuleName -Rule $Rule }
-        [pscustomobject]@{
+        $entry = [ordered]@{
             PSTypeName             = 'PurviewPortal.DlpPolicyMapEntry'
             Relationship           = if ($null -eq $Policy) { 'Unresolved' } elseif ($null -eq $Rule) { 'NoRulesReturned' } else { 'Verified' }
             PolicyName             = $Policy.Name
@@ -39,6 +43,8 @@ function Get-PurviewDlpPolicyMap {
             DistributionSyncStatus = $Policy.DistributionSyncStatus
             FailedLocations        = $Policy.FailedLocations
         }
+        if ($IncludeRuleImmutableId) { $entry.RuleImmutableId = $ImmutableId }
+        [pscustomobject]$entry
     }
 
     $ErrorActionPreference = 'Stop'
@@ -65,14 +71,16 @@ function Get-PurviewDlpPolicyMap {
 
     try {
         $ids = @($policies | ForEach-Object { $_.Guid })
-        $membership = Get-PurviewDlpRuleMembership -PolicyGuids $ids -Tenant $tenant -Session $session -Guard $guard
+        $membership = Get-PurviewDlpRuleMembership -PolicyGuids $ids -Tenant $tenant -Session $session -Guard $guard `
+            -IncludeRuleImmutableId:$IncludeRuleImmutableId
         $rows = @(
             foreach ($policy in $policies) {
                 $keys = $membership.ByPolicy[$policy.Guid]
                 if ($null -eq $keys) { throw 'Missing policy scope.' }
                 if ($keys.Count -eq 0) { ConvertTo-PurviewDlpPolicyMapEntry -Policy $policy }
                 foreach ($key in $keys) {
-                    ConvertTo-PurviewDlpPolicyMapEntry -Policy $policy -Rule $membership.Inventory[$key]
+                    $immutable = if ($IncludeRuleImmutableId) { $membership.ImmutableIds[$key] }
+                    ConvertTo-PurviewDlpPolicyMapEntry -Policy $policy -Rule $membership.Inventory[$key] -ImmutableId $immutable
                 }
             }
             foreach ($key in $membership.Inventory.psbase.Keys) {

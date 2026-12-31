@@ -456,7 +456,7 @@ function Assert-PurviewDlpRuleParent {
 }
 
 function Get-PurviewDlpRuleMembership {
-    param([guid[]]$PolicyGuids, [string]$Tenant, $Session, [hashtable]$Guard)
+    param([guid[]]$PolicyGuids, [string]$Tenant, $Session, [hashtable]$Guard, [switch]$IncludeRuleImmutableId)
 
     $readOptions = @{
         WebSession              = $session
@@ -465,6 +465,10 @@ function Get-PurviewDlpRuleMembership {
         PreserveJsonDateStrings = $true
     }
     $owners = @{}
+    if ($IncludeRuleImmutableId) {
+        $immutableIds = @{}
+        $seenIds = [Collections.Generic.HashSet[guid]]::new()
+    }
     $byPolicy = @{}
     foreach ($policyGuid in $PolicyGuids) {
         $request = Get-PurviewDlpAdminRequest -TenantId $tenant
@@ -480,6 +484,11 @@ function Get-PurviewDlpRuleMembership {
             $key = Get-PurviewDlpRuleGuid -Record $rule
             if ($owners.ContainsKey($key)) { throw 'Duplicate scoped rule.' }
             $owners[$key] = $policyGuid
+            if ($IncludeRuleImmutableId) {
+                $immutable = Get-PurviewComplianceAssignedGuid -Value $rule.ImmutableId
+                if (-not $immutable -or -not $seenIds.Add($immutable)) { throw 'Missing or ambiguous immutable rule ID.' }
+                $immutableIds[$key] = [guid]$immutable
+            }
             $key
         })
         if (-not [object]::ReferenceEquals($session, $script:purviewPortalSession)) { throw 'Session changed.' }
@@ -497,6 +506,20 @@ function Get-PurviewDlpRuleMembership {
         $key = Get-PurviewDlpRuleGuid -Record $rule
         if ($index.Contains($key)) { throw 'Ambiguous inventory rule.' }
         $index[$key] = $rule
+        if (-not $IncludeRuleImmutableId) { continue }
+
+        # Lite inventory can return an unassigned GUID even for a populated scope.
+        $value = $rule.ImmutableId
+        if ($null -eq $value -or [guid]::Empty.Equals($value) -or
+            ($value -is [string] -and [string]::Equals($value, [guid]::Empty.ToString(), [StringComparison]::Ordinal))) { continue }
+        $immutable = Get-PurviewComplianceAssignedGuid -Value $value
+        if (-not $immutable) { throw 'Invalid inventory immutable rule ID.' }
+        if ($owners.ContainsKey($key)) {
+            if ($immutableIds[$key] -ne [guid]$immutable) { throw 'Conflicting immutable rule ID.' }
+        }
+        elseif (-not $seenIds.Add($immutable)) {
+            throw 'Ambiguous inventory immutable rule ID.'
+        }
     }
 
     foreach ($key in $owners.Keys) {
@@ -504,7 +527,9 @@ function Get-PurviewDlpRuleMembership {
         Assert-PurviewDlpRuleParent -Record $index[$key] -PolicyGuid $owners[$key]
     }
     if (-not [object]::ReferenceEquals($session, $script:purviewPortalSession)) { throw 'Session changed.' }
-    return @{ Inventory = $index; ByPolicy = $byPolicy; Owners = $owners }
+    $membership = @{ Inventory = $index; ByPolicy = $byPolicy; Owners = $owners }
+    if ($IncludeRuleImmutableId) { $membership.ImmutableIds = $immutableIds }
+    return $membership
 }
 
 function Assert-PurviewDlpRuleName {
