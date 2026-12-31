@@ -239,6 +239,20 @@ Describe 'DLP compliance policy and rule commands' {
                 (Get-PurviewDlpCompliancePolicy @lookup).SharePointScope | Should -BeExactly Unsupported
             }
 
+            It 'honors an explicit exception despite <case>' -ForEach @(
+                @{ Case = 'missing inclusions' }
+                @{ Case = 'invalid inclusion binding' }
+                @{ Case = 'adaptive scope' }
+            ) {
+                $detail.SharePointLocationException = @(@{ Name = $siteUrl; Workload = 'SharePoint' })
+                switch ($Case) {
+                    'missing inclusions' { $detail.Remove('SharePointLocation') }
+                    'invalid inclusion binding' { $detail.SharePointLocation[0].Workload = 'OneDrive' }
+                    'adaptive scope' { $detail.SharePointAdaptiveScopes = @('private-site') }
+                }
+                (Get-PurviewDlpCompliancePolicy @lookup).SharePointScope | Should -BeExactly Excluded
+            }
+
             It 'reports unknown for <case>' -ForEach @(
                 @{ Case = 'missing exceptions' }
                 @{ Case = 'malformed exception' }

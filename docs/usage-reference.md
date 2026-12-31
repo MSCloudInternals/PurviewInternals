@@ -518,6 +518,8 @@ Get-PurviewDlpCompliancePolicy -AdminDetail -Identity $policy.Guid -SharePointSi
 
 `SharePointScope` compares the URL with the names in the SharePoint bindings, ignoring case and trailing slashes. An explicit exception gives `Excluded`. Static inclusion gives `IncludedExplicitly` or `IncludedByAll`. `NotIncluded` means no matching static inclusion was found in resolved bindings. A nonempty adaptive scope gives `Unsupported` unless an explicit exception matched. Incomplete binding evidence can give `Unknown`.
 
+Lab comparisons covered all-site inclusion, explicit inclusion and a nonmatching site. Populated exceptions and adaptive scopes have only been tested with offline fixtures.
+
 Check the policy mode separately. A disabled policy can still include a site in its configuration. The distribution fields describe the policy as a whole. This lookup cannot determine whether a file matched a rule, resolve alternate URLs or establish site-level enforcement.
 
 ### Compare DLP distribution reports

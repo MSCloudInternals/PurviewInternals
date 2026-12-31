@@ -74,13 +74,14 @@ function Get-PurviewDlpCompliancePolicy {
 
         # DLP uses workload-specific adaptive scopes and stores the site URL in Name.
         $scope = @{ AdaptiveScopeLocation = $Record.SharePointAdaptiveScopes }
-        foreach ($field in 'SharePointLocation', 'SharePointLocationException') {
-            if ($Record.$field -isnot [array]) { return 'Unknown' }
+        # Leave an invalid collection absent so a valid explicit exception still wins.
+        :collection foreach ($field in 'SharePointLocationException', 'SharePointLocation') {
+            if ($Record.$field -isnot [array]) { continue }
             $names = [Collections.Generic.List[string]]::new()
             foreach ($binding in $Record.$field) {
                 if ($binding.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject] -or
                     $binding.Workload -isnot [string] -or -not $binding.Workload.Equals('SharePoint') -or
-                    $binding.Name -isnot [string]) { return 'Unknown' }
+                    $binding.Name -isnot [string]) { continue collection }
                 $names.Add($binding.Name)
             }
             $scope[$field] = $names.ToArray()
