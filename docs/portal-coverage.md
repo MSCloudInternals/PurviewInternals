@@ -74,6 +74,12 @@ A separate [site lookup](usage-reference.md#check-a-sharepoint-site-against-one-
 
 The first two Admin reads after removal still showed the test policy. Two later Admin reads and the status inventory each returned nine policies, the original count, with the fixture absent. The final Admin and status inventories contained the same policy GUIDs.
 
+### Exchange DLP sender scope
+
+In one lab run, Exchange showed one member in a temporary distribution group. Purview recipient lookup confirmed its address and group type before [disabled policy creation](usage-reference.md#preview-a-sender-scoped-exchange-dlp-policy). Admin detail returned mode `Disable`, one `ExchangeLocation` binding named `All` and one `ExchangeSenderMemberOf` string containing the group address. The string included additional data. The extracted address resolved back to the distribution group.
+
+A subject-specific rule under that disabled policy returned the expected subject token and one alert recipient. One alert policy had a `DlpRuleId` matching the rule’s immutable ID and notifications enabled only for the lab operator. The policy stayed disabled and no test message was sent. This verifies configuration only. Sender enforcement and a populated Standard alert remain unverified.
+
 ### Retention policy location and status
 
 On 2026-12-31, the retention policies page at `/datalifecyclemanagement/retention` showed **Enabled (Success)** and **Exchange mailboxes** for one lab policy. A separate Admin detail read with `DistributionDetail` returned one `All` Exchange binding, no Exchange exceptions and no adaptive scopes. The [location lookup](usage-reference.md#sensitivity-labels-and-retention) returned `IncludedByAll` for the lab mailbox address with and without `-IncludePolicyStatus`.

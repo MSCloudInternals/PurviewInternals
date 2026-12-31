@@ -637,6 +637,17 @@ Remove-PurviewDlpComplianceRule -Identity 'Devices Pilot Rule' -WhatIf
 Remove-PurviewDlpCompliancePolicy -Identity 'Devices Pilot' -WhatIf
 ```
 
+### Preview a sender-scoped Exchange DLP policy
+
+`ExchangeLocation All` alone covers all Exchange senders. Include [ExchangeSenderMemberOf](https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/new-dlpcompliancepolicy#-exchangesendermemberof) in the same request to restrict the sender scope. Verify the distribution group, its members and its visibility in Purview first.
+
+```powershell
+New-PurviewDlpCompliancePolicy -Name 'Exchange pilot' -Mode Disable -ExchangeLocation All `
+    -AdditionalParameters @{ ExchangeSenderMemberOf = @('pilot@example.test') } -WhatIf
+```
+
+A preview makes no request. After an approved disabled creation, verify the [stored sender restriction](portal-coverage.md#exchange-dlp-sender-scope) in Admin policy detail before considering activation.
+
 ## DLP Exact Data Match schema diagnostics
 
 `Get-PurviewDlpEdmSchema` sends one directory GET with the portal's exact
