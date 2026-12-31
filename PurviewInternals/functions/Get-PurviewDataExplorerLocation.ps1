@@ -8,7 +8,7 @@ function Get-PurviewDataExplorerLocation {
     visible SharePoint counts. Does not follow cursors or open sites or files.
 
     .PARAMETER ClassificationType
-    Sensitivity or SensitiveInformationType, using native spelling.
+    Sensitivity, SensitiveInformationType or TrainableClassifier, using native spelling.
 
     .PARAMETER ClassificationId
     A nonempty classification GUID from Get-PurviewDataExplorerAggregate.
@@ -20,7 +20,7 @@ function Get-PurviewDataExplorerLocation {
     [OutputType([pscustomobject])]
     param(
         [Parameter(Mandatory)]
-        [ValidateSet('Sensitivity', 'SensitiveInformationType', IgnoreCase = $false)]
+        [ValidateSet('Sensitivity', 'SensitiveInformationType', 'TrainableClassifier', IgnoreCase = $false)]
         [ValidatePattern('\A[A-Za-z]+\z', Options = [Text.RegularExpressions.RegexOptions]::None)]
         [string]$ClassificationType,
 
