@@ -42,6 +42,15 @@ Describe 'Invoke-PurviewRestMethod' {
             (Get-PurviewEDiscoveryRoleMapping -Name 'Te*').RoleId | Should -Be 'r2'
         }
 
+        It 'matches date-shaped group names without converting the original string' {
+            $name = '2026-01-09T01:02:03Z'
+            $http.Json = $http.Json.Replace('Team', $name)
+            $result = Get-PurviewEDiscoveryRoleMapping -Name $name
+            $result.RoleId | Should -Be 'r2'
+            $result.RoleGroupNames[0] | Should -BeOfType [string]
+            $result.RoleGroupNames[0] | Should -BeExactly $name
+        }
+
         It 'rejects <_> before filtering without partial output' -ForEach @(
             'partial', 'duplicate', 'envelope', 'null row', 'missing groups', 'null groups',
             'scalar groups', 'bad group', 'bad role', 'array identity', 'blank display name'

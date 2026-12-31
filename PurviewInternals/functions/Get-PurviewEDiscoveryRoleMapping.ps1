@@ -18,7 +18,7 @@ function Get-PurviewEDiscoveryRoleMapping {
 
     $headers = Get-PurviewPortalRequestHeader -TenantId $TenantId -RefererPath '/settings/application-settings/ediscovery' -ClientPage '/settings/application-settings/ediscovery'
     $response = Invoke-PurviewRegisteredRoute -Name 'GetEDiscoveryRoleMapping' -Headers $headers -TenantId $TenantId `
-        -RequireHttp200 -ValidateJsonMemberNames -PreserveJsonArray
+        -RequireHttp200 -ValidateJsonMemberNames -PreserveJsonArray -PreserveJsonDateStrings
 
     $failure = 'Invalid eDiscovery role mapping response.'
     if ($response -isnot [array]) { throw $failure }
