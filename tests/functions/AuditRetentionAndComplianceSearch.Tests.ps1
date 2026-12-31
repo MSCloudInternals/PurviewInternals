@@ -102,6 +102,13 @@ Describe 'Audit retention and compliance search Admin commands' {
         }
     }
 
+    It 'preserves every matching case name with and without group scoping' {
+        $reply = '{"value":[{"Name":"Pilot","Identity":"b"},{"Name":"Pilot","Identity":"c"}]}'
+        foreach ($options in @{}, @{ ForRoleGroup = 'Review' }) {
+            @(Get-PurviewComplianceCase @options -Identity pilot).Identity | Should -Be @('b', 'c')
+        }
+    }
+
     It 'keeps the Raw abbreviation and distinguishes empty group results from a singleton' {
         (Get-PurviewComplianceCase -R).value.Count | Should -Be 0
         @(Get-PurviewComplianceCase -ForRoleGroup Review).Count | Should -Be 0
@@ -117,6 +124,7 @@ Describe 'Audit retention and compliance search Admin commands' {
     }
 
     It 'rejects <Issue> before returning a filtered case' -ForEach @(
+        @{ Issue = 'case identity on envelope'; Json = '{"CaseId":"a","value":[]}' }
         @{ Issue = 'Admin warning'; Json = '{"value":[],"@adminapi.warnings":["private"]}' }
         @{ Issue = 'OData warning'; Json = '{"value":[],"@odata.warnings":["private"]}' }
         @{ Issue = 'continued page'; Json = '{"value":[{"Name":"Pilot","Identity":"a"}],"@odata.nextLink":"private-next"}' }
