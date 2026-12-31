@@ -95,6 +95,7 @@ Describe 'PurviewInternals module' {
             'Get-PurviewCustomTag',
             'Get-PurviewDataConnector',
             'Get-PurviewDataConnectorStatus',
+            'Get-PurviewDataExplorerAggregate',
             'Get-PurviewDataSecurityOverview',
             'Get-PurviewDevice',
             'Get-PurviewDeviceFilter',
