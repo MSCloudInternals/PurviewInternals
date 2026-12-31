@@ -13,6 +13,10 @@ function Get-PurviewDataExplorerLocation {
     .PARAMETER ClassificationId
     A nonempty classification GUID from Get-PurviewDataExplorerAggregate.
 
+    .PARAMETER IncludeAggregateSnapshots
+    Includes cloud names and UTC timestamps from the classification aggregate.
+    These timestamps do not establish when SharePoint location counts were measured.
+
     .EXAMPLE
     Get-PurviewDataExplorerLocation -ClassificationType Sensitivity -ClassificationId $labelId
     #>
@@ -25,7 +29,9 @@ function Get-PurviewDataExplorerLocation {
         [string]$ClassificationType,
 
         [Parameter(Mandatory)]
-        [guid]$ClassificationId
+        [guid]$ClassificationId,
+
+        [switch]$IncludeAggregateSnapshots
     )
 
     $ErrorActionPreference = 'Stop'
@@ -143,11 +149,13 @@ function Get-PurviewDataExplorerLocation {
         throw 'Unable to verify Data Explorer SharePoint locations. Check the classification, access and active connection.'
     }
 
-    [pscustomobject]@{
+    $result = [ordered]@{
         ClassificationType = $ClassificationType
         ClassificationId = $id
         Workload = 'SharePoint'
         Count = $source[0].Count
         Locations = $locations
     }
+    if ($IncludeAggregateSnapshots) { $result.AggregateSnapshots = $aggregate.SnapshotTimestamps }
+    [pscustomobject]$result
 }
