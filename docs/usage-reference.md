@@ -739,6 +739,23 @@ Each record gains a `WorkloadCounts` array with one entry per reported workload.
 
 The command issues one aggregate request and reads only classification counts and associated snapshot metadata. The [portal comparison](portal-coverage.md#data-explorer-aggregates) covered selected counts for three types. Populated retention results and the portal's displayed reporting time still need verification.
 
+## Data Explorer SharePoint locations
+
+In the 0.4.0 development checkout, choose a `Sensitivity` or `SensitiveInformationType` classification with a positive SharePoint count. Use an account with List Viewer access. The result includes site URLs, so treat it as sensitive.
+
+```powershell
+$labels = Get-PurviewDataExplorerAggregate -ClassificationType Sensitivity -IncludeWorkloadCounts
+$label = $labels.Records | Where-Object {
+    $_.WorkloadCounts | Where-Object { $_.Workload -eq 'SharePoint' -and $_.Count -gt 0 }
+} | Select-Object -First 1
+if ($label) {
+    $result = Get-PurviewDataExplorerLocation -ClassificationType Sensitivity -ClassificationId $label.ClassificationId
+    $result.Locations | Format-Table Location, Count
+}
+```
+
+The location command reads fresh workload totals, resolves the classification name through the registered `GetTypesV2` route and requests the SharePoint root once. It returns one object with `ClassificationType`, `ClassificationId`, `Workload`, `Count` and a `Locations` array. It never opens a site or file. Missing access or counts, ambiguous matches, file rows, continuation and inconsistent totals fail the read. Counts can change between requests. The [two lab comparisons](portal-coverage.md#data-explorer-sharepoint-locations) did not establish a shared reporting time.
+
 ## Activity Explorer workload counts
 
 **Planned for 0.4.0.** This switch is available in the [development checkout](../README.md#from-github). With 0.3.1, use [page mode](#activity-explorer-paging).

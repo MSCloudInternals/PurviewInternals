@@ -171,6 +171,7 @@ The local Purview MCP server exposes curated read-only tools for bounded reads. 
 | `New-PurviewDlpCompliancePolicy`, `Set-PurviewDlpCompliancePolicy`, `Remove-PurviewDlpCompliancePolicy` | Manage DLP compliance policies, including Endpoint DLP device scope. [Usage examples](docs/usage-reference.md#dlp-compliance-policies-and-rules). |
 | `New-PurviewDlpComplianceRule`, `Set-PurviewDlpComplianceRule`, `Remove-PurviewDlpComplianceRule` | Manage DLP compliance rules. [Usage examples](docs/usage-reference.md#dlp-compliance-policies-and-rules). |
 | `Get-PurviewDlpEdmSchema` | Inspect the directory response for DLP Exact Data Match schemas. [Usage example](docs/usage-reference.md#dlp-exact-data-match-schema-diagnostics). |
+| `Get-PurviewDataExplorerLocation` | Read [SharePoint site counts](docs/usage-reference.md#data-explorer-sharepoint-locations) for a label or sensitive information type. |
 | `Get-PurviewDataExplorerAggregate` | Read [classification counts and snapshots](docs/usage-reference.md#data-explorer-classification-counts) for one Data Explorer type in the active tenant (0.4.0 development). |
 | `Get-PurviewMipSavedQuery` | Inspect one saved-query response using the native Content Explorer tenant filter and page size of 100 by default. |
 | `Get-PurviewSensitivityLabel` | List sensitivity labels. |
