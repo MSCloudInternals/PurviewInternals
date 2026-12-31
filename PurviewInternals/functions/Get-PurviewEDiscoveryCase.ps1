@@ -41,7 +41,7 @@ function Get-PurviewEDiscoveryCase {
     $invalidResponse = $false
     try {
         $headers = Get-PurviewPortalRequestHeader -TenantId $TenantId -RefererPath '/settings/application-settings/ediscovery' -ClientPage '/settings/application-settings/ediscovery' -ErrorAction Stop
-        $response = @(Invoke-PurviewRegisteredRoute -Name 'GetEDiscoveryCase' -PreserveJsonNames -Headers $headers -TenantId $TenantId -ErrorAction Stop)
+        $response = @(Invoke-PurviewRegisteredRoute -Name 'GetEDiscoveryCase' -RequireHttp200 -ValidateJsonMemberNames -PreserveJsonNames -Headers $headers -TenantId $TenantId -ErrorAction Stop)
     }
     catch {
         $errorId = ($_.FullyQualifiedErrorId -split ',', 2)[0]

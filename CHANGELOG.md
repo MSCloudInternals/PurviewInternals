@@ -10,7 +10,7 @@
 
 ### Fixed
 
-- `Get-PurviewEDiscoveryCase` now rejects lists with a continuation link or an invalid or mismatched `@odata.count` before returning any cases.
+- `Get-PurviewEDiscoveryCase` now requires HTTP 200 and unique JSON field names. It rejects lists with a continuation link or an invalid or mismatched `@odata.count` before returning any cases.
 
 ## [0.3.1] - Policy reporting and settings reliability
 
