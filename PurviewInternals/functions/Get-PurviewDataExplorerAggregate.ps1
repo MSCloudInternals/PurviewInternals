@@ -21,6 +21,8 @@ function Get-PurviewDataExplorerAggregate {
     param(
         [Parameter(Mandatory)]
         [ValidateSet('Sensitivity', 'SensitiveInformationType', 'TrainableClassifier', 'Retention', IgnoreCase = $false)]
+        [ValidatePattern('\A[A-Za-z]+\z', Options = [System.Text.RegularExpressions.RegexOptions]::None,
+            ErrorMessage = 'Specify a Data Explorer classification type using its native spelling.')]
         [string]$ClassificationType
     )
 
@@ -35,8 +37,10 @@ function Get-PurviewDataExplorerAggregate {
         }
 
         $route = Get-PurviewRegisteredRoute -Name 'GetDataExplorerTypeAggregates'
-        if ($route.stable -ne $true -or $route.surface -cne 'Proxy' -or $route.method -cne 'POST' -or
-            $route.path -cne '/purviewplatform/api/v1/insight/GetTypeAggregatesV2') {
+        if ($route.stable -ne $true -or
+            -not [string]::Equals($route.surface, 'Proxy', [StringComparison]::Ordinal) -or
+            -not [string]::Equals($route.method, 'POST', [StringComparison]::Ordinal) -or
+            -not [string]::Equals($route.path, '/purviewplatform/api/v1/insight/GetTypeAggregatesV2', [StringComparison]::Ordinal)) {
             throw 'Unexpected Data Explorer aggregate route.'
         }
 
@@ -48,10 +52,11 @@ function Get-PurviewDataExplorerAggregate {
             -PreserveJsonArray -PreserveJsonDateStrings -RequireHttp200 -ValidateJsonMemberNames
         Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
 
-        $names = @($response.PSObject.Properties.Name)
+        [string[]]$names = @($response.PSObject.Properties.Name)
         if ($response.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject] -or $names.Count -ne 3 -or
-            $names -cnotcontains 'AggregateType' -or $names -cnotcontains 'Records' -or $names -cnotcontains 'SnapshotTimeStamps' -or
-            $response.AggregateType -isnot [string] -or $response.AggregateType -cne $ClassificationType -or
+            [array]::IndexOf($names, 'AggregateType') -lt 0 -or [array]::IndexOf($names, 'Records') -lt 0 -or
+            [array]::IndexOf($names, 'SnapshotTimeStamps') -lt 0 -or $response.AggregateType -isnot [string] -or
+            -not [string]::Equals($response.AggregateType, $ClassificationType, [StringComparison]::Ordinal) -or
             $response.Records -isnot [array] -or $response.SnapshotTimeStamps -isnot [array]) {
             throw 'Invalid Data Explorer aggregate envelope.'
         }
@@ -61,7 +66,7 @@ function Get-PurviewDataExplorerAggregate {
             $names = @($row.PSObject.Properties.Name)
             $id = [guid]::Empty
             if ($row.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject] -or
-                $names -cnotcontains 'Id' -or $names -cnotcontains 'Count' -or
+                [array]::IndexOf($names, 'Id') -lt 0 -or [array]::IndexOf($names, 'Count') -lt 0 -or
                 $row.Id -isnot [string] -or $row.Id.Length -ne 36 -or
                 -not [guid]::TryParseExact($row.Id, 'D', [ref]$id) -or $id -eq [guid]::Empty -or
                 ($row.Count -isnot [int] -and $row.Count -isnot [long] -and $row.Count -isnot [System.Numerics.BigInteger]) -or
@@ -76,7 +81,7 @@ function Get-PurviewDataExplorerAggregate {
             $names = @($snapshot.PSObject.Properties.Name)
             $timestamp = [datetime]::MinValue
             if ($snapshot.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject] -or $names.Count -ne 2 -or
-                $names -cnotcontains 'CloudName' -or $names -cnotcontains 'Timestamp' -or
+                [array]::IndexOf($names, 'CloudName') -lt 0 -or [array]::IndexOf($names, 'Timestamp') -lt 0 -or
                 $snapshot.CloudName -isnot [string] -or [string]::IsNullOrWhiteSpace($snapshot.CloudName) -or
                 $snapshot.CloudName -match '\p{Cc}' -or $snapshot.Timestamp -isnot [string] -or
                 $snapshot.Timestamp -cnotmatch '\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,7})?Z\z' -or

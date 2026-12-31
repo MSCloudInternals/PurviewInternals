@@ -98,6 +98,8 @@ Describe 'Get-PurviewDataExplorerAggregate' {
         @{ Case = 'a partial envelope'; Json = '{"AggregateType":"Sensitivity","Records":[]}' }
         @{ Case = 'a mis-cased member'; Json = '{"AggregateType":"Sensitivity","records":[],"SnapshotTimeStamps":[]}' }
         @{ Case = 'a mismatched type'; Json = '{"AggregateType":"Retention","Records":[],"SnapshotTimeStamps":[]}' }
+        @{ Case = 'an ignorable character in the type'; Json = '{"AggregateType":"Sensiti\u00advity","Records":[],"SnapshotTimeStamps":[]}' }
+        @{ Case = 'an ignorable character in an envelope name'; Json = '{"AggregateType":"Sensitivity","Rec\u00adords":[],"SnapshotTimeStamps":[]}' }
         @{ Case = 'a null records array'; Json = '{"AggregateType":"Sensitivity","Records":null,"SnapshotTimeStamps":[]}' }
         @{ Case = 'a scalar snapshot'; Json = '{"AggregateType":"Sensitivity","Records":[],"SnapshotTimeStamps":{}}' }
         @{ Case = 'an unexpected continuation'; Json = '{"AggregateType":"Sensitivity","Records":[],"SnapshotTimeStamps":[],"NextLink":"fixture-private"}' }
@@ -105,6 +107,7 @@ Describe 'Get-PurviewDataExplorerAggregate' {
         @{ Case = 'a case-colliding nested member'; Row = '{"Id":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb","Count":2,"Name":null,"name":"fixture-private"}' }
         @{ Case = 'a late null row'; Row = 'null' }
         @{ Case = 'a late missing count'; Row = '{"Id":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"}' }
+        @{ Case = 'an ignorable character in a record member name'; Row = '{"Id":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb","Cou\u00adnt":1}' }
         @{ Case = 'an invalid ID'; Row = '{"Id":"fixture-private","Count":2}' }
         @{ Case = 'an ID repeated with different casing'; Row = '{"Id":"AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA","Count":2}' }
         @{ Case = 'a string count'; Row = '{"Id":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb","Count":"2"}' }
@@ -112,6 +115,7 @@ Describe 'Get-PurviewDataExplorerAggregate' {
         @{ Case = 'a floating-point count'; Row = '{"Id":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb","Count":2.0}' }
         @{ Case = 'a Boolean count'; Row = '{"Id":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb","Count":true}' }
         @{ Case = 'a missing snapshot timestamp'; Snapshot = '{"CloudName":"M365"}' }
+        @{ Case = 'an ignorable character in a snapshot member name'; Snapshot = '{"CloudN\u00adame":"M365","Timestamp":"2026-12-31T12:34:56Z"}' }
         @{ Case = 'a non-UTC timestamp'; Snapshot = '{"CloudName":"M365","Timestamp":"2026-12-31T12:34:56+01:00"}' }
         @{ Case = 'an invalid date'; Snapshot = '{"CloudName":"M365","Timestamp":"2026-02-30T12:34:56Z"}' }
         @{ Case = 'a non-string cloud'; Snapshot = '{"CloudName":42,"Timestamp":"2026-12-31T12:34:56Z"}' }
@@ -150,6 +154,7 @@ Describe 'Get-PurviewDataExplorerAggregate' {
     It 'rejects an invalid type, multiple types and tenant override before dispatch' {
         (Get-Command Get-PurviewDataExplorerAggregate).Parameters.ClassificationType.Attributes.Mandatory | Should -Contain $true
         { Get-PurviewDataExplorerAggregate -ClassificationType sensitivity } | Should -Throw
+        { Get-PurviewDataExplorerAggregate -ClassificationType "Sensiti$([char]0xad)vity" } | Should -Throw -ErrorId 'ParameterArgumentValidationError,Get-PurviewDataExplorerAggregate'
         { Get-PurviewDataExplorerAggregate -ClassificationType Sensitivity, Retention } | Should -Throw
         { Get-PurviewDataExplorerAggregate -ClassificationType Sensitivity -TenantId 'other' } | Should -Throw
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
@@ -161,9 +166,12 @@ Describe 'Get-PurviewDataExplorerAggregate' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
     }
 
-    It 'stops without dispatch when the registered route drifts' {
+    It 'stops without dispatch when the registered route drifts to <RoutePath>' -ForEach @(
+        @{ RoutePath = '/purviewplatform/api/v1/insight/GetTypeAggregatesV2?other=true' }
+        @{ RoutePath = "/purviewplatform/api/v1/insight/GetTypeAggre$([char]0xad)gatesV2" }
+    ) {
         Mock Get-PurviewRegisteredRoute -ModuleName PurviewInternals {
-            [pscustomobject]@{ stable = $true; surface = 'Proxy'; method = 'POST'; path = '/purviewplatform/api/v1/insight/GetTypeAggregatesV2?other=true' }
+            [pscustomobject]@{ stable = $true; surface = 'Proxy'; method = 'POST'; path = $RoutePath }
         }
         { Get-PurviewDataExplorerAggregate -ClassificationType Sensitivity } | Should -Throw '*complete Data Explorer*'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
