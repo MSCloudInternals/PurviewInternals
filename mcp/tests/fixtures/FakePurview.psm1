@@ -991,6 +991,10 @@ function Get-PurviewDataSecurityOverview {
     }
 }
 
+if ($env:TEST_OVERVIEWS_JSON -or $env:TEST_RAW_HTTP_JSON) {
+    function Resolve-PurviewSessionTenantId { $env:PURVIEW_MCP_TENANT_ID }
+}
+
 if ($env:TEST_OVERVIEWS_JSON -or $env:TEST_SCORING_JSON) {
     . (Join-Path $PSScriptRoot 'Get-PurviewDataSecurityOverview.ps1')
     . (Join-Path $PSScriptRoot 'Get-PurviewInsiderRiskPolicyScoringDefault.ps1')
@@ -1040,7 +1044,6 @@ if ($env:TEST_RAW_HTTP_JSON) {
     # Let the sibling transports parse literal JSON, including duplicate keys. Only
     # the HTTP boundary is synthetic. Each override applies to one request.
     . (Join-Path $PSScriptRoot 'Invoke-PurviewAdminApiCommand.ps1')
-    function Resolve-PurviewSessionTenantId { $env:PURVIEW_MCP_TENANT_ID }
     . (Join-Path $PSScriptRoot 'Invoke-PurviewPortalRequest.ps1')
     . (Join-Path $PSScriptRoot 'Invoke-PurviewProxyRequest.ps1')
     $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
