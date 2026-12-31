@@ -20,7 +20,8 @@ function Get-PurviewDlpAlertInsight {
 
     try {
         $headers = Get-PurviewPageHeader -Page 'Home' -TenantId $TenantId -ErrorAction Stop
-        $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpAlertAgentPolicyInsight' -TenantId $TenantId -Headers $headers -ErrorAction Stop
+        $response = Invoke-PurviewRegisteredRoute -Name 'GetDlpAlertAgentPolicyInsight' -TenantId $TenantId -Headers $headers `
+            -RequireHttp200 -ValidateJsonMemberNames -ErrorAction Stop
     }
     catch {
         $errorId = ($_.FullyQualifiedErrorId -split ',', 2)[0]
@@ -44,7 +45,13 @@ function Get-PurviewDlpAlertInsight {
         if ($reports.Count -eq 1) { $insight = $reports[0] }
         $validResult = $reports.Count -eq 0 -or $insight -is [System.Management.Automation.PSCustomObject]
         try {
-            Assert-PurviewPolicyCompletion -Payload $response -RecordCount $reports.Count -Envelope -Invalid 'Incomplete DLP insight report.'
+            # Only an empty envelope can report no content (204).
+            $invalid = 'Incomplete DLP insight report.'
+            Assert-PurviewPolicyCompletion -Payload $response -RecordCount $reports.Count `
+                -Envelope:($reports.Count -eq 0) -StrictCounts -Invalid $invalid
+            if ($null -ne $insight) {
+                Assert-PurviewPolicyCompletion -Payload $insight -RecordCount 1 -StrictCounts -Invalid $invalid
+            }
         }
         catch {
             $validResult = $false

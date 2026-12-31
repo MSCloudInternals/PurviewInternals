@@ -99,6 +99,11 @@ Describe 'Get-PurviewDlpAlertInsight report counts' {
     It 'rejects <Problem> before local filtering or output' -ForEach @(
         @{ Problem = 'multiple reports'; Json = '{"ResultData":[{},{}]}' }
         @{ Problem = 'a null report'; Json = '{"ResultData":[null]}' }
+        @{ Problem = 'a continued report'; Json = '{"ResultData":[{"LastPage":false,"Policies":[]}]}' }
+        @{ Problem = 'a partial report'; Json = '{"ResultData":[{"ResultCode":206}]}' }
+        @{ Problem = 'a populated no-content envelope'; Json = '{"ResultCode":204,"ResultData":[{}]}' }
+        @{ Problem = 'a negative record count'; Json = '{"RecordCount":-1,"ResultData":[{}]}' }
+        @{ Problem = 'a negative report count'; Json = '{"ResultData":[{"TotalCount":-1}]}' }
         @{ Problem = 'a continued list'; Json = '{"LastPage":false,"ResultData":[{}]}' }
         @{ Problem = 'a mismatched count'; Json = '{"RecordCount":2,"ResultData":[{}]}' }
         @{ Problem = 'a malformed policy list'; Json = '{"ResultData":{"Policies":{}}}' }
@@ -155,8 +160,9 @@ Describe 'Get-PurviewDlpAlertInsight report counts' {
 
                     function script:Invoke-PurviewRegisteredRoute {
                         [CmdletBinding()]
-                        param($Name, $TenantId, $Headers)
+                        param($Name, $TenantId, $Headers, [switch]$RequireHttp200, [switch]$ValidateJsonMemberNames)
                         if ($Name -ne 'GetDlpAlertAgentPolicyInsight') { throw 'Unexpected fixture route.' }
+                        if (-not $RequireHttp200 -or -not $ValidateJsonMemberNames) { throw "Expected strict proxy checks." }
                         $response = [pscustomobject]@{ ResultData = @() }
                         switch ($script:alertInsightFixtureMode) {
                             'ServiceError' {
