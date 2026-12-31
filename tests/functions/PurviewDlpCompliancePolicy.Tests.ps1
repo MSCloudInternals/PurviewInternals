@@ -293,6 +293,8 @@ Describe 'DLP compliance policy and rule commands' {
                 @{ Name = 'Rule'; Guid = $ruleId; Policy = [guid]::Empty; Comment = 'PRIVATE' }
                 @{ Name = 'Rule'; Guid = $extra }
             ) }
+            $immutable = 'cccccccc-cccc-cccc-cccc-cccccccccccc'
+            $firstRule = @{ Guid = "{$ruleId}"; Policy = $first }
             $lastScope = @{ value = @() }
             Mock Invoke-PurviewRegisteredRoute {
                 if ($Name -eq 'GetDlpCompliancePolicy') { return $status }
@@ -300,9 +302,54 @@ Describe 'DLP compliance policy and rule commands' {
                 throw 'Unexpected read'
             } -ModuleName PurviewInternals
             Mock Invoke-PurviewAdminApiCommand {
-                if ($Parameters.policy -eq $first) { return @{ value = @(@{ Guid = "{$ruleId}"; Policy = $first }) } }
+                if ($Parameters.policy -eq $first) { return @{ value = @($firstRule) } }
                 $lastScope
             } -ModuleName PurviewInternals
+        }
+
+        It 'adds the scoped immutable rule ID only for verified matches without extra reads' {
+            $firstRule.ImmutableId = "{$($immutable.ToUpperInvariant())}"
+            $rules.ResultData[0].ImmutableId = [guid]::Empty.ToString()
+            $rules.ResultData[1].ImmutableId = $extra
+            $map = @(Get-PurviewDlpPolicyMap -IncludeRuleImmutableId)
+            $map.Count | Should -Be 3
+            $map[0].RuleGuid | Should -Be ([guid]$ruleId)
+            $map[0].RuleImmutableId | Should -BeOfType ([guid])
+            $map[0].RuleImmutableId | Should -Be ([guid]$immutable)
+            foreach ($row in $map[1..2]) {
+                $row.PSObject.Properties.Name | Should -Contain RuleImmutableId
+                $null -eq $row.RuleImmutableId | Should -BeTrue
+            }
+            Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 2 -Exactly
+            Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Times 2 -Exactly
+        }
+
+        It 'matches assigned immutable rule IDs across both scopes and preserves row order' {
+            $firstRule.ImmutableId = [guid]$immutable
+            $rules.ResultData[0].ImmutableId = "{$immutable}"
+            $other = 'dddddddd-dddd-dddd-dddd-dddddddddddd'
+            $lastScope.value = @(@{ Guid = $extra; Policy = $second; ImmutableId = $other })
+            $map = @(Get-PurviewDlpPolicyMap -IncludeRuleImmutableId)
+            ($map.RuleImmutableId -join ',') | Should -Be "$immutable,$other"
+        }
+
+        It 'rejects <_> immutable rule IDs before emitting any map rows' -ForEach @('missing','zero','malformed','duplicate','conflicting') {
+            $firstRule.ImmutableId = $immutable
+            $other = @{ Guid = $extra; Policy = $second }
+            $lastScope.value = @($other)
+            switch ($_) {
+                'zero' { $other.ImmutableId = [guid]::Empty }
+                'malformed' { $other.ImmutableId = 'private-invalid-id' }
+                'duplicate' { $other.ImmutableId = "{$immutable}" }
+                'conflicting' {
+                    $other.ImmutableId = 'dddddddd-dddd-dddd-dddd-dddddddddddd'
+                    $rules.ResultData[1].ImmutableId = $extra
+                }
+            }
+            $rows = [Collections.Generic.List[object]]::new()
+            { Get-PurviewDlpPolicyMap -IncludeRuleImmutableId | ForEach-Object { $rows.Add($_) } } |
+                Should -Throw 'Unable to verify the DLP policy map.*'
+            $rows.Count | Should -Be 0
         }
 
         It 'joins by GUID and separates empty scopes from unmatched inventory in N + 2 reads' {

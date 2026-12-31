@@ -432,6 +432,25 @@ Each `PurviewPortal.DlpPolicyMapEntry` includes `Relationship`, `PolicyName`, `P
 | NoRulesReturned | The policy scope returned an empty list. Rule fields are null. |
 | Unresolved | The inventory rule had no scoped match. Policy fields are null. The rule may still have a parent. |
 
+Use `-IncludeRuleImmutableId` to compare the [configured alert policy references](portal-coverage.md#dlp-rule-and-alert-policy-identifiers) with the scoped rules. It adds a GUID called `RuleImmutableId` to verified rows and a null value to the other rows. This uses the existing scoped responses. A missing, invalid or duplicate scoped immutable ID or a conflicting assigned inventory value stops the whole map. The inventory can omit this field or return an unassigned zero GUID.
+
+```powershell
+$map = @(Get-PurviewDlpPolicyMap -IncludeRuleImmutableId)
+foreach ($alertPolicy in Get-PurviewAlertPolicy) {
+    if ($alertPolicy.DlpRuleId) {
+        $match = $map | Where-Object RuleImmutableId -EQ $alertPolicy.DlpRuleId
+        [pscustomobject]@{
+            AlertPolicy = $alertPolicy.Name
+            DlpRuleId   = $alertPolicy.DlpRuleId
+            RuleGuid    = $match.RuleGuid
+            PolicyGuid  = $match.PolicyGuid
+        }
+    }
+}
+```
+
+Keep unmatched references for investigation. A match describes current configuration only. It cannot establish which rule generated a historical alert.
+
 The command reads policy status once, checks each policy scope, then reads rule inventory once. The default limit is 25 policies. Use `-MaxPolicies` from 1 to 100 to set the request budget. Exceeding the limit stops the command before any rule reads. For one known policy use `Get-PurviewDlpComplianceRule -ScopedPolicyGuid`.
 
 The reads occur sequentially. The command stops before output if a response is incomplete, the connection changes, or a scoped rule has conflicting parents or no inventory match. Retry after policy edits settle. Distribution status describes the policy at read time and cannot prove enforcement or explain a historical alert on its own.
