@@ -478,6 +478,42 @@ Describe 'Policy report JSON transport' {
             }
         }
 
+        It 'matches an explicit site while preserving every detail field' {
+            $record.SharePointLocation = @(@{ Workload = 'SharePoint'; Name = 'https://example.test/sites/Team/' })
+            $record.SharePointLocationException = @()
+            $record.SharePointAdaptiveScopes = @()
+            $query = @{ AdminDetail = $true; Identity = $id; TenantId = 'fixture' }
+            $plain = Get-PurviewAutoSensitivityLabelPolicy @query
+            $scoped = Get-PurviewAutoSensitivityLabelPolicy @query -SharePointSite 'https://example.test/sites/team'
+            $scoped.SharePointScope | Should -BeExactly IncludedExplicitly
+            $scoped.PSObject.Properties.Name.Count | Should -Be ($plain.PSObject.Properties.Name.Count + 1)
+            foreach ($field in $plain.PSObject.Properties.Name) {
+                $scoped.PSObject.Properties.Name | Should -Contain $field
+                [object]::Equals($plain.$field, $scoped.$field) | Should -BeTrue
+            }
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 2 -Exactly
+        }
+
+        It 'discards the report when the session changes during site comparison' {
+            Mock Resolve-PurviewPolicySharePointScope -ModuleName PurviewInternals {
+                & (Get-Module PurviewInternals) {
+                    $script:purviewPortalSession.Dispose()
+                    $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                }
+                'IncludedByAll'
+            }
+            $query = @{ AdminDetail = $true; Identity = $id; TenantId = 'fixture'; SharePointSite = 'https://example.test' }
+            $seen = [Collections.Generic.List[object]]::new()
+            { Get-PurviewAutoSensitivityLabelPolicy @query | ForEach-Object { $seen.Add($_) } } |
+                Should -Throw 'Unable to verify auto-label policy test status*'
+            $seen.Count | Should -Be 0
+            InModuleScope PurviewInternals {
+                $script:purviewPortalSession.Cookies.Count | Should -Be 0
+            }
+            Should -Invoke Resolve-PurviewPolicySharePointScope -ModuleName PurviewInternals -Times 1 -Exactly
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly
+        }
+
         It 'rejects invalid site options before dispatch' {
             { Get-PurviewAutoSensitivityLabelPolicy -SharePointSite https://example.test } | Should -Throw '*-SharePointSite requires*'
             { Get-PurviewAutoSensitivityLabelPolicy -AdminDetail -Identity $id -SharePointSite 'https://example.test/*' } |
@@ -526,8 +562,10 @@ Describe 'Policy report JSON transport' {
                 'missing status' { $record.Remove('TestModeStatus') }
                 'session change' {
                     Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals {
-                        $script:purviewPortalSession.Dispose()
-                        $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                        & (Get-Module PurviewInternals) {
+                            $script:purviewPortalSession.Dispose()
+                            $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                        }
                         $wire
                     }
                 }
@@ -538,6 +576,9 @@ Describe 'Policy report JSON transport' {
             $seen.Count | Should -Be 0
             ($global:Error | Out-String) | Should -Not -Match 'private-auto'
             if ($kind -eq 'session change') {
+                InModuleScope PurviewInternals {
+                    $script:purviewPortalSession.Cookies.Count | Should -Be 0
+                }
                 Should -Invoke Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals -Times 1 -Exactly
             }
             else {

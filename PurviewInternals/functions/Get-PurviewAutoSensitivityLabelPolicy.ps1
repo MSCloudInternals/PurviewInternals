@@ -81,15 +81,15 @@ function Get-PurviewAutoSensitivityLabelPolicy {
             $report = Get-PurviewPolicyReport -Response $response -ResourceName GetAutoSensitivityLabelPolicy `
                 -View AutoLabelStatus -DetailGuid $policyGuid
             if ([string]::IsNullOrWhiteSpace($report.DistributionStatus) -or
-                'TestModeStatus' -notin $report.PSObject.Properties.Name -or
-                -not [object]::ReferenceEquals($session, $script:purviewPortalSession)) {
-                throw 'Missing policy status or changed session.'
+                'TestModeStatus' -notin $report.PSObject.Properties.Name) {
+                throw 'Missing policy status.'
             }
             if ($SharePointSite) {
                 $scope = Resolve-PurviewPolicySharePointScope -Record $response.value[0] -Site $SharePointSite
                 $report | Add-Member -NotePropertyName SharePointScope -NotePropertyValue $scope
             }
             Assert-PurviewConnectionNotDisconnected @guard -AfterDispatch
+            if (-not [object]::ReferenceEquals($session, $script:purviewPortalSession)) { throw 'Session changed.' }
         }
         catch {
             Clear-PurviewAuthErrorHistory -Previous $previousError
