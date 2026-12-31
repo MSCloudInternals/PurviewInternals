@@ -715,7 +715,7 @@ The result contains only `JobId`, `RequestId`, `Status`, `TotalItemCount`, `Crea
 
 `Status` accepts names of 1–64 ASCII characters starting with a letter and continuing with letters, digits or underscores. `TotalItemCount` accepts only nonnegative `Int32` or `Int64` values. Missing or unsupported values stay null, including hyphenated statuses, numeric strings and floating-point counts. The lookup enables `-RedactFailedJobErrors` on each history read.
 
-A portal history read with `-PageSize 1` returned two distinct jobs across two pages. The lookup found the second job on the terminal page. The portal reported `Active` while a search was running.
+A portal history read with `-PageSize 1` returned two distinct jobs across two pages. The lookup found the second job on the terminal page. Check `Status` before treating zero as a final count. In [one lab search](portal-coverage.md#audit-job-state-and-zero-results), history already showed zero items and a non-null completion field while the job was `Active`.
 
 ### Read events from a completed audit search
 
