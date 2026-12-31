@@ -42,7 +42,7 @@ Describe 'Get-PurviewEDiscoveryCase inspection' {
         $cases[2].displayName | Should -BeExactly 'Other synthetic case'
         Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 1 -Exactly
         Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter {
-            $Name -eq 'GetEDiscoveryCase' -and $PreserveJsonNames -and $TenantId -eq 'synthetic-tenant' -and
+            $Name -eq 'GetEDiscoveryCase' -and $RequireHttp200 -and $ValidateJsonMemberNames -and $PreserveJsonNames -and $TenantId -eq 'synthetic-tenant' -and
             $Headers['x-clientpage'] -eq '/settings/application-settings/ediscovery'
         }
     }
@@ -111,6 +111,12 @@ Describe 'Get-PurviewEDiscoveryCase inspection' {
     }
 
     It 'distinguishes <Shape> under Ignore without a caller try block' -ForEach @(
+        @{ Shape = 'a terminal OData list'; Json = '{"@odata.count":0,"@odata.nextLink":null,"value":[]}'; Outcome = 'Empty' }
+        @{ Shape = 'a continued OData list'; Json = '{"@odata.nextLink":"synthetic-case-response-canary","value":[{"id":"a"}]}'; Outcome = 'PurviewEDiscoveryCaseUnavailable' }
+        @{ Shape = 'a malformed continuation'; Json = '{"@odata.nextLink":[],"value":[]}'; Outcome = 'PurviewEDiscoveryCaseUnavailable' }
+        @{ Shape = 'a missing case'; Json = '{"@odata.count":2,"value":[{"id":"a"}]}'; Outcome = 'PurviewEDiscoveryCaseUnavailable' }
+        @{ Shape = 'an understated count'; Json = '{"@odata.count":0,"value":[{"id":"a"}]}'; Outcome = 'PurviewEDiscoveryCaseUnavailable' }
+        @{ Shape = 'a boolean count'; Json = '{"@odata.count":false,"value":[]}'; Outcome = 'PurviewEDiscoveryCaseUnavailable' }
         @{ Shape = 'an empty OData list'; Json = '{"value":[]}'; Outcome = 'Empty' }
         @{ Shape = 'an unrolled empty JSON list'; Json = '[]'; Outcome = 'Empty' }
         @{ Shape = 'an explicit OData error'; Json = '{"error":{"message":"synthetic-case-response-canary"},"value":[]}'; Outcome = 'PurviewEDiscoveryCaseUnavailable' }
@@ -145,7 +151,7 @@ Describe 'Get-PurviewEDiscoveryCase inspection' {
                     }
                     function script:Invoke-PurviewRegisteredRoute {
                         [CmdletBinding()]
-                        param($Name, $TenantId, $Headers, [switch]$PreserveJsonNames)
+                        param($Name, $TenantId, $Headers, [switch]$PreserveJsonNames, [switch]$RequireHttp200, [switch]$ValidateJsonMemberNames)
                         $global:caseFixtureReads++
                         if ($Name -ne 'GetEDiscoveryCase') { throw 'Unexpected case fixture route.' }
                         if ($script:caseFixtureGuard -eq 'Disconnect') {

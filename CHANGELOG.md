@@ -8,6 +8,10 @@
 - `Search-PurviewActivityExplorer` can group returned records [by activity](docs/usage-reference.md#activity-explorer-counts-by-activity) with `-ActivitySummary` or [by workload](docs/usage-reference.md#activity-explorer-workload-counts) with `-WorkloadSummary`. Both summaries omit individual events. Check `LimitReached` and `DuplicateRecordCount` before interpreting the totals.
 - [`Get-PurviewDlpPolicyMap`](docs/usage-reference.md#map-dlp-rules-to-policies) matches scoped rules to policy distribution status and identifies empty scopes and unmatched inventory rules.
 
+### Fixed
+
+- `Get-PurviewEDiscoveryCase` now requires HTTP 200 and unique JSON field names. It rejects lists with a continuation link or an invalid or mismatched `@odata.count` before returning any cases.
+
 ## [0.3.1] - Policy reporting and settings reliability
 
 ### Fixed

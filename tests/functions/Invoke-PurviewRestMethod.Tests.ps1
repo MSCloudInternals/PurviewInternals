@@ -19,6 +19,21 @@ Describe 'Invoke-PurviewRestMethod' {
         Set-PurviewConnectionSettings -SccAuth 'cookie-value' -TenantId '11111111-1111-1111-1111-111111111111' -SkipValidation | Out-Null
     }
 
+    It 'rejects <Shape> before projecting eDiscovery cases' -ForEach @(
+        @{ Shape = 'HTTP partial content'; Code = 206; FixtureJson = '{"value":[{"id":"synthetic"}]}' }
+        @{ Shape = 'duplicate continuation metadata'; Code = 200; FixtureJson = '{"@odata.nextLink":"private-case-link","@odata.nextLink":null,"value":[]}' }
+    ) {
+        Mock Test-PurviewConnectionRefreshRequired -ModuleName PurviewInternals { $false }
+        Mock Get-PurviewPortalRequestHeader -ModuleName PurviewInternals { @{} }
+        Mock Invoke-WebRequest -ModuleName PurviewInternals {
+            @{ StatusCode = $Code; Headers = @{ 'Content-Type' = 'application/json' }; Content = $FixtureJson }
+        }
+        { Get-PurviewEDiscoveryCase } | Should -Throw -ErrorId 'PurviewEDiscoveryCaseUnavailable*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter {
+            ([uri]$Uri).AbsolutePath -eq "/apiproxy/aedmcc/ediscovery/v1/purviewcases"
+        }
+    }
+
     It 'preserves date-shaped case names only on decoded proxy paths' {
         $content = '{"value":[{"displayName":"2026-01-09T01:02:03Z","createdDateTime":"2026-01-09T01:02:03Z"}]}'
         Mock Update-PurviewConnectionSettings {} -ModuleName PurviewInternals
