@@ -712,6 +712,20 @@ PurviewInternals intentionally uses portal-only authentication. Its audit-histor
 | Truncation | Module counts describe the history page or carry service-reported history counters. The portal dashboard's per-job result count is approximate above 100,000, and Microsoft documents separate CSV export caps. [Cmdlet](../PurviewInternals/functions/Get-PurviewAuditSearchResult.ps1) · [Dashboard](https://learn.microsoft.com/en-us/purview/audit-search#search-job-dashboard) · [Job details](https://learn.microsoft.com/en-us/purview/audit-search#search-job-details-dashboard) | A query can report `succeeded` even if its records were capped. Check `isRecordCountLimitExceeded` directly. `approximateReturnedRecordCount` can fall on either side of `recordCountLimit`. Reaching the final page only exhausts the returned collection. [Query properties](https://learn.microsoft.com/en-us/graph/api/resources/security-auditlogquery?view=graph-rest-1.0#properties) · [Graph paging](https://learn.microsoft.com/en-us/graph/paging) |
 | Continuation | The module sends the opaque `ContinuationToken` in `x-ms-continuationtoken` on the same portal history route and derives `HasMorePages` from the returned token. The committed lab receipt verified this at page size one. [Cmdlet](../PurviewInternals/functions/Get-PurviewAuditSearchResult.ps1) · [Lab receipt](../build/purview-browser-qualification.md#november-25-2026-lab-results) | For a Graph collection that returns `@odata.nextLink`, follow the full URL until it is absent. Query-list continuation advances through jobs, while record-list continuation advances through events for one job. [Graph paging](https://learn.microsoft.com/en-us/graph/paging) · [List queries](https://learn.microsoft.com/en-us/graph/api/security-auditcoreroot-list-auditlogqueries?view=graph-rest-1.0) · [List records](https://learn.microsoft.com/en-us/graph/api/security-auditlogquery-list-records?view=graph-rest-1.0) |
 
+## Data Explorer classification counts
+
+```powershell
+$aggregate = Get-PurviewDataExplorerAggregate -ClassificationType Sensitivity
+$aggregate.Records
+$aggregate.SnapshotTimestamps
+```
+
+Pass one classification type in its native casing. The supported values are `Sensitivity`, `SensitiveInformationType`, `TrainableClassifier` and `Retention`. The command uses the active tenant and returns one object with `ClassificationType`, `Records` and `SnapshotTimestamps`. Each record has `ClassificationId` and the reported `Count`. Each snapshot has `CloudName` and the original UTC `Timestamp` string for the requested type.
+
+The command preserves empty and singleton arrays. An empty records array means the service returned no rows for this request. A measured zero requires an explicit record with `Count` equal to zero. An empty snapshot array leaves the reporting time unknown. Invalid responses fail the whole read.
+
+The command issues one aggregate request and reads only classification counts and associated snapshot metadata. The [portal comparison](portal-coverage.md#data-explorer-aggregates) covered selected counts for three types. Populated retention results and the portal's displayed reporting time still need verification.
+
 ## Activity Explorer workload counts
 
 **Planned for 0.4.0.** This switch is available in the [development checkout](../README.md#from-github). With 0.3.1, use [page mode](#activity-explorer-paging).

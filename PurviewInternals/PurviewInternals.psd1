@@ -113,6 +113,7 @@
         'Get-PurviewCopilotDataShareSetting',
         'Get-PurviewConditionalAccessPolicy',
         'Get-PurviewCustomTag',
+        'Get-PurviewDataExplorerAggregate',
         'Get-PurviewDataSecurityOverview',
         'Get-PurviewDataConnector',
         'Get-PurviewDataConnectorStatus',
