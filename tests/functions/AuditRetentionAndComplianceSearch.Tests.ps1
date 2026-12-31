@@ -88,6 +88,107 @@ Describe 'Audit retention and compliance search Admin commands' {
         }
     }
 
+    Context 'Search job status' {
+        BeforeEach {
+            $job = 'abcdef01-1111-2222-3333-444444444444'
+            $caseId = '12345678-1234-1234-1234-123456789012'
+            $row = @{ Identity = $job; JobRunId = $job; CaseId = $caseId; Status = 'Starting'; Items = 0
+                ContentMatchQuery = 'private-search'; ExchangeLocation = @('private-search'); SuccessResults = 'private-search' }
+            $wire = @{ value = @($row) }
+            $http = @{ Code = 200 }
+            Mock Invoke-WebRequest {
+                if ($http.ReplaceSession) {
+                    InModuleScope PurviewInternals {
+                        $script:purviewPortalSession.Dispose()
+                        $script:purviewPortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                    }
+                }
+                $json = ConvertTo-Json -InputObject $wire -Compress -Depth 8
+                if ($http.Duplicate) { $json = $json.Replace('"Items":0', '"Items":3,"Items":0') }
+                @{ StatusCode = $http.Code; Headers = @{ 'Content-Type' = 'application/json' }; Content = $json }
+            } -ModuleName PurviewInternals
+        }
+
+        It 'looks up the normalized job ID exactly once and limits status metadata' {
+            $row.JobRunId = $job.ToUpperInvariant()
+            $report = Get-PurviewComplianceSearch -JobRunId "{$job}" -TenantId override
+            $report.PSObject.Properties.Name | Should -Be @('JobRunId','CaseId','Status','Items')
+            $report.JobRunId | Should -BeExactly $job
+            $report.CaseId | Should -BeExactly $caseId
+            $report.Status | Should -BeExactly 'Starting'
+            $report.Items | Should -Be 0
+            ($report | ConvertTo-Json) | Should -Not -Match 'private-search'
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
+                $sent = (ConvertFrom-Json -InputObject $Body -AsHashtable).CmdletInput
+                $sent.CmdletName -ceq 'Get-ComplianceSearch' -and $sent.Parameters.Count -eq 1 -and
+                    $sent.Parameters.Identity -ceq $job -and $Headers['x-tid'] -ceq 'override'
+            }
+        }
+
+        It 'retains unknown counts and states without inferring completion' {
+            $row.Remove('Items')
+            $row.Status = 'Failed'
+            $report = Get-PurviewComplianceSearch -JobRunId $job
+            $report.Status | Should -Be 'Failed'
+            ($null -eq $report.Items) | Should -BeTrue
+            $row.Status = 'FutureState'
+            $row.Items = 4294967296
+            (Get-PurviewComplianceSearch -JobRunId $job).Items | Should -Be 4294967296
+        }
+
+        It 'rejects unsupported job lookups before dispatch' {
+            foreach ($options in @{ Raw = $true }, @{ Identity = 'x' }, @{ ForCase = 'x' }, @{ Case = 'x' }, @{ TenantId = '/invalid' }) {
+                { Get-PurviewComplianceSearch -JobRunId $job @options } | Should -Throw
+            }
+            foreach ($invalid in '', 'other', [guid]::Empty) {
+                { Get-PurviewComplianceSearch -JobRunId $invalid } | Should -Throw
+            }
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+        }
+
+        It 'rejects explicitly blank job tenants without falling back to the active connection' {
+            foreach ($blank in '', '   ') {
+                { Get-PurviewComplianceSearch -JobRunId $job -TenantId $blank } | Should -Throw
+            }
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+        }
+
+        It 'rejects <_> without returning job or private fields' -ForEach @(
+            'missing','fallback list','wrong job','wrong identity','zero case','missing case','blank state','array state','diagnostic','oversize',
+            'negative','fraction','string','array count','duplicate count','warning','continued','partial','service error','session replacement'
+        ) {
+            switch ($_) {
+                'missing' { $wire.value = @() }
+                'fallback list' { $wire.value += @{ Identity = $caseId; JobRunId = $caseId } }
+                'wrong job' { $row.JobRunId = $caseId }
+                'wrong identity' { $row.Identity = $caseId }
+                'zero case' { $row.CaseId = [guid]::Empty }
+                'missing case' { $row.Remove('CaseId') }
+                'blank state' { $row.Status = ' ' }
+                'diagnostic' { $row.Status = 'Failed: private-search@example.test' }
+                'oversize' { $row.Status = 'A' * 65 }
+                'array state' { $row.Status = @('Starting') }
+                'negative' { $row.Items = -1 }
+                'fraction' { $row.Items = 1.2 }
+                'string' { $row.Items = '0' }
+                'array count' { $row.Items = @(0) }
+                'duplicate count' { $http.Duplicate = $true }
+                'warning' { $wire.'@odata.warnings' = @('private-search') }
+                'continued' { $wire.'@odata.nextLink' = 'private-search' }
+                'partial' { $http.Code = 206 }
+                'session replacement' { $http.ReplaceSession = $true }
+                'service error' { $wire.Error = 'private-search' }
+            }
+            $seen = [Collections.Generic.List[object]]::new()
+            { Get-PurviewComplianceSearch -JobRunId $job | ForEach-Object { $seen.Add($_) } } |
+                Should -Throw 'Unable to verify compliance search job status.'
+            $seen.Count | Should -Be 0
+            ($global:Error | Out-String) | Should -Not -Match 'private-search'
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+        }
+    }
+
     It 'scopes the search request to a Standard case and filters identity locally' {
         $reply = '{"value":[{"Name":"Other","Identity":"a","CaseId":"c"},{"Name":"Pilot","Identity":"b","CaseId":"c","Status":"NotStarted"}]}'
         $found = @(Get-PurviewComplianceSearch -ForCase 'Case A' -Identity pilot -TenantId override)

@@ -4,6 +4,7 @@
 
 ### Added
 
+- `Get-PurviewComplianceSearch -JobRunId` returns [status and item count for one case search](docs/purview-read-endpoints.md#check-one-search-job).
 - `Get-PurviewComplianceSearch -ForCase` requests [searches for a Standard case](docs/purview-read-endpoints.md#searches-for-a-standard-case) from Purview.
 - `Get-PurviewComplianceCase -ForRoleGroup` lists [Standard cases associated with a role group](docs/purview-read-endpoints.md#cases-for-a-role-group).
 - `Get-PurviewComplianceManagerImprovementAction -ForAssessment` filters a [bounded work list](docs/endpoints.md#filter-improvement-actions-by-assessment) by assessment GUID without an extra request.

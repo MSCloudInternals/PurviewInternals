@@ -40,6 +40,20 @@ This sends one [`Get-ComplianceSearch -Case`](https://learn.microsoft.com/en-us/
 
 In a disposable lab case, the unscoped inventory returned zero rows. The Admin case and identity requests each returned one `NotStarted` search whose `CaseId` matched the portal case ID. Only the identity request confirmed the selected mailbox. The list therefore cannot establish all search locations. No search was started or results retrieved.
 
+### Check one search job
+
+In 0.4.0 development, select a search from a Standard case, then use its job GUID for a single status read.
+
+```powershell
+$search = @(Get-PurviewComplianceSearch -ForCase 'Investigation A' -Identity 'Investigation A mail')
+if ($search.Count -ne 1) { throw 'Expected one matching search.' }
+Get-PurviewComplianceSearch -JobRunId $search[0].JobRunId
+```
+
+Use `-JobRunId` alone or with `-TenantId`. The command sends the GUID as [`Get-ComplianceSearch -Identity`](https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/get-compliancesearch?view=exchange-ps#-identity). A missing target can cause the service to list searches. The command requires exactly one row with matching `JobRunId` and `Identity` and an assigned `CaseId`. It returns only `JobRunId`, `CaseId`, `Status` and `Items`. A missing count stays null. An incomplete response or service error stops the read.
+
+Check `Status` before interpreting `Items`. In two disposable lab runs, the case list and a separate Admin detail read by search name agreed on `NotStarted`, `Starting` and `Completed`. Each pair had matching job IDs. The detail count was zero throughout. One search targeted the operator mailbox. The other used a generated address with mailbox validation disabled and also completed without a reported error. Neither run established how failed jobs appear. No result items were retrieved.
+
 ### Cases for a role group
 
 Use `Get-PurviewEDiscoveryRoleMapping` to inspect role mappings. Other groups can contain the same role, as the [lab comparison](../build/purview-browser-qualification.md#role-mappings-and-case-assignments) shows.
