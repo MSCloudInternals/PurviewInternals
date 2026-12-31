@@ -198,6 +198,78 @@ Describe 'DLP compliance policy and rule commands' {
             }
         }
 
+        Context 'SharePoint site scope' {
+            BeforeEach {
+                $siteUrl = 'https://contoso.sharepoint.com/sites/pilot'
+                $detail.SharePointLocation = @(@{ Name = 'All'; Workload = 'SharePoint'; DisplayName = 'private-site' })
+                $detail.SharePointLocationException = @()
+                $detail.SharePointAdaptiveScopes = @()
+                $lookup = @{ AdminDetail = $true; Identity = $policy; SharePointSite = $siteUrl }
+            }
+
+            It 'projects only configured scope from the same policy read' {
+                $row = Get-PurviewDlpCompliancePolicy @lookup
+                $row.SharePointScope | Should -BeExactly IncludedByAll
+                $row.DistributionStatus | Should -BeExactly Success
+                ($row | ConvertTo-Json) | Should -Not -Match 'private-site|sharepoint.com'
+                Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
+                Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0 -ParameterFilter {
+                    $Body -match 'sharepoint.com' -or $Uri -match 'sharepoint.com'
+                }
+                $ordinary = Get-PurviewDlpCompliancePolicy -AdminDetail -Identity $policy
+                $ordinary.PSObject.Properties.Name | Should -Not -Contain SharePointScope
+            }
+
+            It 'matches the configured URL independent of mode and ignores display names' {
+                $detail.Mode = 'Disable'
+                $detail.SharePointLocation = @(@{ Name = "$siteUrl/"; Workload = 'SharePoint' })
+                (Get-PurviewDlpCompliancePolicy @lookup).SharePointScope | Should -BeExactly IncludedExplicitly
+                $detail.SharePointLocation[0].DisplayName = $siteUrl
+                $detail.SharePointLocation[0].Name = "$siteUrl-other"
+                (Get-PurviewDlpCompliancePolicy @lookup).SharePointScope | Should -BeExactly NotIncluded
+                $detail.SharePointLocation = @()
+                (Get-PurviewDlpCompliancePolicy @lookup).SharePointScope | Should -BeExactly NotIncluded
+            }
+
+            It 'checks exceptions before all-site inclusion and marks adaptive scope unsupported' {
+                $detail.SharePointLocationException = @(@{ Name = $siteUrl.ToUpperInvariant(); Workload = 'SharePoint' })
+                (Get-PurviewDlpCompliancePolicy @lookup).SharePointScope | Should -BeExactly Excluded
+                $detail.SharePointLocationException = @()
+                $detail.SharePointAdaptiveScopes = @('private-site')
+                (Get-PurviewDlpCompliancePolicy @lookup).SharePointScope | Should -BeExactly Unsupported
+            }
+
+            It 'reports unknown for <case>' -ForEach @(
+                @{ Case = 'missing exceptions' }
+                @{ Case = 'malformed exception' }
+                @{ Case = 'unresolved alongside All' }
+                @{ Case = 'wrong workload' }
+                @{ Case = 'missing adaptive evidence' }
+                @{ Case = 'late null binding' }
+                @{ Case = 'nested binding' }
+            ) {
+                switch ($Case) {
+                    'missing exceptions' { $detail.Remove('SharePointLocationException') }
+                    'malformed exception' { $detail.SharePointLocationException = 'All' }
+                    'unresolved alongside All' { $detail.SharePointLocation += @{ Name = 'private-site'; Workload = 'SharePoint' } }
+                    'wrong workload' { $detail.SharePointLocation[0].Workload = 'OneDrive' }
+                    'missing adaptive evidence' { $detail.Remove('SharePointAdaptiveScopes') }
+                    'late null binding' { $detail.SharePointLocation += $null }
+                    'nested binding' { $detail.SharePointLocation = ,@($detail.SharePointLocation) }
+                }
+                (Get-PurviewDlpCompliancePolicy @lookup).SharePointScope | Should -BeExactly Unknown
+            }
+
+            It 'requires Admin detail and a literal HTTPS site before dispatch' {
+                { Get-PurviewDlpCompliancePolicy -Identity $policy -SharePointSite $siteUrl } | Should -Throw
+                foreach ($invalid in 'All', 'http://example.com/site', "${siteUrl}?x=1", "$siteUrl#fragment", 'https://user@example.com', '') {
+                    $lookup.SharePointSite = $invalid
+                    { Get-PurviewDlpCompliancePolicy @lookup } | Should -Throw
+                }
+                Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 0
+            }
+        }
+
         It 'preserves null simulation counters for a regular policy' {
             $detail.IsSimulationPolicy = $false
             $detail.SimulationStatus = $detail.MatchedItemsCount = $detail.TotalItemsCount = $null

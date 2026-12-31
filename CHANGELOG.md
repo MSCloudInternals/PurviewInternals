@@ -4,6 +4,7 @@
 
 ### Added
 
+- `Get-PurviewDlpCompliancePolicy -AdminDetail -SharePointSite` checks [configured site scope](docs/usage-reference.md#check-a-sharepoint-site-against-one-dlp-policy) without extra requests.
 - `Get-PurviewComplianceManagerImprovementAction -WorkListSize` returns a [bounded work list](docs/endpoints.md#improvement-action-work-list) with counts before and after filtering.
 
 - `Get-PurviewDlpCompliancePolicy -AdminDetail` reads [distribution and simulation diagnostics](docs/usage-reference.md#read-one-dlp-policy-by-guid) for one policy GUID.

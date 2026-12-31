@@ -507,6 +507,19 @@ The switch takes an assigned policy GUID and issues one Admin request. Use it se
 
 Keep the two observations separate. For [one expired simulation](portal-coverage.md#expired-dlp-simulation), inventory returned null item counts and detail returned zeros. Neither establishes a completed scan, effective enforcement or absence of matches.
 
+### Check a SharePoint site against one DLP policy
+
+In 0.4.0 development, add `-SharePointSite` to the [Admin detail read](#read-one-dlp-policy-by-guid). Supply an exact HTTPS site URL. The comparison runs locally without sending that URL or opening the site.
+
+```powershell
+Get-PurviewDlpCompliancePolicy -AdminDetail -Identity $policy.Guid -SharePointSite 'https://contoso.sharepoint.com/sites/pilot' |
+    Select-Object Name, Mode, SharePointScope, DistributionStatus, DistributionSyncStatus
+```
+
+`SharePointScope` compares the URL with the names in the SharePoint bindings, ignoring case and trailing slashes. An explicit exception gives `Excluded`. Static inclusion gives `IncludedExplicitly` or `IncludedByAll`. `NotIncluded` means no matching static inclusion was found in resolved bindings. A nonempty adaptive scope gives `Unsupported` unless an explicit exception matched. Incomplete binding evidence can give `Unknown`.
+
+Check the policy mode separately. A disabled policy can still include a site in its configuration. The distribution fields describe the policy as a whole. This lookup cannot determine whether a file matched a rule, resolve alternate URLs or establish site-level enforcement.
+
 ### Compare DLP distribution reports
 
 If inventory shows `Pending` after the portal reports **Sync completed**, compare the distribution and sync fields independently. In 0.4.0 development, this example reads inventory once, requests Admin detail once per policy and shows only differences. It stops before any detail reads if inventory exceeds ten policies. For a larger inventory, add `-Identity` to the first command to select one policy locally.
