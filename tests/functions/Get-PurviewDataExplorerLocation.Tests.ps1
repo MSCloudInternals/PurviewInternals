@@ -57,6 +57,7 @@ Describe 'Get-PurviewDataExplorerLocation' {
     It 'reads one root for <Kind> with escaped native name and only projects site counts' -ForEach @(
         @{ Kind = 'Sensitivity' }
         @{ Kind = 'SensitiveInformationType' }
+        @{ Kind = 'TrainableClassifier' }
     ) {
         $params.ClassificationType = $Kind
         $payload.Aggregate = $payload.Aggregate.Replace('Sensitivity', $Kind)

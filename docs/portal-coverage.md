@@ -152,6 +152,8 @@ Both responses returned HTTP 200, empty `FileItems`, null `PagingContext` and `M
 
 Separate requests using the module's Content Explorer page helper reproduced both sets of counts and returned one matching tag per selection. The sensitive info type response had no top-level timestamp, and we could not verify a reporting time in the grid. These observations cover two terminal SharePoint root results. They leave paging, deeper paths, other data sources and reporting-time equivalence open.
 
+A separate List Viewer check selected a trainable classifier with 120 SharePoint items. The portal's SharePoint root request returned two locations with 60 items each. Both names and counts matched the grid. The selected tag total was 120, with no file rows, no continuation and no top-level timestamp observed. This comparison covers one classifier and a single terminal page.
+
 ### Activity Explorer paging
 
 The portal’s December 23–28, 2026 Alaska calendar selection sent `2026-12-23T09:00:00.000Z` through `2026-12-29T08:59:59.999Z` with `Activity = Any`. The grid showed 40 data rows. Its Location column counted 36 Endpoint and 4 Microsoft 365 Copilot rows. With the same bounds and `-PageSize 100`, `-WorkloadSummary` returned 36 Endpoint devices and 4 Copilot records in one terminal page. The portal sent requests with page sizes 100 and 50. We could not identify which populated the grid.

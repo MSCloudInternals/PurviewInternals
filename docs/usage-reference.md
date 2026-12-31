@@ -757,7 +757,7 @@ The command issues one aggregate request and reads only classification counts an
 
 ## Data Explorer SharePoint locations
 
-In the 0.4.0 development checkout, choose a `Sensitivity` or `SensitiveInformationType` classification with a positive SharePoint count. Use an account with List Viewer access. The result includes site URLs, so treat it as sensitive.
+In the 0.4.0 development checkout, choose a `Sensitivity`, `SensitiveInformationType` or `TrainableClassifier` classification with a positive SharePoint count. Use an account with List Viewer access. The result includes site URLs, so treat it as sensitive.
 
 ```powershell
 $labels = Get-PurviewDataExplorerAggregate -ClassificationType Sensitivity -IncludeWorkloadCounts
@@ -770,7 +770,7 @@ if ($label) {
 }
 ```
 
-The location command reads fresh workload totals, resolves the classification name through the registered `GetTypesV2` route and requests the SharePoint root once. It returns one object with `ClassificationType`, `ClassificationId`, `Workload`, `Count` and a `Locations` array. It never opens a site or file. Missing access or counts, ambiguous matches, file rows, continuation and inconsistent totals fail the read. Counts can change between requests. The [two lab comparisons](portal-coverage.md#data-explorer-sharepoint-locations) did not establish a shared reporting time.
+The location command reads fresh workload totals, resolves the classification name through the registered `GetTypesV2` route and requests the SharePoint root once. It returns one object with `ClassificationType`, `ClassificationId`, `Workload`, `Count` and a `Locations` array. It never opens a site or file. Missing access or counts, ambiguous matches, file rows, continuation and inconsistent totals fail the read. Counts can change between requests. The [lab comparisons](portal-coverage.md#data-explorer-sharepoint-locations) did not establish a shared reporting time.
 
 ## Activity Explorer workload counts
 
