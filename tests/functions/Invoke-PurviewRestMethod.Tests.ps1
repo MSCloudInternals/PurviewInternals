@@ -19,13 +19,16 @@ Describe 'Invoke-PurviewRestMethod' {
         Set-PurviewConnectionSettings -SccAuth 'cookie-value' -TenantId '11111111-1111-1111-1111-111111111111' -SkipValidation | Out-Null
     }
 
-    It 'rejects duplicate retention page flags before accepting an empty location inventory' {
+    It 'rejects duplicate retention <Field> before accepting an empty location inventory' -ForEach @(
+        @{ Field = 'page flags'; Json = '{"LastPage":false,"LastPage":true,"ResultData":[]}' }
+        @{ Field = 'private names'; Json = '{"priv-ret-244":1,"priv-ret-244":2,"ResultData":[]}' }
+    ) {
         Mock Test-PurviewConnectionRefreshRequired -ModuleName PurviewInternals { $false }
         Mock Invoke-WebRequest -ModuleName PurviewInternals {
             [pscustomobject]@{
                 StatusCode = 200
                 Headers = @{ 'Content-Type' = 'application/json' }
-                Content = '{"LastPage":false,"LastPage":true,"ResultData":[],"Session":"private-retention-marker"}'
+                Content = $Json
             }
         }
         Mock Invoke-PurviewAdminApiCommand -ModuleName PurviewInternals { throw 'Unexpected detail read' }
@@ -33,7 +36,7 @@ Describe 'Invoke-PurviewRestMethod' {
         { Get-PurviewRetentionPolicy -Location 'alex@example.com' -Workload Exchange |
                 ForEach-Object { $rows.Add($_) } } | Should -Throw 'Purview apiproxy returned an invalid JSON response.'
         $rows.Count | Should -Be 0
-        ($global:Error | Out-String) | Should -Not -Match 'private-retention-marker'
+        ($global:Error | Out-String) | Should -Not -Match 'priv-ret-244'
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter {
             ([uri]$Uri).AbsolutePath -eq '/apiproxy/di/find/RetentionCompliancePolicy'
         }
