@@ -27,6 +27,19 @@ Get-PurviewComplianceSearchAction -SearchName 'Investigation A mail'
 Get-PurviewComplianceCase -Status 'Active'
 ```
 
+### Searches for a Standard case
+
+In 0.4.0 development, use `-ForCase` with a Standard case name when you need the service to select its searches.
+
+```powershell
+Get-PurviewComplianceSearch -ForCase 'Investigation A' |
+    Select-Object Name, CaseId, Status
+```
+
+This sends one [`Get-ComplianceSearch -Case`](https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/get-compliancesearch?view=exchange-ps#-case) request. An optional `-Identity` filter runs locally after collection validation. Omit `-Raw` and `-Case`. The existing `-Case` filter only examines the unscoped inventory and can miss searches.
+
+In a disposable lab case, the unscoped inventory returned zero rows. The Admin case and identity requests each returned one `NotStarted` search whose `CaseId` matched the portal case ID. Only the identity request confirmed the selected mailbox. The list therefore cannot establish all search locations. No search was started or results retrieved.
+
 ### Cases for a role group
 
 Use `Get-PurviewEDiscoveryRoleMapping` to inspect role mappings. Other groups can contain the same role, as the [lab comparison](../build/purview-browser-qualification.md#role-mappings-and-case-assignments) shows.
