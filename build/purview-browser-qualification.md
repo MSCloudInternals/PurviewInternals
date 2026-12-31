@@ -310,3 +310,11 @@ Created three persistent lab fixtures in a test tenant through the signed-in Pur
   - Native UI dispatched `New-AppRetentionCompliancePolicy` (`Name`, `Comment`, `Applications`, `ExchangeLocation`, `Enabled`, `RestrictiveRetention`) and `New-AppRetentionComplianceRule` (`Name`, `Policy`, `ExpirationDateOption`, `RetentionDuration`, `RetentionComplianceAction`) to `/apiproxy/admin/Beta/{tenant}/InvokeCommand` (both HTTP 200).
   - `Get-PurviewAppRetentionPolicy` returned **1 policy** matching the fixture (`Applications` = `User:MicrosoftPlanner`, `ExchangeLocation` array, `Enabled` = `true`, `HasRules` = `true`).
   - Live module CRUD verified on `9a7ee76`: disposable `New-PurviewAppRetentionPolicy -PassThru` with `-Applications @('User:MicrosoftPlanner')` and `-AdditionalParameters @{ ExchangeLocation = @('<lab-account>'); RestrictiveRetention = $false }` succeeded with verified readback, and `Remove-PurviewAppRetentionPolicy` transitioned the disposable policy cleanly to `Mode=PendingDeletion` while leaving the persistent lab fixture intact (`Mode=Enforce`, `Status=Success`).
+
+## December 31, 2026 compliance case list verification
+
+At `c791f86`, both `Get-PurviewComplianceCase` and `Get-PurviewEDiscoveryCase` returned zero cases. A clean MCP build using software-passkey sign-in and the existing operator and tenant checks returned zero items for `purview_list_compliance_cases` (page 1, page size 5). This run used `Get-PurviewConnection -VerifyIdentity`. It did not establish portal-only identity verification.
+
+After creating one empty disposable case, the Admin lookup matched its exact name and active status. The eDiscovery list contained one case with the same name. A new MCP session returned one schema-valid item with that name, active status, a nonempty ID and `limitReached=false`. The test checked ID presence only. After removal, both PowerShell inventories returned zero cases on two successive checks.
+
+A separate `Get-ComplianceCaseMember` request through the portal Admin API for an absent case returned HTTP 403. That response establishes neither the reason for denial nor the membership of an existing case. Per-case membership and restricted visibility remain open.
