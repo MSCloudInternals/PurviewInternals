@@ -368,6 +368,55 @@ Describe 'initial Purview cmdlets' {
         }
     }
 
+    It 'reads only an unambiguous top-level rule ID from alert policy scenario <Case>' -ForEach @(
+        @{ Case = 'whitespace'; Json = '{ "DlpRuleId" : "ID" }'; Valid = $true }
+        @{ Case = 'escaped key'; Json = '{"DlpRule\u0049d":"ID"}'; Valid = $true }
+        @{ Case = 'case variant'; Json = '{"dlpruleid":"ID"}'; Valid = $true }
+        @{ Case = 'unrelated'; Json = '{"kind":"other"}' }
+        @{ Case = 'empty'; Json = '{}' }
+        @{ Case = 'nested only'; Json = '{"other":{"DlpRuleId":"ID"}}' }
+        @{ Case = 'array'; Json = '[{"DlpRuleId":"ID"}]' }
+        @{ Case = 'duplicate'; Json = '{"DlpRuleId":"ID","DlpRuleId":"ID"}' }
+        @{ Case = 'case collision'; Json = '{"DlpRuleId":"ID","dlpruleid":"ID"}' }
+        @{ Case = 'incomplete'; Json = '{"DlpRuleId":"ID"' }
+        @{ Case = 'invalid'; Json = '{"DlpRuleId":"not-an-id"}' }
+        @{ Case = 'unassigned'; Json = '{"DlpRuleId":"00000000-0000-0000-0000-000000000000"}' }
+        @{ Case = 'private duplicate'; Json = '{"priv-alert":1,"priv-alert":2,"DlpRuleId":"ID"}' }
+    ) {
+        $id = '4976af21-0718-47c3-80e8-757a5bd21d9d'
+        $scenario = $Json.Replace('ID', $id)
+        Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} }
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{ ResultData = @([pscustomobject]@{ Name = 'Example'; ExternalScenarioData = $scenario }) }
+        }
+        $result = @(Get-PurviewAlertPolicy -ErrorVariable scenarioErrors)
+        $scenarioErrors | Should -BeNullOrEmpty
+        $result.Count | Should -Be 1
+        $result[0].Raw.ExternalScenarioData | Should -BeExactly $scenario
+        if ($Valid) { $result[0].DlpRuleId | Should -BeExactly $id }
+        else { $null -eq $result[0].DlpRuleId | Should -BeTrue }
+        ($global:Error | Out-String) | Should -Not -Match 'priv-alert'
+        Should -Invoke Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals -Times 1 -Exactly
+    }
+
+    It 'preserves full error history for malformed alert policy scenario data' {
+        . "$PSScriptRoot/../assets/ErrorHistory.ps1"
+        Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} }
+        Mock Invoke-PurviewRegisteredRoute -ModuleName PurviewInternals {
+            [pscustomobject]@{ ResultData = @([pscustomobject]@{ Name = 'Example'; ExternalScenarioData = '{"priv-alert":1,"priv-alert":2}' }) }
+        }
+        $originalErrors = $global:Error.ToArray()
+        try {
+            $previousErrors = Initialize-FullErrorHistory
+            $null = Get-PurviewAlertPolicy
+            Assert-ErrorHistory -Expected $previousErrors
+        }
+        finally {
+            $global:Error.Clear()
+            $global:Error.AddRange($originalErrors)
+        }
+    }
+
     It 'returns compliance alert policies through the registry-backed route' {
         InModuleScope PurviewInternals {
             Mock Invoke-PurviewRegisteredRoute { throw 'Unexpected alert policy request.' }
