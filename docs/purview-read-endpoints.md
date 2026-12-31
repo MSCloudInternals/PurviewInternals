@@ -29,6 +29,8 @@ Get-PurviewComplianceCase -Status 'Active'
 
 ### Cases for a role group
 
+Use `Get-PurviewEDiscoveryRoleMapping` to inspect role mappings. Other groups can contain the same role, as the [lab comparison](../build/purview-browser-qualification.md#role-mappings-and-case-assignments) shows.
+
 In 0.4.0 development, use a known Purview role group name to check its Standard case assignments.
 
 ```powershell
