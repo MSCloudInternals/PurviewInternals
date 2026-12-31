@@ -40,8 +40,22 @@ function Get-PurviewAlertPolicy {
         }
 
         $dlpRuleId = $null
-        if ([string]$policy.ExternalScenarioData -match '"DlpRuleId":"([^"]+)"') {
-            $dlpRuleId = $Matches[1]
+        # An optional scenario can be malformed without invalidating the policy itself.
+        $scenario = $policy.ExternalScenarioData
+        if ($scenario -is [string] -and $scenario.TrimStart().StartsWith('{')) {
+            $data = $null
+            try {
+                $data = ConvertFrom-PurviewComplianceEnvelopeJson -Value $scenario -AsHashtable -PreserveJsonDateStrings
+            }
+            catch {
+                Remove-PurviewRequestErrorRecord -Record $_
+            }
+            if ($data -is [Collections.IDictionary]) {
+                $fields = ConvertTo-PurviewComplianceInputDictionary -Record $data
+                if (Get-PurviewComplianceAssignedGuid -Value $fields['DlpRuleId']) {
+                    $dlpRuleId = $fields['DlpRuleId']
+                }
+            }
         }
 
         [pscustomobject][ordered]@{

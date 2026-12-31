@@ -449,6 +449,8 @@ foreach ($alertPolicy in Get-PurviewAlertPolicy) {
 }
 ```
 
+`Get-PurviewAlertPolicy` reads the top-level `DlpRuleId` in the returned `ExternalScenarioData` JSON string. Missing or invalid GUIDs, nested-only references and malformed or duplicate JSON fields leave the reference null. The policy and its original `Raw` record remain available.
+
 Keep unmatched references for investigation. A match describes current configuration only. It cannot establish which rule generated a historical alert.
 
 The command reads policy status once, checks each policy scope, then reads rule inventory once. The default limit is 25 policies. Use `-MaxPolicies` from 1 to 100 to set the request budget. Exceeding the limit stops the command before any rule reads. For one known policy use `Get-PurviewDlpComplianceRule -ScopedPolicyGuid`.
