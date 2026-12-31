@@ -434,6 +434,7 @@ Describe 'DLP compliance policy and rule commands' {
 
         It 'rejects non-Boolean <source> state atomically only when requested' -ForEach @(
             @{ Source = 'scope' }
+            @{ Source = 'scope array' }
             @{ Source = 'inventory' }
             @{ Source = 'unresolved' }
         ) {
