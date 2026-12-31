@@ -75,10 +75,14 @@ function Get-PurviewComplianceManagerImprovementAction {
             if (-not $id -or -not $ids.Add($id)) {
                 throw 'Invalid or duplicate Compliance Manager action identifier.'
             }
-            $owner = Get-PurviewComplianceAssignedGuid -Value $record.AssignedTo
-            if ($null -ne $record.AssignedTo -and -not $owner -and
-                -not [guid]::Empty.ToString().Equals($record.AssignedTo)) {
-                throw 'Invalid Compliance Manager assignment identifier.'
+            $owner = $null
+            if ($null -ne $record.AssignedTo) {
+                $assignment = [guid]::Empty
+                if ($record.AssignedTo -isnot [string] -or $record.AssignedTo -match '\p{Cc}' -or
+                    -not [guid]::TryParse($record.AssignedTo, [ref]$assignment)) {
+                    throw 'Invalid Compliance Manager assignment identifier.'
+                }
+                if ($assignment -ne [guid]::Empty) { $owner = $assignment.ToString() }
             }
             foreach ($field in 'Title', 'ServiceName', 'ActionStatus') {
                 if ($record.$field -isnot [string] -or [string]::IsNullOrWhiteSpace($record.$field)) {

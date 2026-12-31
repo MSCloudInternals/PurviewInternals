@@ -184,6 +184,18 @@ Describe 'Wave 13A Compliance Manager and governance cmdlets' {
             Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly
         }
 
+        It 'treats equivalent zero assignment GUIDs and absent assignments as null' {
+            $actions[0].AssignedTo = [guid]::Empty.ToString('B')
+            $actions[1].AssignedTo = [guid]::Empty.ToString('N')
+            $actions[2].Remove('AssignedTo')
+            $fixture.Response = ConvertTo-Json -InputObject $actions
+            $list = Get-PurviewComplianceManagerImprovementAction -WorkListSize 3
+            $list.Records.Count | Should -Be 3
+            foreach ($row in $list.Records) {
+                $row.AssignedTo | Should -BeNullOrEmpty
+            }
+        }
+
         It 'normalizes assigned IDs and preserves a singleton array' {
             $actions[0].AssignedTo = "{$($actions[1].id)}"
             $fixture.Response = ConvertTo-Json -InputObject @($actions[0])
