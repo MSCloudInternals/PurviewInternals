@@ -790,12 +790,15 @@ $label = $labels.Records | Where-Object {
     $_.WorkloadCounts | Where-Object { $_.Workload -eq 'SharePoint' -and $_.Count -gt 0 }
 } | Select-Object -First 1
 if ($label) {
-    $result = Get-PurviewDataExplorerLocation -ClassificationType Sensitivity -ClassificationId $label.ClassificationId
+    $result = Get-PurviewDataExplorerLocation -ClassificationType Sensitivity -ClassificationId $label.ClassificationId -IncludeAggregateSnapshots
+    $result.AggregateSnapshots | Format-Table CloudName, Timestamp
     $result.Locations | Format-Table Location, Count
 }
 ```
 
 The location command reads fresh workload totals, resolves the classification name through the registered `GetTypesV2` route and requests the SharePoint root once. It returns one object with `ClassificationType`, `ClassificationId`, `Workload`, `Count` and a `Locations` array. It never opens a site or file. Missing access or counts, ambiguous matches, file rows, continuation and inconsistent totals fail the read. Counts can change between requests. The [lab comparisons](portal-coverage.md#data-explorer-sharepoint-locations) did not establish a shared reporting time.
+
+Use `-IncludeAggregateSnapshots` to keep the timestamps from the fresh aggregate used to check the SharePoint total. The `AggregateSnapshots` array contains the cloud name and UTC timestamp for each snapshot returned by that read. It can be empty. The switch adds no requests. These timestamps do not establish when the site counts were measured or when the underlying items were classified.
 
 ## Activity Explorer workload counts
 

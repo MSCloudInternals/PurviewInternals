@@ -64,6 +64,7 @@ Describe 'Get-PurviewDataExplorerLocation' {
         $payload.Types = $payload.Types.Replace('Sensitivity', $Kind)
         $result = Get-PurviewDataExplorerLocation @params
         $result.Count | Should -Be 3
+        $result.PSObject.Properties.Name | Should -Not -Contain AggregateSnapshots
         $result.Workload | Should -BeExactly SharePoint
         $result.ClassificationType | Should -BeExactly $Kind
         $result.ClassificationId | Should -BeExactly $params.ClassificationId
@@ -72,6 +73,34 @@ Describe 'Get-PurviewDataExplorerLocation' {
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1 -ParameterFilter {
             $Method -eq 'GET' -and ([uri]$Uri).PathAndQuery -ceq "/apiproxy/purviewplatform/api/v1/insight/GetTypePathAggregatesItems?type=$Kind&id=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa&name=A%20%26%20B%2B%23%3F&source=SPO&group=M365&pagingContext=&searchString=&filter="
         }
+    }
+
+    It 'retains <Kind> aggregate snapshots on request without an extra read' -ForEach @(
+        @{ Kind = 'empty'; Values = '[]'; Size = 0 }
+        @{ Kind = 'singleton'; Values = '[{"CloudName":"M365","Timestamp":"2026-12-31T09:12:00.1234567Z"}]'; Size = 1 }
+        @{ Kind = 'multiple'; Values = '[{"CloudName":"M365","Timestamp":"2026-12-31T09:12:00.1234567Z"},{"CloudName":"Other","Timestamp":"2026-12-30T12:00:00Z"}]'; Size = 2 }
+    ) {
+        $payload.Aggregate = $payload.Aggregate.Replace('"SnapshotTimeStamps":[]', '"SnapshotTimeStamps":' + $Values)
+        $result = Get-PurviewDataExplorerLocation @params -IncludeAggregateSnapshots
+        $result.AggregateSnapshots.GetType().IsArray | Should -BeTrue
+        $result.AggregateSnapshots | Should -HaveCount $Size
+        if ($Size) {
+            $result.AggregateSnapshots[0].CloudName | Should -BeExactly 'M365'
+            $result.AggregateSnapshots[0].Timestamp | Should -BeExactly '2026-12-31T09:12:00.1234567Z'
+        }
+        if ($Size -eq 2) {
+            $result.AggregateSnapshots[1].CloudName | Should -BeExactly 'Other'
+            $result.AggregateSnapshots[1].Timestamp | Should -BeExactly '2026-12-30T12:00:00Z'
+        }
+        ($result | ConvertTo-Json -Depth 5) | Should -Not -Match 'private-marker'
+        $result.Count | Should -Be 3
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 3
+    }
+
+    It 'stops before resolving locations for an invalid aggregate timestamp' {
+        $payload.Aggregate = $payload.Aggregate.Replace('"SnapshotTimeStamps":[]', '"SnapshotTimeStamps":[{"CloudName":"M365","Timestamp":"bad"}]')
+        { Get-PurviewDataExplorerLocation @params -IncludeAggregateSnapshots } | Should -Throw 'Unable to verify Data Explorer SharePoint locations.*'
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
     }
 
     It 'keeps a singleton location as an array' {

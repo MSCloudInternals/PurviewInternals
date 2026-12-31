@@ -5,7 +5,7 @@
 ### Added
 
 - `Get-PurviewDlpCompliancePolicy -AdminDetail` reads [distribution and simulation diagnostics](docs/usage-reference.md#read-one-dlp-policy-by-guid) for one policy GUID.
-- `Get-PurviewDataExplorerLocation` returns [SharePoint site counts](docs/usage-reference.md#data-explorer-sharepoint-locations) for one populated sensitivity label, sensitive information type or trainable classifier.
+- `Get-PurviewDataExplorerLocation` returns [SharePoint site counts](docs/usage-reference.md#data-explorer-sharepoint-locations) for one populated sensitivity label, sensitive information type or trainable classifier. Use `-IncludeAggregateSnapshots` to retain the classification aggregate timestamps without another read.
 
 - `Get-PurviewRetentionPolicy -Location` can include [policy status](docs/usage-reference.md#sensitivity-labels-and-retention) with `-IncludePolicyStatus` without extra requests.
 - `Search-PurviewActivityExplorer` can group returned records [by activity](docs/usage-reference.md#activity-explorer-counts-by-activity) with `-ActivitySummary` or [by workload](docs/usage-reference.md#activity-explorer-workload-counts) with `-WorkloadSummary`. Both summaries omit individual events. Check `LimitReached` and `DuplicateRecordCount` before interpreting the totals.
