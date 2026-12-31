@@ -130,7 +130,9 @@ Describe 'Audit retention and compliance search Admin commands' {
     ) {
         $reply = $_
         $seen = [Collections.Generic.List[object]]::new()
-        { Get-PurviewComplianceSearch -ForCase Review -Identity Pilot | ForEach-Object { $seen.Add($_) } } | Should -Throw
+        $failure = { Get-PurviewComplianceSearch -ForCase Review -Identity Pilot | ForEach-Object { $seen.Add($_) } } |
+            Should -Throw -PassThru
+        $failure.Exception.Message | Should -Not -Match 'private'
         $seen.Count | Should -Be 0
         Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Exactly -Times 1
     }
