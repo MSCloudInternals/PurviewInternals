@@ -14,6 +14,7 @@
 
 ### Fixed
 
+- Audit history requires HTTP 200 and rejects duplicate JSON fields before a partial page or conflicting job status can affect job and event lookups.
 - `Get-PurviewAlertPolicy` reads a top-level `DlpRuleId` from scenario JSON even with whitespace or escaped property names. Malformed or ambiguous scenarios leave the reference null.
 - Retention location lookups, DLP policy reports and auto-label status reports reject duplicate JSON fields before decoding, so conflicting page flags or counts cannot silently overwrite earlier values.
 - `Get-PurviewDlpAlertInsight` rejects incomplete or multiple reports, malformed policies and rules, and alert counts that cannot be summed safely before applying local filters.

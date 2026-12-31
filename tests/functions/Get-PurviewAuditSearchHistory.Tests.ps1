@@ -450,6 +450,37 @@ Describe 'Purview audit search history paging' {
 }
 
 Describe 'Audit continuation wire diagnostics' {
+    It 'rejects <case> before returning any history' -ForEach @(
+        @{ case = 'partial content'; code = 206; fixtureJson = '{"pageResult":[]}'; expected = 'Purview apiproxy request failed for GET. HTTP 206.' }
+        @{ case = 'conflicting job status'; code = 200; fixtureJson = '{"pageResult":[{"status":"Failed","status":"Succeeded"}]}'; expected = 'Purview apiproxy returned an invalid JSON response.' }
+        @{ case = 'hidden continuation'; code = 200; fixtureJson = '{"pageResult":[],"continuationToken":"next","continuationToken":null}'; expected = 'Purview apiproxy returned an invalid JSON response.' }
+    ) {
+        InModuleScope PurviewInternals -Parameters @{ code = $code; fixtureJson = $fixtureJson; expected = $expected } {
+            param($code, $fixtureJson, $expected)
+            $previousSession = $script:purviewPortalSession
+            $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $script:purviewPortalSession = $session
+            Mock Get-PurviewPageHeader { @{} }
+            Mock Get-PurviewPortalContextHeaders { @{} }
+            Mock Test-PurviewConnectionRefreshRequired { $false }
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{ StatusCode = $code; Headers = @{ 'Content-Type' = 'application/json' }; Content = $fixtureJson }
+            }
+
+            try {
+                $pages = [System.Collections.Generic.List[object]]::new()
+                { Get-PurviewAuditSearchResult -TenantId 'fixture-tenant' | ForEach-Object { $pages.Add($_) } } |
+                    Should -Throw -ExpectedMessage $expected
+                $pages.Count | Should -Be 0
+                Should -Invoke Invoke-WebRequest -Exactly -Times 1
+            }
+            finally {
+                $script:purviewPortalSession = $previousSession
+                $session.Dispose()
+            }
+        }
+    }
+
     It 'keeps date-looking continuation values opaque without changing record dates' {
         InModuleScope PurviewInternals {
             $previousSession = $script:purviewPortalSession
