@@ -75,6 +75,10 @@ A read-only recheck on 2026-12-29 again returned empty records and timestamps fo
 
 ### Activity Explorer paging
 
+The portal’s December 23–28, 2026 Alaska calendar selection sent `2026-12-23T09:00:00.000Z` through `2026-12-29T08:59:59.999Z` with `Activity = Any`. The grid showed 40 data rows. Its Location column counted 36 Endpoint and 4 Microsoft 365 Copilot rows. With the same bounds and `-PageSize 100`, `-WorkloadSummary` returned 36 Endpoint devices and 4 Copilot records in one terminal page. The portal sent requests with page sizes 100 and 50. We could not identify which populated the grid.
+
+`-ActivitySummary` returned 36 Archive created and 4 Copilot Interaction records. The grid’s two activity counts matched, but the portal label for the larger group was unconfirmed. Both module summaries matched independent tallies of their own responses with no repeated identities. This comparison covers the displayed rows in one window.
+
 In a seven-day read on 2026-12-30, `-ActivitySummary` returned 40 records in two groups of 36 and 4 at both page sizes. At size 25, two pages included one repeated `RecordIdentity`. At size 100, one page contained no repeats. A one-page cap at size 25 returned 24 records and set `LimitReached`. A separate `-WorkloadSummary` read returned 40 records in two groups. All four summaries matched independent counts of the responses used for each call. Equal totals across searches do not establish identical results.
 
 The [workload summary](usage-reference.md#activity-explorer-workload-counts) counts activity records within the requested page limit. A seven-day lab read on 2026-12-29 returned 48 records across two workloads with no missing or repeated identities. An independent tally of the same responses matched the summary at page sizes 25 and 100, with workload counts of 40 and 8. A one-page cap at size 25 returned 24 records and flagged the limit. Separate searches over the same window sometimes returned different rows. A comparison with portal workload totals remains open.
