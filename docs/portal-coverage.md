@@ -30,9 +30,13 @@ Both live inventory responses supplied the exact string `"Success"` in the envel
 - Both [auto-label policies](usage-reference.md#auto-sensitivity-labeling) reported `TestWithoutNotifications`, enabled true, sync `Unknown` and distribution `Pending`. All five counters were zero. Test status, verdict, last simulation completion date and version were null.
 - All nine [DLP policies](usage-reference.md#check-dlp-policy-diagnostics) reported sync `Success`, distribution `Pending` and zero location counts. One simulation flag was true and eight were false. Results, error metadata, update time, simulation status and both item counts were null.
 
-Populated errors, distribution results and simulation outcomes remain unverified. These observations cannot establish enforcement, completion or absence of matches.
+Those inventory reads did not verify populated errors, distribution results or simulation outcomes. These observations cannot establish enforcement, completion or absence of matches.
 
 In paired 0.3.1 lab reads, braced GUIDs selected the same policies as plain GUIDs for DLP status, DLP diagnostics and both auto-label policy views. The default DLP policy inventory lookup matched only the plain GUID. Network share inventory was empty during these checks. Tests for malformed entries and blocked writes used offline fixtures.
+
+### Auto-label test mode
+
+On 2026-12-31, both lab policies returned null `TestModeStatus` and `TestModeVerdict` in inventory. For the same policy GUIDs, [`-AdminDetail`](usage-reference.md#auto-sensitivity-labeling) returned `Expired` for one and `Completed` for the other. Both reported zero `ItemsMatchedDuringTestMode`. Inventory showed `Pending` distribution for both. With distribution details requested, the expired policy reported `Error` and the completed policy reported `Success`. The 13 projected status fields for each policy matched a separate Admin read with `IncludeTestModeResults` and `DistributionDetail` enabled. These separate reads do not show a state transition. We did not inspect individual items or verify enforcement.
 
 ### Expired DLP simulation
 

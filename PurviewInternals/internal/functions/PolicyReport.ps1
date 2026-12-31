@@ -22,9 +22,10 @@ function Get-PurviewPolicyReport {
         [ValidateSet('DlpStatus', 'DlpDiagnostics', 'AutoLabelStatus')]
         [string]$View,
         [string]$Identity,
-        [switch]$Detail
+        [string]$DetailGuid
     )
 
+    $detail = $PSBoundParameters.ContainsKey('DetailGuid')
     $dlpStatus = $View -eq 'DlpStatus'
     $states = @('Mode', 'DistributionStatus', 'DistributionSyncStatus')
     $flags = @()
@@ -48,6 +49,8 @@ function Get-PurviewPolicyReport {
     }
     else {
         $typeName = 'PurviewPortal.AutoSensitivityLabelPolicyStatus'
+        # Admin distribution diagnostics can contain non-JSON strings resembling envelopes.
+        if ($detail) { $opaqueRowFields = @('DistributionResults') }
         $states += 'TestModeStatus', 'TestModeVerdict', 'LastSimulationPolicyVersion'
         $flags = @('Enabled')
         $counts = 'ItemsMatchedDuringTestMode', 'PendingItemsCount', 'CompletedItemsCount',
@@ -55,8 +58,16 @@ function Get-PurviewPolicyReport {
         $dates = @('LastSimulationCompletionDate')
     }
 
+    if ($detail) {
+        foreach ($field in '@adminapi.warnings', '@odata.warnings') {
+            $warnings = $Response.$field
+            if ($null -ne $warnings -and ($warnings -isnot [array] -or $warnings.Length)) {
+                throw 'Unexpected policy detail warnings.'
+            }
+        }
+    }
     $records = @(Resolve-PurviewPolicyCollection -Response $Response -ResourceName $ResourceName `
-        -ResultCodeMode StrictReport -OpaqueRowFields $opaqueRowFields -Detail:$Detail -StrictCounts:$Detail)
+        -ResultCodeMode StrictReport -OpaqueRowFields $opaqueRowFields -Detail:$detail -StrictCounts:$detail)
     $seen = [Collections.Generic.HashSet[string]]::new()
     $fields = $states + $flags + $counts + $dates
     # Buffer projections so a malformed nonmatching row invalidates the entire report.
@@ -66,6 +77,10 @@ function Get-PurviewPolicyReport {
             [string]::IsNullOrWhiteSpace($record.Name) -or $record.Name -match '[\p{Cc}\p{Zl}\p{Zp}]') {
             if ($dlpStatus) { throw 'DLP policy status requires a valid policy GUID and name.' }
             throw 'Policy reporting requires a unique assigned GUID and a nonblank name per record.'
+        }
+        if ($detail -and ($guid -ne $DetailGuid -or
+            ($null -ne $record.ExchangeObjectId -and (Get-PurviewComplianceAssignedGuid -Value $record.ExchangeObjectId) -ne $guid))) {
+            throw 'Mismatched policy detail.'
         }
         if (-not $seen.Add($guid)) { throw 'Policy reporting requires a unique assigned GUID per record.' }
         $properties = if ($record -is [Collections.IDictionary]) { $record.psbase.Keys }
