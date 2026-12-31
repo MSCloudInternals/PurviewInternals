@@ -936,13 +936,12 @@ if ($env:TEST_ROUTE_RESPONSE_JSON) {
     function Get-PurviewPageHeader ($Page, $TenantId) { return @{} }
     function Get-PurviewPortalRequestHeader ($TenantId, $RefererPath, $ClientPage) { return @{} }
 
-    function Invoke-PurviewRegisteredRoute ($Name, $Headers, $TenantId) {
+    function Invoke-PurviewRegisteredRoute ($Name, $Headers, $TenantId, [switch]$PreserveJsonArray) {
         if ($Name -notin 'GetPurviewInsiderRiskTenantStatus', 'GetCommunicationComplianceServiceSetting', 'GetEDiscoveryRoleMapping') {
             throw 'Unexpected fixture route'
         }
         Invoke-FakeRead
-        # Use the normal pipeline behavior of the proxy for these three routes.
-        ConvertFrom-Json -InputObject $env:TEST_ROUTE_RESPONSE_JSON
+        ConvertFrom-Json -InputObject $env:TEST_ROUTE_RESPONSE_JSON -NoEnumerate:$PreserveJsonArray
     }
 
     . (Join-Path $PSScriptRoot 'Get-PurviewInsiderRiskTenantStatus.ps1')

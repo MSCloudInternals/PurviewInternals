@@ -17,10 +17,31 @@ function Get-PurviewEDiscoveryRoleMapping {
     )
 
     $headers = Get-PurviewPortalRequestHeader -TenantId $TenantId -RefererPath '/settings/application-settings/ediscovery' -ClientPage '/settings/application-settings/ediscovery'
-    $response = @(Invoke-PurviewRegisteredRoute -Name 'GetEDiscoveryRoleMapping' -Headers $headers -TenantId $TenantId)
+    $response = Invoke-PurviewRegisteredRoute -Name 'GetEDiscoveryRoleMapping' -Headers $headers -TenantId $TenantId `
+        -RequireHttp200 -ValidateJsonMemberNames -PreserveJsonArray -PreserveJsonDateStrings
+
+    $failure = 'Invalid eDiscovery role mapping response.'
+    if ($response -isnot [array]) { throw $failure }
+    Assert-PurviewObjectCollection -Records $response -Field 'role mappings'
 
     $output = foreach ($mapping in $response) {
-        $roleGroups = @($mapping.roleGroups)
+        if ($null -ne $mapping.roleGroups -and $mapping.roleGroups -isnot [array]) { throw $failure }
+        # Sparse mappings can omit the group list or include null placeholders.
+        $roleGroups = @($mapping.roleGroups | Where-Object { $null -ne $_ })
+        $identifiers = (,$mapping.roleIdentifier) + $roleGroups
+        Assert-PurviewObjectCollection -Records $identifiers -Field 'role identifiers'
+        foreach ($identifier in $identifiers) {
+            if ($identifier.roleId -isnot [string] -or [string]::IsNullOrWhiteSpace($identifier.roleId) -or
+                ($null -ne $identifier.name -and ($identifier.name -isnot [string] -or [string]::IsNullOrWhiteSpace($identifier.name)))) {
+                throw $failure
+            }
+        }
+        foreach ($label in $mapping.displayName, $mapping.roleIdentifier.roleType) {
+            if ($null -ne $label -and ($label -isnot [string] -or [string]::IsNullOrWhiteSpace($label))) {
+                throw $failure
+            }
+        }
+
         [pscustomobject][ordered]@{
             DisplayName    = $mapping.displayName
             RoleType       = $mapping.roleIdentifier.roleType

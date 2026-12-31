@@ -19,6 +19,73 @@ Describe 'Invoke-PurviewRestMethod' {
         Set-PurviewConnectionSettings -SccAuth 'cookie-value' -TenantId '11111111-1111-1111-1111-111111111111' -SkipValidation | Out-Null
     }
 
+    Context 'eDiscovery role mapping integrity' {
+        BeforeEach {
+            Mock Get-PurviewPortalRequestHeader -ModuleName PurviewInternals { @{} }
+            Mock Test-PurviewConnectionRefreshRequired -ModuleName PurviewInternals { $false }
+            $role = '{"displayName":"Pilot","roleIdentifier":{"roleType":"RBACRole","name":"Review","roleId":"r1"},"roleGroups":[]}'
+            $other = '{"displayName":"Other","roleIdentifier":{"roleType":"RBACRole","name":"Hold","roleId":"r2"},"roleGroups":[{"name":"Team","roleId":"g1"}]}'
+            $http = @{ Code = 200; Json = "[$role,$other]" }
+            Mock Invoke-WebRequest -ModuleName PurviewInternals {
+                @{ StatusCode = $http.Code; Headers = @{ 'Content-Type' = 'application/json' }; Content = $http.Json }
+            }
+        }
+
+        It 'preserves empty mappings, unassigned roles and group filtering' {
+            $http.Json = '[]'
+            @(Get-PurviewEDiscoveryRoleMapping).Count | Should -Be 0
+            $http.Json = "[$role]"
+            $single = Get-PurviewEDiscoveryRoleMapping
+            $single.RoleGroupCount | Should -Be 0
+            $single.RoleGroupIds.Count | Should -Be 0
+            $http.Json = "[$role,$other]"
+            (Get-PurviewEDiscoveryRoleMapping -Name 'Te*').RoleId | Should -Be 'r2'
+        }
+
+        It 'matches date-shaped group names without converting the original string' {
+            $name = '2026-01-09T01:02:03Z'
+            $http.Json = $http.Json.Replace('Team', $name)
+            $result = Get-PurviewEDiscoveryRoleMapping -Name $name
+            $result.RoleId | Should -Be 'r2'
+            $result.RoleGroupNames[0] | Should -BeOfType [string]
+            $result.RoleGroupNames[0] | Should -BeExactly $name
+        }
+
+        It 'counts only populated group records in sparse role mappings' {
+            $http.Json = '[{"roleIdentifier":{"roleId":"r1"}},{"roleIdentifier":{"roleId":"r2"},"roleGroups":null},{"roleIdentifier":{"roleId":"r3"},"roleGroups":[null,{"roleId":"g1"}]}]'
+            $rows = @(Get-PurviewEDiscoveryRoleMapping)
+            $rows.RoleGroupCount | Should -Be @(0, 0, 1)
+            $rows[2].RoleGroupIds | Should -Be @('g1')
+        }
+
+        It 'rejects <_> before filtering without partial output' -ForEach @(
+            'partial', 'duplicate', 'envelope', 'null row', 'missing role ID', 'null role ID',
+            'scalar groups', 'bad group', 'bad role', 'array identity', 'blank display name'
+        ) {
+            $failure = 'Invalid eDiscovery role mapping response.'
+            switch ($_) {
+                'partial' { $http.Code = 206; $failure = 'Purview apiproxy request failed for GET. HTTP 206.' }
+                'duplicate' { $http.Json = $http.Json.Replace('"g1"', '"private-mapping","roleId":"g1"'); $failure = 'Purview apiproxy returned an invalid JSON response.' }
+                'envelope' { $http.Json = '{"value":[]}' }
+                'null row' { $http.Json = "[$role,null]"; $failure = "Invalid Purview response. Expected objects in 'role mappings'." }
+                'missing role ID' { $http.Json = $http.Json.Replace('"roleId":"r2"', '"unknown":"r2"') }
+                'null role ID' { $http.Json = $http.Json.Replace('"r2"', 'null') }
+                'scalar groups' { $http.Json = $http.Json.Replace('[]', '{"name":"Team","roleId":"g1"}') }
+                'bad group' { $http.Json = $http.Json.Replace('"g1"', 'null') }
+                'bad role' { $http.Json = $http.Json.Replace('"Hold"', 'false') }
+                'array identity' { $http.Json = $http.Json.Replace('"r2"', '["private-mapping"]') }
+                'blank display name' { $http.Json = $http.Json.Replace('"Other"', '" "') }
+            }
+            $seen = [Collections.Generic.List[object]]::new()
+            { Get-PurviewEDiscoveryRoleMapping -Name Pilot | ForEach-Object { $seen.Add($_) } } | Should -Throw $failure
+            $seen.Count | Should -Be 0
+            ($global:Error | Out-String) | Should -Not -Match 'private-mapping'
+            Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter {
+                $Uri -like '*/aedmcc/ediscovery/v1/getEDiscoveryRolesMapping*'
+            }
+        }
+    }
+
     Context 'Alert policy inventory integrity' {
         BeforeEach {
             Mock Get-PurviewPageHeader -ModuleName PurviewInternals { @{} }
