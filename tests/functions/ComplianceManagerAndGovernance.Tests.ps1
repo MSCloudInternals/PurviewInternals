@@ -139,6 +139,10 @@ Describe 'Wave 13A Compliance Manager and governance cmdlets' {
         Mock Start-Sleep {} -ModuleName PurviewInternals
         Mock Invoke-WebRequest {
             $fixture.SessionServiceTypes.Add($WebSession.Headers['x-servicetype'])
+            if ($fixture.CaptureHeaders) {
+                # The transport restores the session and clears temporary headers after dispatch.
+                $fixture.DispatchedHeaders = ConvertTo-Json -InputObject @($Headers, $WebSession.Headers) -Compress
+            }
             @{ StatusCode = $fixture.StatusCode; Headers = @{ 'Content-Type' = 'application/json' }; Content = $fixture.Response }
         } -ModuleName PurviewInternals
     }
@@ -169,6 +173,7 @@ Describe 'Wave 13A Compliance Manager and governance cmdlets' {
         }
 
         It 'filters by assessment and status before the cap without dispatching the assessment ID' {
+            $fixture.CaptureHeaders = $true
             $target = [guid]::NewGuid()
             $other = [guid]::NewGuid()
             $actions[0].AssessmentDetails = @(@{ AssessmentId = $target.ToString() })
@@ -182,11 +187,11 @@ Describe 'Wave 13A Compliance Manager and governance cmdlets' {
             $list.Records[0].Id | Should -BeExactly $actions[1].id
             $privateIds = "$target|$other|$($target.ToString('N'))|$($other.ToString('N'))"
             $list | ConvertTo-Json -Depth 6 | Should -Not -Match "Assessment|PRIVATE|$privateIds"
+            $fixture.DispatchedHeaders | Should -Not -BeNullOrEmpty
+            $fixture.DispatchedHeaders | Should -Not -Match $privateIds
             Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly
             Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter {
                 "$Uri $Body" -notmatch $privateIds -and
-                    ($Headers | ConvertTo-Json -Compress) -notmatch $privateIds -and
-                    ($WebSession.Headers | ConvertTo-Json -Compress) -notmatch $privateIds -and
                     ($Body | ConvertFrom-Json).PSObject.Properties.Name -eq 'pageSize' -and
                     @((ConvertFrom-Json $Body).PSObject.Properties).Count -eq 1
             }
