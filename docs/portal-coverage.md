@@ -156,6 +156,19 @@ Separate requests using the module's Content Explorer page helper reproduced bot
 
 A separate List Viewer check selected a trainable classifier with 120 SharePoint items. The portal's SharePoint root request returned two locations with 60 items each. Both names and counts matched the grid. The selected tag total was 120, with no file rows, no continuation and no top-level timestamp observed. This comparison covers one classifier and a single terminal page.
 
+### SharePoint location snapshot comparison
+
+On 2026-12-31, we selected a sensitivity label and a sensitive info type in separate portal sessions with temporary Content Explorer List Viewer access. For each selection, we replayed the portal’s aggregate, classification definitions and terminal SharePoint root response through a local HTTP mock with `Get-PurviewDataExplorerLocation -IncludeAggregateSnapshots`. This kept the root filters and the classification snapshot fixed during each comparison. The reader made three mock requests per selection.
+
+| Selection | SharePoint total shown in the portal | Site counts in the root response | Site rows matched by the reader |
+| --- | ---: | --- | ---: |
+| Sensitivity label | 1 | 1 | 1 of 1 |
+| Sensitive info type | 16 | 10, 5, 1 | 3 of 3 |
+
+The reader matched the selected classification ID, each site URL and count, and the exact cloud name and timestamp string from each aggregate. All four site names matched the corresponding portal grids. We could not confirm the three individual count cells in the sensitive info type grid during this replay. Neither root returned file rows. We opened no sites or files.
+
+The timestamp identifies the classification aggregate used to check the SharePoint total. The comparison does not establish when each site was measured or whether the portal displays that time.
+
 ### Activity Explorer paging
 
 The portal’s December 23–28, 2026 Alaska calendar selection sent `2026-12-23T09:00:00.000Z` through `2026-12-29T08:59:59.999Z` with `Activity = Any`. The grid showed 40 data rows. Its Location column counted 36 Endpoint and 4 Microsoft 365 Copilot rows. With the same bounds and `-PageSize 100`, `-WorkloadSummary` returned 36 Endpoint devices and 4 Copilot records in one terminal page. The portal sent requests with page sizes 100 and 50. We could not identify which populated the grid.
