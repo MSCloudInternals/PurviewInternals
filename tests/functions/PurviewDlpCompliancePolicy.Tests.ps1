@@ -965,6 +965,26 @@ Describe 'DLP compliance policy and rule commands' {
         }
     }
 
+    It 'sends only identity and mode when switching an existing DLP policy to <TargetMode>' -ForEach @(
+        @{ TargetMode = 'Enable' }
+        @{ TargetMode = 'Disable' }
+    ) {
+        $policyId = '55555555-5555-5555-5555-555555555555'
+        Mock Invoke-WebRequest {
+            @{ StatusCode = 200; Headers = @{}; Content = '{"value":[]}' }
+        } -ModuleName PurviewInternals
+
+        Set-PurviewDlpCompliancePolicy -Identity $policyId -Mode $TargetMode -Confirm:$false
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly
+        Should -Invoke Invoke-WebRequest -ModuleName PurviewInternals -Times 1 -Exactly -ParameterFilter {
+            $command = (ConvertFrom-Json -InputObject $Body -AsHashtable).CmdletInput
+            $command.CmdletName -ceq 'Set-DlpCompliancePolicy' -and
+                $command.Parameters.Count -eq 2 -and
+                $command.Parameters.Identity -ceq $policyId -and
+                $command.Parameters.Mode -ceq $TargetMode
+        }
+    }
+
     It '<Verb> policy/rule <Kind> sends the Admin API command and bound parameters' -ForEach $operations {
         $arguments = $Options.Clone()
         $expectedParameters = $Expected.Clone()
