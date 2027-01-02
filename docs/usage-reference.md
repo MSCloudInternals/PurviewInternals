@@ -648,6 +648,8 @@ New-PurviewDlpCompliancePolicy -Name 'Exchange pilot' -Mode Disable -ExchangeLoc
 
 A preview makes no request. After an approved disabled creation, verify the [stored sender restriction](portal-coverage.md#exchange-dlp-sender-scope) in Admin policy detail before considering activation.
 
+To change only the mode of an existing policy, pass its GUID and `-Mode` to `Set-PurviewDlpCompliancePolicy`. Omit location and sender parameters. Check [Admin detail](#read-one-dlp-policy-by-guid) separately for distribution status. In the [Exchange lab comparison](portal-coverage.md#exchange-dlp-sender-scope), the policy reported `Enable` while distribution was still `Pending`.
+
 ## DLP Exact Data Match schema diagnostics
 
 `Get-PurviewDlpEdmSchema` sends one directory GET with the portal's exact

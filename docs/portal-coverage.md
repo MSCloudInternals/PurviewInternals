@@ -80,6 +80,10 @@ In one lab run, Exchange showed one member in a temporary distribution group. Pu
 
 A subject-specific rule under that disabled policy returned the expected subject token and one alert recipient. One alert policy had a `DlpRuleId` matching the rule’s immutable ID and notifications enabled only for the lab operator. The policy stayed disabled and no test message was sent. This verifies configuration only. Sender enforcement and a populated Standard alert remain unverified.
 
+In a separate lab run, we enabled a policy by GUID after verifying its single sender group, unique subject condition and sole lab notification recipient. Across eight Admin detail reads, the mode was `Enable`, the Exchange location and sender binding were unchanged, and `DistributionStatus` remained `Pending`. We sent no message. The timing of distribution and the resulting alert behavior remain unknown.
+
+We requested disablement, then removed the rule and policy. The first two inventory checks still showed both. The third showed neither. After group removal, the original GUID sets matched for all nine DLP policies, 13 rules, 59 alert policies and one distribution group.
+
 ### Retention policy location and status
 
 On 2026-12-31, the retention policies page at `/datalifecyclemanagement/retention` showed **Enabled (Success)** and **Exchange mailboxes** for one lab policy. A separate Admin detail read with `DistributionDetail` returned one `All` Exchange binding, no Exchange exceptions and no adaptive scopes. The [location lookup](usage-reference.md#sensitivity-labels-and-retention) returned `IncludedByAll` for the lab mailbox address with and without `-IncludePolicyStatus`.
